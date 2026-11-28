@@ -28,6 +28,9 @@ const Engine = struct {
     event_reads: usize = 0,
     lends: usize = 0,
     queued: []const server.Event = &.{},
+    /// Whether the engine reports a `send` after each lend, as it does while it holds bytes that
+    /// the lend had no room for.
+    owes_after_lend: bool = false,
     /// A letter for each call, in order: `r` a read of bytes, `e` a read of events, `l` a lend.
     noted: [calls_max]u8 = undefined,
     noted_len: usize = 0,
@@ -66,6 +69,7 @@ const Engine = struct {
     pub fn output_stream(engine: *Engine, _: server.ConnectionHandle, _: u64) []const u8 {
         engine.note('l');
         engine.lends += 1;
+        if (engine.owes_after_lend) engine.queued = &send_event;
         return owed;
     }
 
@@ -82,13 +86,12 @@ const Router = struct {
     }
 };
 
-/// Stands in for a socket: its unread bytes, whether a send is in flight, and what it was lent.
-/// Test-only.
+/// Stands in for a socket: its unread bytes, and the lent bytes it holds, which a send in flight
+/// reads. Test-only.
 const Socket = struct {
-    sending: bool = false,
     input: [unread_len]u8 = @splat('x'),
     unread_len: usize = 0,
-    given: []const u8 = "",
+    outgoing: []const u8 = "",
 
     pub fn unread(socket: *Socket) []u8 {
         return socket.input[0..socket.unread_len];
@@ -99,7 +102,7 @@ const Socket = struct {
     }
 
     pub fn give(socket: *Socket, bytes: []const u8) void {
-        socket.given = bytes;
+        socket.outgoing = bytes;
     }
 };
 
@@ -118,6 +121,8 @@ const Run = struct {
     now_ns: u64 = 0,
 };
 
+/// The bytes of an earlier lend that a test's socket still sends.
+const in_flight = "earlier";
 /// The `send` the engine reports for the tests' connection.
 const send_event = [_]server.Event{.{ .send = connection }};
 /// An event of request `number` of the tests' connection, which the router takes and may answer.
@@ -148,7 +153,7 @@ test "decision 176: a step passes its unread bytes once, and lends once for the 
     try testing.expectEqual(0, run.sockets[0].unread_len);
     // The step gave the socket the bytes, and the entry owes nothing.
     try testing.expectEqual(1, run.engine.lends);
-    try testing.expectEqualStrings(owed, run.sockets[0].given);
+    try testing.expectEqualStrings(owed, run.sockets[0].outgoing);
     try testing.expect(!run.entries[0].send_owed);
     // An entry that owes nothing asks the engine for nothing.
     pump.lend(&run, 0);
@@ -163,11 +168,13 @@ test "design §8 step 80: what the router wrote is lent before the engine's even
     // The read reported the request, which the router may answer: the lend follows it, and the
     // read of the engine's events comes last.
     try testing.expectEqualStrings("rle", run.engine.calls()[0..3]);
-    try testing.expectEqualStrings(owed, run.sockets[0].given);
-    // The `finished` of a response brings no bytes, so its step asks for no lend.
+    try testing.expectEqualStrings(owed, run.sockets[0].outgoing);
+    // The send ended. The `finished` of a response brings no bytes, so its step asks for no lend.
+    run.sockets[0].outgoing = "";
     run.engine.queued = &finished_event;
     pump.step(&run, 0, &run.sockets[0], now_ns);
     try testing.expectEqual(1, run.engine.lends);
+    try testing.expect(!run.entries[0].send_owed);
 }
 
 test "design §8 step 80: the router may write at the end of a request and at a writable" {
@@ -193,15 +200,39 @@ test "decision 119 as amended: over TLS a step lends once, after its last pass" 
     pump.step(&run, 0, &run.sockets[0], now_ns);
     // Both requests were routed before the one lend, which seals their responses into one record.
     try testing.expectEqualStrings("reeel", run.engine.calls());
-    try testing.expectEqualStrings(owed, run.sockets[0].given);
+    try testing.expectEqualStrings(owed, run.sockets[0].outgoing);
     try testing.expect(!run.pending.isSet(0));
-    // In cleartext a response is lent as soon as it is routed, before the events are read.
+    // In cleartext a response is lent as soon as it is routed, before the events are read. The
+    // second response waits for the send's end: a socket takes one lend for each send.
     var cleartext: Run = .{};
     cleartext.sockets[0].unread_len = unread_len;
     cleartext.engine.queued = &two_requests;
     pump.step(&cleartext, 0, &cleartext.sockets[0], now_ns);
-    try testing.expectEqualStrings("rleele", cleartext.engine.calls());
+    try testing.expectEqualStrings("rleee", cleartext.engine.calls());
+    try testing.expect(cleartext.entries[0].send_owed and !cleartext.pending.isSet(0));
+    // The send ended: the next step lends the second response.
+    cleartext.sockets[0].outgoing = "";
+    pump.step(&cleartext, 0, &cleartext.sockets[0], now_ns);
     try testing.expectEqual(two_requests.len, cleartext.engine.lends);
+}
+
+test "design §8 step 80: an engine that reports a send after each lend is lent to once a step" {
+    // The engine holds bytes that a lend had no room for, such as records past the TLS session's
+    // buffer, and reports their `send` after each lend. A second lend would bring the same event.
+    for ([_]bool{ false, true }) |tls| {
+        var run: Run = .{};
+        run.entries[0].tls = tls;
+        run.sockets[0].unread_len = unread_len;
+        run.engine.queued = &one_request;
+        run.engine.owes_after_lend = true;
+        pump.step(&run, 0, &run.sockets[0], now_ns);
+        try testing.expectEqual(1, run.engine.lends);
+        try testing.expect(!run.pending.isSet(0));
+        // The entry owes again, and a step before the send ends asks for no lend.
+        run.entries[0].send_owed = true;
+        pump.step(&run, 0, &run.sockets[0], now_ns);
+        try testing.expectEqual(1, run.engine.lends);
+    }
 }
 
 test "design §8 step 80: what the router wrote to an event of the engine's is lent in the same step" {
@@ -212,23 +243,23 @@ test "design §8 step 80: what the router wrote to an event of the engine's is l
     // pass lent what the router wrote. It read the events again, for what the lend brought.
     try testing.expectEqual(0, run.engine.stream_reads);
     try testing.expectEqualStrings("eele", run.engine.calls());
-    try testing.expectEqualStrings(owed, run.sockets[0].given);
+    try testing.expectEqualStrings(owed, run.sockets[0].outgoing);
     try testing.expect(!run.pending.isSet(0));
 }
 
 test "decision 176: a socket with a send in flight takes no lend, and its entry stays owing" {
     var run: Run = .{};
-    run.sockets[0].sending = true;
+    run.sockets[0].outgoing = in_flight;
     run.engine.queued = &send_event;
     pump.step(&run, 0, &run.sockets[0], now_ns);
     try testing.expectEqual(0, run.engine.lends);
     // The entry stays owing, and waits for the send's end with no pass more.
     try testing.expect(run.entries[0].send_owed and !run.pending.isSet(0));
     // The send ends, and the next lend gives the socket what the entry owes.
-    run.sockets[0].sending = false;
+    run.sockets[0].outgoing = "";
     pump.lend(&run, 0);
     try testing.expectEqual(1, run.engine.lends);
-    try testing.expectEqualStrings(owed, run.sockets[0].given);
+    try testing.expectEqualStrings(owed, run.sockets[0].outgoing);
 }
 
 test "an entry that a new socket takes owes nothing of its last connection" {

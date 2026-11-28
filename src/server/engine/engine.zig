@@ -256,10 +256,15 @@ pub fn Engine(comptime capacity: Capacity) type {
         /// engine holds it (decision 176). The program sends from there, and then calls
         /// `sent_stream` with what the send took, so its send copies no byte. Until that call the
         /// engine keeps the bytes in place, takes no `send_stream` of the connection, and reports
-        /// no `ended` of it, whatever ended the connection. A program calls this again before the
-        /// send starts, at each `send`: it returns the same bytes from the same front, and those
-        /// written since. Empty for a handle that names no connection, and for a connection whose
-        /// socket closed. The engine reports a `send` for bytes no call returned yet.
+        /// no `ended` of it, whatever ended the connection. A call before the send starts returns
+        /// the same bytes from the same front, and those written since. Empty for a handle that
+        /// names no connection, and for a connection whose socket closed. The engine reports a
+        /// `send` for bytes no call returned yet.
+        ///
+        /// A program calls this once for each send. After a call the engine may report a `send`
+        /// at once, for bytes that the call had no room for, such as records past the TLS
+        /// session's buffer. A second call before the send ended would return no more of them,
+        /// and the engine would report the `send` again.
         ///
         /// Bytes that a call returned are out, as bytes that `send_stream` copied are (decision
         /// 176 as amended). So the engine may report the connection's `half_close` or `close`

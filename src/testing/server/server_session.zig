@@ -40,8 +40,13 @@
 //! takes the meter's window back (decision 110 as amended on 2026-11-27). The `close` that such
 //! a lend brings is read in the entry's next step.
 //!
-//! The step returns the bytes its last lend gave, which hold those of each lend before it, and
-//! the caller's socket sends them. `sent` hands back what each send took.
+//! A step lends once at most, and only to a socket that holds no lent bytes: a socket takes
+//! one lend for each send. After a lend the engine may report a `send` at once, for bytes that
+//! the lend had no room for, such as records that the TLS session's buffer did not hold. A
+//! second lend would give no more of them before the send ends, and the engine would report its
+//! `send` again. So the entry stays owing until `sent`, and its next step lends. The step
+//! returns the bytes its lend gave, and the caller's socket sends them. `sent` hands back what
+//! each send took.
 //!
 //! An event may name another connection than the one `step` serves: a deadline fired there, or
 //! its turn came in the engine's ring. The event changes that connection's entry, and `pending`
@@ -73,8 +78,7 @@ pub const Step = struct {
     /// Whether the engine has reported the connection's `close`: the socket closes once the
     /// bytes lent so far are out.
     done: bool,
-    /// What the step's last lend gave the socket, or no bytes: the bytes of each earlier lend
-    /// that no send took, from the same front, and more (decision 176).
+    /// What the step's one lend gave the socket, or no bytes (decision 176).
     lent: []const u8,
 };
 
@@ -170,7 +174,7 @@ pub fn Session(comptime connections_max: usize) type {
         }
 
         /// Serves the socket of entry `index` at `now_ns`: consumes what it can of `input`, and
-        /// lends what its connection owes when `lendable` says the socket has no send in flight.
+        /// lends what its connection owes when `lendable` says the socket holds no lent bytes.
         /// See the header.
         pub fn step(session: *Self, index: usize, input: []u8, lendable: bool, now_ns: u64) Step {
             return step_entry(session, index, input, lendable, now_ns);
@@ -254,16 +258,16 @@ pub fn step_entry(session: anytype, index: usize, input: []u8, lendable: bool, n
         consumed += taken.consumed;
         const finished = answer(session, entry);
         // In cleartext the lend comes before the read of the events. See the header.
-        if (lendable and !entry.tls) lent = lend(session, entry, lent);
+        if (lendable and !entry.tls and lent.len == 0) lent = lend(session, entry);
         const reported = drain(session);
         if (taken.moved or finished > 0 or reported) continue;
         // See the header for what the drain above may have read for this entry.
         session.pending.unset(index);
         break;
     } else session.pending.set(index);
-    // A TLS entry lends here, once, and the lend seals one record. A cleartext entry lent what
-    // it owed in its passes.
-    if (lendable) lent = lend(session, entry, lent);
+    // A TLS entry lends here, and the lend seals one record. A cleartext entry lent in a pass,
+    // or owes nothing.
+    if (lendable and lent.len == 0) lent = lend(session, entry);
     return .{ .consumed = consumed, .done = entry.closing, .lent = lent };
 }
 
@@ -307,16 +311,13 @@ fn answer(session: anytype, entry: *Entry) usize {
     return written.finished;
 }
 
-/// What the socket of `entry` holds to send after a lend: what the engine lends of what the
-/// connection owes, where it holds it (decision 176). That is what an earlier lend gave, and
-/// more. An entry that owes nothing asks the engine for nothing, and the socket holds `held`,
-/// what the step's lends gave before. The engine lends nothing for a connection it closed or
-/// ended, and the socket then holds `held` too.
-fn lend(session: anytype, entry: *Entry, held: []const u8) []const u8 {
-    if (!entry.send_owed) return held;
+/// What the entry's connection owes its socket, which the engine lends where it holds it
+/// (decision 176). An entry that owes nothing asks the engine for nothing. The engine lends
+/// nothing for a connection it closed or ended.
+fn lend(session: anytype, entry: *Entry) []const u8 {
+    if (!entry.send_owed) return &.{};
     entry.send_owed = false;
-    const given = session.engine.output_stream(entry.handle, session.now_ns);
-    return if (given.len > 0) given else held;
+    return session.engine.output_stream(entry.handle, session.now_ns);
 }
 
 /// Reads the engine's events until it reports none, routing each, and returns whether it

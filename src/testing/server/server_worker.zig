@@ -306,8 +306,10 @@ fn serve_entry(worker: *Worker, index: usize, now_ns: u64) void {
     }
     worker.touched.set(index);
     if (socket.stopped()) return;
-    // A socket with a send in flight takes no lend: its bytes stay where the send reads them.
-    const stepped = worker.session.step(index, socket.unread(), !socket.sending, now_ns);
+    // A socket takes one lend for each send: one that holds lent bytes, in a send or before
+    // it, takes no more until that send ended.
+    const lendable = socket.outgoing.len == 0;
+    const stepped = worker.session.step(index, socket.unread(), lendable, now_ns);
     socket.consume(stepped.consumed);
     // What the engine lent, the socket sends from where the engine holds it (decision 176).
     if (stepped.lent.len > 0) socket.give(stepped.lent);

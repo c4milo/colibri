@@ -157,9 +157,9 @@ const CountingEngine = struct {
     /// The bytes of content the engine has room for: `write_body` takes them, and with none
     /// left it is blocked.
     body_room: usize = std.math.maxInt(usize),
-    /// The lends that give bytes. A later one gives none, as a lend for a connection that the
-    /// engine closed.
-    lends_max: usize = std.math.maxInt(usize),
+    /// Whether the engine reports a `send` after each lend, as it does while it holds bytes that
+    /// the lend had no room for.
+    owes_after_lend: bool = false,
     /// A letter for each call, in order: `r` a read of bytes, `e` a read of events, `w` a
     /// response's head written, and `l` a lend.
     calls: [counted_calls_max]u8 = undefined,
@@ -209,9 +209,12 @@ const CountingEngine = struct {
     pub fn output_stream(engine: *CountingEngine, _: server.ConnectionHandle, _: u64) []const u8 {
         engine.note('l');
         engine.lends += 1;
-        return if (engine.lends > engine.lends_max) "" else counted_owed;
+        if (engine.owes_after_lend) engine.queued = &counted_send;
+        return counted_owed;
     }
 };
+/// The `send` of the stand-in's connection. Test-only.
+const counted_send = [_]server.Event{.{ .send = counted_connection }};
 /// The calls a test's steps make at most. Test-only.
 const counted_calls_max = 32;
 
@@ -312,6 +315,22 @@ test "design §8 step 80: each part of a response that the engine took is lent i
     try testing.expectEqual(1 + 1, session.engine.lends);
 }
 
+test "design §8 step 80: an engine that reports a send after each lend is lent to once a step" {
+    // The engine holds bytes that a lend had no room for, such as records past the TLS session's
+    // buffer, and reports their `send` after each lend. A second lend would bring the same event.
+    for ([_]bool{ false, true }) |tls| {
+        const session = try counted_session_over(1, tls);
+        session.engine.queued = &one_event;
+        session.engine.owes_after_lend = true;
+        const stepped = session_module.step_entry(session, 0, test_input[0..input_len], true, 0);
+        try testing.expectEqualStrings(counted_owed, stepped.lent);
+        try testing.expectEqual(1, session.engine.lends);
+        // In cleartext the step read the `send`, and its entry owes until the send ends.
+        try testing.expectEqual(!tls, session.entries[0].send_owed);
+        try testing.expect(!session.pending.isSet(0));
+    }
+}
+
 test "decision 176: a socket with a send in flight takes no lend, and its entry stays owing" {
     const session = try counted_session(1);
     session.engine.queued = &one_event;
@@ -332,19 +351,16 @@ test "decision 119 as amended: over TLS a step lends once, after its last pass" 
     // Both responses were written before the one lend, which seals them into one record.
     try testing.expectEqualStrings("rweeweel", session.calls());
     try testing.expectEqualStrings(counted_owed, stepped.lent);
-    // In cleartext a response is lent as soon as it is written, before the events are read.
+    // In cleartext a response is lent as soon as it is written, before the events are read. The
+    // second response waits for the send's end: a socket takes one lend for each send.
     const cleartext = try counted_session(two_events.len);
     cleartext.engine.queued = &two_events;
     _ = session_module.step_entry(cleartext, 0, test_input[0..input_len], true, 0);
-    try testing.expectEqualStrings("rwleewlee", cleartext.calls());
+    try testing.expectEqualStrings("rwleewee", cleartext.calls());
+    try testing.expect(cleartext.entries[0].send_owed);
+    // The send ended: the next step lends the second response.
+    _ = session_module.step_entry(cleartext, 0, test_input[0..0], true, 0);
     try testing.expectEqual(two_events.len, cleartext.engine.lends);
-    // A second lend that gives nothing leaves the socket what the first one gave.
-    const closed = try counted_session(two_events.len);
-    closed.engine.queued = &two_events;
-    closed.engine.lends_max = 1;
-    const kept = session_module.step_entry(closed, 0, test_input[0..input_len], true, 0);
-    try testing.expectEqual(two_events.len, closed.engine.lends);
-    try testing.expectEqualStrings(counted_owed, kept.lent);
     // A TLS entry whose socket has a send in flight lends nothing, and stays owing.
     const held = try counted_session_over(1, true);
     held.engine.queued = &one_event;

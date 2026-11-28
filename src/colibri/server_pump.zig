@@ -24,8 +24,13 @@
 //! the engine reports no `send` for it, and an entry that owes nothing asks the engine for
 //! nothing. Bytes that a lend gave the socket are out (decision 176 as amended). So the third
 //! thing reads the `close` of a connection whose last bytes the second thing lent, and the
-//! driver arms no receive on its socket. A socket with a send in flight takes nothing until
-//! `sent` hands back what the send took, and its entry stays owing.
+//! driver arms no receive on its socket.
+//!
+//! A socket takes one lend for each send. One that holds lent bytes, in a send or before it,
+//! takes nothing until `sent` hands back what the send took, and its entry stays owing. After a lend the
+//! engine may report a `send` at once, for bytes that the lend had no room for, such as records
+//! that the TLS session's buffer did not hold. A second lend would give no more of them before
+//! the send ends, and the engine would report its `send` again.
 //!
 //! Over TLS a lend seals what the output holds into a record, and the engine may hold requests
 //! of a record after it consumed the record's bytes, which it reports with its events. So a TLS
@@ -95,26 +100,32 @@ pub fn step(run: anytype, index: usize, socket: anytype, now_ns: u64) void {
         if (!entry.tls) lend(run, index);
         drain(run);
         // The router may have written to an event that the drain reported.
-        const owes = !entry.tls and entry.send_owed and !socket.sending;
+        const owes = !entry.tls and entry.send_owed and takes_lend(socket);
         if (taken.moved or owes) continue;
         state.pending.unset(index);
         break;
     } else state.pending.set(index);
-    // A TLS entry lends here, once, and the lend seals one record. A cleartext entry lent what
-    // it owed in its passes.
+    // A TLS entry lends here, and the lend seals one record. A cleartext entry lent in a pass,
+    // or owes nothing.
     lend(run, index);
 }
 
+/// Whether `socket` takes a lend: it holds no lent bytes, in a send or before it. See the
+/// header.
+fn takes_lend(socket: anytype) bool {
+    return socket.outgoing.len == 0;
+}
+
 /// Gives the socket of entry `index` what its connection owes, where the engine holds it
-/// (decision 176): what an earlier lend gave and more. An entry that owes nothing asks the engine
-/// for nothing. A socket with a send in flight takes nothing, and its entry stays owing. One
-/// whose connection ended takes nothing, since its handle names none. The socket sends from
-/// there, and `sent` hands back what each send took.
+/// (decision 176). An entry that owes nothing asks the engine for nothing. A socket that holds
+/// lent bytes takes nothing, and its entry stays owing. One whose connection ended takes
+/// nothing, since its handle names none. The socket sends from there, and `sent` hands back
+/// what each send took.
 pub fn lend(run: anytype, index: usize) void {
     const state = run;
     const entry = &state.entries[index];
     const socket = &state.sockets[index];
-    if (!entry.send_owed or socket.sending) return;
+    if (!entry.send_owed or !takes_lend(socket)) return;
     entry.send_owed = false;
     const lent = state.engine.output_stream(entry.handle, state.now_ns);
     if (lent.len > 0) socket.give(lent);

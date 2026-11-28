@@ -193,6 +193,21 @@ test "decision 176 as amended: a closed connection's socket whose send fails fre
     try testing.expect(!worker.session.entries[index].attached and !worker.session.engine.live[slot]);
 }
 
+test "design §8 step 80: a socket that holds a lend takes no second one before its send ends" {
+    const worker = try fresh_worker();
+    const index = accept(worker, 0);
+    deliver(worker, index, get, constants.tick_ns);
+    try testing.expectEqualStrings(response, staged(worker, index));
+    // A second request arrives before the socket's send started. Its response waits in the
+    // engine, and the socket still holds the first lend alone.
+    deliver(worker, index, get, constants.tick_ns);
+    try testing.expectEqualStrings(response, staged(worker, index));
+    try testing.expect(worker.session.entries[index].send_owed);
+    // The send ends, and the step after it lends the second response.
+    send_took(worker, index, response.len);
+    try testing.expectEqualStrings(response, staged(worker, index));
+}
+
 test "decision 176: a socket with a send in flight reads on, and sends the answer after it" {
     const worker = try fresh_worker();
     const index = accept(worker, 0);
