@@ -53,12 +53,19 @@ The owner approved the rule of the proposal there, and chose the exact heap firs
   socket failed. Before a `close`, a count of part of a lend goes back at once, and the engine
   lends the rest again, as before. The proposal did not name this case. It follows from its
   rule that the program lets the send end and then closes.
-- **When a program calls `output_stream`.** In cleartext it calls for a socket with no send in
-  flight straight after its writes, before its next `receive`. The engine then reports no
-  `send` for those bytes, and the program reads a `close` that the lend brought before it
-  starts the socket's next receive. Over TLS each call seals a record, so it calls once, after
-  the last `receive` of its turn, and the turn's responses leave in one record (decision 119 as
-  amended).
+- **When a program calls `output_stream`.** It calls once for each send, for a socket that
+  holds no lent bytes. In cleartext it calls straight after its writes, before its next
+  `receive`. The engine then reports no `send` for those bytes, and the program reads a `close`
+  that the lend brought before it starts the socket's next receive. Over TLS each call seals a
+  record, so it calls after the last `receive` of its turn, and the turn's responses leave in
+  one record (decision 119 as amended).
+- **Why once for each send.** After a call the engine may report a `send` at once, for bytes
+  that the call had no room for: records past the TLS session's buffer, or a coded response's
+  bytes past the output. A second call before the send ended returns no more of them, and the
+  engine reports the `send` again. Two connections whose steps answered each such `send` with
+  a lend woke each other within one turn, and the judge's first run of step 80 failed on 256
+  KiB responses over h2 with TLS. The ruling of 2026-11-26 let a program call again before the
+  send starts. The engine still returns the same front then, and both loops no longer ask.
 - **`sent_stream` of a whole lend, on an open socket,** drops the bytes, counts them for the
   connection's send meter, and stops that meter when the output holds nothing. It starts and
   fires no deadline. INV-31 holds as it was: the call marks the slot's deadline for the next

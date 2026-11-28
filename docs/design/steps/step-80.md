@@ -60,38 +60,52 @@ the rule of the proposal in the issue, and chose the exact heap first.
     was armed. A lend seals a record, so the responses to the requests of one read leave in
     one record. Its `close` is read in the entry's next step, as before this step. So this
     step changes no count over TLS but what the engine's own changes move.
-  - No loop lends when it arms a socket. A socket with a send in flight keeps its entry owing,
-    and the step after the send's end lends.
+  - A socket takes one lend for each send. One that holds lent bytes, in a send or before it,
+    keeps its entry owing, and the step after the send's end lends. No loop lends when it arms
+    a socket.
+- **The judge's first run stopped at h2-tls-large-many.**
+  [Run 46184405519](https://github.com/c4milo/colibri/actions/runs/46184405519) measured
+  41762a5, and the new server did not pass that input's warm-up, so the run wrote no report.
+  - After a lend the engine reports a `send` at once when it holds bytes that the lend had no
+    room for. Over TLS those are records past the session's buffer, which 256 KiB responses
+    fill.
+  - 41762a5 let a socket take a second lend before its send started. With one connection its
+    step lent once. With several, the step of one connection read the `send` of another, which
+    was then stepped again, lent again and got its `send` again. The connections woke each
+    other until the turn's bound.
+  - h2load with 16 connections of 10 streams got 133 requests a second, and 625 of 2,000
+    requests failed. 354be44 gave 5,631 a second, and the fix gives 5,212, with none failed.
+  - No check before the judge loaded TLS with large responses on more than one connection. The
+    counts above ran each load on one connection, and the engine's tests ran one connection.
 - **The counts**, in instructions a request, or a connection where each request has its own,
   with the change against 210c5e08:
 
   | Load | 210c5e08 | Step 79 with its fixes | This step |
   | --- | ---: | ---: | ---: |
-  | h2, 10 streams | 11,075 | 10,946 (-1.2%) | 10,921 (-1.4%) |
-  | h11 | 17,264 | 16,484 (-4.5%) | 15,672 (-9.2%) |
-  | h2 over TLS, 10 streams | 12,993 | 12,928 (-0.5%) | 12,951 (-0.3%) |
-  | h11 over TLS | 27,663 | 26,188 (-5.3%) | 26,315 (-4.9%) |
-  | h2, a connection | 37,874 | 35,873 (-5.3%) | 35,744 (-5.6%) |
-  | h11, a connection that the client closes | 25,841 | 24,786 (-4.1%) | 23,932 (-7.4%) |
-  | h11, a connection that the server closes | 21,063 | 22,819 (+8.3%) | 20,693 (-1.8%) |
-  | h2 over TLS, a connection | 1,480,732 | 1,474,803 (-0.4%) | 1,476,168 (-0.3%) |
-  | h2, 256 KiB responses | 105,433 | 74,651 (-29.2%) | 67,834 (-35.7%) |
-  | h2, routed GET | 13,492 | 13,304 (-1.4%) | 13,355 (-1.0%) |
-  | h2, routed POST of 128 bytes | 18,133 | 17,986 (-0.8%) | 18,060 (-0.4%) |
-  | h2, routed POST of 8,192 bytes | 22,144 | 21,708 (-2.0%) | 22,056 (-0.4%) |
-  | h2, coded responses | 42,470 | 42,272 (-0.5%) | 42,265 (-0.5%) |
+  | h2, 10 streams | 11,075 | 10,946 (-1.2%) | 10,901 (-1.6%) |
+  | h11 | 17,264 | 16,484 (-4.5%) | 15,604 (-9.6%) |
+  | h2 over TLS, 10 streams | 12,993 | 12,928 (-0.5%) | 12,948 (-0.3%) |
+  | h11 over TLS | 27,663 | 26,188 (-5.3%) | 26,292 (-5.0%) |
+  | h2, a connection | 37,874 | 35,873 (-5.3%) | 35,745 (-5.6%) |
+  | h11, a connection that the client closes | 25,841 | 24,786 (-4.1%) | 23,864 (-7.6%) |
+  | h11, a connection that the server closes | 21,063 | 22,819 (+8.3%) | 20,626 (-2.1%) |
+  | h2 over TLS, a connection | 1,480,732 | 1,474,803 (-0.4%) | 1,471,489 (-0.6%) |
+  | h2, 256 KiB responses | 105,433 | 74,651 (-29.2%) | 66,620 (-36.8%) |
+  | h2, routed GET | 13,492 | 13,304 (-1.4%) | 13,311 (-1.3%) |
+  | h2, routed POST of 128 bytes | 18,133 | 17,986 (-0.8%) | 18,044 (-0.5%) |
+  | h2, routed POST of 8,192 bytes | 22,144 | 21,708 (-2.0%) | 22,045 (-0.4%) |
+  | h2, coded responses | 42,470 | 42,272 (-0.5%) | 42,256 (-0.5%) |
 
   These are x86-64 instructions in user mode, under callgrind on epoll, with step 79's
   instrument. Its loads gain the judge's three routed inputs and its coded one, each on one
   connection. The judge counts arm64 instructions in user and kernel mode, on io_uring, so the
   judge's run decides.
-- **What this step gives back.** The routed loads keep less of step 79's gain. In h2 the engine
-  reports the requests of one read, after the first, with its events. So a step lends after
-  its read, and again after those events, where step 79's fixes lent once a turn. The second
-  lend holds the first and more, so the turn still sends once.
+- **What this step gives back.** The two routed POST loads keep less of step 79's gain. Each
+  counts 0.4% to 0.5% under 210c5e08, where step 79 with its fixes counted 0.8% and 2.0%
+  under it.
 - **What the lend still costs.** A copy of 210c5e08 with step 79's two fixes that do not need
   the lend counts 15,068 for h11, and 20,031 for an h11 connection that the server closes.
-  This step counts 4.0% and 3.3% more. That is `sent_stream`: the call itself, and the slot's
+  This step counts 3.6% and 3.0% more. That is `sent_stream`: the call itself, and the slot's
   deadline, which the exact heap computes again after each send. The early wake of the
   proposal would remove the second part, at the price of INV-31.
 - **Variants that lost.**
@@ -121,38 +135,43 @@ the rule of the proposal in the issue, and chose the exact heap first.
     is lent.
   - `server_session_meter_test.zig`, over a stand-in engine that notes the order of its calls:
     a step lends the response it wrote before it reads the events; each part of a response is
-    lent in its step; a socket with a send in flight takes no lend; over TLS a step lends
-    once, after its last pass; a later lend that gives nothing leaves the socket the earlier
-    one's bytes; and the router may write at the end of a request and at a `writable`. Over
-    the real engine, a step reads the `close` that its lend brought, and the slot waits for
-    the send.
+    lent in its step; a socket that holds lent bytes takes no lend; over TLS a step lends
+    once, after its last pass; a step lends once though the engine reports a `send` after each
+    lend; and the router may write at the end of a request and at a `writable`. Over the real
+    engine, a step reads the `close` that its lend brought, and the slot waits for the send.
   - `server_worker_test.zig`: a socket learns of its close with the lend; a closed
     connection's socket sends the rest of a send that took ten bytes, and its slot frees only
-    then; one whose send fails frees its slot; and an open connection's socket hands back a
-    part of a lend, which the engine lends no byte of again.
+    then; one whose send fails frees its slot; an open connection's socket hands back a part
+    of a lend, which the engine lends no byte of again; and a socket that holds a lend takes
+    no second one before its send ends.
   - `src/colibri/server_pump_test.zig` and `fake_host_send_test.zig`: the same order of calls
     in `colibri.Server`'s loop; what the router wrote to an event of the engine's is lent in
-    the same step, and the events are read again after it; and a closed connection's socket
-    arms no receive, sends the rest of its lend from the same bytes, closes only then, and
-    frees when its send fails.
+    the same step, and the events are read again after it; a step lends once though the engine
+    reports a `send` after each lend; and a closed connection's socket arms no receive, sends
+    the rest of its lend from the same bytes, closes only then, and frees when its send fails.
   - Mutations, each CAUGHT: 42 of the engine and the connection against `zig build
-    test-server`, 31 of the test-only loop against `zig build test-testing`, and 23 of
-    `colibri.Server`'s loop against `zig build test-colibri`. Fourteen were NOT CAUGHT until
-    a test was written: an open connection with no request that is asked nothing; the room
-    after a coded lend; sealed records kept after a whole send; the bytes of a whole send not
-    counted, and its meter left as it was; the idle deadline, a body's rate and the linger
-    under step 79's rule; no poll of h2 after a whole send; a lend that leaves the heap as it
-    was; a later lend that drops the earlier one's bytes; and no read of the events after a
-    lend in `colibri.Server`'s loop. One mutant changed no result, in a condition that the
-    code then lost: the lend after a step's passes read whether its entry runs TLS.
-- **Run on 2026-11-28, on x86-64 Linux in a container with no IPv6 and no Docker:** `zig build
-  test`, 4,341 of 4,343 tests with 2 skipped; `zig build examples` but the IPv6 example; `zig
-  build lint`; `zig fmt --check`; `tools/doc_snippets.sh`; `tools/deadlines.sh`, each of its
-  four peers cut at its deadline; and `tools/h11_server_interop.sh --tls go` and
+    test-server`, 31 of the test-only loop against `zig build test-testing`, and 27 of
+    `colibri.Server`'s loop against `zig build test-colibri`. The loops' mutations ran again
+    after the fix of the judge's first run. Fifteen were NOT CAUGHT until a test was written,
+    or until the code they changed was written anew:
+    an open connection with no request that is asked nothing; the room after a coded lend;
+    sealed records kept after a whole send; the bytes of a whole send not counted, and its
+    meter left as it was; the idle deadline, a body's rate and the linger under step 79's
+    rule; no poll of h2 after a whole send; a lend that leaves the heap as it was; no read of
+    the events after a lend in `colibri.Server`'s loop; and a routed `finished` that owes a
+    lend there. Two mutants changed no result, each in a condition that the code then lost:
+    the lend after a step's passes read whether its entry runs TLS, and a socket's lend read
+    whether its send was in flight beside whether it holds bytes.
+- **Run on 2026-11-28, on x86-64 Linux in a container with no IPv6 and no Docker,** on the tree
+  with the fix of the judge's first run: `zig build test`, 4,345 of 4,347 tests with 2
+  skipped; `zig build lint`; `zig fmt --check`; `tools/doc_snippets.sh`; `tools/deadlines.sh`,
+  each of its four peers cut at its deadline; and `tools/h11_server_interop.sh --tls go` and
   `tools/h2_server_interop.sh --tls go`, 65 requests in cleartext, over TLS and coded, with
   none failed. TLC found each trace a behavior of its model: 32 of `tools/deadline_trace.sh`,
-  64 of `tools/tcp_trace.sh` and 64 of `tools/h2_trace.sh`. curl against the test-only server
-  on io_uring read 200 closes in a row, 256 KiB responses over h11 and h2, in cleartext and
-  over TLS, at a limited rate too, and the 405 of a staged close before a body of 2 MiB.
+  64 of `tools/tcp_trace.sh` and 64 of `tools/h2_trace.sh`. h2load with 16 connections got
+  every response on io_uring: 256 KiB responses over h2 and h11, in cleartext and over TLS,
+  and the judge's small responses over h2 with TLS. Before the fix, `zig build examples` ran
+  each example but the IPv6 one, and curl read 200 closes in a row, 256 KiB responses at a
+  limited rate, and the 405 of a staged close before a body of 2 MiB.
 - **Not run:** the checks of `tools/ci.sh` that need Docker, a peer from an image or an arm64
   host.

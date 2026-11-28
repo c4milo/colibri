@@ -898,12 +898,15 @@ with no copy.
   while a send reads it.
 
 Bytes that `output_stream` returned are out, as bytes that `send_stream` copied are (decision
-176 as amended on 2026-11-28). A program whose sends end later follows three rules:
+176 as amended on 2026-11-28). A program whose sends end later follows four rules:
 
-- In cleartext, call `output_stream` for a socket with no send in flight straight after the
-  writes, before the next `receive`. The engine then reports no `send` for those bytes.
-- Over TLS each call seals a record. So call it once, after the last `receive` of the turn, and
-  the turn's responses leave in one record.
+- Call `output_stream` once for each send, for a socket that holds no lent bytes. After a call
+  the engine may report `send` again at once, for bytes that had no room, such as records past
+  the TLS session's buffer. Call again once the send ended and `sent_stream` is made.
+- In cleartext, call it straight after the writes, before the next `receive`. The engine then
+  reports no `send` for those bytes.
+- Over TLS each call seals a record. So call it after the last `receive` of the turn, and the
+  turn's responses leave in one record.
 - A `half_close` or a `close` may come while a lent send is in flight. After a `close` the
   engine lends the connection nothing more. Send every byte the socket was lent, in as many
   sends as it takes. Then call `sent_stream` once, and close the socket.
