@@ -3,7 +3,8 @@
 //! place until `sent_stream`, and the slot of a closed socket ends only after that call. Bytes
 //! that a lend gave the socket are out, so a connection's `close` comes with the lend of its
 //! last bytes. Over TLS the bytes are sealed records, and a `send_stream` after a partial send
-//! copies the records left first.
+//! copies the records left first. `engine_tcp_output_tls_test.zig` holds the tests of a send
+//! that took every record.
 const std = @import("std");
 const http = @import("http");
 const event = @import("../event.zig");
@@ -172,20 +173,6 @@ test "design §8 step 80: a send that took a whole lend reports nothing, and ask
     try testing.expectEqual(0, engine.output_stream(handle, support.now_ns).len);
     try testing.expectEqual(room, engine.state.room[handle.slot]);
     try testing.expectEqual(@as(?u64, support.instant_ns), engine.state.empty_read_ns[handle.slot]);
-}
-
-test "design §8 step 80: over TLS a send that took a whole lend drops its records" {
-    const handle = try start_tls(get_kept);
-    try answer(support.id_of(handle, support.nth(.request, 0).?.number));
-    support.check_deadline();
-    const lent = engine.output_stream(handle, support.now_ns);
-    try testing.expect(lent.len > 0);
-    // INV-31: the lend sealed the output, which moved the connection's deadline, and the
-    // engine's deadline follows at once.
-    support.check_deadline();
-    send_whole(handle, lent);
-    try testing.expectEqual(0, engine.output_stream(handle, support.now_ns).len);
-    try testing.expect(std.mem.startsWith(u8, try support.open_sent(handle.slot), "HTTP/1.1 200"));
 }
 
 test "decision 92: over TLS a pipelined request that a record held is read once no request is open" {

@@ -270,7 +270,8 @@ pub fn Engine(comptime capacity: Capacity) type {
         /// `send_stream` copied (decision 176 as amended). So it may report the connection's
         /// `half_close` or `close` while the socket still sends them. A program that calls this
         /// straight after its writes, before its next `receive`, reads that event before it
-        /// starts the socket's next receive.
+        /// starts the socket's next receive. Over TLS a call seals the output into records,
+        /// which frees the output's room, so a program calls it last in its turn (docs/usage.md).
         pub fn output_stream(engine: *Self, connection: ConnectionHandle, now_ns: u64) []const u8 {
             return engine.state.output_stream(connection, now_ns);
         }
