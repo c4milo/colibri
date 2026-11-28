@@ -315,7 +315,7 @@ test "design §8 step 80: each part of a response that the engine took is lent i
     try testing.expectEqual(1 + 1, session.engine.lends);
 }
 
-test "design §8 step 80: an engine that reports a send after each lend is lent to once a step" {
+test "design §8 step 80: an engine that reports a send after each lend is lent to once a turn" {
     // The engine holds bytes that a lend had no room for, such as records past the TLS session's
     // buffer, and reports their `send` after each lend. A second lend would bring the same event.
     for ([_]bool{ false, true }) |tls| {
@@ -323,7 +323,10 @@ test "design §8 step 80: an engine that reports a send after each lend is lent 
         session.engine.queued = &one_event;
         session.engine.owes_after_lend = true;
         const stepped = session_module.step_entry(session, 0, test_input[0..input_len], true, 0);
-        try testing.expectEqualStrings(counted_owed, stepped.lent);
+        // Over TLS the step lends nothing, and the worker asks when it arms the socket.
+        try testing.expectEqual(tls, stepped.lent.len == 0);
+        const lent = if (tls) session_module.lend_sealed_entry(session, 0) else stepped.lent;
+        try testing.expectEqualStrings(counted_owed, lent);
         try testing.expectEqual(1, session.engine.lends);
         // In cleartext the step read the `send`, and its entry owes until the send ends.
         try testing.expectEqual(!tls, session.entries[0].send_owed);
@@ -343,14 +346,19 @@ test "decision 176: a socket with a send in flight takes no lend, and its entry 
     try testing.expectEqual(1, session.engine.lends);
 }
 
-test "decision 119 as amended: over TLS a step lends once, after its last pass" {
+test "decision 119 as amended: over TLS a step lends nothing, and the worker's lend follows it" {
     // The read reports the first request, and the engine holds the second for its events.
     const session = try counted_session_over(two_events.len, true);
     session.engine.queued = &two_events;
     const stepped = session_module.step_entry(session, 0, test_input[0..input_len], true, 0);
-    // Both responses were written before the one lend, which seals them into one record.
+    // The step wrote both responses and lent neither.
+    try testing.expectEqualStrings("rweewee", session.calls());
+    try testing.expectEqual(0, stepped.lent.len);
+    // The worker's one lend seals both into one record, and a second call asks the engine nothing.
+    try testing.expectEqualStrings(counted_owed, session_module.lend_sealed_entry(session, 0));
     try testing.expectEqualStrings("rweeweel", session.calls());
-    try testing.expectEqualStrings(counted_owed, stepped.lent);
+    try testing.expectEqual(0, session_module.lend_sealed_entry(session, 0).len);
+    try testing.expectEqual(1, session.engine.lends);
     // In cleartext a response is lent as soon as it is written, before the events are read. The
     // second response waits for the send's end: a socket takes one lend for each send.
     const cleartext = try counted_session(two_events.len);
@@ -358,10 +366,13 @@ test "decision 119 as amended: over TLS a step lends once, after its last pass" 
     _ = session_module.step_entry(cleartext, 0, test_input[0..input_len], true, 0);
     try testing.expectEqualStrings("rwleewee", cleartext.calls());
     try testing.expect(cleartext.entries[0].send_owed);
+    // The worker's lend takes nothing of an entry in cleartext, which lends in its step.
+    try testing.expectEqual(0, session_module.lend_sealed_entry(cleartext, 0).len);
+    try testing.expect(cleartext.engine.lends == 1 and cleartext.entries[0].send_owed);
     // The send ended: the next step lends the second response.
     _ = session_module.step_entry(cleartext, 0, test_input[0..0], true, 0);
     try testing.expectEqual(two_events.len, cleartext.engine.lends);
-    // A TLS entry whose socket has a send in flight lends nothing, and stays owing.
+    // A TLS entry stays owing after its step, whatever its socket holds.
     const held = try counted_session_over(1, true);
     held.engine.queued = &one_event;
     _ = session_module.step_entry(held, 0, test_input[0..input_len], false, 0);

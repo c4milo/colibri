@@ -319,17 +319,32 @@ fn serve_entry(worker: *Worker, index: usize, now_ns: u64) void {
     if (worker.session.entries[index].half_closing) socket.half_closing = true;
 }
 
-/// Submits what each socket this turn changed needs next. Each took what its connection lent in
-/// its step, and knows of a `close` that the lend brought, so one that closes arms no receive
-/// (decision 176 as amended).
+/// Gives the socket at `index` the records that its TLS connection owes (decision 176). The lend
+/// seals the connection's output, which frees its room, and the engine then reports what the
+/// room brings. So the worker lends once every entry of the turn was stepped: no step of the
+/// turn reads those events before the socket sends (design §8 step 80). A socket takes one lend
+/// for each send, so one that holds lent bytes takes none, and a stopped socket sends no more.
+pub fn lend_sealed(worker: *Worker, index: usize) void {
+    const socket = &worker.sockets[index];
+    if (socket.stopped() or socket.outgoing.len > 0) return;
+    const sealed = worker.session.lend_sealed(index);
+    if (sealed.len > 0) socket.give(sealed);
+}
+
+/// Submits what each socket this turn changed needs next. A cleartext socket took what its
+/// connection lent in its step, and knows of a `close` that the lend brought, so one that closes
+/// arms no receive (decision 176 as amended). A TLS socket takes its records here.
 pub fn arm(worker: *Worker) void {
     for (0..constants.connections_per_worker_max) |_| {
         const index = worker.touched.toggleFirstSet() orelse return;
         const socket = &worker.sockets[index];
-        if (socket.live) socket.arm(&worker.loop, index);
+        if (!socket.live) continue;
+        lend_sealed(worker, index);
+        socket.arm(&worker.loop, index);
     }
 }
 
 test {
     _ = @import("server_worker_test.zig");
+    _ = @import("server_worker_sealed_test.zig");
 }

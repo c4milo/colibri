@@ -115,3 +115,19 @@ test "design §8 step 79: the part of a stream that a send's room lets the route
     try testing.expect(next.kind.send.bytes.len > 0);
     try stop();
 }
+
+test "design §8 step 80: an entry over TLS takes its lend when the driver arms its socket" {
+    var counter: support.Counter = .{};
+    try host_support.start(&counter, .{});
+    const receive = find(turn(operations_len), .receive) orelse return error.OperationMissing;
+    // The entry's `tls` alone chooses when its socket takes a lend, and the engine knows nothing
+    // of the choice. So the test sets it on a connection in cleartext, whose bytes it reads.
+    host_support.test_server.entries[0].tls = true;
+    @memcpy(receive.kind.receive.buffer[0..get_kept.len], get_kept);
+    in_flight.complete(receive.id, .{ .received = @intCast(get_kept.len) });
+    // No step lends over TLS. The turn that answers the request arms the socket with the lend.
+    const send = find(turn(operations_len), .send) orelse return error.OperationMissing;
+    try testing.expect(std.mem.startsWith(u8, send.kind.send.bytes, "HTTP/1.1 200"));
+    try testing.expect(!host_support.test_server.entries[0].send_owed);
+    try stop();
+}

@@ -240,9 +240,10 @@ fn serve_entry(run: anytype, index: usize, now_ns: u64) void {
     if (state.entries[index].half_closing) socket.half_closing = true;
 }
 
-/// Writes what each socket this turn changed needs next, at `now_ns`. Each took what its
-/// connection lent in its step, and knows of a `close` that the lend brought, so one that closes
-/// arms no receive (decision 176 as amended). A stopped socket hands back what it was lent and
+/// Writes what each socket this turn changed needs next, at `now_ns`. A cleartext socket took
+/// what its connection lent in its step, and knows of a `close` that the lend brought, so one
+/// that closes arms no receive (decision 176 as amended). A TLS socket takes its connection's
+/// records here, once every entry was stepped. A stopped socket hands back what it was lent and
 /// no send took (decision 176): the completion of its close, which `peer_closed` then reads, lets
 /// the engine end the connection. A socket whose operation found no room stays changed for the
 /// next turn.
@@ -253,6 +254,7 @@ fn arm(run: anytype, out: *operation_table.Outbox, now_ns: u64) void {
         const index = state.touched.toggleFirstSet() orelse break;
         const socket = &state.sockets[index];
         if (!socket.live) continue;
+        pump.lend_sealed(run, index);
         if (socket.stopped() and socket.drop_unsent() > 0) pump.sent(run, index, 0, now_ns);
         if (!socket.arm(out, &state.operations, index)) left.set(index);
     }

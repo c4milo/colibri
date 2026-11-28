@@ -32,13 +32,17 @@
 //! that the TLS session's buffer did not hold. A second lend would give no more of them before
 //! the send ends, and the engine would report its `send` again.
 //!
-//! Over TLS a lend seals what the output holds into a record, and the engine may hold requests
-//! of a record after it consumed the record's bytes, which it reports with its events. So a TLS
-//! entry lends once, after its last pass, and the responses to the requests one read carried
-//! leave in one record and one send (decision 119 as amended). A read of the turn that finds a
-//! response not lent yet pauses an h2 stream's send meter, and the lend at the same instant
-//! takes the meter's window back (decision 110 as amended on 2026-11-27). The `close` that such
-//! a lend brings is read in the entry's next step.
+//! Over TLS a lend seals what the output holds into records, and the engine may hold requests
+//! of a record after it consumed the record's bytes, which it reports with its events. So a
+//! step lends nothing over TLS. The driver calls `lend_sealed` when it arms the socket, once
+//! every entry of the turn was stepped, and the responses to the requests one read carried
+//! leave in one record and one send (decision 119 as amended). The lend also frees the
+//! output's room, and the engine then reports what the room brings, such as a `writable`. A
+//! lend inside a step would let the steps of other entries read those events in the same turn,
+//! before the socket sends (design §8 step 80). A read of the turn that finds a response not
+//! lent yet pauses an h2 stream's send meter, and the lend at the same instant takes the
+//! meter's window back (decision 110 as amended on 2026-11-27). The `close` that such a lend
+//! brings is read in the entry's next step.
 //!
 //! Each function takes `run`, the server, which holds the program's router and context behind
 //! `erased.zig`'s `Router`.
@@ -62,8 +66,8 @@ pub const Entry = struct {
     /// The connection may owe its socket bytes that no lend has taken: the router took an event
     /// it may write at, or the engine reported a `send`.
     send_owed: bool,
-    /// Whether the connection runs TLS, where a lend seals a record: its entry lends once a
-    /// step, after the last pass.
+    /// Whether the connection runs TLS, where a lend seals records: its entry lends when the
+    /// driver arms its socket, and never in a step.
     tls: bool = false,
 };
 
@@ -105,15 +109,21 @@ pub fn step(run: anytype, index: usize, socket: anytype, now_ns: u64) void {
         state.pending.unset(index);
         break;
     } else state.pending.set(index);
-    // A TLS entry lends here, and the lend seals one record. A cleartext entry lent in a pass,
-    // or owes nothing.
-    lend(run, index);
+    // A pass follows each event that left a cleartext entry owing, so it owes nothing here that
+    // its socket could take. A TLS entry lends once the turn's steps are over.
 }
 
-/// Whether `socket` takes a lend: it holds no lent bytes, in a send or before it. See the
-/// header.
+/// Gives the socket of entry `index` what its TLS connection owes, which the engine seals. The
+/// driver calls it when it arms the socket, once every entry of the turn was stepped. An entry
+/// in cleartext lends in its step. See the header.
+pub fn lend_sealed(run: anytype, index: usize) void {
+    if (run.entries[index].tls) lend(run, index);
+}
+
+/// Whether `socket` takes a lend: it still sends, and it holds no lent bytes, in a send or
+/// before it. See the header.
 fn takes_lend(socket: anytype) bool {
-    return socket.outgoing.len == 0;
+    return !socket.stopped() and socket.outgoing.len == 0;
 }
 
 /// Gives the socket of entry `index` what its connection owes, where the engine holds it

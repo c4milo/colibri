@@ -86,12 +86,17 @@ const Router = struct {
     }
 };
 
-/// Stands in for a socket: its unread bytes, and the lent bytes it holds, which a send in flight
-/// reads. Test-only.
+/// Stands in for a socket: its unread bytes, the lent bytes it holds, which a send in flight
+/// reads, and whether it failed. Test-only.
 const Socket = struct {
     input: [unread_len]u8 = @splat('x'),
     unread_len: usize = 0,
     outgoing: []const u8 = "",
+    failed: bool = false,
+
+    pub fn stopped(socket: *const Socket) bool {
+        return socket.failed;
+    }
 
     pub fn unread(socket: *Socket) []u8 {
         return socket.input[0..socket.unread_len];
@@ -191,17 +196,21 @@ test "design §8 step 80: the router may write at the end of a request and at a 
     try testing.expect(!pump.router_writes(&send_event[0]));
 }
 
-test "decision 119 as amended: over TLS a step lends once, after its last pass" {
+test "decision 119 as amended: over TLS a step lends nothing, and the driver's lend follows it" {
     // The read reports the first request, and the engine holds the second for its events.
     var run: Run = .{};
     run.entries[0].tls = true;
     run.sockets[0].unread_len = unread_len;
     run.engine.queued = &two_requests;
     pump.step(&run, 0, &run.sockets[0], now_ns);
-    // Both requests were routed before the one lend, which seals their responses into one record.
+    // Both requests were routed, and the step lent neither response.
+    try testing.expectEqualStrings("reee", run.engine.calls());
+    try testing.expect(run.sockets[0].outgoing.len == 0 and run.entries[0].send_owed);
+    try testing.expect(!run.pending.isSet(0));
+    // The driver's one lend seals both responses into one record.
+    pump.lend_sealed(&run, 0);
     try testing.expectEqualStrings("reeel", run.engine.calls());
     try testing.expectEqualStrings(owed, run.sockets[0].outgoing);
-    try testing.expect(!run.pending.isSet(0));
     // In cleartext a response is lent as soon as it is routed, before the events are read. The
     // second response waits for the send's end: a socket takes one lend for each send.
     var cleartext: Run = .{};
@@ -210,13 +219,16 @@ test "decision 119 as amended: over TLS a step lends once, after its last pass" 
     pump.step(&cleartext, 0, &cleartext.sockets[0], now_ns);
     try testing.expectEqualStrings("rleee", cleartext.engine.calls());
     try testing.expect(cleartext.entries[0].send_owed and !cleartext.pending.isSet(0));
-    // The send ended: the next step lends the second response.
+    // The send ended. The driver's lend takes nothing of an entry in cleartext, and the next
+    // step lends the second response.
     cleartext.sockets[0].outgoing = "";
+    pump.lend_sealed(&cleartext, 0);
+    try testing.expectEqual(1, cleartext.engine.lends);
     pump.step(&cleartext, 0, &cleartext.sockets[0], now_ns);
     try testing.expectEqual(two_requests.len, cleartext.engine.lends);
 }
 
-test "design §8 step 80: an engine that reports a send after each lend is lent to once a step" {
+test "design §8 step 80: an engine that reports a send after each lend is lent to once a turn" {
     // The engine holds bytes that a lend had no room for, such as records past the TLS session's
     // buffer, and reports their `send` after each lend. A second lend would bring the same event.
     for ([_]bool{ false, true }) |tls| {
@@ -226,11 +238,15 @@ test "design §8 step 80: an engine that reports a send after each lend is lent 
         run.engine.queued = &one_request;
         run.engine.owes_after_lend = true;
         pump.step(&run, 0, &run.sockets[0], now_ns);
+        // Over TLS the step lends nothing, and the driver asks when it arms the socket.
+        try testing.expectEqual(@as(usize, if (tls) 0 else 1), run.engine.lends);
+        pump.lend_sealed(&run, 0);
         try testing.expectEqual(1, run.engine.lends);
         try testing.expect(!run.pending.isSet(0));
-        // The entry owes again, and a step before the send ends asks for no lend.
+        // The entry owes again, and neither a step nor the driver lends before the send ends.
         run.entries[0].send_owed = true;
         pump.step(&run, 0, &run.sockets[0], now_ns);
+        pump.lend_sealed(&run, 0);
         try testing.expectEqual(1, run.engine.lends);
     }
 }
@@ -260,6 +276,20 @@ test "decision 176: a socket with a send in flight takes no lend, and its entry 
     pump.lend(&run, 0);
     try testing.expectEqual(1, run.engine.lends);
     try testing.expectEqualStrings(owed, run.sockets[0].outgoing);
+}
+
+test "design §8 step 80: a stopped socket takes no lend, and its entry stays owing" {
+    for ([_]bool{ false, true }) |tls| {
+        var run: Run = .{};
+        run.entries[0].tls = tls;
+        run.entries[0].send_owed = true;
+        // The socket failed, so it sends no more: neither a step nor the driver asks the engine.
+        run.sockets[0].failed = true;
+        pump.step(&run, 0, &run.sockets[0], now_ns);
+        pump.lend_sealed(&run, 0);
+        try testing.expectEqual(0, run.engine.lends);
+        try testing.expect(run.entries[0].send_owed and !run.pending.isSet(0));
+    }
 }
 
 test "an entry that a new socket takes owes nothing of its last connection" {
