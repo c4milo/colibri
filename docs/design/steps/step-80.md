@@ -122,6 +122,25 @@ the rule of the proposal in the issue, and chose the exact heap first.
     build, the h11 load moved by 1.7%, and each load over TLS by 0.2% or less.
   - The fix is the engine's rule for a whole send over TLS, and the loops' lend of a TLS
     entry when its socket is armed. Both are above.
+- **The judge's third run passed.**
+  [Run 46200161389](https://github.com/c4milo/colibri/actions/runs/46200161389) measured
+  cccbee3, the tree with both fixes, against 210c5e08 in two jobs, with 5 rounds. No input
+  lost in either job.
+  - h11-tls-many won in both jobs: 4.1% and 3.9% fewer user instructions a request, 19,113
+    and 18,971 against 19,931 and 19,735. The second run counted 3.0% and 3.3% more.
+  - h2-tls-large-many counted 1,006,924 user instructions a request against 1,016,485 in job
+    1, and 1,006,927 against 1,016,533 in job 2: 0.9% fewer, where the second run counted
+    1.9% more. By all instructions it won in job 2, 1.1% under a noise of 0.94%, and stayed
+    within the noise of job 1.
+  - h11-one won in both jobs, 2.1% and 2.2% fewer user instructions a connection. h11-many
+    won with 9.4% and 7.2% fewer user instructions a request. h2-many, h2-one and both GET
+    route inputs won in both jobs by all instructions: 0.7% to 0.8%, 1.9% and 0.7% to 0.8%.
+  - h2-large-many counted 81,678 user instructions a request against 118,864 in both jobs.
+    By all instructions it won in job 1, 15.7% under, and stayed within job 2's noise of
+    11.04% at 10.9% under.
+  - h11-tls-one, h2-tls-one, h2-tls-many, h2-coded-many and both POST route inputs stayed
+    within the noise in both jobs. The largest of their ratios was 1.0033, for h11-tls-one
+    by all instructions in job 1, and its user instructions counted 0.2% fewer.
 - **The counts**, in instructions a request, or a connection where each request has its own,
   with the change against 210c5e08:
 
