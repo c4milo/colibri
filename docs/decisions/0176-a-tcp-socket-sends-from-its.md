@@ -56,9 +56,12 @@ The owner approved the rule of the proposal there, and chose the exact heap firs
 - **When a program calls `output_stream`.** It calls once for each send, for a socket that
   holds no lent bytes. In cleartext it calls straight after its writes, before its next
   `receive`. The engine then reports no `send` for those bytes, and the program reads a `close`
-  that the lend brought before it starts the socket's next receive. Over TLS each call seals a
-  record, so it calls after the last `receive` of its turn, and the turn's responses leave in
-  one record (decision 119 as amended).
+  that the lend brought before it starts the socket's next receive. Over TLS each call seals
+  the output into records, which frees the output's room. So it calls last in its turn, once
+  every connection was read, and the turn's responses leave in one record (decision 119 as
+  amended). A call inside a connection's step let the steps of other connections read what the
+  freed room brought, in the same turn and before the socket sent. The judge's second run of
+  step 80 lost two inputs over TLS to that.
 - **Why once for each send.** After a call the engine may report a `send` at once, for bytes
   that the call had no room for: records past the TLS session's buffer, or a coded response's
   bytes past the output. A second call before the send ended returns no more of them, and the
@@ -69,8 +72,10 @@ The owner approved the rule of the proposal there, and chose the exact heap firs
 - **`sent_stream` of a whole lend, on an open socket,** drops the bytes, counts them for the
   connection's send meter, and stops that meter when the output holds nothing. It starts and
   fires no deadline. INV-31 holds as it was: the call marks the slot's deadline for the next
-  `deadline_ns`. The engine polls the connection only when room in the output can bring an
-  event.
+  `deadline_ns`. In cleartext the engine polls the connection only when room in the output
+  can bring an event. Over TLS the send took records of the session's buffer, and the output
+  holds what it held. So the engine counts no room and asks for no poll: the poll that
+  `output_stream` asked for read the connection as it is.
 - **The deadlines** read the same rule: decision 110 as amended a tenth time.
 - The alternatives refused:
   - The ruling as it was, with the `close` after `sent_stream`. A socket then arms a receive

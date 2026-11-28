@@ -451,6 +451,13 @@ With chapulin's host objects:
   counts closed first. Rule: count each input as the judge's client sends it, and give a
   program what its next call depends on before it makes that call. Design §8 step 80 has the
   counts.
+- **A count on one connection.** Symptom: step 80's counts showed a gain on every load. On the
+  judge h11-tls-many then lost 3% of its user instructions, and h2-tls-large-many 1.9%. Cause:
+  each count ran its load on one connection, and the judge runs 16. With 16, the step of one
+  connection reads the events of another in the same turn. A TLS connection whose records
+  went to its socket inside its step was read once more with no bytes, and the server tried
+  to write each 256 KiB response 17 times where 8 tries write it. Rule: count each input on
+  16 connections too, as the judge's client sends it. Design §8 step 80 has the counts.
 
 ## Commands
 

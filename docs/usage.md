@@ -907,8 +907,9 @@ follows four rules:
   `sent_stream` is made.
 - In cleartext, call it straight after the writes, before the next `receive`. The engine then
   reports no `send` for those bytes.
-- Over TLS each call seals a record. So call it after the last `receive` of the turn, and the
-  turn's responses leave in one record.
+- Over TLS each call seals the output into records, which frees the output's room. So call it
+  last in the turn, once every connection was read, when the program starts the socket's send.
+  The turn's responses then leave in one record.
 - A `half_close` or a `close` may come while the socket still sends those bytes. After a
   `close`, `output_stream` returns nothing more for the connection. Send every byte that it
   returned before, in as many sends as the socket takes. Then call `sent_stream` once, and
