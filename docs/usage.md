@@ -784,7 +784,7 @@ rest.
 | `finished` | The request is over, once; `result` is `sent` or `cancelled` with a reason | Free the request's state |
 | `send` | A TCP connection owes its socket bytes | Call `output_stream` or `send_stream` |
 | `half_close` | h11 closes in stages (RFC 9112 §9.6, [decision 160](decisions/0160-the-h11-server-reads-the-rest.md)) | Close the socket's write side; pass on what it reads |
-| `close` | colibri is done with a TCP connection | Send what the socket holds, then close it; call `sent_stream` for bytes lent, and nothing else |
+| `close` | colibri is done with a TCP connection | Send the bytes that `output_stream` returned, call `sent_stream`, then close the socket; call nothing else |
 | `ended` | The connection is over, after its requests' `finished` | Drop the handle; the slot takes a later connection |
 | `closed` | After `shutdown`, every connection ended | Stop |
 
@@ -897,19 +897,22 @@ with no copy.
 - The engine reports `ended` only after `sent_stream`, so no later connection takes the slot
   while a send reads it.
 
-Bytes that `output_stream` returned are out, as bytes that `send_stream` copied are (decision
-176 as amended on 2026-11-28). A program whose sends end later follows four rules:
+The engine counts the bytes that `output_stream` returned as sent, as it counts the bytes that
+`send_stream` copied (decision 176 as amended on 2026-11-28). A program whose sends end later
+follows four rules:
 
-- Call `output_stream` once for each send, for a socket that holds no lent bytes. After a call
-  the engine may report `send` again at once, for bytes that had no room, such as records past
-  the TLS session's buffer. Call again once the send ended and `sent_stream` is made.
+- Call `output_stream` once for each send, when the socket has sent everything that the call
+  before returned. After a call the engine may report `send` again at once, for bytes that had
+  no room, such as records past the TLS session's buffer. Call again once the send ended and
+  `sent_stream` is made.
 - In cleartext, call it straight after the writes, before the next `receive`. The engine then
   reports no `send` for those bytes.
 - Over TLS each call seals a record. So call it after the last `receive` of the turn, and the
   turn's responses leave in one record.
-- A `half_close` or a `close` may come while a lent send is in flight. After a `close` the
-  engine lends the connection nothing more. Send every byte the socket was lent, in as many
-  sends as it takes. Then call `sent_stream` once, and close the socket.
+- A `half_close` or a `close` may come while the socket still sends those bytes. After a
+  `close`, `output_stream` returns nothing more for the connection. Send every byte that it
+  returned before, in as many sends as the socket takes. Then call `sent_stream` once, and
+  close the socket.
 
 From [`examples/server_stream.zig`](../examples/server_stream.zig), a program that sends from a
 buffer of its own:

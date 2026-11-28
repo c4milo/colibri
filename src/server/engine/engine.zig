@@ -266,11 +266,11 @@ pub fn Engine(comptime capacity: Capacity) type {
         /// session's buffer. A second call before the send ended would return no more of them,
         /// and the engine would report the `send` again.
         ///
-        /// Bytes that a call returned are out, as bytes that `send_stream` copied are (decision
-        /// 176 as amended). So the engine may report the connection's `half_close` or `close`
-        /// while their send is in flight. A program that calls this straight after its writes,
-        /// before its next `receive`, reads that event before it starts the socket's next
-        /// receive.
+        /// The engine counts the bytes that a call returned as sent, as it counts the bytes that
+        /// `send_stream` copied (decision 176 as amended). So it may report the connection's
+        /// `half_close` or `close` while the socket still sends them. A program that calls this
+        /// straight after its writes, before its next `receive`, reads that event before it
+        /// starts the socket's next receive.
         pub fn output_stream(engine: *Self, connection: ConnectionHandle, now_ns: u64) []const u8 {
             return engine.state.output_stream(connection, now_ns);
         }
@@ -280,10 +280,10 @@ pub fn Engine(comptime capacity: Capacity) type {
         /// reports another `send`. The program makes this call for each `output_stream` that
         /// returned bytes, also after the socket closed.
         ///
-        /// The engine lends nothing more for a connection whose `close` it reported (decision 176
-        /// as amended). So after a `close`, the program sends every byte it was lent, in as many
-        /// sends as its socket takes, and makes this call once they are all out or the socket
-        /// failed.
+        /// `output_stream` returns nothing more for a connection whose `close` the engine
+        /// reported (decision 176 as amended). So after a `close`, the program sends every byte
+        /// that `output_stream` returned before, in as many sends as its socket takes, and makes
+        /// this call once they are all sent or the socket failed.
         pub fn sent_stream(engine: *Self, connection: ConnectionHandle, sent: usize, now_ns: u64) void {
             engine.state.sent_stream(connection, sent, now_ns);
         }
