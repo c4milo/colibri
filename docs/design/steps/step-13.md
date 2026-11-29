@@ -815,6 +815,13 @@ The judge, the competitor matrix and the memory measurement, under §11's method
     [45898059688](https://github.com/c4milo/colibri/actions/runs/45898059688), the throughput;
     and [45898063826](https://github.com/c4milo/colibri/actions/runs/45898063826), the latency.
     They are the first charts that mark colibri's changes since the previous release (13u).
+    For v0.23.0, on `f69a4f6f`, they come from job 1 of
+    [46260585417](https://github.com/c4milo/colibri/actions/runs/46260585417), the competitors;
+    [46260596049](https://github.com/c4milo/colibri/actions/runs/46260596049), the throughput;
+    and [46260604544](https://github.com/c4milo/colibri/actions/runs/46260604544), the latency.
+    The throughput chart marks all five values with ▲, in a run where each other server served
+    more too. The latency chart marks h2 with ▼: its p99 at 80,000 is 10.33 ms in job 1 and
+    11.11 ms in job 2. docs/performance.md reads both marks.
   - **Check:** `python3 bench/chart.py --test`, in `tools/ci.sh`, draws each chart from
     synthetic reports. At the redraw, nineteen mutations, each CAUGHT: the bars not ordered, or
     ordered the wrong way; the ratio inverted; one digit after the point under ten; a tie that

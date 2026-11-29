@@ -315,52 +315,60 @@ Interop Runner every Monday.
 
 ## Performance
 
-The README shows three charts. Each comes from one named run of `bench.yml` on the v0.22.0 tag,
+The README shows three charts. Each comes from one named run of `bench.yml` on the v0.23.0 tag,
 on GitHub's `ubuntu-24.04-arm` runner, an Arm Neoverse-N2. Each server runs on a core of its own.
 colibri's numbers come from its test-only servers, which serve through the `server` module on
 Rotor's loop.
 
-- Each bar chart draws a dashed line at colibri's value at v0.21.0.
-- ▲ or ▼ marks a value of colibri that moved 5% or more since v0.21.0. In the latency chart, the
+- Each bar chart draws a dashed line at colibri's value at v0.22.0.
+- ▲ or ▼ marks a value of colibri that moved 5% or more since v0.22.0. In the latency chart, the
   value is the highest rate at which colibri's p99 stays under 10 ms.
 
 [`docs/performance.md`](docs/performance.md#the-charts-of-the-readme) names each other server's
 version, reads each chart in full, and says how each number is measured and what limits it.
 
 **CPU time a request**
-([run 45898056242](https://github.com/c4milo/colibri/actions/runs/45898056242)), against
+([run 46260585417](https://github.com/c4milo/colibri/actions/runs/46260585417)), against
 colibri's:
 
 | Protocol | Other servers |
 | --- | --- |
 | h2 | hyper 3.2 times |
-| h3 | axum on quinn 2.9 times, quic-go 11.4 times |
-| h11 | nginx 1.22 times |
+| h3 | axum on quinn 2.9 times, quic-go 11.2 times |
+| h11 | nginx 1.16 times |
 | h11 with TLS | fasthttp and hyper tie inside the noise |
 
-![Bars of the CPU time a request of each server on one Neoverse-N2 core, by protocol: colibri takes 6.8 µs over h11, 8.4 µs over h11 with TLS, 1.5 µs over h2, 2.2 µs over h2 with TLS and 3.9 µs over h3; hyper takes 4.9 µs over h2; axum on quinn takes 11.3 µs over h3 and quic-go 44.2 µs](docs/images/cpu.svg)
+![Bars of the CPU time a request of each server on one Neoverse-N2 core, by protocol: colibri takes 6.6 µs over h11, 8.1 µs over h11 with TLS, 1.5 µs over h2, 2.2 µs over h2 with TLS and 4.0 µs over h3; hyper takes 5.0 µs over h2; axum on quinn takes 11.5 µs over h3 and quic-go 44.5 µs](docs/images/cpu.svg)
 
 **Throughput** on one core
-([run 45898059688](https://github.com/c4milo/colibri/actions/runs/45898059688)):
+([run 46260596049](https://github.com/c4milo/colibri/actions/runs/46260596049)):
 
 | Protocol | colibri, requests a second | Against |
 | --- | --- | --- |
-| h2 | 1,046,070 | 4.8 times hyper |
-| h3 | 277,952 | 2.2 times axum on quinn, 9.6 times quic-go |
-| h11 | 148,680 | 1.20 times nginx, past nginx's spread of 10.1% |
+| h2 | 1,106,600 | 4.6 times hyper |
+| h3 | 297,641 | 2.1 times axum on quinn, 9.0 times quic-go |
+| h11 | 157,502 | 1.11 times nginx, past nginx's spread of 3.8% |
 
-![Bars of the requests a second each server serves on one Neoverse-N2 core, by protocol: over h2 colibri serves 1,046,070, hyper 217,040 and h2o 183,070; over h3 colibri serves 277,952, axum on quinn 129,040 and quic-go 29,046; over h11 colibri serves 148,680 and nginx 123,423](docs/images/throughput.svg)
+The chart marks each value of colibri with ▲. The marks show this run's runner more than colibri:
+nginx, hyper and axum each served 9% to 15% more than in v0.22.0's run, with no change of version.
+
+![Bars of the requests a second each server serves on one Neoverse-N2 core, by protocol: over h2 colibri serves 1,106,600, hyper 243,200 and h2o 192,150; over h3 colibri serves 297,641, axum on quinn 140,560 and quic-go 33,006; over h11 colibri serves 157,502 and nginx 142,144](docs/images/throughput.svg)
 
 **Latency**: the p99 at fixed rates, over the GitHub API's routes
-([run 45898063826](https://github.com/c4milo/colibri/actions/runs/45898063826)):
+([run 46260604544](https://github.com/c4milo/colibri/actions/runs/46260604544)):
 
 | Protocol | Rate, requests a second | colibri | axum |
 | --- | --- | --- | --- |
-| h2 | 80,000 | 7.99 ms | 12.81 ms |
-| h3 | 20,000 | 3.07 ms | 4.36 ms |
-| h11 | 80,000 | 6.67 ms | 5.51 ms |
+| h2 | 40,000 | 1.23 ms | 1.95 ms |
+| h2 | 80,000 | 10.33 ms | 286 ms, at 75,369 requests a second |
+| h3 | 20,000 | 3.07 ms | 4.98 ms |
+| h11 | 80,000 | 7.04 ms | 9.23 ms |
 
-![Lines of each server's p99 latency against the rate offered, on log scales, one panel for each of h11, h2, h2 over TLS and h3, with the bound of 10 ms: colibri stays under it up to 80,000 requests a second over h11 and h2, 40,000 over h2 over TLS and 20,000 over h3; axum stays under it up to 80,000 over h11, 40,000 over h2 and h2 over TLS and 20,000 over h3](docs/images/latency.svg)
+The chart marks h2 with ▼: colibri's p99 at 80,000 passed 10 ms, where v0.22.0's run measured
+7.99 ms. [`docs/performance.md`](docs/performance.md#the-charts-of-the-readme) says what this run
+shows of the cause, and what it does not.
+
+![Lines of each server's p99 latency against the rate offered, on log scales, one panel for each of h11, h2, h2 over TLS and h3, with the bound of 10 ms: colibri stays under it up to 80,000 requests a second over h11, 40,000 over h2 and h2 over TLS and 20,000 over h3; axum stays under it up to 80,000 over h11, 40,000 over h2 and h2 over TLS and 20,000 over h3](docs/images/latency.svg)
 
 ## Platforms
 
