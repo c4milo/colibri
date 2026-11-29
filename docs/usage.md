@@ -2014,6 +2014,215 @@ fn on_finished(ended: client.Finished) !void {
 - The client offers no content coding for a streamed response.
 - Each `release_body` starts a new run of `receive_events_without_input_max`.
 
+## Forms
+
+`colibri.http` reads and writes the two bodies of an HTML form ([decision
+177](decisions/0177-http-reads-and-writes-form-bodies.md)):
+
+| Body | Media type | Read with | Write with |
+| --- | --- | --- | --- |
+| Pairs, with no file | `application/x-www-form-urlencoded` | `http.QueryParameters.read` | `http.QueryParameters.write` |
+| Parts, with files | `multipart/form-data` (RFC 7578) | `http.MultipartReader` | `http.MultipartWriter` |
+
+[`examples/server_form.zig`](../examples/server_form.zig) reads one form of each kind, and
+[`examples/server_form_peer.zig`](../examples/server_form_peer.zig) posts them.
+
+### A form with no file
+
+A function route reads the body whole, and reads its pairs as it reads a query's:
+
+```zig
+fn create_album(app_state: *App, _: *server.RequestContext, request: *const server.Request, response: *server.Response) !void {
+    const content_type = request.headers.find("content-type") orelse return error.NotAForm;
+    if (!std.ascii.eqlIgnoreCase(content_type.value, peer.pairs_type)) return error.NotAForm;
+    var form: [album_form_len]u8 = undefined;
+    const form_len = try request.body.readSliceShort(&form);
+    // A read that fills the buffer may have left bytes of the body unread.
+    if (form_len == form.len) return error.FormTooLong;
+    var pairs: http.QueryParameters = .{};
+    var storage: [album_form_len]u8 = undefined;
+    try pairs.read(form[0..form_len], &storage);
+    const name = pairs.get("name") orelse return error.FieldMissing;
+    const public = pairs.get("public") orelse return error.FieldMissing;
+```
+
+A client writes the pairs into a buffer, and sends them as the request's body:
+
+```zig
+fn post_album() !void {
+    album = .{
+        .method = "POST",
+        .path = album_path,
+        .headers = &.{.{ .name = "content-type", .value = pairs_type }},
+        .body = try http.QueryParameters.write(&album_body, &album_pairs),
+    };
+    album_id = try pool.request(&album, &response);
+}
+```
+
+- `write` takes each name and value as the program holds it. It writes a space as "+", and each
+  byte as "%" and two hex digits, except the ASCII letters and digits and `*`, `-`, `.` and `_`.
+- A buffer of 3 bytes for each byte of the names and the values, and 2 for each pair, holds any
+  pairs.
+- `write` also writes a query: the bytes after the "?" of a request's path.
+- `read` and `write` follow the WHATWG URL Standard, and neither checks UTF-8.
+
+### Read an upload
+
+A stream route reads a `multipart/form-data` body as it arrives. `on_request` reads the boundary
+from the request's Content-Type, and `on_data` passes each piece of the body to the reader:
+
+```zig
+pub fn on_request(_: *App, _: *server.RequestContext, state: *State, request: *const server.Request, _: *server.Response) !void {
+    const content_type = request.headers.find("content-type") orelse return error.NotAForm;
+    const boundary = http.multipart.boundary(content_type.value) orelse return error.NotAForm;
+    state.reader = try http.MultipartReader.init(boundary);
+}
+```
+
+```zig
+fn read_form(state: *Upload.State, piece: []const u8) ![]const u8 {
+    var rest = piece;
+    // Bounded: each event but `more` and `end` reads a byte of the piece at least.
+    for (0..piece.len + 1) |_| {
+        const step = try state.reader.next(rest);
+        rest = rest[step.consumed..];
+        switch (step.event) {
+            // The head's slices are parts of the piece, so the route copies what it keeps.
+            .part => |part| state.field = try field_of(state, part),
+            .bytes => |bytes| try store(state, bytes),
+            .part_end => state.field = .none,
+            .more => return rest,
+            // The close delimiter arrived, and the reader ignores each byte after it.
+            .end => return rest[rest.len..],
+        }
+    }
+    return error.FormUnread;
+}
+```
+
+`next` reads the front of the bytes it gets. It returns how many bytes it read, and one event:
+
+| Event | What arrived |
+| --- | --- |
+| `part` | A part's head: `name`, and `filename` and `content_type` or null. |
+| `bytes` | Bytes of the part's content. |
+| `part_end` | The end of the part's content. |
+| `end` | The close delimiter. Each later call returns `end` again. |
+| `more` | Nothing whole. The bytes left begin a head or a delimiter, or none is left. |
+
+The route keeps the bytes that the reader left unread, and the next piece starts with them:
+
+```zig
+const piece = body.next() orelse break;
+const unread = try read_form(state, piece);
+body.keep(unread.len);
+```
+
+Once the body ended, `finish` refuses a body that was cut before its close delimiter:
+
+```zig
+if (!body.ended()) return;
+// A body that ended before its close delimiter was cut.
+try state.reader.finish();
+```
+
+- The reader holds no part. Its state is the delimiter and two counters, so a file of any length
+  passes through a route that holds none of it.
+- Each slice of an event is a part of the piece. Copy what you keep past the call.
+- The reader leaves a head unread until every byte of it arrived. So give the router
+  `.request_body_bytes` of `http.constants.limits.multipart_part_head_len_max` or more, 4,096 bytes:
+  the kept bytes take that memory. In the content of a part it leaves 73 bytes unread at most.
+- A function route may pass `next` the whole body in one piece. The router then holds the whole
+  body, so use a stream route for a file.
+- A name and a file name arrive as they were sent. A browser writes a line feed as `%0A`, a
+  carriage return as `%0D` and a quote as `%22`, and `http.multipart.unescape` reads the three
+  back. It cannot tell an escape from the same text that a user typed.
+- A file name is the sender's choice of bytes. Check one before you use it as a path.
+- The reader checks no charset and no UTF-8, and reports a nested `multipart/mixed` part as one
+  part.
+
+`next` refuses a body with one of these errors, and a refusal changes nothing in the reader:
+
+| Error | The body |
+| --- | --- |
+| `DelimiterMalformed` | Other bytes than `--`, or whitespace and a CRLF, follow a boundary. |
+| `HeadMalformed` | A line of a head is no `name: value`, holds a bare CR or LF, or repeats Content-Disposition, `name`, `filename` or Content-Type. |
+| `DispositionMissing` | A part has no `Content-Disposition: form-data`. |
+| `NameMissing` | A part's Content-Disposition has no `name`. |
+| `TransferEncodingUnsupported` | A part's Content-Transfer-Encoding is not `7bit`, `8bit` or `binary`. |
+| `HeadTooLong` | A head is longer than `multipart_part_head_len_max`, 4,096 bytes. |
+| `PartsTooMany` | The body holds more than `multipart_parts_max` parts, 1,000. |
+| `BodyCut` | The body ended before its close delimiter. `finish` returns it. |
+
+### Post a form
+
+A client names each part, with the length of its content:
+
+```zig
+const parts = [_]http.MultipartWriter.Part{
+    .{ .name = "title", .content_len = title.len },
+    .{ .name = "note", .content_len = note.len },
+    .{ .name = "picture", .filename = picture_name, .content_type = picture_type, .content_len = picture.len },
+};
+```
+
+It makes the boundary of 16 random bytes of its own, and requests the POST:
+
+```zig
+fn post_form() !void {
+    const boundary = http.multipart.boundary_from(&boundary_random);
+    form = try http.MultipartWriter.init(&boundary);
+    headers[0] = .{ .name = "content-type", .value = try form.content_type(&content_type) };
+    post = .{
+        .method = "POST",
+        .path = path,
+        .headers = &headers,
+        .streamed = .{ .request = true, .request_len = form.body_len(&parts) },
+    };
+    post_id = try pool.request(&post, &response);
+}
+```
+
+Then it hands the pool one piece at a time: each part's head, the part's content from where the
+program holds it, and the close delimiter.
+
+```zig
+fn next_piece() ![]const u8 {
+    if (part == parts.len) {
+        body_over = true;
+        return form.finish(&head);
+    }
+    if (!head_handed) {
+        head_handed = true;
+        return form.part(&head, parts[part]);
+    }
+    const content = contents[part];
+    const block = content[content_handed..][0..@min(block_len, content.len - content_handed)];
+    content_handed += block.len;
+    if (content_handed == content.len) {
+        part += 1;
+        head_handed = false;
+        content_handed = 0;
+    }
+    return block;
+}
+```
+
+- The writer copies no content. `part` writes a part's delimiter and head into your buffer, and
+  `finish` the close delimiter. Your own bytes go between them.
+- `body_len` adds up the whole body before a byte of it is written, so the request states its
+  Content-Length.
+- colibri reads no random source. Draw the 16 bytes for `boundary_from` from yours, new for each
+  request. The writer reads no content. A content holds a boundary of 16 random bytes by chance
+  with a probability of 2^-128 at each place. A sender of content that knows the boundary can end
+  its part and begin another.
+- A part with a `filename` and no `content_type` gets `application/octet-stream`. A part with
+  neither gets no Content-Type, as a browser sends a field.
+- The writer escapes a name and a file name as a browser does: `%0A`, `%0D` and `%22`.
+- A form whose contents are small may go whole instead: write each head and each content into
+  one buffer, and send it as the request's `body`.
+
 ## The protocol modules
 
 Use these modules for one version by itself: h11 or h2 with no TLS or your own TLS, or QUIC with

@@ -264,6 +264,7 @@ if (!std.mem.eql(u8, greeting, body[0..got.body_len])) return error.ResponseWron
 | Use the router: middleware, request values, queries and bodies | [Router](docs/usage.md#router) | [`server_exchange.zig`](examples/server_exchange.zig) |
 | Read a request body as it arrives, as gRPC and Connect need | [Router](docs/usage.md#router) | [`server_stream.zig`](examples/server_stream.zig) |
 | Stream a request body or a response body from a client | [Streamed bodies](docs/usage.md#streamed-bodies) | [`client_stream.zig`](examples/client_stream.zig) |
+| Read a form or an uploaded file, or post one | [Forms](docs/usage.md#forms) | [`server_form.zig`](examples/server_form.zig) |
 | Run colibri on your own loop (`.hosted`) | [Host colibri on your own loop](docs/usage.md#host-colibri-on-your-own-loop) | [`colibri_hosted.zig`](examples/colibri_hosted.zig) |
 | Drive `server.Engine` or `client.ConnectionPool` yourself | [The server](docs/usage.md#the-server), [The client](docs/usage.md#the-client) | [`server_exchange.zig`](examples/server_exchange.zig), [`client_exchange.zig`](examples/client_exchange.zig) |
 | Use one protocol by itself | [h11](docs/usage.md#h11), [h2](docs/usage.md#h2) | [`h11_exchange.zig`](examples/h11_exchange.zig), [`h2_exchange.zig`](examples/h2_exchange.zig) |

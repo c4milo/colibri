@@ -22,6 +22,7 @@ zig build example-server_exchange
 | [`colibri_shared_rotor.zig`](colibri_shared_rotor.zig) | A program's own adapter of `.hosted` objects on one Rotor loop, beside a timer of its own, and `set_destination` to a new address. |
 | [`server_exchange.zig`](server_exchange.zig) | One `server.Engine` over TCP and QUIC, with a `server.Router`: routes, path and query structs, middleware, `output_stream` and `sent_stream`, deadlines, `set_timeouts`, `h3_alternative` and `shutdown`. |
 | [`server_stream.zig`](server_stream.zig) | A stream route that answers a gRPC-shaped POST as its body arrives: `on_request`, `on_data`, `on_finished`, and `next`, `keep` and `ended` on the request body. |
+| [`server_form.zig`](server_form.zig) | Forms: a function route that reads a body of `name=value` pairs, and a stream route that reads an upload with `http.MultipartReader` and `keep`. |
 | [`client_exchange.zig`](client_exchange.zig) | One `client.ConnectionPool` that opens QUIC first and falls back to TCP: `open`, `send`, `close`, tickets, a refused connect and `transport_closed`. |
 | [`client_pool.zig`](client_pool.zig) | A pool of four TCP connections over h11, and `set_destination` after a later DNS answer. |
 | [`client_stream.zig`](client_stream.zig) | Streamed bodies: `write_body`, `release_body`, and the request's and the response's trailers. |
@@ -40,6 +41,7 @@ These files are parts of the examples, not examples by themselves:
 | [`server_peers.zig`](server_peers.zig) | The two clients `server_exchange.zig` answers: one pool over TCP alone, and one over QUIC alone. |
 | [`server_resume.zig`](server_resume.zig) | The `server.ResumeProvider` `server_exchange.zig` gives its engine, which keeps RFC 9959's saved sets for each client host ([decision 149](../docs/decisions/0149-colibris-quic-connections-may-resume-congestion.md)). |
 | [`server_stream_peer.zig`](server_stream_peer.zig) | The client `server_stream.zig` answers. |
+| [`server_form_peer.zig`](server_form_peer.zig) | The client `server_form.zig` answers. It posts both forms, with `http.QueryParameters.write` and `http.MultipartWriter`. |
 | [`client_peer.zig`](client_peer.zig) | The server `client_exchange.zig` sends to. |
 | [`client_pool_peer.zig`](client_pool_peer.zig) | The server `client_pool.zig` sends to. |
 | [`client_stream_peer.zig`](client_stream_peer.zig) | The server `client_stream.zig` sends to. |
