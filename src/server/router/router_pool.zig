@@ -29,6 +29,7 @@ const router_call = @import("router_call.zig");
 const router_body = @import("router_body.zig");
 const router_copy = @import("router_copy.zig");
 const router_pool_whole = @import("router_pool_whole.zig");
+const router_pool_body = @import("router_pool_body.zig");
 const router_pool_stream = @import("router_pool_stream.zig");
 const router_pool_answer = @import("router_pool_answer.zig");
 const router_pool_init = @import("router_pool_init.zig");
@@ -246,24 +247,27 @@ fn start(comptime P: type, pool: *P, context: *P.Context, engine: anytype, reque
             const state = state_of(P, handler, entry);
             if (comptime router_call.State(handler) != void) router_call.reset_to_defaults(router_call.State(handler), state);
             if (!run_chain(P, pool, @intFromEnum(tag), entry, context, engine, request)) return;
-            if (comptime route_options(P.table.routes[@intFromEnum(tag)]).request_body_max) |body_max| {
-                // RFC 9110 §15.5.14: a request that states more content than the route takes gets
-                // 413 at its head, with no call of the route (decision 178).
-                if (stated_len(request) > body_max) return refuse(P, entry, context, engine, content_too_large);
-            }
+            if (!admit_body(P, @intFromEnum(tag), router_call.is_struct(handler), entry, context, engine, request)) return;
             if (comptime !router_call.is_struct(handler)) return router_pool_whole.start(P, pool, @intFromEnum(tag), entry, context, engine, request);
             router_pool_stream.start(P, pool, @intFromEnum(tag), entry, context, engine, request);
         },
     }
 }
 
-/// The content length that the request's head states, or 0 when it states none (RFC 9110 §8.6).
-/// The engine read the field before the router did. A value that no `u64` holds counts as the
-/// most, so a route's limit refuses it.
-fn stated_len(request: *const event.Request) u64 {
-    const line = request.headers.find(http.content_length.name) orelse return 0;
-    const digits_end = std.mem.indexOfNone(u8, line.value, "0123456789") orelse line.value.len;
-    return std.fmt.parseUnsigned(u64, line.value[0..digits_end], @intCast(http.constants.protocol.content_length_radix)) catch std.math.maxInt(u64);
+/// Refuses a request that states more content than its route takes, and opens the stream's
+/// window to what the route takes, so the client may send that much with no wait (decision 179 as
+/// amended). Whether the route runs.
+fn admit_body(comptime P: type, comptime tag: usize, comptime streamed: bool, entry: *P.Entry, context: *P.Context, engine: anytype, request: *const event.Request) bool {
+    const body_max = comptime route_options(P.table.routes[tag]).request_body_max;
+    // RFC 9110 §15.5.14: a request that states more content than the route takes gets 413 at its
+    // head, with no call of the route (decision 178).
+    if (body_max != null and router_pool_body.stated_len(request) > body_max.?) {
+        refuse(P, entry, context, engine, content_too_large);
+        return false;
+    }
+    const held_max: ?u64 = if (streamed) null else P.options.request_body_bytes;
+    if (!request.end) engine.expect_body(request.id, router_pool_body.taken(request, body_max, held_max));
+    return true;
 }
 
 /// Gives the request its own context, with values that start from `.{}` (decision 163 ruling 2).

@@ -45,6 +45,7 @@ const constants = @import("../constants.zig");
 const Role = @import("../role.zig").Role;
 const stream = @import("stream.zig");
 const window = @import("../window.zig");
+const settings = @import("../settings.zig");
 const table = @import("streams.zig");
 const goaway = @import("streams_goaway.zig");
 const slot = @import("streams_slot.zig");
@@ -215,7 +216,8 @@ fn fill(streams: *const Streams, record: *Stream, peer_initiated: bool, initial_
     record.state = .open;
     record.peer_initiated = peer_initiated;
     record.send_window = window.Window.init(initial_send_window);
-    record.receive = window.Receiver.init(constants.policy.window_initial);
+    // The window colibri advertised in its SETTINGS, which differs by role (decision 179 as amended).
+    record.receive = window.Receiver.init(settings.advertised(streams.role).initial_window_size);
 }
 
 /// Whether `active` streams have reached `limit`. Null is unlimited.
@@ -348,7 +350,8 @@ test "a client opens local streams 1, 3 and 5, and PeerLimitReached at a peer li
         try testing.expectEqual(stream.State.open, record.state);
         try testing.expect(!record.peer_initiated);
         try testing.expectEqual(test_send_window, record.send_window.available);
-        try testing.expectEqual(constants.policy.window_initial, record.receive.window.available);
+        // A client's streams start at the window it advertised (decision 179 as amended).
+        try testing.expectEqual(constants.policy.window_initial_client, record.receive.window.available);
         try testing.expectEqual(count, test_table.local_active);
     }
     try testing.expectError(error.PeerLimitReached, test_table.open_local(3, test_send_window));

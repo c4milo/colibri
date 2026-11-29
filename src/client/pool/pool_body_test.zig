@@ -370,6 +370,10 @@ test "decision 125: release_body gives a connection that found nothing to send i
         try collect();
     }
     support.to_client_len += try support.peer_h2.write_response(support.to_client[support.to_client_len..], 1, 200, &.{}, false);
+    // A client's streams start at `window_initial_client` (decision 179 as amended); this test
+    // counts two frames against the smaller window, whose half they reach.
+    const record = pool.tcp[0].session.h2.streams.lookup(1).live;
+    record.receive = @TypeOf(record.receive).init(h2.constants.policy.window_initial);
     try peer_frame();
     try peer_frame();
     try collect();
@@ -377,7 +381,8 @@ test "decision 125: release_body gives a connection that found nothing to send i
     pool.release_body(id);
     try collect();
     try testing.expectEqual(2, count(.body));
-    // The connection's WINDOW_UPDATE went out at receipt, and the stream's waits for the release.
+    // The connection's window opened at the preface, so it owes nothing, and the stream's
+    // WINDOW_UPDATE waits for the release.
     try send();
     try expect_blocked();
     // RFC 9113 §6.9.1: the two pieces pass the threshold, so the release owes a WINDOW_UPDATE.

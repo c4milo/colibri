@@ -8,6 +8,7 @@ const constants = @import("../constants.zig");
 const frame = @import("../frame/frame.zig");
 const connection = @import("connection.zig");
 const support = @import("connection_test_support.zig");
+const window = @import("../window.zig");
 
 const testing = std.testing;
 const Event = connection.Event;
@@ -106,17 +107,24 @@ test "decision 179: the round trip runs from the instant colibri wrote its SETTI
     try testing.expectEqual(round_trip_ns, test_connection.round_trip.measured_ns);
 }
 
-test "decision 179: credit due again inside two round trips grows the stream's and the connection's windows" {
+test "decision 179: credit due again inside two round trips grows the stream's window" {
     try server_credited_once();
     _ = try acknowledge_settings_at(round_trip_ns);
     _ = try data_at(1, inside_ns);
     _ = try data_at(1, inside_ns);
     const queued = write_queued();
     try testing.expectEqual(grown_increment, (try increment_on(queued, 1)).?);
-    try testing.expectEqual(grown_increment, (try increment_on(queued, constants.protocol.connection_stream_id)).?);
     const doubled = constants.policy.window_initial * constants.policy.window_growth;
     try testing.expectEqual(doubled, test_connection.streams.lookup(1).live.receive.size);
-    try testing.expectEqual(doubled, test_connection.receive_window.size);
+}
+
+test "decision 179 as amended: the connection's window opens at the preface, and a client's streams start wide" {
+    try support.start_server();
+    try testing.expectEqual(constants.policy.window_connection_opened, test_connection.receive_window.size);
+    try testing.expectEqual(constants.policy.window_connection_opened, test_connection.receive_window.window.available);
+    try open_held_stream();
+    try testing.expectEqual(constants.policy.window_connection_opened, test_connection.receive_window.size);
+    try testing.expectEqual(constants.policy.window_initial_client, test_connection.streams.lookup(1).live.receive.size);
 }
 
 test "decision 179: credit due at two round trips, or with no SETTINGS acknowledged, grows no window" {
@@ -141,6 +149,11 @@ fn open_held_stream() !void {
     _ = try support.feed_response(1, "200", false);
 }
 
+/// Puts the window of stream 1 back at 65,535 bytes, which the test below grows from.
+fn hold_initial_window() void {
+    test_connection.streams.lookup(1).live.receive = window.Receiver.init(constants.policy.window_initial);
+}
+
 /// Feeds the stream's whole window on stream 1 at `now_ns`, in full frames and one shorter frame.
 fn fill_window_at(now_ns: u64) !void {
     const size = test_connection.streams.lookup(1).live.receive.size;
@@ -156,6 +169,7 @@ fn fill_window_at(now_ns: u64) !void {
 
 test "decision 179: a held stream's release takes the instant of the last receive, and grows inside two round trips" {
     try open_held_stream();
+    hold_initial_window();
     try fill_window_at(0);
     _ = write_queued();
     test_connection.release_stream(1, constants.policy.window_initial);
@@ -167,4 +181,41 @@ test "decision 179: a held stream's release takes the instant of the last receiv
     const doubled = constants.policy.window_initial * constants.policy.window_growth;
     try testing.expectEqual(doubled, (try increment_on(write_queued(), 1)).?);
     try testing.expectEqual(inside_ns, test_connection.streams.lookup(1).live.receive.credited_at_ns.?);
+}
+
+/// The bytes a route takes in the tests of `widen_stream_window`: a body of 1 MiB.
+const route_takes: u64 = 1_048_576;
+
+test "decision 179 as amended: widen_stream_window opens a stream's window and owes the difference" {
+    try support.start_server();
+    _ = try support.feed_request(1, "/", false);
+    test_connection.widen_stream_window(1, route_takes);
+    try testing.expectEqual(route_takes - constants.policy.window_initial, (try increment_on(write_queued(), 1)).?);
+    const record = test_connection.streams.lookup(1).live;
+    try testing.expectEqual(route_takes, record.receive.size);
+    try testing.expectEqual(@as(i64, route_takes), record.receive.window.available);
+    // A narrower one, or the same, changes nothing: a window never shrinks.
+    test_connection.widen_stream_window(1, route_takes / 2);
+    test_connection.widen_stream_window(1, route_takes);
+    try testing.expect(!test_connection.has_pending());
+}
+
+test "decision 179 as amended: widen_stream_window stops at window_grown_max" {
+    try support.start_server();
+    _ = try support.feed_request(1, "/", false);
+    test_connection.widen_stream_window(1, std.math.maxInt(u64));
+    const grown = constants.policy.window_grown_max - constants.policy.window_initial;
+    try testing.expectEqual(grown, (try increment_on(write_queued(), 1)).?);
+    try testing.expectEqual(constants.policy.window_grown_max, test_connection.streams.lookup(1).live.receive.size);
+}
+
+test "decision 179 as amended: widen_stream_window does nothing on a stream the peer ended or that is gone" {
+    try support.start_server();
+    // RFC 9113 §5.1: a request that ends with its head leaves the stream half closed (remote), so
+    // the peer sends no DATA and no WINDOW_UPDATE may follow.
+    _ = try support.feed_request(1, "/", true);
+    test_connection.widen_stream_window(1, route_takes);
+    test_connection.widen_stream_window(3, route_takes);
+    try testing.expect(!test_connection.has_pending());
+    try testing.expectEqual(constants.policy.window_initial, test_connection.streams.lookup(1).live.receive.size);
 }

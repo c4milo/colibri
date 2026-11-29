@@ -300,6 +300,16 @@ pub const Connection = struct {
         return connection_coding.write_trailers(connection, id, fields);
     }
 
+    /// Says the program takes `len` bytes of the body of request `id`: h2 widens the stream's
+    /// receive window to them (decision 179 as amended), and h11 has no window.
+    pub fn expect_body(connection: *Connection, id: Number, len: u64) void {
+        if (connection.phase != .open) return;
+        switch (connection.session) {
+            .h2 => connection_h2.expect_body(connection, id, len),
+            .h11, .none => {},
+        }
+    }
+
     /// Ends request `id` before its response is whole: h2 resets its stream with CANCEL (RFC
     /// 9113 §6.4), and h11, which cannot end one request alone, ends the connection.
     pub fn cancel(connection: *Connection, id: Number) void {
@@ -431,10 +441,10 @@ test "design §8 step 17f: the connection's public functions are the calls the m
     // may call.
     const public_names = @import("core").public_names;
     try public_names.expect(Connection, &.{
-        "init",         "receive",      "respond",      "write_body",       "write_trailers",
-        "cancel",       "shutdown",     "send",         "deadline_ns",      "on_instant",
-        "set_timeouts", "close_reason", "should_close", "transport_closed", "protocol",
-        "server_name",
+        "init",        "receive",      "respond",      "write_body",   "write_trailers",
+        "expect_body", "cancel",       "shutdown",     "send",         "deadline_ns",
+        "on_instant",  "set_timeouts", "close_reason", "should_close", "transport_closed",
+        "protocol",    "server_name",
     });
 }
 

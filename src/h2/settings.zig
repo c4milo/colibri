@@ -72,7 +72,7 @@ pub fn advertised(role: Role) Values {
         .header_table_size = constants.policy.header_table_size_advertised,
         .enable_push = constants.protocol.enable_push_disabled,
         .max_concurrent_streams = constants.limits.concurrent_streams_max,
-        .initial_window_size = constants.policy.window_initial,
+        .initial_window_size = if (role == .client) constants.policy.window_initial_client else constants.policy.window_initial,
         .max_frame_size = constants.limits.frame_size_max,
         .max_header_list_size = constants.limits.header_list_size_max,
     };
@@ -314,7 +314,7 @@ test "a client advertises all six settings in identifier order, ENABLE_PUSH 0 am
     try testing.expectEqual(constants.policy.header_table_size_advertised, listed[0].value);
     try testing.expectEqual(0, listed[1].value);
     try testing.expectEqual(constants.limits.concurrent_streams_max, listed[2].value);
-    try testing.expectEqual(constants.policy.window_initial, listed[3].value);
+    try testing.expectEqual(constants.policy.window_initial_client, listed[3].value);
     try testing.expectEqual(constants.limits.frame_size_max, listed[4].value);
     try testing.expectEqual(constants.limits.header_list_size_max, listed[5].value);
 }

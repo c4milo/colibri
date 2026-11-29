@@ -62,6 +62,8 @@ const short_bodies_one_in: u64 = 4;
 const short_body_len_max: u32 = 2_000;
 /// One plan in this many has the client open a stream before it has read the last response.
 const pipelining_one_in: u64 = 2;
+/// One plan in this many has the client keep RFC 9113's initial windows.
+const client_windows_initial_one_in: u64 = 2;
 
 pub const Plan = struct {
     /// The model's `StreamCount`, `RequestBody`, `ResponseBody`, `ProduceStep`, `ChannelLen` and
@@ -74,6 +76,10 @@ pub const Plan = struct {
     pipelining: bool,
     /// Actions the run draws before it drains.
     actions: u32,
+    /// Whether the client keeps RFC 9113's initial windows of 65,535 bytes, as nghttp and Node.js
+    /// do, so colibri's sends wait on its credit. colibri's own client opens them wider (decision
+    /// 179 as amended).
+    client_windows_initial: bool,
 
     pub fn draw(plan: *Plan, random: *Random) void {
         plan.streams = @intCast(random.between(1, limits.streams_max));
@@ -84,6 +90,7 @@ pub const Plan = struct {
         plan.channel_len = @intCast(random.between(limits.channel_len_min, limits.channel_len_max));
         plan.pipelining = random.below(pipelining_one_in) == 0;
         plan.actions = @intCast(random.between(limits.actions_min, limits.actions_max));
+        plan.client_windows_initial = random.below(client_windows_initial_one_in) == 0;
         assert(plan.streams >= 1 and plan.streams <= limits.streams_max);
         assert(plan.response_body >= 1);
     }

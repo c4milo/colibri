@@ -160,6 +160,8 @@ const Engine = struct {
     }
 
     pub fn cancel(_: *Engine, _: server.RequestId) void {}
+
+    pub fn expect_body(_: *Engine, _: server.RequestId, _: u64) void {}
 };
 
 test "design §8 step 13f: the router's handle compiles over the 203 routes, and answers one" {

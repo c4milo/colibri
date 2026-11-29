@@ -118,6 +118,21 @@ pub const Receiver = struct {
         return increment;
     }
 
+    /// Widens the window to `to` bytes, at most `window_grown_max`, and returns the bytes it grew
+    /// by, which the connection owes the peer in a WINDOW_UPDATE (RFC 9113 §6.9.1, decision 179 as
+    /// amended). A window that is already as wide grows by 0.
+    pub fn widen(receiver: *Receiver, to: u64) u32 {
+        assert(receiver.in_range());
+        const target = @min(to, constants.policy.window_grown_max);
+        if (target <= receiver.size) return 0;
+        const growth: u32 = @intCast(target - receiver.size);
+        // `in_range` held, and `size` grows with the credit, so the credit fits: no overflow.
+        receiver.window.add(growth) catch unreachable;
+        receiver.size = @intCast(target);
+        assert(receiver.in_range());
+        return growth;
+    }
+
     /// The application consumed `len` bytes, as `release` counts them, but the credit stays in
     /// `released`, whatever its size, until a later `release` gives it back. The connection calls
     /// it when it has no room to queue the WINDOW_UPDATE now.

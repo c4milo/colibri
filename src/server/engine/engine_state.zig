@@ -349,6 +349,17 @@ pub const State = struct {
         touch(state, slot);
     }
 
+    /// Widens the h2 stream of request `id` to take `len` bytes of its body (decision 179 as
+    /// amended). A QUIC connection's windows grow on their own, and an id that names no open
+    /// request is ignored.
+    pub fn expect_body(state: *State, id: RequestId, len: u64) void {
+        const slot = state.request_slot(id) catch return;
+        if (!state.is_tcp(slot)) return;
+        state.tcp[slot].expect_body(id.number, len);
+        // The WINDOW_UPDATE waits in the connection's output, which the engine reports as a send.
+        touch(state, slot);
+    }
+
     /// Sets the word each later event of request `id` carries.
     pub fn set_user_data(state: *State, id: RequestId, user_data: usize) error{RequestUnknown}!void {
         const slot = try state.request_slot(id);

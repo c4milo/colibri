@@ -43,6 +43,12 @@
 (*     sends the growth and does not count it in its own window refuses    *)
 (*     DATA the sender may send: the configuration grow_unrecorded keeps   *)
 (*     that path;                                                          *)
+(*   - the client advertises ClientInit, and each endpoint opens the       *)
+(*     connection window to ConnectionOpen with a WINDOW_UPDATE that       *)
+(*     follows its preface. With Widens, the server's caller opens a       *)
+(*     stream's window to Cap once the request's head arrived, while the   *)
+(*     client may still send on it and the queue has a free slot           *)
+(*     (expect_body). Each is decision 179 as amended;                     *)
 (*   - colibri never changes the initial window it advertises. Changer, a  *)
 (*     peer that is not colibri, may: it adjusts what it advertised when   *)
 (*     it sends the SETTINGS, and takes what the sender sent before        *)
@@ -111,7 +117,10 @@ CONSTANTS
     Weighted,           \* whether the channel counts DATA units rather than frames
     Grow,               \* whether a receiver grows its windows (decision 179)
     Cap,                \* the largest a window grows to (window_grown_max)
-    GrowRecorded        \* whether a receiver counts the growth in its own window
+    GrowRecorded,       \* whether a receiver counts the growth in its own window
+    ClientInit,         \* the initial window of a stream the client advertises
+    ConnectionOpen,     \* the connection window each endpoint opens to after its preface
+    Widens              \* whether the server's caller opens a stream's window to Cap
 
 Endpoints == {Client, Server}
 Peer(e) == IF e = Client THEN Server ELSE Client
@@ -135,6 +144,7 @@ ASSUME /\ Streams \subseteq Nat \ {Connection}
        /\ InitialWindow <= Cap /\ Cap <= Max
        \* Growth is colibri's, and colibri never changes its initial window.
        /\ Grow => Changer = Nobody
+       /\ {ClientInit, ConnectionOpen} \subseteq InitialWindow..Cap /\ Widens \in BOOLEAN
 
 States == {"idle", "open", "half_closed_local", "half_closed_remote", "closed"}
 Active == {"open", "half_closed_local", "half_closed_remote"}
@@ -145,6 +155,14 @@ Active == {"open", "half_closed_local", "half_closed_remote"}
 Frame(type, stream, end, value) == [type |-> type, stream |-> stream, end |-> end, value |-> value]
 
 Min(a, b) == IF a < b THEN a ELSE b
+
+(* The WINDOW_UPDATE an endpoint writes after its preface, which opens the *)
+(* connection window to ConnectionOpen, or none (§6.9.2: SETTINGS do not   *)
+(* change the connection window).                                         *)
+Opening ==
+    IF ConnectionOpen > InitialWindow
+    THEN <<Frame("WINDOW_UPDATE", Connection, FALSE, ConnectionOpen - InitialWindow)>>
+    ELSE <<>>
 
 VARIABLES
     state,          \* state[e][s]: stream s at endpoint e (§5.1)
@@ -199,13 +217,15 @@ Init ==
     /\ connectionSend = [e \in Endpoints |-> InitialWindow]
     /\ receiveWindow = [e \in Endpoints |-> [s \in Streams |-> 0]]
     /\ released = [e \in Endpoints |-> [s \in Streams |-> 0]]
-    /\ connectionReceive = [e \in Endpoints |-> InitialWindow]
+    /\ connectionReceive = [e \in Endpoints |-> ConnectionOpen]
     /\ connectionReleased = [e \in Endpoints |-> 0]
-    /\ peerInit = [e \in Endpoints |-> InitialWindow]
-    /\ localInit = [e \in Endpoints |-> InitialWindow]
+    \* The client's SETTINGS come first in its preface, so the server knows ClientInit before
+    \* it reads a request (RFC 9113 §3.4).
+    /\ peerInit = [e \in Endpoints |-> IF e = Server THEN ClientInit ELSE InitialWindow]
+    /\ localInit = [e \in Endpoints |-> IF e = Client THEN ClientInit ELSE InitialWindow]
     /\ unacknowledged = [e \in Endpoints |-> 0]
     /\ changesLeft = ChangesMax
-    /\ toward = [e \in Endpoints |-> <<>>]
+    /\ toward = [e \in Endpoints |-> Opening]
     /\ acksOwed = [e \in Endpoints |-> 0]
     /\ connectionOwed = [e \in Endpoints |-> 0]
     /\ streamOwed = [e \in Endpoints |-> <<>>]
@@ -483,6 +503,24 @@ ReceiveDataAfterReset(e, frame) ==
     /\ UNCHANGED <<state, headersSent, left, sendWindow, connectionSend, receiveWindow, released,
                    peerInit, localInit, unacknowledged, acksOwed, streamOwed>>
 
+(* The server's caller accepts the body of a request whose head arrived,   *)
+(* and opens the stream's window to Cap (server.Engine.expect_body). The   *)
+(* server owes the growth, while the client may still send on the stream   *)
+(* and the queue has a free slot (connection_data_release.zig's            *)
+(* widen_stream).                                                          *)
+Widen(s) ==
+    LET e == Server
+        growth == Cap - StreamSize(e, s)
+    IN /\ Widens
+       /\ state[e][s] \in {"open", "half_closed_local"}
+       /\ growth > 0 /\ Len(streamOwed[e]) < QueueMax
+       /\ receiveWindow' = [receiveWindow EXCEPT ![e][s] = @ + growth]
+       /\ streamOwed' = [streamOwed EXCEPT ![e] = Append(@, <<s, growth>>)]
+       /\ UNCHANGED <<state, headersSent, left, sendWindow, connectionSend, released,
+                      connectionReceive, connectionReleased, peerInit, localInit, unacknowledged,
+                      changesLeft, toward, acksOwed, connectionOwed, resetOwed, resetSent,
+                      forbiddenSent, flowError, smallIncrement>>
+
 (* Reads a RST_STREAM. An active stream closes at once and the credit e    *)
 (* owes on it is dropped (connection_stream.zig's on_rst_stream); a closed *)
 (* stream ignores it (§5.1).                                               *)
@@ -595,7 +633,7 @@ Live(A) == ~ended /\ A /\ UNCHANGED ended
 
 Next ==
     \/ Timeout
-    \/ \E s \in Streams : Live(Open(s)) \/ Live(Respond(s))
+    \/ \E s \in Streams : Live(Open(s)) \/ Live(Respond(s)) \/ Live(Widen(s))
     \/ \E e \in Endpoints :
         \/ Live(Receive(e))
         \/ Live(Flush(e))

@@ -807,6 +807,35 @@ fn note_request(request: server.Request) !void {
 }
 ```
 
+A program that reads a request's body calls `expect_body` at the request's head, with the body's
+length or the most it reads.
+
+- Over h2 the engine opens the stream's receive window to that many bytes, up to 64 MiB, so the
+  client need not wait for a WINDOW_UPDATE for each 32 KiB of the body
+  ([decision 179](decisions/0179-h2-grows-its-receive-windows-from.md) as amended).
+- Over h11 and h3 the call does nothing, and a window that is already as wide stays as it is.
+- The router calls it for each route that takes a body, with the least of the request's
+  Content-Length, the route's `.request_body_max` and, for a function route, the router's
+  `request_body_bytes`.
+
+The server of the streaming client example reads its call's body itself:
+
+```zig
+fn answer(request: server.Request) !void {
+    const target = request.path orelse "";
+    if (!std.mem.eql(u8, request.method, "POST") or !std.mem.eql(u8, target, path) or call != null) {
+        return engine.respond(request.id, .{ .status = .not_found, .end = true });
+    }
+    call = request.id;
+    // The server reads the call's body, `echo_len_max` bytes at most. Over h2 the engine opens the
+    // stream's receive window to that, so the client need not wait for credit (decision 179 as
+    // amended). A window that is already as wide stays as it is.
+    engine.expect_body(request.id, echo_len_max);
+    const headers = [_]server.Header{.{ .name = "content-type", .value = content_type }};
+    try engine.respond(request.id, .{ .status = .ok, .headers = &headers, .end = false });
+}
+```
+
 A request with `Expect: 100-continue` waits for a 100 (Continue) before its content (RFC 9110
 §10.1.1). The connection writes that 100 at the engine's next read or write of the connection.
 
@@ -868,6 +897,7 @@ A program that answers requests itself calls the engine by the request's id:
 | `write_body` | The content | Takes fewer bytes, or `error.Blocked` |
 | `write_trailers` | The trailer section | `error.NoSpaceLeft`, or `error.Blocked` while a coded response's last bytes wait |
 | `cancel` | Nothing; the `finished` follows with the reason `program` | Never |
+| `expect_body` | Over h2, a WINDOW_UPDATE that opens the stream's window to the body | Never |
 
 - After no room, the engine reports `writable` for the request once, and the program writes again.
 - `respond` names its h11 body case in `server.ResponseHeader.request_body`: `.keep_reading` or

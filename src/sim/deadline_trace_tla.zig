@@ -50,8 +50,11 @@ pub fn write_config(writer: *Writer, plan: *const Plan, world: *const World, ste
     try writer.write_bytes("\\* expect: violated\nSPECIFICATION TraceSpec\nCONSTANTS\n");
     try print(writer, "    StreamCount = {d}\n    RequestBody = {d}\n    ResponseBody = {d}\n", .{ plan.streams, plan.request_body, plan.response_body });
     try print(writer, "    ProduceStep = {d}\n    ConnectionWindow = {d}\n", .{ plan.produce_step, h2.constants.protocol.initial_window_size_initial });
-    try print(writer, "    LocalWindow = {d}\n    LocalThreshold = {d}\n", .{ world.endpoint.tcp[world.accepted.slot].session.h2.local.initial_window_size, h2.constants.policy.window_update_threshold });
-    try print(writer, "    PeerWindow = {d}\n    PeerThreshold = {d}\n", .{ world.client.local.initial_window_size, h2.constants.policy.window_update_threshold });
+    const local_window = world.endpoint.tcp[world.accepted.slot].session.h2.local.initial_window_size;
+    const peer_window = world.client.local.initial_window_size;
+    const fraction = h2.constants.policy.window_credit_fraction;
+    try print(writer, "    LocalWindow = {d}\n    LocalThreshold = {d}\n", .{ local_window, local_window / fraction });
+    try print(writer, "    PeerWindow = {d}\n    PeerThreshold = {d}\n", .{ peer_window, peer_window / fraction });
     try print(writer, "    Floor = {d}\n    FrameMax = {d}\n", .{ world.endpoint_config.limits.data_frame_len_min, h2.constants.protocol.max_frame_size_initial });
     try print(writer, "    HeaderLen = {d}\n    SettingsLen = {d}\n", .{ h2.constants.protocol.frame_header_len, world.settings_len });
     try print(writer, "    UpdateLen = {d}\n    PrefaceLen = {d}\n", .{ h2.constants.protocol.window_update_len, world.preface_len });
@@ -60,7 +63,9 @@ pub fn write_config(writer: *Writer, plan: *const Plan, world: *const World, ste
     try print(writer, "    Pipelining = {s}\n    MaximalUploads = TRUE\n", .{boolean(plan.pipelining)});
     try writer.write_bytes("    IdleAfterOutput = TRUE\n    SettingsPause = TRUE\n    FloorOnlyAbove = TRUE\n");
     try writer.write_bytes("    FloorAfterSmall = TRUE\n    BodyPauseForUpdate = TRUE\n    Grow = TRUE\n");
-    try print(writer, "    GrowMax = {d}\n    CreditFraction = {d}\n", .{ h2.constants.policy.window_grown_max, h2.constants.policy.window_credit_fraction });
+    try print(writer, "    GrowMax = {d}\n    CreditFraction = {d}\n", .{ h2.constants.policy.window_grown_max, fraction });
+    try print(writer, "    ConnectionOpen = {d}\n    PeerConnectionOpen = {d}\n", .{ world.connection_open, world.peer_connection_open });
+    try print(writer, "    Widens = TRUE\n    DefaultWindow = {d}\n", .{h2.constants.protocol.initial_window_size_initial});
     try writer.write_bytes("    Trace <- SeedTrace\n    Goal <- SeedGoal\n");
     try print(writer, "    StepsMax = {d}\nCONSTRAINT Within\nINVARIANT Unfinished\nCHECK_DEADLOCK FALSE\n", .{steps_max});
 }

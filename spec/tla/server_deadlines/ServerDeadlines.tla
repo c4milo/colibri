@@ -67,14 +67,22 @@
 (* client once colibri acknowledged the client's. Whether a window doubles *)
 (* depends on the time since its last credit, which the model leaves free. *)
 (*                                                                         *)
+(* colibri opens its connection window to ConnectionOpen, and the client   *)
+(* to PeerConnectionOpen, each with a WINDOW_UPDATE that follows its       *)
+(* preface (decision 179 as amended). With Widens, a route opens a         *)
+(* stream's window to its request's body, up to GrowMax, once the head     *)
+(* arrived and before the body ended, as a route that accepts a body does  *)
+(* through expect_body.                                                    *)
+(*                                                                         *)
 (* Left out: TLS, h11, the head, first-request and drain deadlines, which  *)
 (* no honest peer holds up; the caps on a body and on a connection's       *)
 (* bodies together, which follow the same clocks; h2's stop on a full      *)
 (* queue of replies, which spec/tla/h2_flow_control covers; and the        *)
 (* frames the kernel holds, since colibri cannot see them. The client      *)
 (* knows colibri's SETTINGS_INITIAL_WINDOW_SIZE from the start, since      *)
-(* colibri advertises the default, and colibri knows the client's, which   *)
-(* comes first in the client's preface.                                    *)
+(* colibri advertises the default. colibri holds the default,              *)
+(* DefaultWindow, for the client's until it reads the client's preface,    *)
+(* which carries the client's SETTINGS before any stream opens.            *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 
@@ -107,7 +115,11 @@ CONSTANTS
     BodyPauseForUpdate, \* whether a body's rate waits while colibri holds a WINDOW_UPDATE
     Grow,               \* whether each side's receive windows grow (decision 179)
     GrowMax,            \* the largest a window grows to (window_grown_max)
-    CreditFraction      \* a window owes a WINDOW_UPDATE at its size over this (window_credit_fraction)
+    CreditFraction,     \* a window owes a WINDOW_UPDATE at its size over this (window_credit_fraction)
+    ConnectionOpen,     \* the connection window colibri opens to after its preface
+    PeerConnectionOpen, \* the connection window the client opens to after its preface
+    Widens,             \* whether a route opens a stream's window to its body (expect_body)
+    DefaultWindow       \* SETTINGS_INITIAL_WINDOW_SIZE's default (§6.5.2), before SETTINGS arrive
 
 (* A client's streams take odd identifiers, in the order it opens them     *)
 (* (§5.1.1).                                                               *)
@@ -124,11 +136,16 @@ ASSUME /\ StreamCount \in Nat \ {0}
        /\ {Pipelining, MaximalUploads, IdleAfterOutput, SettingsPause, FloorOnlyAbove,
            FloorAfterSmall, BodyPauseForUpdate, Grow} \subseteq BOOLEAN
        /\ GrowMax \in Nat /\ CreditFraction \in Nat \ {0, 1}
+       /\ ConnectionOpen \in Nat /\ ConnectionOpen >= ConnectionWindow
+       /\ PeerConnectionOpen \in Nat /\ PeerConnectionOpen >= ConnectionWindow
+       /\ Widens \in BOOLEAN /\ DefaultWindow \in Nat \ {0}
+       /\ Widens => GrowMax >= LocalWindow
        \* A window that grows owes its WINDOW_UPDATE at its size over CreditFraction, so the
        \* thresholds at the initial windows are those sizes over it.
        /\ Grow => /\ LocalThreshold = LocalWindow \div CreditFraction
                   /\ PeerThreshold = PeerWindow \div CreditFraction
-                  /\ ConnectionWindow <= GrowMax /\ LocalWindow <= GrowMax /\ PeerWindow <= GrowMax
+                  /\ ConnectionOpen <= GrowMax /\ PeerConnectionOpen <= GrowMax
+                  /\ LocalWindow <= GrowMax /\ PeerWindow <= GrowMax
 
 Min(a, b) == IF a < b THEN a ELSE b
 
@@ -152,6 +169,17 @@ Frame(type, stream, len, end, value) ==
     [type |-> type, stream |-> stream, len |-> len, end |-> end, value |-> value]
 
 Octets(f) == IF f.type = "PREFACE" THEN PrefaceLen ELSE HeaderLen + f.len
+
+(* The WINDOW_UPDATE that opens a side's connection window to open after  *)
+(* its preface, or none when open is the initial window (RFC 9113 §6.9.2:  *)
+(* only a WINDOW_UPDATE on stream 0 changes the connection's).            *)
+OpeningFrames(open) ==
+    IF open > ConnectionWindow
+    THEN <<Frame("WINDOW_UPDATE", Connection, UpdateLen, FALSE, open - ConnectionWindow)>>
+    ELSE <<>>
+
+(* The size a route opens a stream's window to, with Widens.              *)
+WidenTarget == Min(RequestBody, GrowMax)
 
 Used(frames) ==
     LET sum[i \in 0..Len(frames)] == IF i = 0 THEN 0 ELSE sum[i - 1] + Octets(frames[i])
@@ -229,7 +257,7 @@ Init ==
     /\ resp = [s \in StreamIds |-> "none"]
     /\ respWritten = [s \in StreamIds |-> 0]
     /\ produced = [s \in StreamIds |-> 0]
-    /\ sendWindow = [s \in StreamIds |-> PeerWindow]
+    /\ sendWindow = [s \in StreamIds |-> DefaultWindow]
     /\ sendConnection = ConnectionWindow
     /\ released = [s \in StreamIds |-> 0]
     /\ releasedConnection = 0
@@ -238,14 +266,15 @@ Init ==
     /\ streamOwed = <<>>
     \* RFC 9113 §3.4: the server's connection preface is its SETTINGS, the first frame it sends.
     /\ out = <<Frame("SETTINGS", Connection, SettingsLen, FALSE, 0)>>
+             \o OpeningFrames(ConnectionOpen)
     /\ firstRequestRead = FALSE
     /\ idleStarted = FALSE
     /\ settingsAcked = FALSE
     /\ smallIncrement = FALSE
     /\ size = [s \in StreamIds |-> LocalWindow]
-    /\ sizeConnection = ConnectionWindow
+    /\ sizeConnection = ConnectionOpen
     /\ toClient = <<>>
-    /\ toServer = <<Frame("PREFACE", Connection, 0, FALSE, 0)>>
+    /\ toServer = <<Frame("PREFACE", Connection, 0, FALSE, 0)>> \o OpeningFrames(PeerConnectionOpen)
     /\ cliReq = [s \in StreamIds |-> "none"]
     /\ cliSent = [s \in StreamIds |-> 0]
     /\ cliWindow = [s \in StreamIds |-> LocalWindow]
@@ -257,7 +286,7 @@ Init ==
     /\ cliConnectionOwed = 0
     /\ cliStreamOwed = <<>>
     /\ cliSize = [s \in StreamIds |-> PeerWindow]
-    /\ cliSizeConnection = ConnectionWindow
+    /\ cliSizeConnection = PeerConnectionOpen
     /\ cliMeasured = FALSE
 
 -----------------------------------------------------------------------------
@@ -408,10 +437,12 @@ Arrive ==
     /\ LET f == Head(toServer)
        IN /\ toServer' = Tail(toServer)
           /\ CASE f.type = "PREFACE" ->
-                    \* RFC 9113 §6.5.3: colibri acknowledges the client's SETTINGS.
+                    \* RFC 9113 §6.5.3: colibri applies the client's SETTINGS and acknowledges
+                    \* them. No stream is open, so every stream starts at PeerWindow (§6.9.2).
                     /\ acksOwed' = acksOwed + 1
+                    /\ sendWindow' = [s \in StreamIds |-> PeerWindow]
                     /\ UNCHANGED <<reqRead, released, releasedConnection, connectionOwed,
-                                   streamOwed, firstRequestRead, settingsAcked, sendWindow,
+                                   streamOwed, firstRequestRead, settingsAcked,
                                    sendConnection, smallIncrement, size, sizeConnection>>
                [] f.type = "HEADERS" ->
                     /\ reqRead' = [reqRead EXCEPT ![f.stream] = IF f.end THEN "ended" ELSE "head"]
@@ -456,6 +487,19 @@ Produce(s) ==
                    releasedConnection, acksOwed, connectionOwed, streamOwed, out,
                    firstRequestRead, settingsAcked, smallIncrement, toClient, toServer, size,
                    sizeConnection>>
+    /\ UNCHANGED client
+    /\ ObserveIdle
+
+(* Its route accepts the body of a request whose head arrived, and opens  *)
+(* the stream's window to it (server.Engine.expect_body). colibri owes the *)
+(* growth in a WINDOW_UPDATE (connection_data_release.zig's widen_stream). *)
+Widen(s) ==
+    /\ Widens /\ reqRead[s] = "head" /\ size[s] < WidenTarget
+    /\ size' = [size EXCEPT ![s] = WidenTarget]
+    /\ streamOwed' = Append(streamOwed, <<s, WidenTarget - size[s]>>)
+    /\ UNCHANGED <<reqRead, resp, respWritten, produced, sendWindow, sendConnection, released,
+                   releasedConnection, acksOwed, connectionOwed, out, firstRequestRead,
+                   settingsAcked, smallIncrement, toClient, toServer, sizeConnection>>
     /\ UNCHANGED client
     /\ ObserveIdle
 
@@ -592,7 +636,7 @@ Read ==
 Next ==
     \/ ColibriStep
     \/ Arrive
-    \/ \E s \in StreamIds : Respond(s) \/ Produce(s)
+    \/ \E s \in StreamIds : Respond(s) \/ Produce(s) \/ Widen(s)
     \/ \E s \in StreamIds : \E len \in UploadLens(s) : Upload(s, len)
     \/ \E i \in 1..StreamCount : Open(i)
     \/ Settle

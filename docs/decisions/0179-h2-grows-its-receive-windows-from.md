@@ -62,3 +62,37 @@ Alternatives that lost:
 - A PING of colibri's own to time the round trip, as the question to the owner put it. It adds a
   frame to each connection that receives more than half a window, and its acknowledgment to
   every peer's work. The SETTINGS frame that colibri already sends gives the same sample.
+
+Amended by the owner on 2026-11-29, who asked: "Why not open the window at 10MB?" The owner added
+that links of 1 Gbps are common now, and 5 Gbps in datacenters. A stream moves at most its window
+in each round trip, so a link of 1 Gbps at 50 ms needs 6.25 MB of window, and one of 5 Gbps at
+50 ms needs 31 MB. From 65,535 bytes a window takes about 7 doublings to reach 10 MiB, and each new
+stream starts again. RFC 9113 §6.9.2 keeps 65,535 as the value a peer assumes before it reads any
+SETTINGS, and lets each endpoint advertise more. The owner ruled for each role apart:
+
+1. **A client advertises `window_initial_client`, 10 MiB, in SETTINGS_INITIAL_WINDOW_SIZE**, as curl
+   does. Each stream it opens starts there and grows as before.
+2. **Both roles open the connection window right after the preface.** A WINDOW_UPDATE on stream 0
+   follows colibri's SETTINGS and raises the connection window to `window_connection_opened`,
+   64 MiB. RFC 9113 §6.9.2 says SETTINGS do not change the connection window, so only a
+   WINDOW_UPDATE opens it. nginx and h2o open theirs at the preface too.
+3. **A server's streams start at 65,535, and a stream's window opens when its route accepts the
+   body.** Once the router accepts a request whose body follows, it calls
+   `server.Engine.expect_body`. Over h2 the engine widens the stream's window to what the route
+   takes, through `h2.Connection.widen_stream_window`: the least of the request's Content-Length,
+   the route's `.request_body_max` and, for a function route, the router's `request_body_bytes`,
+   up to `window_grown_max`. A request that the router refuses gets no more than 65,535. h11 has
+   no window, and an h3 stream's window grows on its own (decision 49).
+4. **`window_grown_max` rises to 64 MiB**, which a link of 5 Gbps fills at about 100 ms.
+
+Cost: colibri's preface carries one more frame of 13 bytes. A download that a client cancels may
+still receive up to 10 MiB, which colibri drops. Two public calls are added.
+
+Alternatives that lost:
+
+- 10 MiB on a server's streams too. A client could then still send 10 MiB after colibri refused its
+  request at the head, where nginx and h2o send none.
+- 10 MiB with no growth, as curl, Envoy and OkHttp. No stream could then pass 10 MiB in a round
+  trip.
+- 65,535 and growth alone, as step 84 first built it. Each new stream ramped for about 7 round
+  trips before it reached 10 MiB.

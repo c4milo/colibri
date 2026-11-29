@@ -17,6 +17,7 @@ const assert = std.debug.assert;
 const h2 = @import("h2");
 const sim = @import("sim");
 const h2_stall_plan = @import("h2_stall_plan.zig");
+const h2_initial_windows = @import("h2_initial_windows.zig");
 
 const Random = sim.Random;
 const limits = sim.constants.h2_stall;
@@ -163,6 +164,11 @@ pub const Storage = struct {
     fn init(storage: *Storage, plan: *const Plan) void {
         storage.client.init(.{ .role = .client });
         storage.server.init(.{ .role = .server });
+        // Both endpoints keep RFC 9113's initial windows, as colibri opened them before decision
+        // 179 was amended, so the reply queues fill: the check's question is whether full queues
+        // stop two endpoints, not how wide a window is.
+        h2_initial_windows.apply_to_connection(&storage.client);
+        h2_initial_windows.apply_to_connection(&storage.server);
         storage.to_server.len = 0;
         storage.to_server.capacity = plan.capacity;
         storage.to_client.len = 0;
@@ -312,6 +318,7 @@ pub const Storage = struct {
         if (sent.stream_id != stream_id_of(index)) return error.WriteRefused;
         storage.to_server.put(sent.written);
         storage.requests.headed[index] = true;
+        h2_initial_windows.apply_to_stream(&storage.client, sent.stream_id);
         return true;
     }
 

@@ -194,6 +194,15 @@ pub fn cancel(connection: *Connection, id: Number) void {
     };
 }
 
+/// Widens the receive window of request `id`'s stream to `len` bytes (decision 179 as amended),
+/// and writes the WINDOW_UPDATE into the output at once: the client may wait for this credit, and
+/// send nothing more until it comes.
+pub fn expect_body(connection: *Connection, id: Number, len: u64) void {
+    const stream_id = stream_of(id) catch return;
+    connection.session.h2.widen_stream_window(stream_id, len);
+    write_owed_first(connection);
+}
+
 /// Whether no stream the peer opened is active.
 pub fn idle(connection: *const Connection) bool {
     return connection.session.h2.streams.peer_active == 0;

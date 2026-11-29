@@ -229,6 +229,9 @@ pub const Connection = struct {
         connection.receive_window = window.Receiver.init(constants.protocol.initial_window_size_initial);
         connection.round_trip = .{};
         connection.replies.init();
+        // RFC 9113 §6.9.2: SETTINGS do not change the connection window, so a WINDOW_UPDATE that
+        // `write_pending` writes after colibri's SETTINGS opens it (decision 179 as amended).
+        connection.replies.add_connection_increment(connection.receive_window.widen(constants.policy.window_connection_opened));
         connection.stream_credit_waiting = false;
         connection.block_discarded = false;
         connection.provider = null;
@@ -361,6 +364,13 @@ pub const Connection = struct {
         connection_data_release.release_stream(connection, stream_id, len);
     }
 
+    /// Widens the receive window of `stream_id` to `len` bytes, up to `window_grown_max`, so the peer
+    /// sends that much of the stream at once (decision 179 as amended): see
+    /// `connection_data_release.zig`. It does nothing on a stream the peer can send no more on.
+    pub fn widen_stream_window(connection: *Connection, stream_id: u32, len: u64) void {
+        connection_data_release.widen_stream(connection, stream_id, len);
+    }
+
     /// Owes the peer a RST_STREAM for `stream_id` (RFC 9113 §6.4), which `write_pending` writes:
     /// see `connection_send.zig`. It needs no room, so a caller may reset every stream it holds
     /// between two writes.
@@ -456,15 +466,15 @@ test "decision 115: the connection's public functions are the calls a caller out
         // Design §8 step 21b.4 adds `sendable_len` (decision 119), step 17c adds
         // `write_data_header` (decision 138), and step 39 adds `release_stream` (decision 153).
         // Decision 158 folds the namespaces `connection` and `connection_tls` into the type, and
-        // its ruling 10 adds `Options`.
-        "AltSvc",               "Data",               "DataWritten",       "Request",           "RequestError",  "RequestIndexing",
-        "RequestHead",          "Response",           "SendError",         "Sent",              "StreamReset",   "Error",
-        "Received",             "AttachError",        "RecordError",       "close_notify",      "decrypt",       "encrypt",
-        "encrypt_parts",        "writable_len",       "Options",           "init",              "receive",       "write_response",
-        "attach_tls",           "write_request",      "write_data",        "write_data_header", "sendable_len",  "write_trailers",
-        "write_alt_svc",        "limit_peer_streams", "release_stream",    "reset_stream",      "shutdown",      "write_pending",
-        "write_replies",        "has_pending",        "window_update_due", "has_failed",        "field_section", "fail",
-        "settings_deadline_ns", "preface_done",
+        // its ruling 10 adds `Options`. Decision 179 as amended adds `widen_stream_window`.
+        "AltSvc",        "Data",                 "DataWritten",    "Request",             "RequestError", "RequestIndexing",
+        "RequestHead",   "Response",             "SendError",      "Sent",                "StreamReset",  "Error",
+        "Received",      "AttachError",          "RecordError",    "close_notify",        "decrypt",      "encrypt",
+        "encrypt_parts", "writable_len",         "Options",        "init",                "receive",      "write_response",
+        "attach_tls",    "write_request",        "write_data",     "write_data_header",   "sendable_len", "write_trailers",
+        "write_alt_svc", "limit_peer_streams",   "release_stream", "widen_stream_window", "reset_stream", "shutdown",
+        "write_pending", "write_replies",        "has_pending",    "window_update_due",   "has_failed",   "field_section",
+        "fail",          "settings_deadline_ns", "preface_done",
     });
 }
 

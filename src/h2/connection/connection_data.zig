@@ -165,6 +165,8 @@ test "DATA on an open stream is reported, and counted against both windows" {
 }
 
 test "a WINDOW_UPDATE goes back to the peer once half the window has been consumed (§6.9.1)" {
+    // The connection's window opened to `window_connection_opened` at the preface (decision 179 as
+    // amended), so only the stream's half is reached here.
     try start_server();
     _ = try feed_request(1, "/", false);
     // The threshold is more than one frame carries, so it takes two frames to reach it.
@@ -175,9 +177,8 @@ test "a WINDOW_UPDATE goes back to the peer once half the window has been consum
     const queued = write_queued();
     const credited = 2 * constants.limits.frame_size_max;
     try testing.expect(credited >= constants.policy.window_update_threshold);
-    var expected: [2 * (constants.protocol.frame_header_len + constants.protocol.window_update_len)]u8 = undefined;
+    var expected: [constants.protocol.frame_header_len + constants.protocol.window_update_len]u8 = undefined;
     var writer = Writer.init(&expected);
-    try frame.write_window_update(&writer, constants.protocol.connection_stream_id, credited);
     try frame.write_window_update(&writer, 1, credited);
     try testing.expectEqualSlices(u8, writer.written(), queued);
 }
@@ -297,8 +298,8 @@ test "§5.1: once the peer ends a stream, or either side resets it, its owed WIN
     _ = try feed_data(1, "", true);
     var queued = write_queued();
     try testing.expectEqual(0, try updates_on(queued, 1));
-    // The connection's credit is still owed: the connection goes on.
-    try testing.expectEqual(1, try updates_on(queued, constants.protocol.connection_stream_id));
+    // The connection's credit was freed all the same: the connection goes on.
+    try testing.expectEqual(0, test_connection.receive_window.unreleased);
     try owe_stream_credit();
     _ = try feed(try trailers_frame());
     try testing.expectEqual(0, try updates_on(write_queued(), 1));

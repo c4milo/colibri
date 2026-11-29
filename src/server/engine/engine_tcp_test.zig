@@ -63,6 +63,35 @@ test "RFC 9113 §3.3: an h2 preface in cleartext chooses h2, and a request on st
     try testing.expectEqual(null, support.nth(.close, 0));
 }
 
+/// The increment of the first WINDOW_UPDATE on `stream_id` among the frames of `sent`, after the
+/// client's preface is gone, or null for none.
+fn increment_on(sent: []const u8, stream_id: u32) !?u32 {
+    var reader = h2.core.Reader.init(sent);
+    // Bounded: each frame takes its header of nine bytes at least.
+    for (0..sent.len / h2.constants.protocol.frame_header_len + 1) |_| {
+        const header = h2.frame.read_header(&reader) catch return null;
+        const payload = try reader.take(header.length);
+        if (header.type != .window_update or header.stream_id != stream_id) continue;
+        // RFC 9113 §6.9: the increment is 31 bits after one reserved bit.
+        return std.mem.readInt(u32, payload[0..h2.constants.protocol.window_update_len], .big) & h2.constants.protocol.window_max;
+    }
+    return null;
+}
+
+test "decision 179 as amended: expect_body widens an h2 stream's window, and the engine sends it" {
+    try support.start(null, .{});
+    const handle = engine.accept(.{ .tls = false }, support.now_ns).?;
+    _ = support.give(handle, h2_support.client_preface);
+    _ = support.give(handle, try h2_support.request_frame(1, "/", false));
+    const taken: u64 = 1 << 20;
+    engine.expect_body(support.id_of(handle, 1), taken);
+    support.collect();
+    const increment = (try increment_on(support.sent_of(handle.slot), 1)).?;
+    try testing.expectEqual(taken - h2.constants.policy.window_initial, increment);
+    // An id that names no request changes nothing.
+    engine.expect_body(support.id_of(handle, 3), taken);
+}
+
 test "RFC 7301 §3.2: over TLS, ALPN chooses h2 by default, h11 with h2 turned off, and SNI is read" {
     for ([_]bool{ true, false }) |with_h2| {
         try support.start(support.identity(), .{ .h2 = with_h2 });

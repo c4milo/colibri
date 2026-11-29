@@ -69,6 +69,21 @@ pub fn queue_waiting(target: *Connection) void {
     target.stream_credit_waiting = false;
 }
 
+/// Widens the receive window of `stream_id` to `len` bytes, up to `window_grown_max`, and owes the
+/// peer the growth in a WINDOW_UPDATE, so it sends that much at once (decision 179 as amended). It
+/// does nothing on a stream the peer can send no more on (RFC 9113 §5.1), on one already as wide,
+/// and while the reply queue is full: the window then grows as its credit comes back.
+pub fn widen_stream(target: *Connection, stream_id: u32, len: u64) void {
+    const record = switch (target.streams.lookup(stream_id)) {
+        .live => |record| record,
+        .idle, .reset_and_dropped, .forgotten => return,
+    };
+    // RFC 9113 §5.1: once the peer ended its side, no WINDOW_UPDATE may follow.
+    if (!receives_data(record) or !has_stream_room(target)) return;
+    const growth = record.receive.widen(len);
+    if (growth > 0) push_update(target, record, growth);
+}
+
 /// Whether the peer may still send DATA on the stream: it is open, or only colibri ended its side
 /// (RFC 9113 §5.1).
 fn receives_data(record: *const Stream) bool {
@@ -90,6 +105,7 @@ fn push_update(target: *Connection, record: *const Stream, increment: u32) void 
 
 const testing = std.testing;
 const support = @import("connection_test_support.zig");
+const window = @import("../window.zig");
 const test_connection = &support.test_connection;
 const feed_data = support.feed_data;
 const updates_on = support.updates_on;
@@ -111,6 +127,14 @@ fn open_held_stream_ending(end_stream: bool) !void {
     const sent = try test_connection.write_request(&support.test_output, &request, &.{}, &.{}, end_stream);
     try testing.expectEqual(1, sent.stream_id);
     _ = try support.feed_response(1, "200", false);
+    hold_initial_window(1);
+}
+
+/// Puts the window of `stream_id` back at 65,535 bytes. A client's streams start at
+/// `window_initial_client` (decision 179 as amended), and these tests count frames against the
+/// smaller window. Test-only.
+fn hold_initial_window(stream_id: u32) void {
+    test_connection.streams.lookup(stream_id).live.receive = window.Receiver.init(constants.policy.window_initial);
 }
 
 /// Feeds the peer's whole stream window on stream 1 in full frames. Test-only.
@@ -130,8 +154,7 @@ test "§6.9: a held stream owes no WINDOW_UPDATE for its whole window, and the c
     const queued = write_queued();
     try testing.expectEqual(0, try updates_on(queued, 1));
     // RFC 9113 §6.9.1: the connection's credit flows on, so the other streams keep their windows.
-    try testing.expect(try updates_on(queued, constants.protocol.connection_stream_id) >= 1);
-    try testing.expectEqual(constants.protocol.initial_window_size_initial, test_connection.receive_window.window.available);
+    try testing.expectEqual(0, test_connection.receive_window.unreleased);
     try testing.expectEqual(0, test_connection.streams.lookup(1).live.receive.window.available);
 }
 
@@ -173,6 +196,7 @@ fn fill_reply_queue() !void {
     const plain: connection.Connection.RequestHead = .{ .method = "GET", .scheme = "https", .path = "/", .authority = "a" };
     _ = try test_connection.write_request(&support.test_output, &plain, &.{}, &.{}, true);
     _ = try support.feed_response(plain_stream_id, "200", false);
+    hold_initial_window(plain_stream_id);
     for (0..frames_per_update * constants.limits.stream_replies_max) |_| _ = try feed_data(plain_stream_id, &full_payload, false);
     try testing.expectEqual(constants.limits.stream_replies_max, test_connection.replies.stream_reply_count);
 }
@@ -225,9 +249,8 @@ test "§6.8: a connection that failed queues none of the credit a full queue kep
 
 test "§6.9: credit a full queue kept back is still owed once a reset empties the queue" {
     try fill_reply_queue();
-    // Only the connection's WINDOW_UPDATE fits, so the queue stays full of stream 3's.
-    const update_len = constants.protocol.frame_header_len + constants.protocol.window_update_len;
-    _ = test_connection.write_replies(support.test_output[0..update_len]);
+    // The connection owes no credit of its own: its window opened at the preface (decision 179
+    // as amended). The queue stays full of stream 3's.
     try testing.expectEqual(0, test_connection.replies.connection_increment);
     test_connection.release_stream(1, 2 * full_payload.len);
     // RFC 9113 §5.1: the caller's reset closes stream 3, and its WINDOW_UPDATE frames go.

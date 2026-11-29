@@ -110,7 +110,7 @@ pub fn run_seed(storage: *Storage, seed: u64) Violation!Result {
 fn run_once(storage: *Storage, seed: u64) Violation!Result {
     var random = Random.init(seed);
     storage.plan.draw(&random);
-    storage.world.init(seed) catch return error.StartRefused;
+    storage.world.init(seed, &storage.plan) catch return error.StartRefused;
     storage.states_len = 0;
     try record(storage);
     for (0..storage.plan.actions) |_| {
@@ -209,10 +209,10 @@ var test_storage: Storage align(@alignOf(Storage)) = undefined;
 /// seed finished each exchange, so each stream counts one request and one response, and the runs
 /// reach the states the clocks' rules are about.
 const expected = struct {
-    const states: u64 = 3742;
+    const states: u64 = 3648;
     const requests: u64 = 69;
-    const bodies_timed: u64 = 940;
-    const sends_timed: u64 = 21;
+    const bodies_timed: u64 = 1367;
+    const sends_timed: u64 = 98;
 };
 const census_expected: Census = .{
     .seeds = limits.written_seeds,

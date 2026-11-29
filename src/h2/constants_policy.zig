@@ -5,9 +5,15 @@ const assert = std.debug.assert;
 const hpack = @import("hpack");
 const protocol = @import("constants_protocol.zig");
 
-/// The SETTINGS_INITIAL_WINDOW_SIZE colibri advertises, and the window every stream starts with:
-/// the RFC's initial value (§6.9.2).
+/// The SETTINGS_INITIAL_WINDOW_SIZE a server advertises, and the window each stream it receives on
+/// starts with: the RFC's initial value (§6.9.2). A stream's window opens further once its route
+/// accepts the body (decision 179 as amended).
 pub const window_initial: u32 = protocol.initial_window_size_initial;
+
+/// The SETTINGS_INITIAL_WINDOW_SIZE a client advertises, and the window each stream it receives on
+/// starts with: 10 MiB, as curl's (decision 179 as amended). A download needs its bandwidth times
+/// its round trip, 6.25 MB at 1 Gbps and 50 ms.
+pub const window_initial_client: u32 = 10 * 1024 * 1024;
 
 /// The SETTINGS_HEADER_TABLE_SIZE colibri advertises: the RFC's initial value, kept small
 /// (design §6.1). The decoder's storage is `hpack.constants.limits.dynamic_table_capacity_max`.
@@ -48,16 +54,20 @@ pub const window_tune_round_trips: u64 = 2;
 /// What a receive window's size is multiplied by when it limits a transfer (decision 179).
 pub const window_growth: u32 = 2;
 
-/// The largest size a receive window grows to, on a stream and on the connection (decision 179):
-/// 16 MiB, the cap of grpc-go's, .NET's and hyper's windows that grow. colibri holds no byte of
-/// the DATA it reads, so the size bounds what a peer may send early, and sizes no memory. The peer
-/// of a refused request may still send that much, which colibri reads and drops.
-pub const window_grown_max: u32 = 16 * 1024 * 1024;
+/// The largest size a receive window grows to, on a stream and on the connection (decision 179 as
+/// amended): 64 MiB, which a link of 5 Gbps fills at about 100 ms. colibri holds no byte of the
+/// DATA it reads, so the size bounds what a peer may send early, and sizes no memory.
+pub const window_grown_max: u32 = 64 * 1024 * 1024;
+
+/// The connection window colibri opens right after its preface, with a WINDOW_UPDATE on stream 0,
+/// in both roles (decision 179 as amended): RFC 9113 §6.9.2 says SETTINGS do not change it.
+pub const window_connection_opened: u32 = window_grown_max;
 
 comptime {
     assert(window_update_threshold > 0 and window_update_threshold <= window_initial);
     assert(window_credit_fraction > 1 and window_tune_round_trips > 0 and window_growth > 1);
     assert(window_initial <= window_grown_max and window_grown_max <= protocol.window_max);
+    assert(window_initial_client <= window_grown_max and window_connection_opened <= window_grown_max);
     assert(header_table_size_advertised <= hpack.constants.limits.dynamic_table_capacity_max);
     assert(rst_stream_rate_max > 0 and rst_stream_rate_period_ns > 0 and settings_timeout_ns > 0);
     assert(peer_reset_rate_max > 0 and peer_reset_rate_period_ns > 0);

@@ -22,6 +22,7 @@ const tls = @import("tls");
 const server = @import("server");
 const sim = @import("sim");
 const plan_module = @import("deadline_trace_plan.zig");
+const h2_initial_windows = @import("h2_initial_windows.zig");
 
 const Random = sim.Random;
 const limits = sim.constants.deadline_trace;
@@ -116,6 +117,9 @@ pub const World = struct {
     /// Bytes of the client's preface with its SETTINGS, and payload bytes of colibri's SETTINGS.
     preface_len: u32,
     settings_len: u32,
+    /// The connection window colibri and the client each opened theirs to after the preface.
+    connection_open: u32,
+    peer_connection_open: u32,
     /// The frames that arrived at colibri, the preface counting as one, and those it handed out:
     /// with what each queue holds, they count every frame each side has written and read.
     arrived: u32,
@@ -124,7 +128,7 @@ pub const World = struct {
     broken: bool,
 
     /// Both endpoints with their prefaces written and nothing read.
-    pub fn init(world: *World, seed: u64) !void {
+    pub fn init(world: *World, seed: u64, plan: *const Plan) !void {
         world.now_ns = limits.start_ns;
         // Decision 117: h2 alone, which the server speaks from the start.
         world.endpoint_config = .{ .cpu_features = .none(), .protocols = .{ .h11 = false } };
@@ -134,6 +138,8 @@ pub const World = struct {
         // A new endpoint has its one slot free.
         world.accepted = world.endpoint.accept(.{ .tls = false }, world.now_ns) orelse return error.StartRefused;
         world.client.init(.{ .role = .client });
+        if (plan.client_windows_initial) h2_initial_windows.apply_to_connection(&world.client);
+        world.peer_connection_open = world.client.receive_window.size;
         world.to_server = .{};
         world.to_client = .{};
         world.req_read = @splat(.none);
@@ -151,16 +157,21 @@ pub const World = struct {
         world.handed_out = 0;
         world.broken = false;
         // RFC 9113 §3.4: the client's preface, then its SETTINGS, and the server's SETTINGS, which
-        // colibri writes into its output at its first call.
+        // colibri writes into its output at its first call. Each side's WINDOW_UPDATE that opens
+        // the connection window follows (decision 179 as amended), a frame of its own.
         world.to_server.len = world.client.write_pending(world.to_server.room(limits.channel_len_max), world.now_ns);
-        world.to_server.preface_len = world.to_server.len;
-        world.preface_len = @intCast(world.to_server.len);
+        const magic_len = h2.constants.protocol.client_preface_len;
+        const preface_len = magic_len + frame_len(world.to_server.held()[magic_len..]);
+        assert(preface_len > magic_len and preface_len <= world.to_server.len);
+        world.to_server.preface_len = preface_len;
+        world.preface_len = @intCast(preface_len);
         var none: [0]u8 = .{};
         assert(world.endpoint.send_stream(world.accepted, &none, world.now_ns) == 0);
         const held = world.server_connection();
         const settings_frame_len = frame_len(held.output[0..held.output_len]);
-        assert(settings_frame_len == held.output_len);
+        assert(settings_frame_len > 0 and settings_frame_len < held.output_len);
         world.settings_len = @intCast(settings_frame_len - h2.constants.protocol.frame_header_len);
+        world.connection_open = held.session.h2.receive_window.size;
     }
 
     /// The connection the endpoint holds, for the fields a program has no call for.
@@ -181,23 +192,23 @@ pub const World = struct {
             .upload => |stream| world.upload(stream, plan),
             .settle => world.settle(plan),
             .read => world.read(),
-            .arrive => world.arrive(),
+            .arrive => world.arrive(plan),
             .hand_out => world.hand_out(plan),
             .respond => |stream| world.respond(stream, plan),
             .produce => |stream| world.produce(stream, plan),
         }
         world.offer_all(plan);
-        world.drain();
+        world.drain(plan);
         world.note_ends();
     }
 
     /// Reads what the endpoint owes until it reports nothing.
-    fn drain(world: *World) void {
+    fn drain(world: *World, plan: *const Plan) void {
         for (0..limits.events_per_action_max) |_| {
             var received_2: server.ReceiveResult = undefined;
             world.endpoint.receive(.none, world.now_ns, &received_2);
             const reported = received_2.event orelse return;
-            world.on_server_event(reported);
+            world.on_server_event(reported, plan);
         }
         world.broken = true;
     }
@@ -237,6 +248,7 @@ pub const World = struct {
         const end = plan.request_body == 0;
         const sent = world.client.write_request(world.to_server.room(plan.channel_len), &request, &.{}, &.{}, end) catch return;
         assert(sent.stream_id == id_of(index));
+        if (plan.client_windows_initial) h2_initial_windows.apply_to_stream(&world.client, sent.stream_id);
         world.note_head_len(&world.request_head_len, sent.written);
         world.to_server.len += sent.written;
         world.cli_req[index] = if (end) .ended else .head;
@@ -293,7 +305,7 @@ pub const World = struct {
     }
 
     /// The oldest frame toward colibri arrives, and colibri reads it.
-    fn arrive(world: *World) void {
+    fn arrive(world: *World, plan: *const Plan) void {
         const len = world.to_server.first_len();
         if (len == 0) return;
         var taken: usize = 0;
@@ -305,7 +317,7 @@ pub const World = struct {
                 world.broken = true;
                 return;
             }
-            if (received.event) |event| world.on_server_event(event);
+            if (received.event) |event| world.on_server_event(event, plan);
             if (received.consumed == 0 and received.event == null) break;
             taken += received.consumed;
         }
@@ -318,9 +330,14 @@ pub const World = struct {
         world.arrived += 1;
     }
 
-    fn on_server_event(world: *World, event: server.Event) void {
+    fn on_server_event(world: *World, event: server.Event, plan: *const Plan) void {
         switch (event) {
-            .request => |arrived| world.req_read[index_of(@intCast(arrived.id.number))] = if (arrived.end) .ended else .head,
+            .request => |arrived| {
+                world.req_read[index_of(@intCast(arrived.id.number))] = if (arrived.end) .ended else .head;
+                // The application accepts the body, as a route does, and opens the stream's
+                // window to it (decision 179 as amended).
+                if (!arrived.end) world.endpoint.expect_body(arrived.id, plan.request_body);
+            },
             .body => |body| if (body.end) {
                 world.req_read[index_of(@intCast(body.id.number))] = .ended;
             },

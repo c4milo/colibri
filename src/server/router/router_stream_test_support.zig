@@ -164,6 +164,8 @@ pub const Holder = struct {
     ended: bool = false,
     user_data: usize = 0,
     cancelled: usize = 0,
+    /// The bytes of the last `expect_body`, or null before one (decision 179 as amended).
+    expected_body: ?u64 = null,
     release_waits: usize = 0,
     owed: bool = false,
     /// Whether a run the engine held changed before its release.
@@ -202,6 +204,10 @@ pub const Holder = struct {
 
     pub fn cancel(holder: *Holder, _: event.RequestId) void {
         holder.cancelled += 1;
+    }
+
+    pub fn expect_body(holder: *Holder, _: event.RequestId, len: u64) void {
+        holder.expected_body = len;
     }
 
     pub fn held_len(holder: *Holder, _: event.RequestId) usize {

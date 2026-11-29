@@ -234,6 +234,15 @@ pub fn Engine(comptime capacity: Capacity) type {
             engine.state.cancel(id);
         }
 
+        /// Says the program takes `len` bytes of the body of request `id`. Over h2 the engine
+        /// widens the stream's receive window to them, up to `h2.constants.policy.window_grown_max`,
+        /// so the client sends them with no wait for credit (decision 179 as amended). h11 has no
+        /// window, and an h3 stream's window grows on its own (decision 49). An id that names no
+        /// open request is ignored. `server.Router` calls it once it accepts a request.
+        pub fn expect_body(engine: *Self, id: RequestId, len: u64) void {
+            engine.state.expect_body(id, len);
+        }
+
         /// Ends every connection once the requests it holds are answered, and starts no new one.
         /// `closed` follows once every connection has ended.
         pub fn shutdown(engine: *Self, now_ns: u64) void {
@@ -332,11 +341,12 @@ test "design §8 step 17f: the engine's public functions are the calls a program
     // Design §8 step 21b.3 (decision 119): the engine answers requests by id.
     // Design §8 step 21b.4 adds `accept`, `send_stream` and `transport_closed` (decision 119).
     // Decision 158 ruling 6 adds `Accepted`, the type `accept` takes.
-    // Design §8 step 79 adds `output_stream` and `sent_stream` (decision 176).
+    // Design §8 step 79 adds `output_stream` and `sent_stream` (decision 176), and step 84
+    // `expect_body` (decision 179 as amended).
     try public_names.expect(Engine(.{}), &.{
-        "Accepted",    "init",          "accept",         "receive",          "set_user_data",
-        "respond",     "write_body",    "write_trailers", "cancel",           "shutdown",
-        "send_stream", "output_stream", "sent_stream",    "transport_closed", "send_datagram",
-        "deadline_ns", "on_instant",    "set_timeouts",   "server_name",
+        "Accepted",      "init",        "accept",         "receive",      "set_user_data",
+        "respond",       "write_body",  "write_trailers", "cancel",       "expect_body",
+        "shutdown",      "send_stream", "output_stream",  "sent_stream",  "transport_closed",
+        "send_datagram", "deadline_ns", "on_instant",     "set_timeouts", "server_name",
     });
 }

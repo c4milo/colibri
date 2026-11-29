@@ -134,6 +134,10 @@ fn answer(request: server.Request) !void {
         return engine.respond(request.id, .{ .status = .not_found, .end = true });
     }
     call = request.id;
+    // The server reads the call's body, `echo_len_max` bytes at most. Over h2 the engine opens the
+    // stream's receive window to that, so the client need not wait for credit (decision 179 as
+    // amended). A window that is already as wide stays as it is.
+    engine.expect_body(request.id, echo_len_max);
     const headers = [_]server.Header{.{ .name = "content-type", .value = content_type }};
     try engine.respond(request.id, .{ .status = .ok, .headers = &headers, .end = false });
 }

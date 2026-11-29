@@ -41,7 +41,7 @@ pub const server_cleartext: Cost = .{
     .receive_calls = 4,
     .write_calls = 3,
     .octets_in = 58,
-    .octets_out = 58,
+    .octets_out = 71,
     .provider_calls = 0,
 };
 
@@ -50,7 +50,7 @@ pub const client_cleartext: Cost = .{
     .receive_calls = 3,
     .write_calls = 3,
     .octets_in = 19,
-    .octets_out = 100,
+    .octets_out = 113,
     .provider_calls = 0,
 };
 
@@ -61,7 +61,7 @@ pub const server_tls: Cost = .{
     .receive_calls = 4,
     .write_calls = 3,
     .octets_in = 58,
-    .octets_out = 58,
+    .octets_out = 71,
     .provider_calls = 2,
 };
 

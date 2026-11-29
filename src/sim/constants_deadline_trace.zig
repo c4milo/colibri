@@ -29,8 +29,10 @@ const actions_per_stream: u32 = 3;
 const actions_per_round_besides_streams: u32 = 4;
 pub const actions_per_round_max: u32 = actions_per_stream * streams_max + actions_per_round_besides_streams;
 /// Frames one direction, or colibri's output, holds at once at most. The run fails a seed that
-/// holds more: a frame is 9 bytes at least, but an honest exchange never piles up that many.
-pub const frames_max: u32 = 48;
+/// holds more: a frame is 9 bytes at least, but an honest exchange never piles up that many. A
+/// client whose windows open wide lets colibri fill its output with the small DATA frames of a
+/// small `ProduceStep` (decision 179 as amended), so the bound is 160 and not 48.
+pub const frames_max: u32 = 160;
 /// WINDOW_UPDATE frames about streams one endpoint owes at once at most.
 pub const stream_owed_max: u32 = 8;
 /// Calls to `receive` that one frame's arrival takes at most, and to `write_body` one retry takes.
