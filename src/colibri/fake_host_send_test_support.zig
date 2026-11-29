@@ -1,5 +1,5 @@
-//! What the fake-host tests of a `.hosted` `colibri.Server` whose sockets send what the engine
-//! lends share (decision 176, design §8 step 79): the server, its router, and a host that holds
+//! What the fake-host tests of a `.hosted` `colibri.Server` whose sockets send from the engine's
+//! output share (decision 176, design §8 step 79): the server, its router, and a host that holds
 //! each operation in flight until a test completes it, at the instant `now_ns` holds. The tests
 //! open no socket. Test-only.
 const std = @import("std");

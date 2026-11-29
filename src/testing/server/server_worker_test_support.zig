@@ -53,13 +53,13 @@ pub fn deliver(worker: *Worker, index: usize, octets: []const u8, now_ns: u64) v
     handle(worker, &.{event_of(index, .receive, @intCast(octets.len))}, null, now_ns);
 }
 
-/// What the socket at `index` holds to send: what the engine lent it in its step (decision 176).
+/// What the socket at `index` holds to send: the bytes in flight since its step (decision 176).
 /// Test-only.
 pub fn staged(worker: *Worker, index: usize) []const u8 {
     return worker.sockets[index].outgoing;
 }
 
-/// The send of the socket at `index` takes `count` bytes of what it was lent, as the final event
+/// The send of the socket at `index` takes `count` of the bytes in flight, as the final event
 /// of a send that `arm` would have submitted. Test-only.
 pub fn send_took(worker: *Worker, index: usize, count: usize) void {
     worker.sockets[index].sending = true;
@@ -91,7 +91,7 @@ pub fn turn_at(worker: *Worker, index: usize, now_ns: u64) !usize {
 }
 
 /// What a test waits for in a worker's socket: its accept, the end of the shutdown of its write
-/// side, a receive that read bytes, the end of a send that took every byte the engine lent, the
+/// side, a receive that read bytes, the end of a send that took every byte in flight, the
 /// end of its connection, or its own end. Test-only.
 pub const Wait = enum { accepted, shut_down, read, sent, ended, freed };
 

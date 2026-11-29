@@ -21,8 +21,8 @@ const Number = event.Number;
 /// Whether `send` would write a byte now: what `send` writes, asked without writing it, in the
 /// order `send` writes it.
 pub fn should_send(connection: *Connection) bool {
-    // Decision 176: records a lent output sealed, and a send left, go out first.
-    if (connection_output.sealed_unlent(connection)) return true;
+    // Decision 176: records that `begin_send` sealed, and a send left, go out first.
+    if (connection_output.sealed_queued(connection)) return true;
     // The TLS flight's records go out first, whatever else holds.
     if (connection.records_len > 0) return true;
     // Before a protocol serves the connection, and after it closed, `send` writes the flight alone.
@@ -31,8 +31,8 @@ pub fn should_send(connection: *Connection) bool {
     if (record_failed(connection)) return handshake_owed(connection);
     // RFC 9110 §10.1.1: the 100 a request expects is in the output already, because the engine
     // asks after a `receive`, which writes it.
-    // Decision 176: bytes a lend gave the socket are no debt of a new `send`.
-    if (connection_output.unlent_len(connection) > 0) return true;
+    // Decision 176: bytes in flight are no debt of a new `send`.
+    if (connection_output.queued_len(connection) > 0) return true;
     if (protocol_pending(connection)) return true;
     if (connection_coding.ring_owed(connection)) return true;
     // RFC 9846 §6.1: "Each party MUST send a "close_notify" alert before closing its write side".

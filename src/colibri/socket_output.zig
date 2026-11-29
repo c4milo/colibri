@@ -1,8 +1,8 @@
 //! The bytes a client's TCP socket holds to send (design §8 step 79): what its connection wrote
-//! and no send has taken. A server's socket holds none, since it sends what its engine lends
-//! (decision 176). `client.ConnectionPool` has no such calls, so its `send_stream` copies into
-//! this buffer. It writes after the bytes a send in flight takes, and waits for the send once the
-//! buffer is full (design §8 step 60).
+//! and no send has taken. A server's socket holds none, since it sends from its engine's
+//! output (decision 176). `client.ConnectionPool` has no such calls, so its `send_stream` copies
+//! into this buffer. It writes after the bytes a send in flight takes, and waits for the send
+//! once the buffer is full (design §8 step 60).
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("constants.zig");

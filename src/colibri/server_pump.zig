@@ -10,39 +10,39 @@
 //!
 //! `step` serves one socket. It repeats three things until none of them moves:
 //!   1. passes the socket's unread bytes to the engine and routes every event it reports;
-//!   2. in cleartext, gives the socket what its connection owes, which the engine lends where
+//!   2. in cleartext, begins a send of what the connection owes, which the engine returns where
 //!      it holds it (decision 176), when the entry may owe and the socket has no send in flight;
 //!   3. reads the engine's events until it reports none.
 //! The router writes each response as it takes the request's events. A socket with no unread
 //! bytes passes none, so the engine is not asked to read nothing, and the third thing reads what
 //! its connection reports.
 //!
-//! In cleartext the lend comes before the read of the events, as the copy of `send_stream` did
+//! In cleartext the send begins before the read of the events, as the copy of `send_stream` did
 //! (design §8 step 80). An entry's `send_owed` says that its connection may owe bytes: the
 //! router took the event that ends a request or a `writable`, or the engine reported a `send`.
-//! A response that the first thing wrote is lent before the engine is asked for an event, so
-//! the engine reports no `send` for it, and an entry that owes nothing asks the engine for
-//! nothing. Bytes that a lend gave the socket are out (decision 176 as amended). So the third
-//! thing reads the `close` of a connection whose last bytes the second thing lent, and the
-//! driver arms no receive on its socket.
+//! A response that the first thing wrote is in flight before the engine is asked for an event,
+//! so the engine reports no `send` for it, and an entry that owes nothing asks the engine for
+//! nothing. Bytes in flight are out (decision 176 as amended). So the third thing reads the
+//! `close` of a connection whose last bytes the second thing put in flight, and the driver arms
+//! no receive on its socket.
 //!
-//! A socket takes one lend for each send. One that holds lent bytes, in a send or before it,
-//! takes nothing until `sent` hands back what the send took, and its entry stays owing. After a lend the
-//! engine may report a `send` at once, for bytes that the lend had no room for, such as records
-//! that the TLS session's buffer did not hold. A second lend would give no more of them before
-//! the send ends, and the engine would report its `send` again.
+//! A socket has one send in flight at most. One that holds bytes in flight, in a send or before
+//! it, begins no other until `sent` hands back what the send took, and its entry stays owing.
+//! After `output_stream` the engine may report a `send` at once, for bytes that the call had no
+//! room for, such as records that the TLS session's buffer did not hold. A second call would
+//! return no more of them before the send ends, and the engine would report its `send` again.
 //!
-//! Over TLS a lend seals what the output holds into records, and the engine may hold requests
-//! of a record after it consumed the record's bytes, which it reports with its events. So a
-//! step lends nothing over TLS. The driver calls `lend_sealed` when it arms the socket, once
-//! every entry of the turn was stepped, and the responses to the requests one read carried
-//! leave in one record and one send (decision 119 as amended). The lend also frees the
+//! Over TLS `output_stream` seals what the output holds into records, and the engine may hold
+//! requests of a record after it consumed the record's bytes, which it reports with its events.
+//! So a step begins no send over TLS. The driver calls `begin_send_sealed` when it arms the
+//! socket, once every entry of the turn was stepped, and the responses to the requests one read
+//! carried leave in one record and one send (decision 119 as amended). The call also frees the
 //! output's room, and the engine then reports what the room brings, such as a `writable`. A
-//! lend inside a step would let the steps of other entries read those events in the same turn,
+//! call inside a step would let the steps of other entries read those events in the same turn,
 //! before the socket sends (design §8 step 80). A read of the turn that finds a response not
-//! lent yet pauses an h2 stream's send meter, and the lend at the same instant takes the
-//! meter's window back (decision 110 as amended on 2026-11-27). The `close` that such a lend
-//! brings is read in the entry's next step.
+//! in flight yet pauses an h2 stream's send meter, and the send that begins at the same instant
+//! takes the meter's window back (decision 110 as amended on 2026-11-27). The `close` that such
+//! a send brings is read in the entry's next step.
 //!
 //! Each function takes `run`, the server, which holds the program's router and context behind
 //! `erased.zig`'s `Router`.
@@ -63,11 +63,11 @@ pub const Entry = struct {
     /// The engine reported the connection's `half_close`: the socket's write side closes once its
     /// bytes are out, and its receives go on (decision 160).
     half_closing: bool = false,
-    /// The connection may owe its socket bytes that no lend has taken: the router took an event
+    /// The connection may owe its socket bytes that are not in flight: the router took an event
     /// it may write at, or the engine reported a `send`.
     send_owed: bool,
-    /// Whether the connection runs TLS, where a lend seals records: its entry lends when the
-    /// driver arms its socket, and never in a step.
+    /// Whether the connection runs TLS, where `output_stream` seals records: its entry begins a
+    /// send when the driver arms its socket, and never in a step.
     tls: bool = false,
 };
 
@@ -100,48 +100,48 @@ pub fn step(run: anytype, index: usize, socket: anytype, now_ns: u64) void {
     for (0..constants.limits.events_per_step_max) |_| {
         const taken = read(run, entry, socket.unread());
         socket.consume(taken.consumed);
-        // In cleartext the lend comes before the read of the events. See the header.
-        if (!entry.tls) lend(run, index);
+        // In cleartext the send begins before the read of the events. See the header.
+        if (!entry.tls) begin_send(run, index);
         drain(run);
         // The router may have written to an event that the drain reported.
-        const owes = !entry.tls and entry.send_owed and takes_lend(socket);
+        const owes = !entry.tls and entry.send_owed and takes_send(socket);
         if (taken.moved or owes) continue;
         state.pending.unset(index);
         break;
     } else state.pending.set(index);
     // A pass follows each event that left a cleartext entry owing, so it owes nothing here that
-    // its socket could take. A TLS entry lends once the turn's steps are over.
+    // its socket could take. A TLS entry begins its send once the turn's steps are over.
 }
 
-/// Gives the socket of entry `index` what its TLS connection owes, which the engine seals. The
+/// Begins a send of what the TLS connection of entry `index` owes, which the engine seals. The
 /// driver calls it when it arms the socket, once every entry of the turn was stepped. An entry
-/// in cleartext lends in its step. See the header.
-pub fn lend_sealed(run: anytype, index: usize) void {
-    if (run.entries[index].tls) lend(run, index);
+/// in cleartext begins its send in its step. See the header.
+pub fn begin_send_sealed(run: anytype, index: usize) void {
+    if (run.entries[index].tls) begin_send(run, index);
 }
 
-/// Whether `socket` takes a lend: it still sends, and it holds no lent bytes, in a send or
-/// before it. See the header.
-fn takes_lend(socket: anytype) bool {
+/// Whether a send may begin for `socket`: it still sends, and it holds no bytes in flight, in a
+/// send or before it. See the header.
+fn takes_send(socket: anytype) bool {
     return !socket.stopped() and socket.outgoing.len == 0;
 }
 
-/// Gives the socket of entry `index` what its connection owes, where the engine holds it
-/// (decision 176). An entry that owes nothing asks the engine for nothing. A socket that holds
-/// lent bytes takes nothing, and its entry stays owing. One whose connection ended takes
-/// nothing, since its handle names none. The socket sends from there, and `sent` hands back
-/// what each send took.
-pub fn lend(run: anytype, index: usize) void {
+/// Begins a send of what the connection of entry `index` owes, and gives its socket the bytes
+/// where the engine holds them (decision 176). An entry that owes nothing asks the engine for
+/// nothing. A socket that holds bytes in flight takes nothing, and its entry stays owing. One
+/// whose connection ended takes nothing, since its handle names none. The socket sends from
+/// there, and `sent` hands back what each send took.
+pub fn begin_send(run: anytype, index: usize) void {
     const state = run;
     const entry = &state.entries[index];
     const socket = &state.sockets[index];
-    if (!entry.send_owed or !takes_lend(socket)) return;
+    if (!entry.send_owed or !takes_send(socket)) return;
     entry.send_owed = false;
-    const lent = state.engine.output_stream(entry.handle, state.now_ns);
-    if (lent.len > 0) socket.give(lent);
+    const to_send = state.engine.output_stream(entry.handle, state.now_ns);
+    if (to_send.len > 0) socket.give(to_send);
 }
 
-/// The socket of entry `index` sent `sent` bytes of what `lend` lent: 0 for a send that failed
+/// The socket of entry `index` sent `sent_len` of the bytes in flight: 0 for a send that failed
 /// or never went. The engine ends a connection whose socket closed only after this call.
 pub fn sent(run: anytype, index: usize, sent_len: usize, now_ns: u64) void {
     const state = run;
@@ -240,7 +240,7 @@ fn request_connection(reported: *const server.Event) ?server.ConnectionHandle {
 
 fn on_connection_event(state: anytype, reported: *const server.Event) void {
     switch (reported.*) {
-        // The entry's next lend takes the bytes, in this step or once its socket's send ended.
+        // The entry's next send takes the bytes, in this step or once the send in flight ended.
         .send => |handle| named(state, handle).send_owed = true,
         .half_close => |handle| named(state, handle).half_closing = true,
         .close => |handle| named(state, handle).closing = true,

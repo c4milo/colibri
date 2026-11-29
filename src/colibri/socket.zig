@@ -13,12 +13,13 @@
 //!
 //! A socket holds no output (design §8 step 79). Its driver gives it the bytes a send writes,
 //! in `outgoing`: a client's from the buffer of `socket_output.zig`, and a server's from what its
-//! engine lends with `output_stream` (decision 176). They stay where they are until the send's
+//! engine's `output_stream` returns (decision 176). They stay where they are until the send's
 //! completion, and `on_sent` gives the driver the count to hand back.
 //!
 //! A socket outlives its connection. The engine frees a connection's slot once it has reported
-//! its `ended`, which waits for the lent send's completion. The socket still waits for the final
-//! completion of each other operation, so it is free for another connection only after those.
+//! its `ended`, which waits for the completion of the send in flight. The socket still waits for
+//! the final completion of each other operation, so it is free for another connection only after
+//! those.
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("constants.zig");

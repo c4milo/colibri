@@ -1,11 +1,12 @@
 //! The tests of one worker of the test-only server (`server_worker.zig`), in cleartext. They call
 //! `handle` with events they make and never arm a socket, so no operation is submitted and no
 //! loop runs: a peer that leaves, a deadline, a slot that waits for its socket's last send, a send
-//! that took part of what the engine lent, the echo of two sockets, and a read of events that
+//! that took part of the bytes in flight, the echo of two sockets, and a read of events that
 //! stops at its bound. The last test alone runs the worker's loop, over a socket on 127.0.0.1, and
 //! names the instant of each turn: a socket that receives again after its half-close (decision
 //! 160). `server_worker_test_support.zig` holds what the tests share, and
-//! `server_worker_sealed_test.zig` the tests of an entry that lends when its socket is armed.
+//! `server_worker_sealed_test.zig` the tests of an entry whose send begins when the worker arms
+//! its socket.
 const std = @import("std");
 const rotor = @import("rotor");
 const server = @import("server");
@@ -95,18 +96,18 @@ test "the tick waits until the engine's deadline, and not at all while work is l
     try testing.expectEqual(rotor.constants.wait_ns_max, server_worker.wait_ns(worker, null, 0));
 }
 
-test "decision 176 as amended: a socket learns of its close with the lend, and its slot waits for the send" {
+test "decision 176 as amended: a socket learns of its close when its send begins, and its slot waits for the send's end" {
     const worker = try fresh_worker();
     for (0..constants.connections_per_worker_max) |_| _ = accept(worker, 0);
     try testing.expectEqual(null, server_worker.free_socket(worker));
-    // The first socket's connection ends with its response. The engine lent it, so its bytes
+    // The first socket's connection ends with its response. Its bytes are in flight, so they
     // are out: the socket learns of the close before it sends, and the slot waits for the send.
     const first = worker.session.entries[0].handle;
     deliver(worker, 0, get_close, constants.tick_ns);
     try testing.expect(worker.sockets[0].closing and worker.sockets[0].live);
     try testing.expect(worker.session.entries[0].attached and worker.session.engine.live[first.slot]);
     try testing.expectEqualStrings(response_closing, staged(worker, 0));
-    // The send takes ten bytes. The engine lends a connection it closed nothing more, so the
+    // The send takes ten bytes. The engine returns no more bytes for a closed connection, so the
     // socket holds the rest to send, and the slot still waits.
     const taken_len = 10;
     send_took(worker, 0, taken_len);
@@ -127,7 +128,7 @@ test "decision 176 as amended: a socket learns of its close with the lend, and i
     try testing.expectEqualStrings(response, staged(worker, 0));
 }
 
-test "decision 176: a send that took part of what the engine lent sends the rest next" {
+test "decision 176: a send that took part of the bytes in flight sends the rest next" {
     const worker = try fresh_worker();
     const index = accept(worker, 0);
     deliver(worker, index, get, constants.tick_ns);
@@ -137,7 +138,7 @@ test "decision 176: a send that took part of what the engine lent sends the rest
     const taken_len = 10;
     send_took(worker, index, taken_len);
     try testing.expectEqualStrings(response[taken_len..], staged(worker, index));
-    // The engine heard of the ten bytes, so it lends no byte of them again.
+    // The engine heard of the ten bytes, so it returns no byte of them again.
     send_took(worker, index, response.len - taken_len);
     try testing.expectEqual(0, staged(worker, index).len);
 }
@@ -155,17 +156,17 @@ test "decision 176 as amended: a closed connection's socket whose send fails fre
     try testing.expect(!worker.session.entries[index].attached and !worker.session.engine.live[slot]);
 }
 
-test "design §8 step 80: a socket that holds a lend takes no second one before its send ends" {
+test "design §8 step 80: a socket that holds bytes in flight begins no second send before its send ends" {
     const worker = try fresh_worker();
     const index = accept(worker, 0);
     deliver(worker, index, get, constants.tick_ns);
     try testing.expectEqualStrings(response, staged(worker, index));
     // A second request arrives before the socket's send started. Its response waits in the
-    // engine, and the socket still holds the first lend alone.
+    // engine, and the socket still holds the first response alone.
     deliver(worker, index, get, constants.tick_ns);
     try testing.expectEqualStrings(response, staged(worker, index));
     try testing.expect(worker.session.entries[index].send_owed);
-    // The send ends, and the step after it lends the second response.
+    // The send ends, and the step after it begins a send of the second response.
     send_took(worker, index, response.len);
     try testing.expectEqualStrings(response, staged(worker, index));
 }
@@ -296,9 +297,9 @@ test "decision 160: a 405 before a body past the bound goes out whole, then the 
     const index = accept(worker, 0);
     const socket = &worker.sockets[index];
     deliver(worker, index, "POST /emojis HTTP/1.1\r\nHost: a\r\nContent-Length: 1048576\r\n\r\nabc", constants.tick_ns);
-    // RFC 9112 §9.6: the socket holds the whole response. The engine lent it, so it asks for the
-    // half-close at once (decision 176 as amended), and `arm` submits the shutdown once the send
-    // took the response.
+    // RFC 9112 §9.6: the socket holds the whole response. It is in flight, so the engine asks for
+    // the half-close at once (decision 176 as amended), and `arm` submits the shutdown once the
+    // send took the response.
     try testing.expect(std.mem.startsWith(u8, staged(worker, index), "HTTP/1.1 405 "));
     try testing.expect(std.mem.endsWith(u8, staged(worker, index), "\r\n\r\n"));
     try testing.expect(socket.half_closing and !socket.closing);

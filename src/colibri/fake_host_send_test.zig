@@ -1,4 +1,4 @@
-//! The tests of a `.hosted` `colibri.Server` whose sockets send what the engine lends (decision
+//! The tests of a `.hosted` `colibri.Server` whose sockets send from the engine's output (decision
 //! 176, design §8 step 79), on a fake host: the test is the host, and it chooses how much each send
 //! takes and when each operation completes. The tests open no socket.
 const std = @import("std");
@@ -49,15 +49,16 @@ test "design §8 step 79: a hosted server sends from the engine, and a partial s
     try stop();
 }
 
-test "decision 176 as amended: a closed connection's socket arms no receive, and sends the rest of its lend" {
+test "decision 176 as amended: a closed connection's socket arms no receive, and sends the rest of its bytes in flight" {
     var counter: support.Counter = .{};
     const written = try serve_request(&counter, get_closed);
     const send = find(written, .send) orelse return error.OperationMissing;
     const bytes = send.kind.send.bytes;
-    // The engine lent the response and reported the close with it: the turn writes no receive.
+    // The response is in flight and the engine reported the close with it: the turn writes no
+    // receive.
     try testing.expect(std.mem.endsWith(u8, bytes, "body"));
     try testing.expectEqual(null, find(written, .receive));
-    // The send takes five bytes. The engine lends a connection it closed nothing more, so the
+    // The send takes five bytes. The engine returns no more bytes for a closed connection, so the
     // socket sends the rest from the same bytes, and closes only once they are out.
     in_flight.complete(send.id, .{ .sent = partial_len });
     const next = turn(operations_len);
@@ -74,7 +75,7 @@ test "decision 176 as amended: a closed connection's socket whose send fails fre
     var counter: support.Counter = .{};
     const written = try serve_request(&counter, get_closed);
     const send = find(written, .send) orelse return error.OperationMissing;
-    // The send fails. The socket hands back what it was lent, closes, and frees for another
+    // The send fails. The socket hands back the bytes in flight, closes, and frees for another
     // accept.
     in_flight.complete(send.id, .canceled);
     for (0..turns_max) |_| {
@@ -91,7 +92,7 @@ test "design §8 step 79: a socket that fails with octets it never sent frees fo
     const send = find(written, .send) orelse return error.OperationMissing;
     const receive = find(written, .receive) orelse return error.OperationMissing;
     // The send takes part of the response. The next turn has no room, so the socket holds the
-    // rest that the engine lent, with no send written.
+    // rest of the bytes in flight, with no send written.
     in_flight.complete(send.id, .{ .sent = partial_len });
     _ = turn(0);
     // The peer leaves. The socket hands the rest back, closes, and frees for another accept.
@@ -116,16 +117,17 @@ test "design §8 step 79: the part of a stream that a send's room lets the route
     try stop();
 }
 
-test "design §8 step 80: an entry over TLS takes its lend when the driver arms its socket" {
+test "design §8 step 80: an entry's send over TLS begins when the driver arms its socket" {
     var counter: support.Counter = .{};
     try host_support.start(&counter, .{});
     const receive = find(turn(operations_len), .receive) orelse return error.OperationMissing;
-    // The entry's `tls` alone chooses when its socket takes a lend, and the engine knows nothing
+    // The entry's `tls` alone chooses when its send begins, and the engine knows nothing
     // of the choice. So the test sets it on a connection in cleartext, whose bytes it reads.
     host_support.test_server.entries[0].tls = true;
     @memcpy(receive.kind.receive.buffer[0..get_kept.len], get_kept);
     in_flight.complete(receive.id, .{ .received = @intCast(get_kept.len) });
-    // No step lends over TLS. The turn that answers the request arms the socket with the lend.
+    // No step begins a send over TLS. The turn that answers the request does, when it arms the
+    // socket.
     const send = find(turn(operations_len), .send) orelse return error.OperationMissing;
     try testing.expect(std.mem.startsWith(u8, send.kind.send.bytes, "HTTP/1.1 200"));
     try testing.expect(!host_support.test_server.entries[0].send_owed);

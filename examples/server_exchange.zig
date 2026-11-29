@@ -458,7 +458,7 @@ fn on_error(_: *App, _: *server.RequestContext, _: *const server.Request, _: any
     response.status = .internal_server_error;
 }
 
-/// Sends what `connection` owes its socket, after its `send` event. The engine lends the bytes
+/// Sends what `connection` owes its socket, after its `send` event. The engine returns the bytes
 /// where it holds them, so the send copies none into a buffer of the program's (decision 176).
 /// `sent_stream` then says how many the send took: 0 for one that failed. The engine reports
 /// another `send` for any bytes left.

@@ -122,16 +122,16 @@ pub fn remove(connection: *Connection, id: Number) void {
 }
 
 /// Starts or stops each meter as the connection's output holds bytes or not, at `now_ns`. The
-/// connection's meter runs while the output holds any byte the peer has not taken, a lent one
-/// too. A stream's meter waits only on bytes no lend gave the socket: bytes a send carries now
-/// are on their way, as a copy's were (decision 176).
+/// connection's meter runs while the output holds any byte the peer has not taken, one in
+/// flight too. A stream's meter waits only on queued bytes: bytes a send carries now are on
+/// their way, as a copy's were (decision 176).
 pub fn observe(connection: *Connection, now_ns: u64) void {
     const sends = &connection.sends;
     const limits = &connection.deadlines;
     const holding = connection.output_len > 0;
     start_or_stop(&sends.meter, holding, now_ns, limits);
     if (sends.used == 0) return;
-    const waiting = connection_output.unlent_len(connection) > 0;
+    const waiting = connection_output.queued_len(connection) > 0;
     for (sends.written_entries()) |*blocked| {
         if (blocked.id == 0) continue;
         start_or_pause(&blocked.meter, !waiting, now_ns, limits);
@@ -155,7 +155,7 @@ fn start_or_pause(meter: *rate.Meter, runs: bool, now_ns: u64, limits: *const de
 }
 
 /// Stops the connection's meter when the output holds nothing: a send took the last bytes. The
-/// streams' meters wait on the bytes that no lend gave the socket, which a send does not change.
+/// streams' meters wait on the queued bytes, which a send's end does not change.
 pub fn drained(connection: *Connection) void {
     if (connection.output_len == 0) connection.sends.meter.stop();
 }

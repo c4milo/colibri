@@ -122,10 +122,11 @@ pub const Connection = struct {
     output: [constants.limits.output_len]u8,
     output_len: usize,
     records_len: usize,
-    /// The bytes the last `output_stream` lent the socket, which stay in place until its
-    /// `sent_stream` (decision 176): the first ones of `output` in cleartext, and of the TLS
-    /// session's `sealed` over TLS. 0 while the socket holds none.
-    lent_len: usize,
+    /// The bytes in flight: those the last `output_stream` returned for the socket to send,
+    /// which stay in place until its `sent_stream` (decision 176). They are the first ones of
+    /// `output` in cleartext, and of the TLS session's `sealed` over TLS. 0 while the socket
+    /// holds none.
+    in_flight_len: usize,
     /// h2: the bytes at the front of `output` that go out before the last WINDOW_UPDATE written
     /// into it has gone. While any remain, a body's rate deadline waits (decision 110 as amended).
     update_held_len: usize,
@@ -195,7 +196,7 @@ pub const Connection = struct {
         connection.unread_len = 0;
         connection.output_len = 0;
         connection.records_len = 0;
-        connection.lent_len = 0;
+        connection.in_flight_len = 0;
         if (session) |held| held.sealed_len = 0;
         connection.update_held_len = 0;
         connection.peer_closed = false;
@@ -348,8 +349,8 @@ pub const Connection = struct {
         _ = connection_continue.write(connection);
         _ = internal.write_owed(connection, now_ns);
         connection_coding.drain(connection);
-        // Decision 176: a socket sends from a lent output or from a copy, never from both at once.
-        assert(connection.lent_len == 0);
+        // Decision 176: a socket sends from the output in place or from a copy, never from both.
+        assert(connection.in_flight_len == 0);
         if (connection.config.tls != null) return connection_output.copy_sealed(connection, output, now_ns);
         const written = @min(output.len, connection.output_len);
         @memcpy(output[0..written], connection.output[0..written]);

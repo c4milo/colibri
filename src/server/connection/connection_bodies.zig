@@ -171,10 +171,10 @@ fn start_waits(connection: *Connection, now_ns: u64) void {
 }
 
 /// Whether colibri holds a WINDOW_UPDATE its h2 peer has not been handed: owed, or in the output
-/// among the bytes that no lend gave the socket (decision 176 as amended).
+/// among the queued bytes (decision 176 as amended).
 fn update_held(connection: *const Connection) bool {
     if (connection.session != .h2) return false;
-    return connection_output.unlent_within(connection, connection.update_held_len) or connection.session.h2.window_update_due();
+    return connection_output.queued_within(connection, connection.update_held_len) or connection.session.h2.window_update_due();
 }
 
 /// The soonest instant a body deadline passes, or `current` when it is sooner or none does.

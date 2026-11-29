@@ -232,9 +232,9 @@ fn on_event(worker: *Worker, event: rotor.Event, now_ns: u64) void {
 }
 
 /// Takes the end of the send of the socket at `index`, and hands the engine what the send took.
-/// The engine lends a connection it closed nothing more (decision 176 as amended). So a socket
-/// whose connection closed sends the rest of what it was lent first, from where the engine holds
-/// it, and the engine hears of the bytes once they are all out or the socket failed.
+/// The engine returns no more bytes for a connection it closed (decision 176 as amended). So a
+/// socket whose connection closed sends the rest of the bytes in flight first, from where the
+/// engine holds them, and the engine hears of the bytes once they are all out or the socket failed.
 fn end_send(worker: *Worker, index: usize, event: rotor.Event, now_ns: u64) void {
     const socket = &worker.sockets[index];
     const held = socket.outgoing;
@@ -306,40 +306,40 @@ fn serve_entry(worker: *Worker, index: usize, now_ns: u64) void {
     }
     worker.touched.set(index);
     if (socket.stopped()) return;
-    // A socket takes one lend for each send: one that holds lent bytes, in a send or before
-    // it, takes no more until that send ended.
-    const lendable = socket.outgoing.len == 0;
-    const stepped = worker.session.step(index, socket.unread(), lendable, now_ns);
+    // A socket has one send in flight at most: one that holds bytes in flight, in a send or
+    // before it, begins no other until that send ended.
+    const socket_free = socket.outgoing.len == 0;
+    const stepped = worker.session.step(index, socket.unread(), socket_free, now_ns);
     socket.consume(stepped.consumed);
-    // What the engine lent, the socket sends from where the engine holds it (decision 176).
-    if (stepped.lent.len > 0) socket.give(stepped.lent);
+    // The socket sends the bytes in flight from where the engine holds them (decision 176).
+    if (stepped.to_send.len > 0) socket.give(stepped.to_send);
     // The engine closed the connection: the socket closes once its bytes are out.
     if (worker.session.entries[index].closing) socket.closing = true;
     // The engine closes in stages: the socket's write side closes once its bytes are out.
     if (worker.session.entries[index].half_closing) socket.half_closing = true;
 }
 
-/// Gives the socket at `index` the records that its TLS connection owes (decision 176). The lend
-/// seals the connection's output, which frees its room, and the engine then reports what the
-/// room brings. So the worker lends once every entry of the turn was stepped: no step of the
-/// turn reads those events before the socket sends (design §8 step 80). A socket takes one lend
-/// for each send, so one that holds lent bytes takes none, and a stopped socket sends no more.
-pub fn lend_sealed(worker: *Worker, index: usize) void {
+/// Begins the send of the records that the TLS connection of the socket at `index` owes
+/// (decision 176). The call seals the connection's output, which frees its room, and the engine
+/// then reports what the room brings. So the worker calls it once every entry of the turn was
+/// stepped: no step of the turn reads those events before the socket sends (design §8 step 80).
+/// A socket that holds bytes in flight begins no other send, and a stopped socket sends no more.
+pub fn begin_send_sealed(worker: *Worker, index: usize) void {
     const socket = &worker.sockets[index];
     if (socket.stopped() or socket.outgoing.len > 0) return;
-    const sealed = worker.session.lend_sealed(index);
+    const sealed = worker.session.begin_send_sealed(index);
     if (sealed.len > 0) socket.give(sealed);
 }
 
-/// Submits what each socket this turn changed needs next. A cleartext socket took what its
-/// connection lent in its step, and knows of a `close` that the lend brought, so one that closes
+/// Submits what each socket this turn changed needs next. A cleartext socket began its
+/// send in its step, and knows of a `close` that the send brought, so one that closes
 /// arms no receive (decision 176 as amended). A TLS socket takes its records here.
 pub fn arm(worker: *Worker) void {
     for (0..constants.connections_per_worker_max) |_| {
         const index = worker.touched.toggleFirstSet() orelse return;
         const socket = &worker.sockets[index];
         if (!socket.live) continue;
-        lend_sealed(worker, index);
+        begin_send_sealed(worker, index);
         socket.arm(&worker.loop, index);
     }
 }

@@ -11,12 +11,13 @@
 //! buffer.
 //!
 //! A socket holds no output, as `colibri.Server`'s holds none (design §8 step 79). A send writes
-//! `outgoing`, the bytes the engine lends with `output_stream` (decision 176), which stay where
+//! `outgoing`, the bytes that `output_stream` returns (decision 176), which stay where
 //! they are until its final event. `on_sent` gives the session the count to hand back.
 //!
 //! A socket outlives its connection. The engine frees a connection's slot once it has reported
-//! its `ended`, which waits for the lent send's final event. The socket still waits for the final
-//! event of each other operation, so it is free for another connection only after those.
+//! its `ended`, which waits for the final event of the send in flight. The socket still waits
+//! for the final event of each other operation, so it is free for another connection only after
+//! those.
 const std = @import("std");
 const assert = std.debug.assert;
 const rotor = @import("rotor");
@@ -48,7 +49,7 @@ pub const Socket = struct {
     /// Where the unread bytes start in the input, and how many there are.
     input_start: usize,
     input_len: usize,
-    /// The bytes the next send writes, or the send in flight writes, which the engine lent (see
+    /// The bytes the next send writes, or the send in flight writes, which the engine holds (see
     /// the header). Empty once a send's final event came.
     outgoing: []const u8,
     /// The operations in flight. The socket is free again once it is closed and none is.
@@ -142,7 +143,7 @@ pub const Socket = struct {
         return sent;
     }
 
-    /// Drops bytes the engine lent and no send took, and returns how many it held: the socket
+    /// Drops bytes in flight that no send took, and returns how many it held: the socket
     /// stopped before it submitted their send.
     pub fn drop_unsent(socket: *Socket) usize {
         if (socket.sending) return 0;

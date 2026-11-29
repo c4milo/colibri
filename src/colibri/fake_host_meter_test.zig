@@ -1,6 +1,6 @@
 //! The test of an h2 stream whose window opens slowly under a `.hosted` `colibri.Server`, on a
-//! fake host (decision 110 as amended, decision 176). A connection's `send` gives its socket the
-//! bytes the engine lends at once, before the engine reads the connection again. So the stream's
+//! fake host (decision 110 as amended, decision 176). A connection's `send` begins its socket's
+//! send at once, before the engine reads the connection again. So the stream's
 //! send meter never waits on the output, and the engine cuts the stream at the send rate.
 const std = @import("std");
 const server = @import("server");
@@ -37,7 +37,7 @@ fn exchange(octets: []const u8) !void {
     const receive = in_flight.find(.receive) orelse return error.OperationMissing;
     @memcpy(receive.kind.receive.buffer[0..octets.len], octets);
     in_flight.complete(receive.id, .{ .received = @intCast(octets.len) });
-    // Bounded: each turn sends what the engine lent, or ends the loop.
+    // Bounded: each turn sends the bytes in flight, or ends the loop.
     for (0..host_support.turns_max) |_| {
         _ = host_support.turn(host_support.operations_len);
         const send = in_flight.find(.send) orelse return;

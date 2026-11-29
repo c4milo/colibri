@@ -172,8 +172,8 @@ fn connection_event(state: *State, slot: u32, connection: *Connection, table: *T
 /// grace period, and a peer that opens its window a byte at a time would never be cut.
 fn send_first(state: *State, slot: u32) bool {
     if (state.transports[slot] != .open or state.send_outstanding[slot]) return false;
-    // Decision 176: bytes a lend gave the socket are no debt of a new `send`.
-    if (connection_output.unlent_len(&state.tcp[slot]) == 0) return false;
+    // Decision 176: bytes in flight are no debt of a new `send`.
+    if (connection_output.queued_len(&state.tcp[slot]) == 0) return false;
     state.send_outstanding[slot] = true;
     state.event = .{ .send = state.slots.handle_of(slot) };
     return true;
@@ -185,8 +185,8 @@ fn send_first(state: *State, slot: u32) bool {
 fn transport_event(state: *State, slot: u32, connection: *Connection, now_ns: u64) bool {
     const handle = state.slots.handle_of(slot);
     if (state.transports[slot] != .open) {
-        // Decision 176: a send still reads what the connection lent, so the slot holds it.
-        if (connection.lent_len > 0) return false;
+        // Decision 176: a send still reads the connection's bytes in flight, so the slot holds it.
+        if (connection.in_flight_len > 0) return false;
         state.event = end(state, slot, connection);
         return true;
     }
@@ -246,10 +246,11 @@ pub fn send_stream(state: *State, handle: ConnectionHandle, output: []u8, now_ns
     return written;
 }
 
-/// Lends the program what the connection `handle` names owes its socket, where the connection
-/// holds it (decision 176): empty for a handle that names none, or a socket that closed. The
-/// bytes stay in place until `sent_stream`. Every byte owed is lent now, so the next poll
-/// reports a `send` for the bytes written after this call, as for a `send_stream` that left room.
+/// Returns what the connection `handle` names owes its socket, where the connection holds it,
+/// for a send from there (decision 176): empty for a handle that names none, or a socket that
+/// closed. The bytes are in flight, and stay in place until `sent_stream`. Every byte owed is
+/// in flight now, so the next poll reports a `send` for the bytes written after this call, as
+/// for a `send_stream` that left room.
 pub fn output_stream(state: *State, handle: ConnectionHandle, now_ns: u64) []const u8 {
     assert(handle.slot < state.slots.tcp_count);
     const slot = state.slots.resolve(handle) orelse return &.{};
@@ -257,16 +258,16 @@ pub fn output_stream(state: *State, handle: ConnectionHandle, now_ns: u64) []con
     const connection = &state.tcp[slot];
     const coded = connection.coding.used > 0;
     const held_len = connection.output_len;
-    const owed = connection_output.lend(connection, now_ns);
+    const owed = connection_output.begin_send(connection, now_ns);
     state.send_outstanding[slot] = false;
-    // The slot's poll reports what the lend brought: the `half_close` or the `close` of a
-    // connection whose last bytes it gave the socket (decision 176 as amended).
+    // The slot's poll reports what the call brought: the `half_close` or the `close` of a
+    // connection whose last bytes are now in flight (decision 176 as amended).
     state.ready.touch(slot);
     engine_state.changed(state, slot);
-    // A lend that wrote a coded response's bytes out, or sealed the output into records, freed
+    // A call that wrote a coded response's bytes out, or sealed the output into records, freed
     // room. A response that waits may then write, and a `receive` with no bytes reports a coded
-    // response that the lend wrote whole. A lend of the output in place frees no room, and
-    // leaves such a `receive` nothing to read that it had not read at this instant.
+    // response that the call wrote whole. A call that returns the output in place frees no room,
+    // and leaves such a `receive` nothing to read that it had not read at this instant.
     if (coded or connection.output_len < held_len) {
         state.room[slot] +%= 1;
         state.empty_read_ns[slot] = null;
@@ -281,20 +282,21 @@ fn room_brings_event(state: *State, slot: u32, connection: *const Connection) bo
     return connection_owed.reads_with_no_input(connection) or table_of(state, slot).waiting > 0;
 }
 
-/// The send of what `output_stream` lent took its first `sent` bytes. The rest stays owed, and
-/// the next poll reports a `send` while the connection owes bytes. After the socket closed, the
+/// The send of the bytes in flight took their first `sent` bytes. The rest stays owed, and the
+/// next poll reports a `send` while the connection owes bytes. After the socket closed, the
 /// slot frees once this call came (decision 176).
 pub fn sent_stream(state: *State, handle: ConnectionHandle, sent: usize, now_ns: u64) void {
     assert(handle.slot < state.slots.tcp_count);
-    // The slot of a connection that lent bytes frees only after this call, so only a call for
-    // an empty lend can name a connection that has ended.
+    // The slot of a connection with bytes in flight frees only after this call, so only a call
+    // for no bytes can name a connection that has ended.
     const slot = state.slots.resolve(handle) orelse return assert(sent == 0);
     const connection = &state.tcp[slot];
-    assert(sent <= connection.lent_len);
-    // Decision 176 as amended: the bytes of a whole lend were out since the lend, so their send
-    // starts no deadline. Bytes written since were reported with a `send` of their own.
-    if (state.transports[slot] == .open and sent > 0 and sent == connection.lent_len) {
-        connection_output.took_whole(connection);
+    assert(sent <= connection.in_flight_len);
+    // Decision 176 as amended: bytes in flight were out since their send began, so a send that
+    // took them all starts no deadline. Bytes written since were reported with a `send` of
+    // their own.
+    if (state.transports[slot] == .open and sent > 0 and sent == connection.in_flight_len) {
+        connection_output.end_send_whole(connection);
         // INV-31: a send that empties the output stops the send meter.
         engine_state.changed(state, slot);
         // Over TLS the send took records of the session's buffer, and the output holds what it
@@ -307,10 +309,10 @@ pub fn sent_stream(state: *State, handle: ConnectionHandle, sent: usize, now_ns:
         return;
     }
     if (state.transports[slot] == .open) {
-        connection_output.took(connection, sent, now_ns);
+        connection_output.end_send(connection, sent, now_ns);
         // What the send took frees room in the output for a response that waits.
         state.room[slot] +%= 1;
-    } else connection.lent_len = 0;
+    } else connection.in_flight_len = 0;
     state.send_outstanding[slot] = false;
     engine_state.touch(state, slot);
 }

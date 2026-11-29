@@ -80,12 +80,13 @@ const seconds_max: u64 = 40;
 /// A program writes each byte a peer's window opens, a byte a second, and the stream is cut at
 /// the send rate (decision 110 as amended). The engine asks for each byte's `send` before it
 /// reads the connection again, so the stream's send meter never waits on the output: whether the
-/// program writes before it passes the peer's WINDOW_UPDATE, or after. `lending` says how the
-/// program takes the bytes (`support.Lending`): a lent send completes after the engine's later
-/// calls of that instant, as a socket's completion comes in the next turn (decision 176).
-fn expect_cut_at_send_rate(writes_first: bool, lending: support.Lending) !void {
+/// program writes before it passes the peer's WINDOW_UPDATE, or after. `sending` says how the
+/// program takes the bytes (`support.Sending`): a send from the output in place completes after
+/// the engine's later calls of that instant, as a socket's completion comes in the next turn
+/// (decision 176).
+fn expect_cut_at_send_rate(writes_first: bool, sending: support.Sending) !void {
     try support.start(null, .{});
-    support.lending = lending;
+    support.sending = sending;
     const handle = engine.accept(.{ .tls = false }, support.now_ns).?;
     _ = support.give(handle, preface_no_window);
     _ = support.give(handle, try h2_support.request_frame(1, "/", true));
@@ -113,12 +114,13 @@ fn expect_cut_at_send_rate(writes_first: bool, lending: support.Lending) !void {
 }
 
 test "decision 110 as amended: a stream whose window opens an octet a second is cut at the send rate" {
-    // Decision 176: the same holds for a program that lends, whose send is in flight across the
-    // engine's next calls, at each `send` or once at the end of its calls of an instant. The late
-    // lend follows reads that paused the meter, and its instant takes the window back (decision
-    // 110 as amended on 2026-11-27).
-    for ([_]support.Lending{ .copy, .at_send, .late }) |lending| {
-        try expect_cut_at_send_rate(false, lending);
-        try expect_cut_at_send_rate(true, lending);
+    // Decision 176: the same holds for a program whose socket sends from the output in place,
+    // and whose send is in flight across the engine's next calls. It begins a send at each
+    // `send`, or once at the end of its calls of an instant. The late begin follows reads that
+    // paused the meter, and its instant takes the window back (decision 110 as amended on
+    // 2026-11-27).
+    for ([_]support.Sending{ .copy, .at_send, .late }) |sending| {
+        try expect_cut_at_send_rate(false, sending);
+        try expect_cut_at_send_rate(true, sending);
     }
 }

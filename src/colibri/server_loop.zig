@@ -153,10 +153,10 @@ pub fn complete(run: anytype, completion: *const host.Completion, now_ns: u64) v
 }
 
 /// Takes the end of the send of the socket at `index`, and hands the engine what the send took.
-/// The engine lends a connection it closed nothing more (decision 176 as amended). So a socket
-/// whose connection closed holds the rest of what it was lent, where the engine holds it, and
-/// sends it next. The engine hears of the bytes once they are all out. A socket that failed
-/// hands them back when `arm` finds it stopped.
+/// The engine returns no more bytes for a connection it closed (decision 176 as amended). So a
+/// socket whose connection closed holds the rest of the bytes in flight, where the engine holds
+/// them, and sends them next. The engine hears of the bytes once they are all out. A socket that
+/// failed hands them back when `arm` finds it stopped.
 fn end_send(run: anytype, index: usize, result: host.Completion.Result, now_ns: u64) void {
     const socket = &run.sockets[index];
     const held = socket.outgoing;
@@ -221,7 +221,7 @@ fn serve(run: anytype, now_ns: u64) void {
     }
 }
 
-/// Steps the socket at `index`: its unread bytes go in, and it takes what its connection lends.
+/// Steps the socket at `index`: its unread bytes go in, and in cleartext its send begins.
 /// A socket the host has finished with, whose connection has ended, frees its entry.
 fn serve_entry(run: anytype, index: usize, now_ns: u64) void {
     const state = run;
@@ -240,11 +240,11 @@ fn serve_entry(run: anytype, index: usize, now_ns: u64) void {
     if (state.entries[index].half_closing) socket.half_closing = true;
 }
 
-/// Writes what each socket this turn changed needs next, at `now_ns`. A cleartext socket took
-/// what its connection lent in its step, and knows of a `close` that the lend brought, so one
-/// that closes arms no receive (decision 176 as amended). A TLS socket takes its connection's
-/// records here, once every entry was stepped. A stopped socket hands back what it was lent and
-/// no send took (decision 176): the completion of its close, which `peer_closed` then reads, lets
+/// Writes what each socket this turn changed needs next, at `now_ns`. A cleartext socket began
+/// its send in its step, and knows of a `close` that the send brought, so one that closes arms
+/// no receive (decision 176 as amended). A TLS socket takes its connection's records here, once
+/// every entry was stepped. A stopped socket hands back the bytes in flight that no send took
+/// (decision 176): the completion of its close, which `peer_closed` then reads, lets
 /// the engine end the connection. A socket whose operation found no room stays changed for the
 /// next turn.
 fn arm(run: anytype, out: *operation_table.Outbox, now_ns: u64) void {
@@ -254,7 +254,7 @@ fn arm(run: anytype, out: *operation_table.Outbox, now_ns: u64) void {
         const index = state.touched.toggleFirstSet() orelse break;
         const socket = &state.sockets[index];
         if (!socket.live) continue;
-        pump.lend_sealed(run, index);
+        pump.begin_send_sealed(run, index);
         if (socket.stopped() and socket.drop_unsent() > 0) pump.sent(run, index, 0, now_ns);
         if (!socket.arm(out, &state.operations, index)) left.set(index);
     }

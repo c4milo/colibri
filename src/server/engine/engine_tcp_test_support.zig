@@ -97,8 +97,8 @@ pub fn start_held(with: ?tls.Server, versions: protocols_module.Protocols, sessi
     client_read = @splat(0);
     closed = @splat(false);
     flushing = true;
-    lending = .copy;
-    lent = @splat(&.{});
+    sending = .copy;
+    in_flight = @splat(&.{});
     client_saw_alert = false;
     program = null;
     instant_ns = now_ns;
@@ -187,49 +187,49 @@ fn note(reported: Event) void {
     }
 }
 
-/// How `flush` hands the bytes to the socket: `send_stream`'s copy, or a lend of
-/// `output_stream`, as a socket that sends from the connection's output takes them (decision
-/// 176). A lend stays in flight until `complete_lent`, as a send's completion comes in a later
-/// turn. With `.late`, `flush` lends nothing, and `complete_all` lends once at its instant, as a
-/// pump that lends once a turn does.
-pub const Lending = enum { copy, at_send, late };
-pub var lending: Lending align(@alignOf(Lending)) = .copy;
-/// The bytes each slot's last lend gave, which `complete_lent` sends.
-var lent: [tcp_slots][]const u8 = @splat(&.{});
+/// How `flush` hands the bytes to the socket: `send_stream`'s copy, or the bytes that
+/// `output_stream` returns, as a socket that sends from the connection's output takes them
+/// (decision 176). Those bytes stay in flight until `complete_send`, as a send's completion
+/// comes in a later turn. With `.late`, `flush` begins no send, and `complete_all` begins one
+/// at its instant, as a loop that begins one send a turn does.
+pub const Sending = enum { copy, at_send, late };
+pub var sending: Sending align(@alignOf(Sending)) = .copy;
+/// The bytes each slot's last `output_stream` returned, which `complete_send` sends.
+var in_flight: [tcp_slots][]const u8 = @splat(&.{});
 
-/// Sends the bytes the last lend of the connection `handle` names gave, as the completion of
-/// that send, and hands back their count. A slot with nothing lent changes nothing.
-pub fn complete_lent(handle: ConnectionHandle) void {
+/// Sends the bytes in flight of the connection `handle` names, as the completion of that send,
+/// and hands back their count. A slot with nothing in flight changes nothing.
+pub fn complete_send(handle: ConnectionHandle) void {
     const slot = handle.slot;
-    const octets = lent[slot];
+    const octets = in_flight[slot];
     if (octets.len == 0) return;
     @memcpy(sent[slot][sent_len[slot]..][0..octets.len], octets);
     sent_len[slot] += octets.len;
-    lent[slot] = &.{};
+    in_flight[slot] = &.{};
     engine.sent_stream(handle, octets.len, instant_ns);
 }
 
-/// Completes the lends of the connection `handle` names, and keeps the events that follow, until
-/// it lends nothing more at this instant.
+/// Completes the sends of the connection `handle` names, and keeps the events that follow,
+/// until none is in flight at this instant.
 pub fn complete_all(handle: ConnectionHandle) void {
-    if (lending == .late and lent[handle.slot].len == 0) lent[handle.slot] = engine.output_stream(handle, instant_ns);
-    // Bounded: each pass sends what one lend gave.
+    if (sending == .late and in_flight[handle.slot].len == 0) in_flight[handle.slot] = engine.output_stream(handle, instant_ns);
+    // Bounded: each pass sends what one `output_stream` returned.
     for (0..rounds_max) |_| {
-        if (lent[handle.slot].len == 0) return;
-        complete_lent(handle);
+        if (in_flight[handle.slot].len == 0) return;
+        complete_send(handle);
         collect();
     }
 }
 
 /// Writes what the connection `handle` names owes into its slot's buffer, as a program writes to
-/// the socket, until a call leaves room. With `lending`, it completes the slot's last lend and
-/// lends what the connection owes now.
+/// the socket, until a call leaves room. With `sending` other than `.copy`, it completes the
+/// slot's send in flight and begins one of what the connection owes now.
 pub fn flush(handle: ConnectionHandle) void {
-    switch (lending) {
+    switch (sending) {
         .copy => {},
         .at_send => {
-            complete_lent(handle);
-            lent[handle.slot] = engine.output_stream(handle, instant_ns);
+            complete_send(handle);
+            in_flight[handle.slot] = engine.output_stream(handle, instant_ns);
             return;
         },
         .late => return,

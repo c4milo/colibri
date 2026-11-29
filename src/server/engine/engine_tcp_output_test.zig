@@ -1,10 +1,10 @@
 //! The tests of a TCP socket that sends from its connection's output (decision 176, design §8
-//! steps 79 and 80): `output_stream` lends the bytes where the engine holds them, they stay in
+//! steps 79 and 80): `output_stream` returns the bytes where the engine holds them, they stay in
 //! place until `sent_stream`, and the slot of a closed socket ends only after that call. Bytes
-//! that a lend gave the socket are out, so a connection's `close` comes with the lend of its
-//! last bytes. Over TLS the bytes are sealed records, and a `send_stream` after a partial send
-//! copies the records left first. `engine_tcp_output_tls_test.zig` holds the tests of a send
-//! that took every record.
+//! in flight are out, so a connection's `close` comes when its last bytes are in flight. Over
+//! TLS the bytes are sealed records, and a `send_stream` after a partial send copies the
+//! records left first. `engine_tcp_output_tls_test.zig` holds the tests of a send that took
+//! every record.
 const std = @import("std");
 const http = @import("http");
 const event = @import("../event.zig");
@@ -20,23 +20,23 @@ const ok: http.Status = .ok;
 const get_kept = "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n";
 const get_closed = "GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n";
 
-/// How much later the send of a test ends than its lend.
+/// How much later the send of a test ends than it begins.
 const later_ns: u64 = 1_000_000;
 /// The bytes the transport of one slot carries in a test.
 const carried_max = support.sent[0].len;
-/// A copy of what a lend held, made before the bytes move.
+/// A copy of the bytes in flight, made before the bytes move.
 threadlocal var saved: [carried_max]u8 = undefined;
 
-/// Sends `sent` bytes of what the connection lends, as a socket's send takes them: they join what
-/// the transport carried, and `sent_stream` returns the count. Returns the bytes lent.
-fn send_lent(handle: event.ConnectionHandle, sent: usize) []const u8 {
-    const lent = engine.output_stream(handle, support.now_ns);
-    send_whole(handle, lent[0..@min(sent, lent.len)]);
-    return lent;
+/// Sends `sent` bytes of what `output_stream` returns, as a socket's send takes them: they join
+/// what the transport carried, and `sent_stream` returns the count. Returns the bytes in flight.
+fn send_part(handle: event.ConnectionHandle, sent: usize) []const u8 {
+    const to_send = engine.output_stream(handle, support.now_ns);
+    send_whole(handle, to_send[0..@min(sent, to_send.len)]);
+    return to_send;
 }
 
-/// Sends `taken`, the front of what a lend gave, as a socket's send that ends now: the bytes join
-/// what the transport carried, and `sent_stream` returns their count.
+/// Sends `taken`, the front of the bytes in flight, as a socket's send that ends now: the bytes
+/// join what the transport carried, and `sent_stream` returns their count.
 fn send_whole(handle: event.ConnectionHandle, taken: []const u8) void {
     const slot = handle.slot;
     @memcpy(support.sent[slot][support.sent_len[slot]..][0..taken.len], taken);
@@ -58,7 +58,7 @@ fn sends() usize {
 }
 
 /// A cleartext h2 connection that read the client's preface and an open request on stream 1, with
-/// every byte it owed before the request sent. A `send` then lends nothing by itself.
+/// every byte it owed before the request sent. An `output_stream` then returns no byte by itself.
 fn start_h2() !event.ConnectionHandle {
     try support.start(null, .{});
     const handle = engine.accept(.{ .tls = false }, support.now_ns).?;
@@ -69,43 +69,43 @@ fn start_h2() !event.ConnectionHandle {
     return handle;
 }
 
-test "decision 176: output_stream lends the octets in place, and sent_stream drops what a send took" {
+test "decision 176: output_stream returns the bytes in place, and sent_stream drops what a send took" {
     const handle = try start_h2();
     const id = support.id_of(handle, 1);
     try engine.respond(id, .{ .status = ok, .end = false });
     _ = try engine.write_body(id, .{ .bytes = "first", .end = false });
-    const lent = engine.output_stream(handle, support.now_ns);
-    try testing.expect(std.mem.endsWith(u8, lent, "first"));
-    @memcpy(saved[0..lent.len], lent);
+    const to_send = engine.output_stream(handle, support.now_ns);
+    try testing.expect(std.mem.endsWith(u8, to_send, "first"));
+    @memcpy(saved[0..to_send.len], to_send);
     // While a send reads the bytes, the connection writes after them and moves none.
     _ = try engine.write_body(id, .{ .bytes = "second", .end = true });
-    try testing.expectEqualSlices(u8, saved[0..lent.len], lent);
+    try testing.expectEqualSlices(u8, saved[0..to_send.len], to_send);
     // A send that took three bytes: the rest moves to the front, and the bytes written while
     // it ran follow.
     engine.sent_stream(handle, 3, support.now_ns);
     const rest = engine.output_stream(handle, support.now_ns);
-    try testing.expectEqual(@intFromPtr(lent.ptr), @intFromPtr(rest.ptr));
-    try testing.expectEqualSlices(u8, saved[3..lent.len], rest[0 .. lent.len - 3]);
+    try testing.expectEqual(@intFromPtr(to_send.ptr), @intFromPtr(rest.ptr));
+    try testing.expectEqualSlices(u8, saved[3..to_send.len], rest[0 .. to_send.len - 3]);
     try testing.expect(std.mem.endsWith(u8, rest, "second"));
     engine.sent_stream(handle, rest.len, support.now_ns);
     try testing.expectEqual(0, engine.output_stream(handle, support.now_ns).len);
     engine.sent_stream(handle, 0, support.now_ns);
 }
 
-test "decision 176: a lent output and a copy send the same octets" {
-    // The same request on two connections: one copies its response out, and one lends it.
+test "decision 176: a send from the output in place and a copy send the same bytes" {
+    // The same request on two connections: one copies its response out, and one sends it in place.
     try support.start(null, .{});
     const copied = engine.accept(.{ .tls = false }, support.now_ns).?;
     _ = support.give(copied, get_kept);
-    const lent = engine.accept(.{ .tls = false }, support.now_ns).?;
+    const in_place = engine.accept(.{ .tls = false }, support.now_ns).?;
     support.flushing = false;
-    _ = support.give(lent, get_kept);
+    _ = support.give(in_place, get_kept);
     try answer(support.id_of(copied, support.nth(.request, 0).?.number));
-    try answer(support.id_of(lent, support.nth(.request, 1).?.number));
+    try answer(support.id_of(in_place, support.nth(.request, 1).?.number));
     support.flush(copied);
-    _ = send_lent(lent, carried_max);
-    try testing.expect(std.mem.startsWith(u8, support.sent_of(lent.slot), "HTTP/1.1 200"));
-    try testing.expectEqualStrings(support.sent_of(copied.slot), support.sent_of(lent.slot));
+    _ = send_part(in_place, carried_max);
+    try testing.expect(std.mem.startsWith(u8, support.sent_of(in_place.slot), "HTTP/1.1 200"));
+    try testing.expectEqualStrings(support.sent_of(copied.slot), support.sent_of(in_place.slot));
 }
 
 test "decision 176: the slot of a socket closed with a send in flight ends only after sent_stream" {
@@ -126,21 +126,21 @@ test "decision 176: the slot of a socket closed with a send in flight ends only 
     try testing.expectEqual(handle, support.nth(.ended, 0).?.connection);
 }
 
-test "decision 176 as amended: a connection that finished closes once its last byte is lent, and ends after the send" {
+test "decision 176 as amended: a connection that finished closes once its last byte is in flight, and ends after the send" {
     try support.start(null, .{});
     const handle = engine.accept(.{ .tls = false }, support.now_ns).?;
     support.flushing = false;
     _ = support.give(handle, get_closed);
     try engine.respond(support.id_of(handle, support.nth(.request, 0).?.number), .{ .status = ok, .end = true });
-    // A send took part of a lend before the engine was asked for an event: the connection owes
-    // the rest, and stays open.
-    const lent = send_lent(handle, 4);
+    // A send took part of the bytes in flight before the engine was asked for an event: the rest
+    // is queued, and the connection stays open.
+    const to_send = send_part(handle, 4);
     support.collect();
     try testing.expectEqual(null, support.nth(.close, 0));
-    // The next lend gives the socket the last byte. The engine reports the close while that send
+    // The next send that begins holds the last byte. The engine reports the close while that send
     // is in flight, and holds the slot for it.
     const rest = engine.output_stream(handle, support.now_ns);
-    try testing.expectEqual(lent.len - 4, rest.len);
+    try testing.expectEqual(to_send.len - 4, rest.len);
     support.collect();
     try testing.expect(support.nth(.close, 0) != null);
     try testing.expectEqual(null, support.nth(.ended, 0));
@@ -151,23 +151,23 @@ test "decision 176 as amended: a connection that finished closes once its last b
     try testing.expect(std.mem.startsWith(u8, support.sent_of(handle.slot), "HTTP/1.1 200"));
 }
 
-test "design §8 step 80: a send that took a whole lend reports nothing, and asks for no poll" {
+test "design §8 step 80: a send that took every byte in flight reports nothing, and asks for no poll" {
     try support.start(null, .{});
     const handle = engine.accept(.{ .tls = false }, support.now_ns).?;
     support.flushing = false;
     _ = support.give(handle, get_kept);
     try answer(support.id_of(handle, support.nth(.request, 0).?.number));
-    const lent = engine.output_stream(handle, support.now_ns);
-    // INV-31: the lend started the idle deadline, and the engine's deadline follows at once.
+    const to_send = engine.output_stream(handle, support.now_ns);
+    // INV-31: the idle deadline started when the send began, and the engine's deadline follows.
     support.check_deadline();
     support.collect();
     const reported = support.seen_len;
     // h11 in cleartext reads nothing with no bytes, and no response waits for room.
-    send_whole(handle, lent);
+    send_whole(handle, to_send);
     try testing.expectEqual(0, engine.state.ready.len);
     support.collect();
     try testing.expectEqual(reported, support.seen_len);
-    // A lend of the output in place frees no room, and leaves a `receive` with no bytes nothing
+    // A send from the output in place frees no room, and leaves a `receive` with no bytes nothing
     // new to read at this instant.
     const room = engine.state.room[handle.slot];
     try testing.expectEqual(0, engine.output_stream(handle, support.now_ns).len);
@@ -200,7 +200,7 @@ fn start_coded() !event.ConnectionHandle {
     return handle;
 }
 
-test "decision 101: a lend that writes a coded ring's bytes out frees room, and ends a response" {
+test "decision 101: an output_stream that writes a coded ring's bytes out frees room, and ends a response" {
     const handle = try start_coded();
     const id = support.id_of(handle, support.nth(.request, 0).?.number);
     try engine.respond(id, .{ .status = ok, .end = false, .codable = true });
@@ -210,13 +210,13 @@ test "decision 101: a lend that writes a coded ring's bytes out frees room, and 
     try testing.expect(taken < content.len);
     support.collect();
     try testing.expectEqual(null, support.nth(.writable, 0));
-    // The lend writes ring bytes into the output, so the ring has room again.
+    // The call writes ring bytes into the output, so the ring has room again.
     try testing.expect(engine.output_stream(handle, support.now_ns).len > 0);
     support.collect();
     try testing.expect(support.nth(.writable, 0) != null);
 }
 
-test "decision 101: the response whose last coded bytes a lend writes out is done at that instant" {
+test "decision 101: the response whose last coded bytes an output_stream writes out is done at that instant" {
     const handle = try start_coded();
     const id = support.id_of(handle, support.nth(.request, 0).?.number);
     try engine.respond(id, .{ .status = ok, .end = false, .codable = true });
@@ -226,9 +226,9 @@ test "decision 101: the response whose last coded bytes a lend writes out is don
     const first = engine.output_stream(handle, support.now_ns);
     support.collect();
     try testing.expectEqual(null, support.nth(.done, 0));
-    // The send frees the output, and the next lend writes the ring's last bytes there. The
-    // response is whole, and a `receive` with no bytes reports it, though one read nothing at
-    // this instant before.
+    // The send frees the output, and the next `output_stream` writes the ring's last bytes
+    // there. The response is whole, and a `receive` with no bytes reports it, though one read
+    // nothing at this instant before.
     send_whole(handle, first);
     try testing.expect(engine.output_stream(handle, support.now_ns).len > 0);
     support.collect();
@@ -270,7 +270,7 @@ test "decision 101: a coded h2 response past the output owes a send once a send 
     try testing.expect(support.nth(.done, 0) != null);
 }
 
-test "design §8 step 80: over TLS a lend seals the output, which frees its room" {
+test "design §8 step 80: over TLS output_stream seals the output, which frees its room" {
     const handle = try start_tls(get_kept);
     const id = support.id_of(handle, support.nth(.request, 0).?.number);
     try engine.respond(id, .{ .status = ok, .end = false });
@@ -290,15 +290,15 @@ test "design §8 step 80: the poll that ends a closed connection with no request
     support.flushing = false;
     _ = support.give(handle, get_closed);
     try engine.respond(support.id_of(handle, support.nth(.request, 0).?.number), .{ .status = ok, .end = true });
-    const lent = engine.output_stream(handle, support.now_ns);
+    const to_send = engine.output_stream(handle, support.now_ns);
     support.collect();
     try testing.expect(support.nth(.close, 0) != null and support.nth(.done, 0) != null);
-    // The lent bytes are the socket's to send: no linger bounds them (decision 110 as amended).
+    // Bytes in flight are the socket's to send: no linger bounds them (decision 110 as amended).
     try testing.expectEqual(null, engine.deadline_ns());
     // The send ends at a later instant. The connection's deadlines are not asked again.
     const checked_ns = engine.tcp[handle.slot].clock.checked_ns;
     support.instant_ns += later_ns;
-    send_whole(handle, lent);
+    send_whole(handle, to_send);
     support.collect();
     try testing.expectEqual(handle, support.nth(.ended, 0).?.connection);
     try testing.expectEqual(checked_ns, engine.tcp[handle.slot].clock.checked_ns);
@@ -316,18 +316,18 @@ fn start_tls(request: []const u8) !event.ConnectionHandle {
     return handle;
 }
 
-test "decision 176: over TLS output_stream lends sealed records, sent in two sends" {
+test "decision 176: over TLS output_stream returns sealed records, sent in two sends" {
     const handle = try start_tls(get_kept);
     try answer(support.id_of(handle, support.nth(.request, 0).?.number));
     support.collect();
     const before = sends();
     // The first send takes part of a record. The engine reports another `send` for the rest,
     // though no plaintext waits.
-    const lent = send_lent(handle, 7);
-    try testing.expect(lent.len > 7);
+    const to_send = send_part(handle, 7);
+    try testing.expect(to_send.len > 7);
     support.collect();
     try testing.expectEqual(before + 1, sends());
-    try testing.expectEqual(lent.len - 7, send_lent(handle, carried_max).len);
+    try testing.expectEqual(to_send.len - 7, send_part(handle, carried_max).len);
     const opened = try support.open_sent(handle.slot);
     try testing.expect(std.mem.startsWith(u8, opened, "HTTP/1.1 200"));
     try testing.expect(std.mem.indexOf(u8, opened, "\r\nbody\r\n") != null);
@@ -336,22 +336,22 @@ test "decision 176: over TLS output_stream lends sealed records, sent in two sen
 test "decision 176: over TLS a send_stream after a partial send copies the records left first" {
     const handle = try start_tls(get_kept);
     try answer(support.id_of(handle, support.nth(.request, 0).?.number));
-    _ = send_lent(handle, 5);
+    _ = send_part(handle, 5);
     support.flush(handle);
     const opened = try support.open_sent(handle.slot);
     try testing.expect(std.mem.startsWith(u8, opened, "HTTP/1.1 200"));
     try testing.expect(std.mem.indexOf(u8, opened, "\r\nbody\r\n") != null);
 }
 
-test "decision 176 as amended: over TLS a close comes once the records and the close_notify are lent" {
+test "decision 176 as amended: over TLS a close comes once the records and the close_notify are in flight" {
     const handle = try start_tls(get_closed);
     try engine.respond(support.id_of(handle, support.nth(.request, 0).?.number), .{ .status = ok, .end = true });
-    // The lend seals the response and the close_notify. A send that took part of them before the
-    // engine was asked for an event leaves the connection open.
-    _ = send_lent(handle, 3);
+    // `output_stream` seals the response and the close_notify. A send that took part of them
+    // before the engine was asked for an event leaves the connection open.
+    _ = send_part(handle, 3);
     support.collect();
     try testing.expectEqual(null, support.nth(.close, 0));
-    // The lend of the records left brings the close. Their send reads them after it.
+    // The records left go in flight, which brings the close. Their send reads them after it.
     const rest = engine.output_stream(handle, support.now_ns);
     support.collect();
     try testing.expect(support.nth(.close, 0) != null);
@@ -366,7 +366,7 @@ test "decision 176 as amended: over TLS a close comes once the records and the c
 /// h11 content longer than a connection's output, by one byte.
 const long_content: [@import("../constants.zig").limits.output_len + 1]u8 = @splat('c');
 
-test "decision 176: h11 content past the output is writable once a send took the lent octets" {
+test "decision 176: h11 content past the output is writable once a send took the bytes in flight" {
     try support.start(null, .{});
     support.flushing = false;
     const handle = engine.accept(.{ .tls = false }, support.now_ns).?;
@@ -375,10 +375,10 @@ test "decision 176: h11 content past the output is writable once a send took the
     try engine.respond(id, .{ .status = ok, .end = false });
     const taken = try engine.write_body(id, .{ .bytes = &long_content, .end = true });
     try testing.expect(taken < long_content.len);
-    const lent = engine.output_stream(handle, support.now_ns);
+    const to_send = engine.output_stream(handle, support.now_ns);
     support.collect();
     try testing.expectEqual(null, support.nth(.writable, 0));
-    engine.sent_stream(handle, lent.len, support.now_ns);
+    engine.sent_stream(handle, to_send.len, support.now_ns);
     support.collect();
     try testing.expect(support.nth(.writable, 0) != null);
     try testing.expect(try engine.write_body(id, .{ .bytes = long_content[taken..], .end = true }) > 0);
@@ -392,9 +392,9 @@ test "decision 176: a TLS session that ended with sealed records left serves its
     support.flushing = false;
     _ = try support.give_sealed(first, get_kept);
     try answer(support.id_of(first, support.nth(.request, 0).?.number));
-    // A send took part of the records, and then the peer left. A socket that closed lends
-    // nothing, so the records left never go out.
-    _ = send_lent(first, 3);
+    // A send took part of the records, and then the peer left. A socket that closed begins no
+    // send, so the records left never go out.
+    _ = send_part(first, 3);
     engine.transport_closed(first);
     try testing.expectEqual(0, engine.output_stream(first, support.now_ns).len);
     engine.sent_stream(first, 0, support.now_ns);
@@ -411,16 +411,16 @@ test "decision 176: a TLS session that ended with sealed records left serves its
 /// (decision 160).
 const past_bound_head = std.fmt.comptimePrint("POST /a HTTP/1.1\r\nHost: h\r\nContent-Length: {d}\r\n\r\n", .{@import("../constants.zig").limits.discard_len_max + 1});
 
-test "decision 176 as amended: over TLS a staged close's half_close comes once the records are lent" {
+test "decision 176 as amended: over TLS a staged close's half_close comes once the records are in flight" {
     const handle = try start_tls(past_bound_head);
     // RFC 9110 §15.5.6: 405 (Method Not Allowed), before the body.
     try engine.respond(support.id_of(handle, support.nth(.request, 0).?.number), .{ .status = .method_not_allowed, .end = true });
-    // The lend seals the 405 and the close_notify, and a send takes part of them before the
-    // engine is asked for an event: the connection owes the rest.
-    _ = send_lent(handle, 3);
+    // `output_stream` seals the 405 and the close_notify, and a send takes part of them before
+    // the engine is asked for an event: the rest is queued.
+    _ = send_part(handle, 3);
     support.collect();
     try testing.expectEqual(null, support.nth(.half_close, 0));
-    // The lend of the records left brings the half_close, while their send is in flight.
+    // The records left go in flight, which brings the half_close before their send ends.
     const rest = engine.output_stream(handle, support.now_ns);
     support.collect();
     try testing.expect(support.nth(.half_close, 0) != null);
@@ -429,7 +429,7 @@ test "decision 176 as amended: over TLS a staged close's half_close comes once t
     try testing.expect(support.client_saw_alert);
 }
 
-test "decision 176: a lend before the send starts holds the earlier lend and what was written since" {
+test "decision 176: a second output_stream before the send starts returns the same bytes and those written since" {
     const handle = try start_h2();
     const id = support.id_of(handle, 1);
     try engine.respond(id, .{ .status = ok, .end = false });
@@ -437,7 +437,7 @@ test "decision 176: a lend before the send starts holds the earlier lend and wha
     const before = sends();
     const first = engine.output_stream(handle, support.now_ns);
     @memcpy(saved[0..first.len], first);
-    // A write after the lend brings a new `send`, for the bytes no lend gave.
+    // A write after the call brings a new `send`, for the bytes that are not in flight.
     _ = try engine.write_body(id, .{ .bytes = "more", .end = true });
     support.collect();
     try testing.expectEqual(before + 1, sends());
@@ -445,26 +445,26 @@ test "decision 176: a lend before the send starts holds the earlier lend and wha
     try testing.expectEqual(@intFromPtr(first.ptr), @intFromPtr(second.ptr));
     try testing.expectEqualSlices(u8, saved[0..first.len], second[0..first.len]);
     try testing.expect(std.mem.endsWith(u8, second, "more"));
-    // Every byte owed is lent, so no `send` comes.
+    // Every byte is in flight, so no `send` comes.
     support.collect();
     try testing.expectEqual(before + 1, sends());
     engine.sent_stream(handle, second.len, support.now_ns);
 }
 
-test "decision 176: over TLS a second lend seals what was written since after the first's records" {
+test "decision 176: over TLS a second output_stream seals what was written since after the first's records" {
     const handle = try start_tls(get_kept);
     const id = support.id_of(handle, support.nth(.request, 0).?.number);
     try engine.respond(id, .{ .status = ok, .end = false });
     const first_len = engine.output_stream(handle, support.now_ns).len;
     _ = try engine.write_body(id, .{ .bytes = "body", .end = true });
-    // Every record owed is lent, so no `send` comes before the socket's send.
+    // Every record is in flight, so no `send` comes before the socket's send.
     support.collect();
     const before = sends();
     _ = engine.output_stream(handle, support.now_ns);
     support.collect();
     try testing.expectEqual(before, sends());
-    const lent = send_lent(handle, carried_max);
-    try testing.expect(lent.len > first_len);
+    const to_send = send_part(handle, carried_max);
+    try testing.expect(to_send.len > first_len);
     const opened = try support.open_sent(handle.slot);
     try testing.expect(std.mem.startsWith(u8, opened, "HTTP/1.1 200"));
     try testing.expect(std.mem.indexOf(u8, opened, "\r\nbody\r\n") != null);

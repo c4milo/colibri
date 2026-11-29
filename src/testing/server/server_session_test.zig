@@ -2,8 +2,8 @@
 //! every request is answered once it is read whole, in the order it was read, and the echo mode
 //! answers with what h11 parsed. Then two connections on one engine: an event reaches the entry
 //! of the connection it names, a slot serves a new entry while its last one still holds its
-//! socket, and a lend that a send took in part goes on with its rest. The TLS half is `server`'s,
-//! and `src/server/` tests it.
+//! socket, and a send that took part of the bytes in flight goes on with the rest. The TLS half
+//! is `server`'s, and `src/server/` tests it.
 const std = @import("std");
 const server = @import("server");
 const h2 = @import("h2");
@@ -70,23 +70,23 @@ fn step_entry(index: usize, input: []const u8, output: []u8) Stepped {
     return step_over(index, test_input[0..input.len], output);
 }
 
-/// Steps entry `index` over `input` as a socket whose sends complete at once, each lend into
-/// `output` as far as it holds, until a lend does not go whole (decision 176). Test-only.
+/// Steps entry `index` over `input` as a socket whose sends complete at once, each send into
+/// `output` as far as it holds, until a send does not go whole (decision 176). Test-only.
 fn step_over(index: usize, input: []u8, output: []u8) Stepped {
     var result: Stepped = .{ .consumed = 0, .written = 0, .done = false };
-    // Bounded: each pass sends a lend, or ends the loop.
+    // Bounded: each pass ends a send, or ends the loop.
     for (0..test_output_len) |_| {
         const stepped = test_session.step(index, input[result.consumed..], true, test_now_ns);
         result.consumed += stepped.consumed;
         result.done = stepped.done;
         const room = output[result.written..];
-        const taken = @min(room.len, stepped.lent.len);
-        @memcpy(room[0..taken], stepped.lent[0..taken]);
+        const taken = @min(room.len, stepped.to_send.len);
+        @memcpy(room[0..taken], stepped.to_send[0..taken]);
         result.written += taken;
-        // A socket whose connection closed sends the rest of its lend before it hands it back.
-        if (stepped.lent.len == 0 or (stepped.done and taken < stepped.lent.len)) break;
+        // A socket whose connection closed sends every byte in flight before it reports them.
+        if (stepped.to_send.len == 0 or (stepped.done and taken < stepped.to_send.len)) break;
         test_session.sent(index, taken, test_now_ns);
-        if (taken < stepped.lent.len) break;
+        if (taken < stepped.to_send.len) break;
     }
     return result;
 }
@@ -156,7 +156,7 @@ test "RFC 9110 §9.3.2 and RFC 9112 §9.6: HEAD gets no body, and the close opti
 
 test "decision 92: a refused h11 request gets its error response, and then the session is done" {
     _ = try fresh_session(.h11, null);
-    // The session is done once the error response is lent (decision 176 as amended).
+    // The session is done once the error response is in flight (decision 176 as amended).
     const stepped = step("GET / HTTP/1.1\r\n\r\n", &test_output);
     try testing.expectEqualStrings("HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", test_output[0..stepped.written]);
     try testing.expect(stepped.done);
@@ -437,7 +437,7 @@ fn content_length(head: []const u8) !usize {
     return std.fmt.parseInt(usize, head[start..end], constants.port_radix);
 }
 
-test "decision 176: a long echo goes out in slices, each lend's rest after the part a send took" {
+test "decision 176: a long echo goes out in slices, the rest of each after the part a send took" {
     _ = try fresh_session(.h11, &test_echo);
     // An echo many times the room each step has.
     const long_get = "GET /" ++ "a" ** 1200 ++ " HTTP/1.1\r\nHost: a\r\n\r\n";
