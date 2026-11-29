@@ -2130,9 +2130,13 @@ try state.reader.finish();
 - The reader holds no part. Its state is the delimiter and two counters, so a file of any length
   passes through a route that holds none of it.
 - Each slice of an event is a part of the piece. Copy what you keep past the call.
-- The reader leaves a head unread until every byte of it arrived. So give the router
-  `.request_body_bytes` of `http.constants.limits.multipart_part_head_len_max` or more, 4,096 bytes:
-  the kept bytes take that memory. In the content of a part it leaves 73 bytes unread at most.
+- The reader leaves a head unread until every byte of it arrived, 4,095 bytes at most. In the
+  content of a part it leaves 73 bytes unread at most, which may begin a delimiter.
+- Kept bytes and the next event's bytes share the entry's `.request_body_bytes`, and past it the
+  router answers 413. So that memory holds what the route kept and the longest body event that
+  the program passes the engine. A file whose piece ends with a carriage return keeps one byte,
+  so an upload meets this at any length. The run of design §8 step 82 saw events of up to
+  16,645 bytes.
 - A function route may pass `next` the whole body in one piece. The router then holds the whole
   body, so use a stream route for a file.
 - A name and a file name arrive as they were sent. A browser writes a line feed as `%0A`, a

@@ -110,6 +110,28 @@
     - Six mutations of `uri_query_write.zig`: its tests did not run, since the root's `files`
       did not name the file, and nothing in a test read `QueryParameters.write`. The root names
       it now, and `multipart_reader_head.zig` beside it.
-  - Still to run, in the commits that follow: both directions against curl and Go's
-    `mime/multipart` in `tools/forms_interop.sh`, and an upload of 32 MiB as a file part in
-    `tools/large_transfers.sh`.
+  - `tools/forms_interop.sh` passed. The test-only server's `--routes forms` mode
+    (`src/testing/server/server_forms.zig`) reads and writes the forms.
+    - curl 8.5.0 posts two fields and a file over h11 and h2. The server reports each part's
+      name, bytes and SHA-256, and the file's name with curl's `%22` for each quote.
+    - Go 1.24.7's `mime/multipart` posts the same form, and its `net/url` posts pairs.
+    - Go's `mime/multipart` reads the form that the server writes, and `net/url` its pairs.
+    - Four bodies get 400: a quote written as `\"`, a cut body, a part in base64, and a body
+      that is no form. Go's writer writes a quote of a file's name as `\"`, so a Go client that
+      posts such a name gets 400.
+- **Open, for the owner's ruling: a kept byte and the router's body memory.** An upload of
+  32 MiB as a file of a form got 413 from the route of `--routes forms`, whose entries hold
+  8,192 bytes of body memory.
+  - The router joins the bytes that a route kept with the next event's bytes in the entry's
+    `request_body_bytes`, and answers 413 past it (decision 163 ruling 6).
+  - The reader leaves a byte unread when a piece ends with a carriage return, since a delimiter
+    may begin there. In the upload it did so 19 times, at pieces of about 16 KiB. The next
+    event of about 16 KiB then did not fit beside the kept byte.
+  - With 262,144 bytes of body memory the same upload is read whole over h11 and h2, and its
+    SHA-256 is the file's. So the reader is right, and the route's memory must hold the longest
+    body event.
+  - A reader that reads the first bytes of a delimiter, and hands them on from its own copy of
+    the delimiter when no boundary follows, would leave only a cut head unread. A reader that
+    also holds a head of `multipart_part_head_len_max` bytes would leave nothing unread.
+    Decision 177 refused a reader that copies a head, so neither is built.
+  - The upload of 32 MiB in `tools/large_transfers.sh` waits for that ruling.

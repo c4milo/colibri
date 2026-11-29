@@ -703,6 +703,14 @@ Everything below exists. Change this section when a step adds or renames a comma
   32 MiB of the pattern 16 times at once, which the server checks byte by byte, and one post
   whose last byte is changed must end with 422. It needs curl with HTTP/2, h2load and
   `python3`, and `tools/ci.sh` runs it.
+- Forms: `tools/forms_interop.sh` runs the test-only server with `--routes forms`, whose routes
+  read a form through `http.MultipartReader` and `http.QueryParameters.read`, and write one
+  through `http.MultipartWriter` and `http.QueryParameters.write` (design §8 step 82). curl posts
+  a form of two fields and a file over h11 and h2, and Go's `mime/multipart` posts one. The
+  server must report each part's name, bytes and SHA-256. Go's `mime/multipart` and `net/url`
+  must read the form and the pairs that the server writes. Four bodies must get 400: a quote
+  written as a backslash and a quote, a cut body, a coded part, and a body that is no form. It
+  needs curl with HTTP/2, `go` and `python3`, and `tools/ci.sh` runs it.
 - QUIC check: `tools/quic_loopback.sh` runs a colibri client and a colibri server over the QUIC
   object in one process, through one handshake and one stream, and writes the secrets to
   `$SSLKEYLOGFILE` when it is set. It needs a Go toolchain, and `tools/ci.sh` runs it.

@@ -208,6 +208,9 @@ deadline_lines="${deadline_lines}"$'\n'"$(grep -E "^slow_peer: " "${scratch}/las
 # and h2, in cleartext and over TLS, each byte checked for its place.
 section "Large transfers on 16 connections, cleartext and TLS" tools/large_transfers.sh
 large_transfer_lines="$(grep -E "^large_transfers.sh: (h11|h2|every) " "${scratch}/last.log")"
+# Design §8 step 82: forms against curl and Go's mime/multipart, read and written.
+section "Forms against curl and Go" tools/forms_interop.sh
+forms_lines="$(grep -E "^forms_interop.sh: (h11|h2|the server|Go's|every) " "${scratch}/last.log")"
 section "TLS handshake, colibri as client" tools/tls_handshake.sh
 tls_lines="$(grep -E "^tls-handshake:|^tls_handshake: a refused handshake" "${scratch}/last.log")"
 section "TLS handshake, colibri as server" tools/tls_accept.sh
@@ -358,6 +361,7 @@ fi
     echo "${h11_server_interop_lines}"
     echo "${deadline_lines}"
     echo "${large_transfer_lines}"
+    echo "${forms_lines}"
   } | fenced
   echo
   echo "## TLS, both directions"

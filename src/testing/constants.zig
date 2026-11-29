@@ -109,6 +109,21 @@ pub const routes_response_buffer_bytes: usize = 128;
 /// its header.
 pub const routes_request_body_bytes: usize = 8192;
 
+/// The requests one worker's router answers at once in the `--routes forms` mode (design §8 step
+/// 82). `tools/forms_interop.sh` posts one form at a time, and `tools/large_transfers.sh` 16.
+pub const forms_requests_max: u32 = 64;
+
+/// Bytes of the report that the `--routes forms` mode writes for one form: a line for each part
+/// or pair. A form whose report is longer gets 400.
+pub const forms_report_len_max: usize = 4096;
+
+/// Bytes of each request's response memory in the `--routes forms` mode: the copies of its
+/// header, and the report or the form that the route writes whole.
+pub const forms_response_buffer_bytes: usize = 2 * forms_report_len_max;
+
+/// Bytes of the file that `GET /form` of the `--routes forms` mode writes as a part.
+pub const forms_file_len: usize = 2048;
+
 /// Bytes of each request's copy of its header in the `--routes` mode. A POST route takes the
 /// copy, because its body comes after the header (decision 163 ruling 5). h2load's POST header
 /// holds about 171 bytes of live parts, so this leaves room for a larger header.

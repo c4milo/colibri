@@ -68,12 +68,14 @@ const constants = @import("../constants.zig");
 const h11_echo = @import("../h11/h11_echo.zig");
 const server_session_answer = @import("server_session_answer.zig");
 const server_routes = @import("server_routes.zig");
+const server_forms = @import("server_forms.zig");
 
 /// The pool of the route table that answers every request, by the table `--routes` names.
 pub const Routes = union(enum) {
     none,
     github: *server_routes.github.Pool,
     kubernetes: *server_routes.kubernetes.Pool,
+    forms: *server_forms.Pool,
 };
 
 /// What one step did.
