@@ -204,6 +204,10 @@ deadline_lines="$(grep -E "^deadlines.sh: (an |every)" "${scratch}/last.log")"
 # peer (design §8 step 20c).
 section "Deadlines of the test-only h3 server" tools/h3_deadlines.sh
 deadline_lines="${deadline_lines}"$'\n'"$(grep -E "^slow_peer: " "${scratch}/last.log")"
+# Design §8 step 81: responses of 4 MiB and request content of 32 MiB on 16 connections, over h11
+# and h2, in cleartext and over TLS, each byte checked for its place.
+section "Large transfers on 16 connections, cleartext and TLS" tools/large_transfers.sh
+large_transfer_lines="$(grep -E "^large_transfers.sh: (h11|h2|every) " "${scratch}/last.log")"
 section "TLS handshake, colibri as client" tools/tls_handshake.sh
 tls_lines="$(grep -E "^tls-handshake:|^tls_handshake: a refused handshake" "${scratch}/last.log")"
 section "TLS handshake, colibri as server" tools/tls_accept.sh
@@ -353,6 +357,7 @@ fi
     echo "${h11_interop_lines}"
     echo "${h11_server_interop_lines}"
     echo "${deadline_lines}"
+    echo "${large_transfer_lines}"
   } | fenced
   echo
   echo "## TLS, both directions"

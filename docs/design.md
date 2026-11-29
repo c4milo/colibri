@@ -606,6 +606,7 @@ library.
 | <a id="step-78"></a>[78](design/steps/step-78.md) | Step 78 — colibri takes the program's `stdx.crypto.Context` once, 2026-11-26 |
 | <a id="step-79"></a>[79](design/steps/step-79.md) | Step 79 — a TCP socket sends from its connection's output, 2026-11-26 |
 | <a id="step-80"></a>[80](design/steps/step-80.md) | Step 80 — a lend gives the socket its bytes, as a copy did, 2026-11-28 |
+| <a id="step-81"></a>[81](design/steps/step-81.md) | Step 81 — a check of large transfers on 16 connections, 2026-11-29 |
 
 ## 9. Test-only entry points
 
@@ -630,7 +631,9 @@ only place in the tree permitted to touch a socket
    connection speaks what the handshake selected: h2 for `h2`, and h11 for `http/1.1` or for no
    selection (decision 88). With `--pool` and `--tls` the client hands its plan to one
    `client.ConnectionPool` that adds QUIC, which tries h3 over QUIC first and falls back to TCP
-   (steps 17d and 22), and `tools/pool_interop.sh` runs it.
+   (steps 17d and 22), and `tools/pool_interop.sh` runs it. With `--pattern`, byte `i` of every
+   content of the server is `i % 251`: the bytes of `--body` are that pattern, and a request
+   whose content is not gets 422. `tools/large_transfers.sh` runs it (step 81).
 2. **A QUIC and h3 server** with ALPN `h3` and a self-signed certificate. For h3spec and
    `h2load --h3`. Lands with step 12. From step 17b it runs on `server`: the UDP endpoint's `h3`
    mode serves h3 alone through `server.Engine`, and h3spec, `h2load --h3` and the interop

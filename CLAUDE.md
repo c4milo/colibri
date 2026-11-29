@@ -682,6 +682,15 @@ Everything below exists. Change this section when a step adds or renames a comma
   half a head a 408 at 10 s, a body too slow a 408 at 20 s, and a peer that acknowledges nothing
   of a response H3_EXCESSIVE_LOAD at 20 s. It needs `python3` and a Go toolchain, and
   `tools/ci.sh` runs it.
+- Large transfers: `tools/large_transfers.sh` runs the test-only server with `--pattern`, where
+  byte `i` of every content is `i % 251`, over h11 and h2, in cleartext and over TLS under the
+  test identity of `src/testing/testdata/` (design §8 step 81). h2load fetches a response of
+  4 MiB on 16 connections, 64 times over h11 and 160 times over h2, and its content must add up
+  to every byte. curl fetches it 16 times at once on 16 connections, and over h2 also as 16
+  streams of one connection, and each response must be the pattern byte for byte. h2load posts
+  32 MiB of the pattern 16 times at once, which the server checks byte by byte, and one post
+  whose last byte is changed must end with 422. It needs curl with HTTP/2, h2load and
+  `python3`, and `tools/ci.sh` runs it.
 - QUIC check: `tools/quic_loopback.sh` runs a colibri client and a colibri server over the QUIC
   object in one process, through one handshake and one stream, and writes the secrets to
   `$SSLKEYLOGFILE` when it is set. It needs a Go toolchain, and `tools/ci.sh` runs it.
