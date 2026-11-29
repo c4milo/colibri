@@ -234,6 +234,7 @@ fn start(comptime P: type, pool: *P, context: *P.Context, engine: anytype, reque
     entry.used = true;
     entry.route = route;
     entry.body.held_len = 0;
+    entry.body.received = 0;
     entry.body.delivered = false;
     entry.body.cursor = .{ .ended = request.end };
     response_internal.init(&entry.response, response_internal.Sink.init(@TypeOf(engine.*), engine), request.id, &entry.memory);
@@ -245,10 +246,24 @@ fn start(comptime P: type, pool: *P, context: *P.Context, engine: anytype, reque
             const state = state_of(P, handler, entry);
             if (comptime router_call.State(handler) != void) router_call.reset_to_defaults(router_call.State(handler), state);
             if (!run_chain(P, pool, @intFromEnum(tag), entry, context, engine, request)) return;
+            if (comptime route_options(P.table.routes[@intFromEnum(tag)]).request_body_max) |body_max| {
+                // RFC 9110 §15.5.14: a request that states more content than the route takes gets
+                // 413 at its head, with no call of the route (decision 178).
+                if (stated_len(request) > body_max) return refuse(P, entry, context, engine, content_too_large);
+            }
             if (comptime !router_call.is_struct(handler)) return router_pool_whole.start(P, pool, @intFromEnum(tag), entry, context, engine, request);
             router_pool_stream.start(P, pool, @intFromEnum(tag), entry, context, engine, request);
         },
     }
+}
+
+/// The content length that the request's head states, or 0 when it states none (RFC 9110 §8.6).
+/// The engine read the field before the router did. A value that no `u64` holds counts as the
+/// most, so a route's limit refuses it.
+fn stated_len(request: *const event.Request) u64 {
+    const line = request.headers.find(http.content_length.name) orelse return 0;
+    const digits_end = std.mem.indexOfNone(u8, line.value, "0123456789") orelse line.value.len;
+    return std.fmt.parseUnsigned(u64, line.value[0..digits_end], @intCast(http.constants.protocol.content_length_radix)) catch std.math.maxInt(u64);
 }
 
 /// Gives the request its own context, with values that start from `.{}` (decision 163 ruling 2).
@@ -282,6 +297,12 @@ fn on_body(comptime P: type, pool: *P, entry: *P.Entry, context: *P.Context, eng
     entry.body.cursor.ended = end;
     switch (entry.route) {
         inline else => |tag| {
+            if (comptime route_options(P.table.routes[@intFromEnum(tag)]).request_body_max) |body_max| {
+                entry.body.received += bytes.len;
+                // RFC 9110 §15.5.14: content past what the route takes gets 413 (decision 178).
+                // A response whose head went out is cancelled.
+                if (entry.body.received > body_max) return refuse(P, entry, context, engine, content_too_large);
+            }
             const handler = P.table.routes[@intFromEnum(tag)][router_call.handler_part];
             if (comptime !router_call.is_struct(handler)) return router_pool_whole.on_body(P, pool, @intFromEnum(tag), entry, context, engine, bytes, end);
             router_pool_stream.on_body(P, pool, @intFromEnum(tag), entry, context, engine, bytes, end);

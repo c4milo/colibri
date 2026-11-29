@@ -14,6 +14,8 @@ const handle_support = @import("router_handle_test_support.zig");
 /// Bytes of each entry's body and response memory, and of the copy of a header over an engine.
 /// Then the longest text that the context keeps a copy of. Test-only.
 pub const request_body_bytes = 16;
+/// The most bytes of a body that `/echo-limited` takes, fewer than the entry's memory holds.
+pub const limited_len = 8;
 const response_buffer_bytes = 64;
 pub const engine_header_bytes = 256;
 const text_len_max = 16;
@@ -167,6 +169,7 @@ pub const routes = .{
     .middleware = .{Peek},
     .routes = .{
         .{ .post, "/echo", echo },
+        .{ .post, "/echo-limited", echo, .{ .request_body_max = limited_len } },
         .{ .post, "/item/:id", item, .{ .path = Id, .query = Mark } },
         .{ .get, "/empty", empty },
         .{ .post, "/empty", empty },

@@ -46,7 +46,10 @@ const router_handler = @import("router_handler.zig");
 /// 3). `.path` is a struct with a `[]const u8` field for each parameter of the pattern, and `rest`
 /// for its wildcard. `.query` is `http.QueryParameters`, or a struct of fields that name query
 /// pairs. The function reads them with `ctx.path(Name)` and `ctx.query(Mark)`. A route that names
-/// no `.path` and no `.query` reads neither.
+/// no `.path` and no `.query` reads neither. `.request_body_max` bounds the bytes of the route's
+/// request body, with 413 past it, at the head when the request's Content-Length says so
+/// (decision 178). A route that names none is bounded by `options.request_body_bytes` alone when
+/// it is a function, and not at all when it is a struct.
 ///
 /// A route can be a struct instead, a stream (decision 163 ruling 6). Each callback takes the
 /// context, the request context and the `*State` first, and writes the `*server.Response`:
@@ -168,6 +171,7 @@ test {
     _ = @import("router_pool_quota_test.zig");
     _ = @import("router_struct_test.zig");
     _ = @import("router_data_test.zig");
+    _ = @import("router_limit_test.zig");
     _ = @import("router_data_engine_test.zig");
     _ = @import("router_middleware_test.zig");
     _ = @import("router_context_test.zig");

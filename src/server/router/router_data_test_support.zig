@@ -282,6 +282,7 @@ pub const routes = .{
     .error_handler = on_error,
     .routes = .{
         .{ .post, "/collect", Collect },
+        .{ .post, "/collect-limited", Collect, .{ .request_body_max = limited_len } },
         .{ .post, "/framed", Framed },
         .{ .post, "/framed-wrapped", Framed, .{ .middleware = .{Passing(large_buffer_len, 0, 1)} } },
         .{ .post, "/framed-kept-reader", Framed, .{ .middleware = .{Keeping} } },
@@ -296,6 +297,9 @@ pub const routes = .{
         .{ .post, "/created", Created, .{ .middleware = .{Brand} } },
     },
 };
+
+/// The most bytes of a body that the routes with `request_body_max` take. Test-only.
+pub const limited_len = 8;
 
 /// Bytes of each entry's response memory and body memory. Test-only.
 pub const response_buffer_bytes = 128;

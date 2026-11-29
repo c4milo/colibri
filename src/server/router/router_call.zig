@@ -117,6 +117,11 @@ pub const RouteOptions = struct {
     path: type = void,
     /// The type of the query's pairs, which the router reads before the call.
     query: type = void,
+    /// The most bytes of the request's body that the route takes, or null for no limit of its
+    /// own (decision 178). A request whose Content-Length states more gets 413 at its head, with
+    /// no call of the route, and so does a body once more bytes of it arrived (RFC 9110
+    /// §15.5.14).
+    request_body_max: ?u64 = null,
 };
 
 /// The name of the option, and of the route table's field, that holds a tuple of middleware.

@@ -22,6 +22,9 @@ pub fn Body(comptime request_body_bytes: usize) type {
         /// The bytes a call left unread, then the bytes that arrived after them.
         held: [request_body_bytes]u8 = undefined,
         held_len: usize = 0,
+        /// The bytes of the request's body that arrived, which the router counts for a route
+        /// that names `request_body_max` (decision 178).
+        received: u64 = 0,
         /// Whether the route got the last byte, or the router dropped the body, so no body event
         /// calls the route again.
         delivered: bool = false,
