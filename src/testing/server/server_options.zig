@@ -3,11 +3,11 @@
 //!
 //!     http-server [--port <port>] [--address <ipv4>] [--h11 | --h2] [--echo] [--coded]
 //!         [--tls <identity-prefix> [--seconds <unix-seconds>]] [--h3-port <port>]
-//!         [--routes github | kubernetes] [--body <bytes>]
+//!         [--routes github | kubernetes] [--body <bytes>] [--pattern]
 //!
 //! A `--port` of 0 takes the port the kernel chooses, which the server's `listening on port` line
-//! names (https://github.com/c4milo/colibri/issues/94). `--h11`, `--h2`, `--echo` and `--coded` take no
-//! value. `--coded` codes each response in gzip or deflate when its request accepts one (decision
+//! names (https://github.com/c4milo/colibri/issues/94). `--h11`, `--h2`, `--echo`, `--coded` and
+//! `--pattern` take no value. `--coded` codes each response in gzip or deflate when its request accepts one (decision
 //! 101). `--h11` makes the server speak h11 alone and `--h2` h2 alone: a cleartext connection speaks
 //! it from the start, and a TLS server offers it alone. With neither, a cleartext connection speaks
 //! h2 when its first bytes are h2's connection preface and h11 otherwise (decision 117), and a TLS
@@ -20,7 +20,10 @@
 //! table that `server.Router` answers every request through: the GitHub API's 203 routes (design §8
 //! step 13f), or 463 of the Kubernetes API's (design §8 step 13l). `--body` makes every answer
 //! carry that many bytes, from 1 to `constants.answer_body_len_max`, in place of its fixed body,
-//! so the judge measures responses longer than the output (design §8 step 13n).
+//! so the judge measures responses longer than the output (design §8 step 13n). `--pattern` makes
+//! every content say where each of its bytes is (`server_content_pattern.zig`, design §8 step
+//! 81): the bytes of `--body` are the pattern, and a request whose content is not the pattern
+//! gets a 422.
 const std = @import("std");
 const constants = @import("../constants.zig");
 const alpn = @import("../alpn.zig");
@@ -46,6 +49,7 @@ const coded_option = "--coded";
 const routes_option = "--routes";
 const seconds_option = "--seconds";
 const body_option = "--body";
+const pattern_option = "--pattern";
 
 /// The base the Unix seconds are written in on the command line.
 const decimal: u8 = 10;
@@ -75,6 +79,8 @@ pub const Options = struct {
     unix_seconds: ?u64 = null,
     /// The bytes of content every answer carries (`--body`), or null for `response_body`.
     body_len: ?u32 = null,
+    /// Whether every content is the pattern of `server_content_pattern.zig` (`--pattern`).
+    pattern: bool = false,
 };
 
 /// Reads the options from `arguments`, anything with a `next` that answers the next argument or
@@ -102,8 +108,11 @@ fn modes_fit(options: *const Options) bool {
     // A ticket is a TLS message (RFC 9846 §4.7.1), so the time serves the TLS mode alone.
     const seconds_ok = options.unix_seconds == null or options.identity_prefix != null;
     // A body replaces the fixed answer, which the echo, the router and the coding replace too.
-    const body_ok = options.body_len == null or (!options.echo and options.routes == .none and !options.coded);
-    return echo_ok and routes_ok and seconds_ok and body_ok;
+    const plain = !options.echo and options.routes == .none and !options.coded;
+    const body_ok = options.body_len == null or plain;
+    // The pattern is checked where the fixed answer is written, and its bytes go out uncoded.
+    const pattern_ok = !options.pattern or plain;
+    return echo_ok and routes_ok and seconds_ok and body_ok and pattern_ok;
 }
 
 /// Whether `read_flag` took an argument as a flag, or left it for `read_setting`.
@@ -121,6 +130,8 @@ fn read_flag(options: *Options, argument: []const u8) ?Flag {
         options.echo = true;
     } else if (eql(u8, argument, coded_option)) {
         options.coded = true;
+    } else if (eql(u8, argument, pattern_option)) {
+        options.pattern = true;
     } else return .not_a_flag;
     return .taken;
 }
@@ -174,7 +185,7 @@ fn parse_body_len(value: []const u8) ?u32 {
     return if (len == 0 or len > constants.answer_body_len_max) null else len;
 }
 
-pub const usage = "usage: http-server [--port <port>] [--address <ipv4>] [--h11 | --h2] [--echo] [--coded] [--tls <identity-prefix> [--seconds <unix-seconds>]] [--h3-port <port>] [--routes github | kubernetes] [--body <octets>]\n";
+pub const usage = "usage: http-server [--port <port>] [--address <ipv4>] [--h11 | --h2] [--echo] [--coded] [--tls <identity-prefix> [--seconds <unix-seconds>]] [--h3-port <port>] [--routes github | kubernetes] [--body <octets>] [--pattern]\n";
 
 const testing = std.testing;
 
@@ -244,14 +255,26 @@ test "design §8 step 13f: --routes takes github or kubernetes, and no other mod
 
 test "design §8 step 13n: --body takes from 1 octet to the most, and no mode with an answer of its own" {
     try testing.expectEqual(262_144, test_read(&.{ "--body", "262144" }).?.body_len.?);
-    try testing.expectEqual(constants.answer_body_len_max, test_read(&.{ "--body", "1048576" }).?.body_len.?);
+    try testing.expectEqual(constants.answer_body_len_max, test_read(&.{ "--body", "8388608" }).?.body_len.?);
     try testing.expectEqual(null, test_read(&.{}).?.body_len);
     try testing.expectEqual(null, test_read(&.{ "--body", "0" }));
-    try testing.expectEqual(null, test_read(&.{ "--body", "1048577" }));
+    try testing.expectEqual(null, test_read(&.{ "--body", "8388609" }));
     try testing.expectEqual(null, test_read(&.{ "--body", "large" }));
     try testing.expectEqual(null, test_read(&.{"--body"}));
     try testing.expectEqual(null, test_read(&.{ "--h11", "--echo", "--body", "8" }));
     try testing.expectEqual(null, test_read(&.{ "--routes", "github", "--body", "8" }));
     try testing.expectEqual(null, test_read(&.{ "--coded", "--body", "8" }));
     try testing.expectEqual(8, test_read(&.{ "--tls", "id", "--body", "8" }).?.body_len.?);
+}
+
+test "design §8 step 81: --pattern takes no value, and no mode with an answer of its own" {
+    try testing.expect(!test_read(&.{}).?.pattern);
+    try testing.expect(test_read(&.{"--pattern"}).?.pattern);
+    const both = test_read(&.{ "--pattern", "--body", "8", "--tls", "id" }).?;
+    try testing.expect(both.pattern and both.body_len.? == 8 and both.identity_prefix != null);
+    // The flag takes no value, so the argument after it is read as an option of its own.
+    try testing.expectEqual(null, test_read(&.{ "--pattern", "on" }));
+    try testing.expectEqual(null, test_read(&.{ "--h11", "--echo", "--pattern" }));
+    try testing.expectEqual(null, test_read(&.{ "--routes", "github", "--pattern" }));
+    try testing.expectEqual(null, test_read(&.{ "--coded", "--pattern" }));
 }

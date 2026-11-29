@@ -134,10 +134,10 @@ pub const response_status: u16 = 200;
 pub const response_content_length = "8";
 
 /// The most bytes of content `--body` gives every answer in place of `response_body`, and the
-/// bytes it takes them from (design §8 step 13n). The judge's inputs with a large body ask for
-/// 256 KiB.
-pub const answer_body_len_max: u32 = 1 << 20;
-pub const answer_body_octets: [answer_body_len_max]u8 = @splat('x');
+/// byte each of them is without `--pattern` (design §8 step 13n). The judge's inputs with a
+/// large body ask for 256 KiB, and `tools/large_transfers.sh` for 4 MiB (design §8 step 81).
+pub const answer_body_len_max: u32 = 1 << 23;
+pub const answer_body_octet: u8 = 'x';
 
 /// Most requests one client session runs, each with the response to it on a stream of its own.
 /// It bounds the plan the command line reads and the array the session holds.

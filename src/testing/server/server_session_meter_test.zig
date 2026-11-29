@@ -59,7 +59,7 @@ fn step_at(octets: []const u8, now_ns: u64) void {
 }
 
 test "decision 110 as amended: an h2 stream whose window opens an octet a second is cut at the send rate" {
-    server_mode.set_answer_body(body_len);
+    server_mode.set_answer_body(body_len, false);
     defer server_mode.reset_answer_body();
     test_config = .{ .cpu_features = .none(), .protocols = .{ .h11 = false } };
     try test_session.init(&test_config, .{ .unix_seconds = 0, .monotonic_ns = 0 });
@@ -267,7 +267,7 @@ fn counted_session_over(owed: u32, tls: bool) !*CountingSession {
     counted.entries[0].attached = false;
     try testing.expect(session_module.accept_into(&counted, 0, tls, null, 0));
     const answers = &counted.entries[0].answers;
-    for (0..owed) |index| answers.owed[index] = .{ .number = index + 1, .head = false, .connect = false };
+    for (0..owed) |index| answers.owed[index] = .{ .number = index + 1, .answer = .content };
     answers.owed_count = owed;
     return &counted;
 }
@@ -297,7 +297,7 @@ test "design §8 step 80: a step lends the response it wrote before it reads the
 test "design §8 step 80: each part of a response that the engine took is lent in its step" {
     // A response to HEAD is its head alone.
     const head_only = try counted_session(1);
-    head_only.entries[0].answers.owed[0].head = true;
+    head_only.entries[0].answers.owed[0].answer = .no_content;
     head_only.engine.queued = &one_event;
     _ = session_module.step_entry(head_only, 0, test_input[0..input_len], true, 0);
     try testing.expectEqualStrings("rwle", head_only.calls()[0..4]);

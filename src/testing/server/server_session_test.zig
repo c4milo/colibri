@@ -212,7 +212,7 @@ var test_collected: [long_response.len + long_body_len]u8 = undefined;
 
 test "design §8 step 13n: with --body every answer carries that many octets, over several steps" {
     _ = try fresh_session(.h11, null);
-    server_mode.set_answer_body(long_body_len);
+    server_mode.set_answer_body(long_body_len, false);
     defer server_mode.reset_answer_body();
     var collected: usize = 0;
     for (0..test_collected.len) |index| {
@@ -224,7 +224,7 @@ test "design §8 step 13n: with --body every answer carries that many octets, ov
     }
     try testing.expectEqual(test_collected.len, collected);
     try testing.expectEqualStrings(long_response, test_collected[0..long_response.len]);
-    try testing.expectEqualSlices(u8, constants.answer_body_octets[0..long_body_len], test_collected[long_response.len..]);
+    for (test_collected[long_response.len..]) |octet| try testing.expectEqual(constants.answer_body_octet, octet);
 }
 
 /// The client connection preface, then an empty SETTINGS frame (RFC 9113 §3.4). Test-only.

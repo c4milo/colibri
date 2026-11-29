@@ -1,7 +1,9 @@
 //! The responses one connection of the test-only server owes (`server_session.zig`): each request
 //! is answered with 200 and `response_body` once it is read whole, oldest first. In the `--echo`
 //! mode an h11 request is answered with its echo (`../h11/h11_echo.zig`) instead. The server opens
-//! no tunnel, so a CONNECT is answered 501 in every mode.
+//! no tunnel, so a CONNECT is answered 501 in every mode. In the `--pattern` mode a request whose
+//! content is not the content pattern is answered 422 (`server_content_pattern.zig`, design §8
+//! step 81).
 //!
 //! `write` answers through the calls every program makes on the server's engine, by the
 //! request's id. One response waits for the one before it, so a response the connection has no
@@ -14,6 +16,7 @@ const h2 = @import("h2");
 const constants = @import("../constants.zig");
 const h11_echo = @import("../h11/h11_echo.zig");
 const server_mode = @import("server_mode.zig");
+const server_content_pattern = @import("server_content_pattern.zig");
 
 const http = h2.http;
 
@@ -23,13 +26,32 @@ comptime {
     assert(constants.responses_owed_max > server.constants.limits.tcp_requests_max);
 }
 
-/// A request read or being read, and whether its response carries content: a response to HEAD
-/// has the same fields and none (RFC 9110 §9.3.2), and a CONNECT gets a refusal with none.
+/// What the response to a request is.
+const Answer = enum(u8) {
+    /// 200 with the content.
+    content,
+    /// 200 with the same fields and no content, to HEAD (RFC 9110 §9.3.2).
+    no_content,
+    /// 501 with no content, to CONNECT (RFC 9110 §9.3.6, §15.6.2).
+    not_implemented,
+    /// 422 with no content: in the `--pattern` mode, the request's content was not the pattern
+    /// (RFC 9110 §15.5.21).
+    content_refused,
+};
+
+/// A request read or being read, and what its response is.
 const Request = struct {
     number: u64,
-    head: bool,
-    connect: bool,
+    answer: Answer,
+    /// Where in the content pattern's period the next byte of content is. Only the `--pattern`
+    /// mode reads it. It is one byte, so a request is no larger than without it.
+    content_phase: u8 = 0,
 };
+
+comptime {
+    // A phase is an offset modulo the period, which a byte holds.
+    assert(constants.request_content_period <= std.math.maxInt(u8) + 1);
+}
 
 /// The media type of an echo (RFC 9110 §8.3), and the status of one too large to keep (RFC 9110
 /// §15.5.14).
@@ -38,6 +60,10 @@ const too_large_status: u16 = 413;
 
 /// The answer to CONNECT, a tunnel the server does not implement (RFC 9110 §9.3.6, §15.6.2).
 const not_implemented_status: u16 = 501;
+
+/// The answer of the `--pattern` mode to a request whose content is not the content pattern: the
+/// request is well formed, and the server cannot take what it carries (RFC 9110 §15.5.21).
+const content_refused_status: u16 = 422;
 
 /// What one `write` did: the responses it finished, and whether the engine took anything, which
 /// the connection then owes its socket.
@@ -80,14 +106,28 @@ pub const Answers = struct {
             .version = .{ .major = request.version.major, .minor = request.version.minor },
         }, request.headers.lines);
         const method = http.method.standard(request.method);
-        const read: Request = .{ .number = request.id.number, .head = method == .head, .connect = method == .connect };
+        const answer: Answer = if (method == .head) .no_content else if (method == .connect) .not_implemented else .content;
+        const read: Request = .{ .number = request.id.number, .answer = answer };
         if (request.end) answers.owe(read) else answers.start_reading(read);
     }
 
-    /// Bytes of a request's content arrived, which the echo keeps.
+    /// Bytes of a request's content arrived, which the echo keeps, and which the `--pattern`
+    /// mode checks.
     pub fn on_body(answers: *Answers, body: server.RequestBody) void {
         if (answers.echo) |echo| echo.add(body.bytes);
+        if (server_mode.pattern_mode) answers.check_content(body);
         if (body.end) answers.finish_reading(body.id.number);
+    }
+
+    /// Checks the bytes of `body` against the content pattern, at the offset its request has
+    /// read to. One byte that differs marks the request, and no later byte clears the mark.
+    fn check_content(answers: *Answers, body: server.RequestBody) void {
+        const index = find(answers.reading[0..answers.reading_count], body.id.number) orelse return;
+        const request = &answers.reading[index];
+        // The pattern repeats each period, so the offset's phase places every byte.
+        const phase: usize = request.content_phase;
+        if (!server_content_pattern.matches(body.bytes, phase)) request.answer = .content_refused;
+        request.content_phase = @intCast((phase + body.bytes.len) % constants.request_content_period);
     }
 
     fn start_reading(answers: *Answers, request: Request) void {
@@ -143,7 +183,7 @@ pub const Answers = struct {
             answers.write_head(engine, id, oldest) catch |failure| return answers.write_failed(failure);
             answers.head_written = true;
             answers.wrote = true;
-            if (oldest.head or oldest.connect or answers.echo_refused()) {
+            if (oldest.answer != .content or answers.echo_refused()) {
                 answers.finish_oldest();
                 return true;
             }
@@ -161,11 +201,16 @@ pub const Answers = struct {
 
     /// Writes the head of the response owed: 200 with its content's fields, or, when the echo could
     /// not keep the request's content, 413 with none (RFC 9110 §15.5.14), or 501 with none to a
-    /// CONNECT.
+    /// CONNECT, or 422 with none to a request whose content was not the pattern.
     fn write_head(answers: *Answers, engine: anytype, id: server.RequestId, request: Request) server.SendError!void {
-        if (request.connect) return engine.respond(id, .{ .status = @enumFromInt(not_implemented_status), .end = true });
+        const head_only = switch (request.answer) {
+            .content => false,
+            .no_content => true,
+            .not_implemented => return engine.respond(id, .{ .status = @enumFromInt(not_implemented_status), .end = true }),
+            .content_refused => return engine.respond(id, .{ .status = @enumFromInt(content_refused_status), .end = true }),
+        };
         // Decision 101: the fixed answer may be coded, and an echo goes out as it arrived.
-        const echo = answers.echo orelse return engine.respond(id, .{ .status = @enumFromInt(constants.response_status), .headers = &server_mode.answer_fields, .end = request.head, .codable = true });
+        const echo = answers.echo orelse return engine.respond(id, .{ .status = @enumFromInt(constants.response_status), .headers = &server_mode.answer_fields, .end = head_only, .codable = true });
         if (echo.body_too_long) return engine.respond(id, .{ .status = @enumFromInt(too_large_status), .end = true });
         var digits: [constants.content_length_digits_max]u8 = undefined;
         const length = std.fmt.bufPrint(&digits, "{d}", .{echo.written().len}) catch unreachable;
@@ -173,7 +218,7 @@ pub const Answers = struct {
             .{ .name = "content-type", .value = echo_content_type },
             .{ .name = "content-length", .value = length },
         };
-        return engine.respond(id, .{ .status = @enumFromInt(constants.response_status), .headers = &fields, .end = request.head });
+        return engine.respond(id, .{ .status = @enumFromInt(constants.response_status), .headers = &fields, .end = head_only });
     }
 
     fn echo_refused(answers: *const Answers) bool {
@@ -221,4 +266,8 @@ fn remove(requests: *[constants.responses_owed_max]Request, count: *u32, index: 
     assert(index < count.*);
     for (index + 1..count.*) |next| requests[next - 1] = requests[next];
     count.* -= 1;
+}
+
+test {
+    _ = @import("server_session_answer_test.zig");
 }
