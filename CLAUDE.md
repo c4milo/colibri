@@ -383,7 +383,9 @@ Everything below exists. Change this section when a step adds or renames a comma
   a mutation is measured against.
 - Fuzzer: `zig build test-<module> -Dfuzz --fuzz=<runs>` runs the module's fuzz properties under
   Zig's fuzzer. `build/fuzz.zig` gives it Zig 0.16.0's test runner with one line fixed, and
-  `zig build test` keeps Zig's own runner (decision 144). `tools/ci.sh` does not run it.
+  `zig build test` keeps Zig's own runner (decision 144). `tools/ci.sh` does not run it. On
+  x86-64 Linux it needs `-Drelease` too: Zig's own backend builds Debug there and writes no
+  coverage map, and the run stops with "pcs_len was zero".
 - Line coverage: `tools/line_coverage_check.sh` runs `zig build line-coverage`, which builds each
   library module's tests in Debug with LLVM and runs them under kcov 43 through pepegrillo's
   `coverage` tool (`build/line_coverage.zig`, `tools/line_coverage.zig`). It prints each module's

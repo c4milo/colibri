@@ -38,6 +38,7 @@ rule or none at all.
 | [9460](rfc9460.txt) | Service Binding and Parameter Specification via the DNS (SVCB and HTTPS Resource Records) | The HTTPS record's `alpn` and `port`, which the client takes as values (decision 100), copied on 2026-09-28 |
 | [7578](rfc7578.txt) | Returning Values from Forms: multipart/form-data | The form bodies that `http.MultipartReader` reads and `http.MultipartWriter` writes (decision 177), copied on 2026-11-29 |
 | [2046](rfc2046.txt) | Multipurpose Internet Mail Extensions (MIME) Part Two: Media Types | §5.1.1, the syntax of a multipart body and of its boundary, which RFC 7578 §4.1 cites (decision 177), copied on 2026-11-29 |
+| [2183](rfc2183.txt) | Communicating Presentation Information in Internet Messages: The Content-Disposition Header Field | §2, the syntax of a part's Content-Disposition, and §2.8, which says to ignore a parameter that a reader does not know. RFC 7578 §4.2 cites it (decision 177), copied on 2026-11-29 |
 
 ## QUIC
 

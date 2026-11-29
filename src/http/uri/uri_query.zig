@@ -14,6 +14,7 @@ const assert = std.debug.assert;
 const core = @import("core");
 const constants = @import("../constants.zig");
 const percent = @import("uri_percent.zig");
+const query_write = @import("uri_query_write.zig");
 
 /// The pairs that one `read` wrote: a name and a value for each, in the order of the query.
 /// `read` sets `count` to 0 first, so a pair of an earlier read is never read.
@@ -22,6 +23,13 @@ pub const QueryParameters = struct {
     values: [constants.limits.query_parameters_max][]const u8 = @splat(""),
     /// How many entries of `names` and `values` the last `read` wrote.
     count: std.math.IntFittingRange(0, constants.limits.query_parameters_max) = 0,
+
+    /// A name and its value as `write` takes them: not encoded.
+    pub const Pair = query_write.Pair;
+
+    /// Writes pairs as the body of a form with no file, or as a query (decision 177). It is a
+    /// call of the type's namespace, and takes no `QueryParameters`.
+    pub const write = query_write.write;
 
     pub const ReadError = error{
         /// The query holds more pairs than `constants.limits.query_parameters_max`: the table is
@@ -92,7 +100,8 @@ fn decode(writer: *core.Writer, encoded: []const u8) QueryParameters.ReadError![
 const testing = std.testing;
 
 test "decision 127: QueryParameters exports ReadError, read and get alone" {
-    try @import("core").public_names.expect(QueryParameters, &.{ "ReadError", "read", "get" });
+    // Decision 177 adds `Pair` and `write`, the writer of a form's pairs.
+    try @import("core").public_names.expect(QueryParameters, &.{ "Pair", "write", "ReadError", "read", "get" });
 }
 
 test "decision 127: read splits on & and on the first =, skips empty pieces, and keeps the order" {

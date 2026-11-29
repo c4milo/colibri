@@ -23,7 +23,12 @@ const files = struct {
     pub const uri = @import("uri/uri.zig");
     pub const uri_percent = @import("uri/uri_percent.zig");
     pub const uri_query = @import("uri/uri_query.zig");
+    pub const uri_query_write = @import("uri/uri_query_write.zig");
     pub const content_coding = @import("content_coding.zig");
+    pub const multipart = @import("multipart/multipart.zig");
+    pub const multipart_reader = @import("multipart/multipart_reader.zig");
+    pub const multipart_reader_head = @import("multipart/multipart_reader_head.zig");
+    pub const multipart_writer = @import("multipart/multipart_writer.zig");
 };
 
 pub const FieldSection = files.field_section.FieldSection;
@@ -34,6 +39,10 @@ pub const Status = files.status.Status;
 /// The `name=value` pairs of a query, which the program places and reads with `get` (decision
 /// 127).
 pub const QueryParameters = files.uri_query.QueryParameters;
+/// The reader of a `multipart/form-data` body, which holds no part (decision 177).
+pub const MultipartReader = files.multipart_reader.MultipartReader;
+/// The writer of a `multipart/form-data` body, which copies no content (decision 177).
+pub const MultipartWriter = files.multipart_writer.MultipartWriter;
 
 pub const field = struct {
     pub const is_tchar = files.field.is_tchar;
@@ -82,6 +91,13 @@ pub const uri = struct {
     pub const encoded_len = files.uri_percent.encoded_len;
 };
 
+pub const multipart = struct {
+    pub const boundary = files.multipart.boundary;
+    pub const boundary_from = files.multipart.boundary_from;
+    pub const boundary_random_len = files.multipart.boundary_random_len;
+    pub const unescape = files.multipart.unescape;
+};
+
 pub const content_coding = struct {
     pub const Acceptance = files.content_coding.Acceptance;
     pub const Coding = files.content_coding.Coding;
@@ -91,11 +107,17 @@ pub const content_coding = struct {
 
 test "decision 115: the root exports the names code outside the module uses" {
     try core.public_names.expect(@This(), &.{
-        "core",   "constants",       "FieldSection",  "Field",
-        "Status", "QueryParameters", "field",         "connection_specific",
-        "method", "content_length",  "message_lines", "message_request",
-        "uri",    "content_coding",
+        "core",           "constants",           "FieldSection",    "Field",
+        "Status",         "QueryParameters",     "MultipartReader", "MultipartWriter",
+        "field",          "connection_specific", "method",          "content_length",
+        "message_lines",  "message_request",     "uri",             "multipart",
+        "content_coding",
     });
+}
+
+test "decision 177: the multipart namespace exports the calls of a route and of a client" {
+    // `boundary_random_len` is the length of the array that a client fills for `boundary_from`.
+    try core.public_names.expect(multipart, &.{ "boundary", "boundary_from", "boundary_random_len", "unescape" });
 }
 
 test "decision 158: a status is one enum, and its calls are declarations of it" {

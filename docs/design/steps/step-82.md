@@ -19,7 +19,7 @@
     - `part(buffer, part)` writes the delimiter and one part's head, and returns those bytes.
     - `finish(buffer)` writes the close delimiter.
     - `content_type(buffer)` writes the value of the request's Content-Type, with the boundary.
-    - `body_len(boundary_len, parts)` gives the whole body's length.
+    - `body_len(parts)` gives the whole body's length, before a part is written.
     - Its types are `Part`, `InitError` and `WriteError`.
   - `http.multipart.boundary(content_type)`, for the route: the `boundary` parameter of a
     Content-Type whose media type is `multipart/form-data`, or null.
@@ -30,10 +30,11 @@
   - `http.QueryParameters.write(buffer, pairs)` and `http.QueryParameters.Pair`, for a client
     that posts a form with no file.
   - `http.constants.limits.multipart_part_head_len_max` and `multipart_parts_max`, and
-    `http.constants.protocol.multipart_boundary_len_max`, RFC 2046 §5.1.1's 70.
+    `http.constants.protocol.multipart_boundary_len_max`, RFC 2046 §5.1.1's 70, with
+    `multipart_delimiter_prefix` and `multipart_delimiter_len_max` beside it.
 - **The reader's events.** One `next` returns one of five:
-  - `more`: the bytes left begin a delimiter or a part's head that is not whole. The program
-    passes them again, with the bytes that follow.
+  - `more`: the bytes left begin a delimiter or a part's head that is not whole, or none is
+    left. The program passes the bytes left again, with the bytes that follow.
   - `part`: a part's head. `name`, `filename` and `content_type` are slices of `input`, as they
     were sent.
   - `bytes`: bytes of the part's content, a slice of `input`.
@@ -53,17 +54,62 @@
     gets no Content-Type, as the HTML Standard's algorithm sends a field that is no file. The
     comment of 2026-11-29 on the issue said a part with no file name never gets one, which
     would refuse a part of JSON beside a file.
-- **A quoted value is handed on as it was sent.** The reader ends a quoted value at the first
-  `"` that no backslash precedes, and leaves a backslash pair in the slice, since it copies no
-  byte. `unescape` reads the three escapes of the HTML Standard alone.
+- **A quoted value of a part's Content-Disposition ends at its first `"`.** The HTML Standard's
+  algorithm writes each `"` of a name as `%22`, and "must not perform any other escapes". So a
+  backslash is a byte of the name, as in a browser's `filename="a\"` for a file named `a\`.
+  - The entry first said that a backslash escapes the `"` after it, as RFC 2183's quoted-string
+    allows. Under that rule the reader refused what the writer wrote for a name that ends with
+    a backslash, and misread a browser's.
+  - A sender that writes a quote as `\"` is refused with `HeadMalformed`, since bytes follow
+    the quote that ended the value. It is never read as another name.
+  - `multipart.boundary` reads the request's Content-Type, a field of the message, so a
+    backslash there begins a quoted-pair (RFC 9110 §5.6.4). A boundary holds no backslash, and
+    the call returns null for a value that holds one.
+- **What the reader takes beside RFC 2046 §5.1.1's grammar.**
+  - A body of no part: the close delimiter alone.
+  - Any bytes after the close delimiter. The grammar has whitespace and a CRLF before the
+    epilogue, and says to ignore the epilogue.
+  - A part with no content whose delimiter follows the head's last line, as the grammar's
+    `body-part := MIME-part-headers [CRLF *OCTET]` allows.
+- **A refusal changes nothing in the reader.** The same bytes are refused again, with the same
+  error.
+- **A head's field name is a token.** RFC 7578 §4.8 says to ignore each field of a head but
+  three. The reader ignores one whose name is a token, as RFC 9110 §5.1 requires of a field
+  name of the message. It refuses a line with no ":", a name that holds whitespace, and a
+  folded line. So no reader takes `Content-Disposition :` for a field that this reader skipped.
+  A second Content-Disposition, `name`, `filename` or Content-Type is refused the same way.
 - **Not built in this step:** a `.form` struct on a route; a nested `multipart/mixed` part; a
   charset. Decision 177 says why.
-- **The checks**, which this entry records once each ran:
-  - The examples of RFC 2046 §5.1.1 and of RFC 7578 as vectors (decision 25).
-  - A property: each split of a body into pieces gives the events of the whole body, and no
-    input halts the reader. It runs over a corpus and under the fuzzer.
-  - A round trip: the reader reads what the writer wrote.
-  - Both directions against curl and Go's `mime/multipart`, in `tools/forms_interop.sh`.
-  - An upload of 32 MiB as a file part in `tools/large_transfers.sh`.
-  - An example of each direction, and a section of docs/usage.md.
-  - Mutations of each refusal.
+- **The checks**, on x86-64 Linux on 2026-11-29. `zig build test` passed 4,428 of 4,430 tests and
+  skipped 2, and `zig build test-http` runs the 150 tests of `http`.
+  - The examples of RFC 2046 §5.1.1 and of RFC 7578 §4.5 and §4.6 are vectors (decision 25). Each
+    vector, and each refusal, runs whole, cut at each single place, and in five patterns of
+    pieces, and must give the same events.
+    - RFC 2046's example has a part with no head, and RFC 7578 §4.5's is coded in
+      quoted-printable. As printed, the reader refuses both. The vectors hold each with the
+      Content-Disposition that RFC 7578 §4.2 requires, and without the coding.
+  - A property: each split of a body into pieces gives the events of the whole body, the reader
+    leaves fewer bytes unread than the longest head, and a refusal leaves the reader as it was.
+    It runs over a corpus and over every body of up to two bytes.
+  - A round trip: the reader reads what the writer wrote, with each byte value in a name, a file
+    name and a content, and over a corpus.
+  - A run that is not kept, of seeded random bodies in ReleaseSafe: 800,000 bodies of tokens and
+    of parts through the split property, and 299,067 written forms read back. None differed.
+  - Zig's fuzzer, `zig build test-http -Dfuzz -Drelease --fuzz=300K`, exited 0. Its report names
+    one property of `field.zig` alone, so it does not show that the new properties ran. Without
+    `-Drelease` the run stops with "pcs_len was zero": on x86-64 Linux, Zig's own backend builds
+    Debug, and writes no coverage map.
+  - `examples/server_form.zig` posts a form of each kind from `client.ConnectionPool` to a
+    `server.Router` over h2, and checks each byte. `zig build example-server_form` passed. Each
+    block of its file ends as a delimiter begins, so the route must keep bytes, and the example
+    fails when it kept none.
+  - docs/usage.md has the section "Forms", and `tools/doc_snippets.sh` passed.
+  - Mutations: 96, each CAUGHT. In the first run 7 were NOT CAUGHT:
+    - A second Content-Disposition that names nothing had no test: the check of a second `name`
+      refused the vector that held two. Two vectors now hold a second one with no `name`.
+    - Six mutations of `uri_query_write.zig`: its tests did not run, since the root's `files`
+      did not name the file, and nothing in a test read `QueryParameters.write`. The root names
+      it now, and `multipart_reader_head.zig` beside it.
+  - Still to run, in the commits that follow: both directions against curl and Go's
+    `mime/multipart` in `tools/forms_interop.sh`, and an upload of 32 MiB as a file part in
+    `tools/large_transfers.sh`.

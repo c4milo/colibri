@@ -21,6 +21,17 @@ pub const content_length_radix: u64 = status_digit_radix;
 /// The step between status classes: the first digit is the class (RFC 9110 §15).
 pub const status_class_size: u16 = 100;
 
+/// The most characters of a multipart boundary. RFC 2046 §5.1.1: boundary delimiters "must be no
+/// longer than 70 characters, not counting the two leading hyphens".
+pub const multipart_boundary_len_max: usize = 70;
+
+/// What stands before the boundary in a delimiter: the CRLF that RFC 2046 §5.1.1 attaches to the
+/// delimiter's line, and the two hyphens of `dash-boundary`.
+pub const multipart_delimiter_prefix = "\r\n--";
+
+/// The bytes of the longest delimiter: its prefix and a boundary of the most characters.
+pub const multipart_delimiter_len_max: usize = multipart_delimiter_prefix.len + multipart_boundary_len_max;
+
 comptime {
     assert(status_code_min / status_class_size == 1);
     assert(status_code_max / status_class_size == 5);
