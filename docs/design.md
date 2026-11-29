@@ -607,6 +607,7 @@ library.
 | <a id="step-79"></a>[79](design/steps/step-79.md) | Step 79 — a TCP socket sends from its connection's output, 2026-11-26 |
 | <a id="step-80"></a>[80](design/steps/step-80.md) | Step 80 — bytes in flight are out, as copied bytes are, 2026-11-28 |
 | <a id="step-81"></a>[81](design/steps/step-81.md) | Step 81 — a check of large transfers on 16 connections, 2026-11-29 |
+| <a id="step-82"></a>[82](design/steps/step-82.md) | Step 82 — form bodies, read as a stream and written in place, 2026-11-29 |
 
 ## 9. Test-only entry points
 

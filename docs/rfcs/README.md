@@ -36,6 +36,8 @@ rule or none at all.
 | [9204](rfc9204.txt) | QPACK: Field Compression for HTTP/3 | `qpack` |
 | [7838](rfc7838.txt) | HTTP Alternative Services | The client learns h3 from a TCP response's Alt-Svc (decision 100), copied on 2026-09-28 |
 | [9460](rfc9460.txt) | Service Binding and Parameter Specification via the DNS (SVCB and HTTPS Resource Records) | The HTTPS record's `alpn` and `port`, which the client takes as values (decision 100), copied on 2026-09-28 |
+| [7578](rfc7578.txt) | Returning Values from Forms: multipart/form-data | The form bodies that `http.MultipartReader` reads and `http.MultipartWriter` writes (decision 177), copied on 2026-11-29 |
+| [2046](rfc2046.txt) | Multipurpose Internet Mail Extensions (MIME) Part Two: Media Types | §5.1.1, the syntax of a multipart body and of its boundary, which RFC 7578 §4.1 cites (decision 177), copied on 2026-11-29 |
 
 ## QUIC
 
@@ -158,7 +160,16 @@ commit of 2026-10-19. A citation names its section by the id the source gives it
 
 | Source | Title | What colibri uses it for |
 |---|---|---|
-| [url.bs](whatwg/url.bs) | URL Standard | The `application/x-www-form-urlencoded` parser (`urlencoded-parsing`), which the server's query reader follows |
+| [url.bs](whatwg/url.bs) | URL Standard | The `application/x-www-form-urlencoded` parser (`urlencoded-parsing`), which the server's query reader follows, and its serializer (`urlencoded-serializing`), which `http.QueryParameters.write` follows (decision 177) |
+| [html-multipart-form-data.html](whatwg/html-multipart-form-data.html) | HTML Standard, "Multipart form data" | The escapes of a part's name and file name, which `http.MultipartWriter` writes and `http.multipart.unescape` reads (decision 177) |
+
+The WHATWG HTML Standard is the source of what a browser writes into a part's name and file name:
+RFC 7578 §2 lets a sender percent-encode them, and states no rule a receiver can rely on. The owner
+ruled it a source on 2026-11-29 ([decision 177](../decisions.md)). The whole `source` file is 8.1 MB, so
+`whatwg/html-multipart-form-data.html` holds one section alone: lines 66014 to 66085 of
+`https://raw.githubusercontent.com/whatwg/html/30f7046075a1c19999caef3a52388f64d96acad7/source`, the
+commit of 2026-11-27, copied unmodified on 2026-11-29. `sed -n '66014,66085p' source` gives the file
+again.
 
 Percent-decoding itself is RFC 3986 §2.1, which colibri cites for it.
 
