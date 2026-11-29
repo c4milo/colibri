@@ -43,39 +43,44 @@ The owner ruled "Build it now" on the draft of this entry.
   TLS holds as many bytes as before.
 - **Memory.** A cleartext connection of `colibri.Server` goes from about 241.6 KB to about
   192.4 KB, and its sends copy no byte.
-- **The send meter.** An h2 stream's meter ran only while the output held nothing, and lent
-  bytes stay in the output until their send ends. So each lend paused the meter,
-  `sent_stream` started it again with a new grace period, and a peer that opens its window an
+- **The send meter.** An h2 stream's meter ran only while the output held nothing, and bytes
+  in flight stay in the output until their send ends. So each `output_stream` paused the meter,
+  `sent_stream` started it again with a new grace period, and a peer that opens its window a
   byte a second was never cut. Two changes keep decision 110's rule:
-  - A stream's meter waits only on bytes that no lend gave the socket. The connection's
-    meter still counts the lent ones, so a peer that reads slowly is still judged.
+  - A stream's meter waits only on queued bytes, which are bytes that are not in flight. The
+    connection's meter still counts the bytes in flight, so a peer that reads slowly is still
+    judged.
   - A stream's meter stopped and started at one instant keeps its window (decision 110 as
     amended a ninth time). A body's meter still starts again with a grace period once its
-    WINDOW_UPDATE is out, as the fourth amendment rules. The pumps read again after a response's write and before the turn's lend,
-    and that read paused the meter. `main` has the same gap: its pumps copy at the end of a
-    step, after more reads. The owner ruled "Resume the meter" over a lend at each `send`,
-    which over TLS seals a record for each response.
+    WINDOW_UPDATE is out, as the fourth amendment rules. The server loops read again after a
+    response's write and before the turn's send began, and that read paused the meter. `main`
+    has the same gap: its loops copy at the end of a step, after more reads. The owner ruled
+    "Resume the meter" over a send that begins at each `send`, which over TLS seals a record
+    for each response.
 - **The programs.** `colibri.Server`, in both kinds, and the test-only server hold no output in
-  a socket. A socket takes the lend when its driver arms it, while no send is in flight, and
-  hands back each send's count with `sent_stream`. A socket of `colibri.Server` that stops with
-  a lend it never sent hands it back with 0, so the engine can end the connection. A client's
+  a socket. A socket's send begins when its driver arms it, while no send is in flight, and the
+  socket hands back each send's count with `sent_stream`. A socket of `colibri.Server` that
+  stops with bytes in flight that it never sent hands them back with 0, so the engine can end
+  the connection. A client's
   socket keeps its output, in `src/colibri/socket_output.zig`, since `client.ConnectionPool` has
   no such calls.
 - **The sizes**, from `zig build bench-memory` on x86-64: an engine's TCP slot holds 151,240
-  bytes, 8 more for `lent_len`, and `Config.tls_buffer_len(1)` is 132,207, against 83,039. A
+  bytes, 8 more for `in_flight_len`, and `Config.tls_buffer_len(1)` is 132,207, against 83,039. A
   socket of `colibri.Server` holds its input and no output.
 - **The checks.**
-  - `src/server/engine/engine_tcp_output_test.zig`: a lend in place, a partial send's rest, a
-    copy and a lend that send the same bytes, an `ended` that waits for a lent send, a close and
-    a staged close that wait for the sealed records, a re-lend in cleartext and over TLS, and a
-    session that ended with sealed records left. `connection_output_test.zig`: a lent send feeds
-    the send meter. `rate.zig`: a pause that lasts no time keeps its window.
+  - `src/server/engine/engine_tcp_output_test.zig`: a send from the output in place, a partial
+    send's rest, a copy and a send in place that send the same bytes, an `ended` that waits for
+    a send in flight, a close and a staged close that wait for the sealed records, a second
+    `output_stream` before the send in cleartext and over TLS, and a session that ended with
+    sealed records left. `connection_output_test.zig`: a send in place feeds the send meter.
+    `rate.zig`: a pause that lasts no time keeps its window.
   - The attack of decision 110 as amended, a window that opens a byte a second, is cut under
-    the engine with a copy, a lend at each `send` and a late lend
+    the engine with a copy, a send that begins at each `send` and one that begins late
     (`engine_tcp_writable_test.zig`), under the test-only session
     (`server_session_meter_test.zig`) and under a hosted server (`fake_host_meter_test.zig`).
   - `fake_host_send_test.zig`: a hosted server sends from the engine, a partial send's rest goes
-    next, a socket that fails with a lend it never sent frees for the next connection, and the
+    next, a socket that fails with bytes in flight that it never sent frees for the next
+    connection, and the
     part of a stream that a send's room lets the route write leaves in the same turn.
   - The endpoint check of step 21b.5 lets no connection outlast its horizon. Six of its 128
     seeds hold an h2 peer that keeps a stream's window closed and pings: 0x4, 0x7, 0x1c, 0x4b,
@@ -90,9 +95,10 @@ The owner ruled "Build it now" on the draft of this entry.
   - Mutations on the code as it landed, each CAUGHT: 21 of the engine and the meter against
     `zig build test-server`, 9 of `colibri.Server` against `zig build test-colibri`, and 5 of
     the test-only server against `zig build test-testing`. Five were NOT CAUGHT until a test
-    was written: the half-close wait, a lend after a close, a lent send fed to the send meter,
-    a meter's stop in place of its pause, and sealed records a full lend leaves owed. One was
-    NOT CAUGHT because its line was redundant, a lend for an entry whose connection ended,
+    was written: the half-close wait, an `output_stream` after a close, a send in place fed to
+    the send meter, a meter's stop in place of its pause, and the records that a call leaves
+    queued when it fills the session's buffer. One was NOT CAUGHT because its line was
+    redundant, an `output_stream` for an entry whose connection ended,
     and the line went. A send's completion that hands back nothing hangs the tests of
     `colibri`, which counts as CAUGHT.
   - One more of the meter, the other meters paused in place of a stop: CAUGHT by the deadline
@@ -100,7 +106,7 @@ The owner ruled "Build it now" on the draft of this entry.
 - **Run on x86-64 Linux, in a container with no IPv6:** `zig build test`, 4,298 of 4,300, with
   1 skipped and the IPv6 test failed; `zig build examples` but the IPv6 example;
   `zig build lint-commits`; and `tools/doc_snippets.sh`. Each commit's own targets passed too:
-  the meter's fix under `test-server` and `test-sim-run`, and the second lend under
+  the meter's fix under `test-server` and `test-sim-run`, and the second `output_stream` under
   `test-server`.
 - **Not run:** `tools/consumer_check.sh`, whose fetch this container's network refuses, the
   checks of `tools/ci.sh` that need Docker or a network peer, and every arm64 host. CI runs
@@ -123,7 +129,8 @@ The owner ruled "Build it now" on the draft of this entry.
     h11-tls-many by 4.96% and 4.85%; h11-one by 9.71% and 11.92%; and h11-tls-one by 1.42% and
     1.34%. Their user instructions lose by 1.05% to 19.85%. h11-one completes 46,692 and
     44,543 connections a second on the base, and 41,520 and 40,353 on the change.
-  - So the lend costs more instructions than the copy it removes, except where a response is
+  - So the send in place costs more instructions than the copy it removes, except where a
+    response is
     large. Step 79 does not meet the admission rule of docs/performance.md as it stands.
 - **The cost, found on 2026-11-28** ([#137](https://github.com/c4milo/colibri/issues/137)). The
   owner ruled to find the cost, cut it, and run the judge again.
@@ -146,7 +153,8 @@ The owner ruled "Build it now" on the draft of this entry.
       of the engine's events then polls the connection again.
     - Each pass of a step, and the step after each send, passed the engine a read of no bytes.
       The engine ran the connection's `receive` to learn that it read nothing.
-    - `observe` asks `finished` for the linger while the output holds bytes. Lent bytes stay in
+    - `observe` asks `finished` for the linger while the output holds bytes. Bytes in flight
+      stay in
       the output until their send ends, so `finished` ran 5 times for a request, against 3.
 - **The fixes of 2026-11-28**, each a commit of its own:
   - `finished` returns at once for a connection that nothing stopped, that nothing asked to
@@ -155,10 +163,12 @@ The owner ruled "Build it now" on the draft of this entry.
     events reports what the connection owes. Over TLS the engine may hold a request of a record
     after it consumed the record's bytes, and reports it with its events. So a step of the
     test-only server takes one more pass after a read that reported an event, and answers it.
-  - An entry of both loops keeps `send_owed`, which the engine's `send` sets and a lend clears,
-    as `send_stream` had before this step. A lend asks the engine only then.
-  - Two variants lost. A lend inside the step, where `send_stream` was, removes the `send`
-    event. Over TLS it seals the first response of a record apart from the others, and h2 over
+  - An entry of both loops keeps `send_owed`, which the engine's `send` sets and a send that
+    begins clears, as `send_stream` had before this step. A loop calls `output_stream` only
+    then.
+  - Two variants lost. A send that begins inside the step, where `send_stream` was, removes
+    the `send` event. Over TLS it seals the first response of a record apart from the others,
+    and h2 over
     TLS then lost 1.3% against 210c5e08. A read of no bytes that stays over TLS kept the record
     whole, and h11 over TLS then gained only 0.7%.
 - **The counts**, in instructions a request, or a connection where each request has its own:
@@ -176,28 +186,31 @@ The owner ruled "Build it now" on the draft of this entry.
 
   These are x86-64 instructions in user mode, on epoll. The judge counts arm64 instructions in
   user and kernel mode, on io_uring, so the judge's run decides.
-- **What the lend still costs.** 210c5e08 passed the read of no bytes too. A copy of 210c5e08
+- **What the send in place still costs.** 210c5e08 passed the read of no bytes too. A copy of
+  210c5e08
   with the first two fixes counts 10,788 for h2, 15,068 for h11, 13,005 for h2 over TLS, 23,928
   for h11 over TLS, 34,164 and 23,367 for a connection, and 97,234 for 256 KiB responses.
-  Against that copy the lend costs 1.5% over h2, 9.4% over h11 in cleartext and over TLS, and
+  Against that copy the send in place costs 1.5% over h2, 9.4% over h11 in cleartext and over
+  TLS, and
   5.0% and 6.1% a connection. It saves 0.6% over h2 over TLS, and 23.2% on 256 KiB responses.
   The cost is `sent_stream`. When a send ends it counts the bytes, fires and observes the
   deadlines, starts the idle deadline, and touches the slot for a poll. Before this step the
   engine had no call then. [#169](https://github.com/c4milo/colibri/issues/169) holds it. The
   owner ruled on 2026-11-28 to keep this step with its fixes.
 - **The checks of the fixes.**
-  - `server_session_meter_test.zig`: a step with no unread bytes and a lend with nothing owed
-    leave the instant of the connection's last deadline check as it was. A session over a
-    stand-in engine that counts its calls passes its unread bytes once, and answers a request
-    that its read of the engine's events reports.
+  - `server_session_meter_test.zig`: a step with no unread bytes and an `output_stream` with
+    nothing owed leave the instant of the connection's last deadline check as it was. A
+    session over a stand-in engine that counts its calls passes its unread bytes once, and
+    answers a request that its read of the engine's events reports.
   - `src/colibri/server_pump_test.zig` runs `colibri.Server`'s loop over a stand-in engine: no
-    read with no unread bytes, one lend for one `send`, none with a send in flight, and none for
-    a new connection whose entry owed before.
+    read with no unread bytes, one `output_stream` for one `send`, none with a send in flight,
+    and none for a new connection whose entry owed before.
   - `connection_close.zig`: an h2 connection whose protocol failed has finished once its GOAWAY
     is out, with nothing else that ended it.
   - Mutations, each CAUGHT: 9 of `finished` against `zig build test-server`; 4 of the read and
-    4 of the lend in the test-only loop against `zig build test-testing`; and 1 of the read and
-    5 of the lend in `colibri.Server`'s loop against `zig build test-colibri`. Three were NOT
+    4 of where a send begins in the test-only loop against `zig build test-testing`; and 1 of
+    the read and 5 of where a send begins in `colibri.Server`'s loop against `zig build
+    test-colibri`. Three were NOT
     CAUGHT until a test was written: a failed h2 protocol that `finished` counted as open, and
     in each loop a new connection that starts owing.
 - **Run on 2026-11-28, on x86-64 Linux in a container with no IPv6:** `zig build test` on the
@@ -226,8 +239,8 @@ The owner ruled "Build it now" on the draft of this entry.
   21,063 instructions a connection at 210c5e08, 24,484 at 8140451a and 22,819 with the fixes.
   - The engine reports `close` once the output holds nothing. A copy emptied the output in
     the turn that wrote the response, so the socket learned of the close before it armed its
-    next receive. Lent bytes leave the output only at `sent_stream`, one turn later. So the
-    socket arms one more receive, and its close then cancels it. On epoll, Rotor's part of
+    next receive. Bytes in flight leave the output only at `sent_stream`, one turn later. So
+    the socket arms one more receive, and its close then cancels it. On epoll, Rotor's part of
     that receive is about 1,000 of the 1,756 instructions.
   - The rest is `sent_stream`, which
     [#169](https://github.com/c4milo/colibri/issues/169) holds.
