@@ -229,10 +229,9 @@ the rule of the proposal in the issue, and chose the exact heap first.
     and frees when its send fails.
   - Mutations, each CAUGHT: 45 of the engine and the connection against `zig build
     test-server`, 35 of the test-only loop against `zig build test-testing`, and 30 of
-    `colibri.Server`'s loop against `zig build test-colibri`. The 14 of the fix of the
-    judge's second run ran on the tree with that fix, and the 96 others on the tree before
-    it. Fifteen were NOT CAUGHT until a test was written, or until the code they changed was
-    written anew:
+    `colibri.Server`'s loop against `zig build test-colibri`. All 110 ran on the tree with
+    the fix of the judge's second run. Fifteen were NOT CAUGHT until a test was written, or
+    until the code they changed was written anew:
     an open connection with no request that is asked nothing; the room after a coded lend;
     sealed records kept after a whole send; the bytes of a whole send not counted, and its
     meter left as it was; the idle deadline, a body's rate and the linger under step 79's
