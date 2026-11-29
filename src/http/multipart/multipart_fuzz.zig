@@ -117,10 +117,10 @@ fn expect_round_trip(boundary: []const u8, parts: *const [round_trip_parts]Writt
     try testing.expect(collected.ended);
     try testing.expectEqual(round_trip_parts, collected.count);
     for (parts.*, collected.parts()) |part, record| {
-        try expect_name(part.name, record.part.name);
-        try testing.expectEqual(part.filename == null, record.part.filename == null);
-        if (part.filename) |filename| try expect_name(filename, record.part.filename.?);
-        try support.expect_optional(if (part.filename != null) "application/octet-stream" else null, record.part.content_type);
+        try expect_name(part.name, collected.name(record));
+        try testing.expectEqual(part.filename == null, record.filename == null);
+        if (part.filename) |filename| try expect_name(filename, collected.filename(record).?);
+        try support.expect_optional(if (part.filename != null) "application/octet-stream" else null, collected.content_type(record));
         try testing.expectEqualSlices(u8, part.content, collected.content(record));
         try testing.expect(record.ended);
     }

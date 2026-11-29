@@ -2,35 +2,38 @@
 //! as a route does, and the record of the events it got. Test-only: no file of the library
 //! references it outside a `test` block.
 //!
-//! The driver checks what every step must hold, whatever the body: a step reads no more than it
-//! was given, a slice of an event is a part of the input, an event that is not `more` or `end`
-//! reads a byte at least, and `more` leaves fewer bytes unread than the longest head.
+//! The driver passes each byte once. It checks what every step must hold, whatever the body: a
+//! step reads no more than it was given, `more` reads every byte, the content of a `bytes` event
+//! is the last bytes that the step read or bytes of the reader's own, a head's slices are parts
+//! of the reader, and a refusal leaves the reader as it was.
 const std = @import("std");
 const testing = std.testing;
-const constants = @import("../constants.zig");
 const MultipartReader = @import("multipart_reader.zig").MultipartReader;
 
-/// The parts one record holds, and the bytes of their contents together.
+/// The parts one record holds, and the bytes of their heads and contents together.
 pub const parts_len_max = 16;
-pub const content_len_max = 1024;
+pub const storage_len_max = 2048;
 
-/// One part as the reader reported it.
+/// Bytes of `Collected.storage`: where they begin, and how many they are.
+const Span = struct { start: usize, len: usize = 0 };
+
+/// One part as the reader reported it. The reader's slices are valid until its next call, so the
+/// record holds copies.
 pub const Record = struct {
-    part: MultipartReader.Part,
-    /// Where the part's content begins in `Collected.storage`, and its length: the bytes of its
-    /// `bytes` events, in their order.
-    content_start: usize,
-    content_len: usize = 0,
+    name: Span,
+    filename: ?Span,
+    content_type: ?Span,
+    /// The bytes of the part's `bytes` events, in their order.
+    content: Span,
     /// The part's `part_end` arrived.
     ended: bool = false,
 };
 
-/// Every event of one body. The slices of each `part` are parts of the body, and `content`
-/// reads a part's content from `storage`.
+/// Every event of one body.
 pub const Collected = struct {
     records: [parts_len_max]Record = undefined,
     count: usize = 0,
-    storage: [content_len_max]u8 = undefined,
+    storage: [storage_len_max]u8 = undefined,
     storage_len: usize = 0,
     /// The `end` event arrived.
     ended: bool = false,
@@ -41,28 +44,55 @@ pub const Collected = struct {
         return collected.records[0..collected.count];
     }
 
+    pub fn name(collected: *const Collected, record: Record) []const u8 {
+        return collected.text(record.name);
+    }
+
+    pub fn filename(collected: *const Collected, record: Record) ?[]const u8 {
+        return if (record.filename) |span| collected.text(span) else null;
+    }
+
+    pub fn content_type(collected: *const Collected, record: Record) ?[]const u8 {
+        return if (record.content_type) |span| collected.text(span) else null;
+    }
+
     pub fn content(collected: *const Collected, record: Record) []const u8 {
-        return collected.storage[record.content_start..][0..record.content_len];
+        return collected.text(record.content);
+    }
+
+    fn text(collected: *const Collected, span: Span) []const u8 {
+        return collected.storage[span.start..][0..span.len];
+    }
+
+    fn keep(collected: *Collected, bytes: []const u8) !Span {
+        try testing.expect(collected.storage_len + bytes.len <= storage_len_max);
+        const span: Span = .{ .start = collected.storage_len, .len = bytes.len };
+        @memcpy(collected.storage[span.start..][0..bytes.len], bytes);
+        collected.storage_len += bytes.len;
+        return span;
     }
 
     fn add(collected: *Collected, event: MultipartReader.Event) !void {
         // No event follows `end` but `end`.
-        if (collected.ended) try testing.expect(event == .end or event == .more);
+        if (collected.ended) try testing.expect(event == .end);
         switch (event) {
             .more => {},
             .part => |part| {
                 try testing.expect(collected.count < parts_len_max);
                 // A head arrives after the part before it ended.
                 if (collected.count > 0) try testing.expect(collected.records[collected.count - 1].ended);
-                collected.records[collected.count] = .{ .part = part, .content_start = collected.storage_len };
+                collected.records[collected.count] = .{
+                    .name = try collected.keep(part.name),
+                    .filename = if (part.filename) |value| try collected.keep(value) else null,
+                    .content_type = if (part.content_type) |value| try collected.keep(value) else null,
+                    .content = .{ .start = collected.storage_len },
+                };
                 collected.count += 1;
             },
             .bytes => |bytes| {
                 const record = try collected.open();
-                try testing.expect(collected.storage_len + bytes.len <= content_len_max);
-                @memcpy(collected.storage[collected.storage_len..][0..bytes.len], bytes);
-                collected.storage_len += bytes.len;
-                record.content_len += bytes.len;
+                _ = try collected.keep(bytes);
+                record.content.len += bytes.len;
             },
             .part_end => (try collected.open()).ended = true,
             .end => {
@@ -83,20 +113,20 @@ pub const Collected = struct {
 
 /// Passes `body` to a new reader of `boundary` in pieces, and returns what the reader reported.
 /// The pieces' lengths are `piece_lens`, taken in turn again and again, and one of them is
-/// more than 0. A piece of 0 bytes is a call with no new byte. The bytes that a call left unread
-/// are passed again with the next piece, as a route's `keep` passes them.
+/// more than 0. A piece of 0 bytes is a call with no byte.
 pub fn collect(boundary: []const u8, body: []const u8, piece_lens: []const usize) !Collected {
     var collected: Collected = .{};
-    var reader = try MultipartReader.init(boundary);
-    var read: usize = 0;
-    var arrived: usize = 0;
+    var reader: MultipartReader = undefined;
+    try reader.init(boundary);
+    var passed: usize = 0;
     for (0..(body.len + 1) * piece_lens.len) |index| {
-        arrived = @min(arrived + piece_lens[index % piece_lens.len], body.len);
-        read += try drain(&reader, &collected, body[read..arrived]);
+        const piece = body[passed..@min(passed + piece_lens[index % piece_lens.len], body.len)];
+        try drain(&reader, &collected, piece);
         if (collected.failure != null) return collected;
-        if (arrived == body.len) break;
+        passed += piece.len;
+        if (passed == body.len) break;
     }
-    try testing.expectEqual(body.len, arrived);
+    try testing.expectEqual(body.len, passed);
     reader.finish() catch |failure| {
         collected.failure = failure;
         // A body that was cut never gave `end`.
@@ -105,48 +135,64 @@ pub fn collect(boundary: []const u8, body: []const u8, piece_lens: []const usize
     return collected;
 }
 
-/// Calls `next` on `window` until it asks for more or the body ended, and returns the bytes read.
-fn drain(reader: *MultipartReader, collected: *Collected, window: []const u8) !usize {
+/// The events that one byte of a piece may bring, at most: the bytes that the reader held, and
+/// the byte's own.
+const events_per_byte = 2;
+
+/// Calls `next` on `piece` until the reader read every byte of it.
+fn drain(reader: *MultipartReader, collected: *Collected, piece: []const u8) !void {
     var read: usize = 0;
-    // Each event but `more` and `end` reads a byte at least, and either of those two ends the loop.
-    for (0..window.len + 1) |_| {
-        const input = window[read..];
-        const before = reader.*;
+    for (0..events_per_byte * (piece.len + 1)) |_| {
+        const input = piece[read..];
+        const before = fields_of(reader);
         const step = reader.next(input) catch |failure| {
             // A refusal changes nothing in the reader, so the same input is refused again.
-            try testing.expect(std.meta.eql(before, reader.*));
+            try testing.expectEqual(before, fields_of(reader));
             try testing.expectError(failure, reader.next(input));
             collected.failure = failure;
-            return read;
+            return;
         };
-        try expect_step(input, step);
+        try expect_step(reader, input, step);
         try collected.add(step.event);
         read += step.consumed;
-        if (step.event == .more or step.event == .end) return read;
+        if (step.event == .more or (step.event == .end and read == piece.len)) return;
     }
     return error.TestUnexpectedResult;
 }
 
-fn expect_step(input: []const u8, step: MultipartReader.Step) !void {
+/// The fields that say where a reader stands. Bytes of `head` past `head_len` say nothing.
+const Fields = struct { state: usize, matched: usize, parts: usize, head_len: usize };
+
+fn fields_of(reader: *const MultipartReader) Fields {
+    return .{ .state = @intFromEnum(reader.state), .matched = reader.matched, .parts = reader.parts, .head_len = reader.head_len };
+}
+
+fn expect_step(reader: *const MultipartReader, input: []const u8, step: MultipartReader.Step) !void {
     try testing.expect(step.consumed <= input.len);
     const read = input[0..step.consumed];
     switch (step.event) {
-        // The reader leaves fewer bytes unread than the longest head.
-        .more => try testing.expect(input.len - step.consumed < constants.limits.multipart_part_head_len_max),
+        // The reader read every byte.
+        .more => try testing.expectEqual(input.len, step.consumed),
         .part => |part| {
             try testing.expect(step.consumed > 0);
-            try testing.expect(is_part_of(part.name, read));
-            if (part.filename) |filename| try testing.expect(is_part_of(filename, read));
-            if (part.content_type) |content_type| try testing.expect(is_part_of(content_type, read));
+            const head = reader.head[0..reader.head_len];
+            try testing.expect(is_part_of(part.name, head));
+            if (part.filename) |value| try testing.expect(is_part_of(value, head));
+            if (part.content_type) |value| try testing.expect(is_part_of(value, head));
         },
         .bytes => |bytes| {
-            // The content is the last bytes that the step read, and it is never empty.
-            try testing.expect(bytes.len > 0 and bytes.len <= read.len);
-            try testing.expectEqual(read.ptr + read.len, bytes.ptr + bytes.len);
+            try testing.expect(bytes.len > 0);
+            if (step.consumed == 0) {
+                // Bytes that began a delimiter, from the reader's own copy of it.
+                try testing.expect(is_part_of(bytes, &reader.delimiter_bytes));
+            } else {
+                try testing.expect(bytes.len <= read.len);
+                try testing.expectEqual(read.ptr + read.len, bytes.ptr + bytes.len);
+            }
         },
         .part_end => try testing.expect(step.consumed > 0),
         // `end` reads every byte it was given, but for the call that read the close delimiter.
-        .end => if (step.consumed != input.len) try testing.expect(std.mem.endsWith(u8, read, "--")),
+        .end => if (step.consumed != input.len) try testing.expect(std.mem.endsWith(u8, read, "-")),
     }
 }
 
@@ -161,9 +207,9 @@ pub fn expect_same(expected: *const Collected, actual: *const Collected) !void {
     try testing.expectEqual(expected.ended, actual.ended);
     try testing.expectEqual(expected.count, actual.count);
     for (expected.parts(), actual.parts()) |want, got| {
-        try testing.expectEqualStrings(want.part.name, got.part.name);
-        try expect_optional(want.part.filename, got.part.filename);
-        try expect_optional(want.part.content_type, got.part.content_type);
+        try testing.expectEqualStrings(expected.name(want), actual.name(got));
+        try expect_optional(expected.filename(want), actual.filename(got));
+        try expect_optional(expected.content_type(want), actual.content_type(got));
         try testing.expectEqualSlices(u8, expected.content(want), actual.content(got));
         try testing.expectEqual(want.ended, got.ended);
     }
@@ -176,7 +222,7 @@ pub fn expect_refused(failure: MultipartReader.ReadError, collected: *const Coll
 
 pub fn expect_optional(expected: ?[]const u8, actual: ?[]const u8) !void {
     try testing.expectEqual(expected == null, actual == null);
-    if (expected) |text| try testing.expectEqualStrings(text, actual.?);
+    if (expected) |value| try testing.expectEqualStrings(value, actual.?);
 }
 
 /// One part that a test expects, whole.
@@ -190,7 +236,7 @@ pub const Expected = struct {
 /// A piece that holds any body of a test whole.
 pub const whole_len = std.math.maxInt(u32);
 /// The piece lengths that `expect_parts` and `expect_failure` try beside each single cut: the
-/// whole body, a byte a call, and pieces with a call of no new byte between them.
+/// whole body, a byte a call, and pieces with a call of no byte between them.
 const patterns = [_][]const usize{
     &.{whole_len},
     &.{1},
@@ -217,9 +263,9 @@ pub fn expect_parts(boundary: []const u8, body: []const u8, expected: []const Ex
         try testing.expect(collected.ended);
         try testing.expectEqual(expected.len, collected.count);
         for (expected, collected.parts()) |want, got| {
-            try testing.expectEqualStrings(want.name, got.part.name);
-            try expect_optional(want.filename, got.part.filename);
-            try expect_optional(want.content_type, got.part.content_type);
+            try testing.expectEqualStrings(want.name, collected.name(got));
+            try expect_optional(want.filename, collected.filename(got));
+            try expect_optional(want.content_type, collected.content_type(got));
             try testing.expectEqualSlices(u8, want.content, collected.content(got));
             try testing.expect(got.ended);
         }

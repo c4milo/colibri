@@ -13,6 +13,9 @@
 #      each byte where it arrives, and every request must end with 200.
 #   4. curl posts the same content with its last byte changed, which must end with 422: the
 #      server read the content to its end, and its check refuses a wrong byte.
+#   5. curl posts the 32 MiB as the file of a form 16 times at once, to a server in its
+#      `--routes forms` mode (design §8 step 82). The server reads each body through
+#      http.MultipartReader, which holds no part, and must report the file's bytes and SHA-256.
 # The judge found the server losing responses of 256 KiB over TLS on 16 connections, and no check
 # did (design §8 step 80). It needs curl with HTTP/2, h2load and python3, and it is not part of
 # `zig build test`.
@@ -48,7 +51,7 @@ fail() {
   exit 1
 }
 
-for tool in curl h2load python3 cmp; do
+for tool in curl h2load python3 cmp sha256sum; do
   command -v "${tool}" >/dev/null 2>&1 || fail "${tool} is not installed"
 done
 
@@ -99,6 +102,14 @@ start download-cleartext --body "${download_len}"
 start download-tls --body "${download_len}" --tls "${identity}"
 start upload-cleartext
 start upload-tls --tls "${identity}"
+# The servers of the forms. A route table answers there, so the mode takes no `--pattern`.
+"${server}" --port 0 --routes forms >"${scratch}/forms-cleartext.log" 2>&1 &
+pids+=("$!")
+"${server}" --port 0 --routes forms --tls "${identity}" >"${scratch}/forms-tls.log" 2>&1 &
+pids+=("$!")
+# What `POST /form` reports for the upload as a form's file: its bytes and their SHA-256.
+readonly upload_sha256="$(sha256sum "${scratch}/upload.bin" | cut -d ' ' -f 1)"
+readonly form_report="name=file filename=upload.bin type=application/octet-stream bytes=${upload_len} sha256=${upload_sha256}"
 
 # load <h2load argument...>: one h2load run, whose output is the function's. A run that fails or
 # reaches the bound ends the check.
@@ -179,15 +190,41 @@ uploads() {
   echo "large_transfers.sh: ${label}: ${connections} uploads of ${upload_len} bytes on ${connections} connections ended with 200, and one with its last byte changed with ${refused}"
 }
 
+# form_uploads <label> <url> <curl argument...>: 16 curls post the upload as the file of a form
+# at once, each on a connection of its own, and each report names every byte of the file. One
+# curl with --parallel gives its form to one transfer alone, so each upload is a curl of its own.
+form_uploads() {
+  local label="$1" url="$2"
+  shift 2
+  local index curls=()
+  rm -f "${scratch}"/form-*.report
+  for ((index = 1; index <= connections; index++)); do
+    curl -sS --fail "$@" --max-time "${load_seconds}" -F "file=@${scratch}/upload.bin" \
+      -o "${scratch}/form-${index}.report" "${url}form" &
+    curls+=("$!")
+  done
+  for index in "${!curls[@]}"; do
+    wait "${curls[${index}]}" || fail "${label}: curl failed to post form $((index + 1))"
+  done
+  for ((index = 1; index <= connections; index++)); do
+    [[ "$(cat "${scratch}/form-${index}.report")" == "${form_report}" ]] || {
+      cat "${scratch}/form-${index}.report" >&2
+      fail "${label}: form ${index} was not read as ${form_report}"
+    }
+  done
+  echo "large_transfers.sh: ${label}: ${connections} forms with a file of ${upload_len} bytes read whole"
+}
+
 # transfers <transport> <scheme> <h11 curl argument> <h2 curl argument> [<curl argument>...]: the
-# four checks over h11 and over h2, against the two servers of one transport.
+# five checks over h11 and over h2, against the three servers of one transport.
 transfers() {
   local transport="$1" scheme="$2" h11="$3" h2="$4"
   shift 4
-  local download upload over="in cleartext"
+  local download upload forms over="in cleartext"
   [ "${transport}" != tls ] || over="over TLS"
   download="${scheme}://127.0.0.1:$(tools/listening_port.sh "${scratch}/download-${transport}.log")/"
   upload="${scheme}://127.0.0.1:$(tools/listening_port.sh "${scratch}/upload-${transport}.log")/"
+  forms="${scheme}://127.0.0.1:$(tools/listening_port.sh "${scratch}/forms-${transport}.log")/"
   counted_downloads "h11 ${over}" "${h11_downloads}" "${download}" --h1
   counted_downloads "h2 ${over}" "${h2_downloads}" "${download}" -m "${h2_streams}"
   checked_downloads "h11 ${over}" "${connections}" "${download}" "${h11}" "$@" --parallel-immediate
@@ -196,6 +233,8 @@ transfers() {
   checked_downloads "h2 ${over}" 1 "${download}" "${h2}" "$@"
   uploads "h11 ${over}" "${upload}" "--h1" "${h11}" "$@"
   uploads "h2 ${over}" "${upload}" "" "${h2}" "$@"
+  form_uploads "h11 ${over}" "${forms}" "${h11}" "$@"
+  form_uploads "h2 ${over}" "${forms}" "${h2}" "$@"
 }
 
 transfers cleartext http --http1.1 --http2-prior-knowledge

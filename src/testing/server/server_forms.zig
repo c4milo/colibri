@@ -5,7 +5,9 @@
 //! - `POST /form` reads a `multipart/form-data` body through `http.MultipartReader`. It answers
 //!   with one line for each part: its name, its file name, its content type, the bytes of its
 //!   content and their SHA-256. The route holds no part, so the line is the same check for a
-//!   file of 32 MiB as for a field.
+//!   file of 5 GiB as for a field. Its `request_body_max` is 8 GiB (decision 178).
+//! - `POST /small` is the same route with a `request_body_max` of 1,024 bytes, so a longer form
+//!   gets 413.
 //! - `POST /pairs` reads a body of `application/x-www-form-urlencoded` with
 //!   `http.QueryParameters.read`, and answers with one line for each pair.
 //! - `GET /form` answers with a `multipart/form-data` body that `http.MultipartWriter` wrote,
@@ -22,6 +24,10 @@ const Sha256 = std.crypto.hash.sha2.Sha256;
 /// The media type of each report, and of a body of pairs.
 const report_content_type = "text/plain; charset=utf-8";
 pub const pairs_content_type = "application/x-www-form-urlencoded";
+
+/// The events that one byte of a piece brings, at most: bytes that the reader held, and the
+/// byte's own.
+const events_per_byte = 2;
 
 /// Pieces one `on_data` takes, at most. With no middleware's wrapper, the first `next` gives every
 /// byte that has arrived in one piece, and the second returns null.
@@ -72,15 +78,14 @@ const Upload = struct {
     pub fn on_request(_: *void, _: *server.RequestContext, state: *State, request: *const server.Request, _: *server.Response) !void {
         const content_type = request.headers.find("content-type") orelse return error.NotAForm;
         const boundary = http.multipart.boundary(content_type.value) orelse return error.NotAForm;
-        state.reader = try http.MultipartReader.init(boundary);
+        try state.reader.init(boundary);
     }
 
     pub fn on_data(_: *void, _: *server.RequestContext, state: *State, body: *server.RequestBodyStream, response: *server.Response) !void {
         // Bounded: each pass takes one piece.
         for (0..pieces_per_event_max) |_| {
             const piece = body.next() orelse break;
-            const unread = try read_form(state, piece);
-            body.keep(unread.len);
+            try read_form(state, piece);
         }
         if (!body.ended()) return;
         try state.reader.finish();
@@ -90,11 +95,11 @@ const Upload = struct {
     }
 };
 
-/// Passes `piece` to the reader until it asks for more, and returns the bytes it left unread.
-fn read_form(state: *Upload.State, piece: []const u8) ![]const u8 {
+/// Passes `piece` to the reader until it read every byte of it.
+fn read_form(state: *Upload.State, piece: []const u8) !void {
     var rest = piece;
-    // Bounded: each event but `more` and `end` reads a byte of the piece at least.
-    for (0..piece.len + 1) |_| {
+    // Bounded: a byte of the piece brings two events at most.
+    for (0..events_per_byte * (piece.len + 1)) |_| {
         const step = try state.reader.next(rest);
         rest = rest[step.consumed..];
         switch (step.event) {
@@ -112,8 +117,7 @@ fn read_form(state: *Upload.State, piece: []const u8) ![]const u8 {
                 state.hash.final(&digest);
                 try report(state, "bytes={d} sha256={s}\n", .{ state.content_len, &std.fmt.bytesToHex(digest, .lower) });
             },
-            .more => return rest,
-            .end => return rest[rest.len..],
+            .more, .end => return,
         }
     }
     return error.FormUnread;
@@ -178,25 +182,22 @@ fn on_error(_: *void, _: *server.RequestContext, _: *const server.Request, failu
 pub const routes = .{
     .error_handler = on_error,
     .routes = .{
-        .{ .post, "/form", Upload },
+        .{ .post, "/form", Upload, .{ .request_body_max = constants.forms_upload_len_max } },
+        .{ .post, "/small", Upload, .{ .request_body_max = constants.forms_small_len_max } },
         .{ .post, "/pairs", read_pairs },
         .{ .get, "/form", write_form },
         .{ .get, "/pairs", write_pairs },
     },
 };
 
-/// One worker's pool of request entries. An entry's body memory holds the longest head that the
-/// reader leaves unread.
+/// One worker's pool of request entries. An entry's body memory holds the body of `POST /pairs`.
+/// The reader of `POST /form` reads every byte of a piece, so an upload takes none of it.
 pub const Pool = server.Router(void, routes, .{
     .requests = constants.forms_requests_max,
     .response_buffer_bytes = constants.forms_response_buffer_bytes,
     .request_body_bytes = constants.routes_request_body_bytes,
     .request_header_bytes = constants.routes_request_header_bytes,
 });
-
-comptime {
-    std.debug.assert(constants.routes_request_body_bytes >= http.constants.limits.multipart_part_head_len_max);
-}
 
 /// The written file's bytes: each byte counts up, and each run of 256 bytes ends with a CRLF and
 /// two hyphens, as a delimiter begins.

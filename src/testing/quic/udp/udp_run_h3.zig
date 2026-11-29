@@ -33,6 +33,7 @@ const udp_qlog = @import("udp_qlog.zig");
 const udp_batch = @import("udp_batch.zig");
 const udp_resume = @import("udp_resume.zig");
 const server_routes = @import("../../server/server_routes.zig");
+const server_forms = @import("../../server/server_forms.zig");
 
 const Engine = udp_h3_files.Engine;
 
@@ -62,8 +63,9 @@ var qlog_in_use: [constants.quic_connections_max]bool = @splat(false);
 var qlog_directory: ?[]const u8 = null;
 var log_context: u8 = 0;
 /// The router of `routes=github`, which answers every request in place of `files` (design §8 step
-/// 13f).
-var route_pool: server_routes.github.Pool align(@alignOf(server_routes.github.Pool)) = undefined;
+/// 13f), and the router of `routes=forms` (design §8 step 82). The run starts the one it routes.
+var github_pool: server_routes.github.Pool align(@alignOf(server_routes.github.Pool)) = undefined;
+var forms_pool: server_forms.Pool align(@alignOf(server_forms.Pool)) = undefined;
 /// The sets of `careful-resume`, which each client host's connections save and take (RFC 9959,
 /// design §8 step 35e).
 var resumes: udp_resume.Table align(@alignOf(udp_resume.Table)) = .{};
@@ -90,8 +92,8 @@ pub fn serve(asked: udp_arguments.Server, socket: *udp.Endpoint, started_ns: u64
     std.debug.print("quic-udp: served {d} files, {d} connection errors, controller {t}\n", .{ served, connection_errors, engine_config.congestion_controller });
 }
 
-/// Starts the engine, the files of `<www>`, with `routes=github` the router's pool, and the
-/// batches, which hold one datagram each with `no-gso`.
+/// Starts the engine, the files of `<www>`, with `routes=github` or `routes=forms` the router's
+/// pool, and the batches, which hold one datagram each with `no-gso`.
 fn start(asked: udp_arguments.Server, started_ns: u64) void {
     qlog_directory = asked.qlogdir;
     engine_config = .{
@@ -108,7 +110,11 @@ fn start(asked: udp_arguments.Server, started_ns: u64) void {
     };
     engine.init(&engine_config, .{ .unix_seconds = asked.now_seconds, .monotonic_ns = started_ns }) catch |failure| fail("the engine did not start: {t}", .{failure});
     for (&files) |*held| held.init(asked.www, &mapped);
-    if (asked.routes) route_pool.init();
+    switch (asked.routes) {
+        .none => {},
+        .github => github_pool.init(),
+        .forms => forms_pool.init(),
+    }
     batches.init(asked.segments);
 }
 
@@ -151,13 +157,20 @@ fn take(asked: udp_arguments.Server, input: server.Input, now_ns: u64) void {
             // A QUIC connection owes no `send` or `close`, and the run never shuts the engine
             // down.
             .send, .half_close, .close, .closed => unreachable,
-            inline else => |carried| if (asked.routes) {
-                var context: void = {};
-                const handled = route_pool.handle(&context, &engine, reported);
-                std.debug.assert(handled == .taken);
-            } else files[carried.id.connection.slot].on_event(&engine, reported),
+            inline else => |carried| switch (asked.routes) {
+                .none => files[carried.id.connection.slot].on_event(&engine, reported),
+                .github => route(&github_pool, reported),
+                .forms => route(&forms_pool, reported),
+            },
         }
     }
+}
+
+/// Passes an event of a request to the router of the route table.
+fn route(pool: anytype, reported: *const server.Event) void {
+    var context: void = {};
+    const handled = pool.handle(&context, &engine, reported);
+    std.debug.assert(handled == .taken);
 }
 
 /// Counts what a connection that is over served, and empties its slot's table for a later client.

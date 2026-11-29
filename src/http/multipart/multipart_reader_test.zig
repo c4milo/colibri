@@ -1,7 +1,7 @@
 //! The tests of `MultipartReader`: the examples of RFC 2046 §5.1.1 and of RFC 7578 as vectors
 //! (decision 25), the bodies a browser sends, and each refusal. `expect_parts` and
 //! `expect_failure` of `multipart_test_support.zig` pass each body whole, cut at each single
-//! place, and in patterns of pieces, and require the same events of each.
+//! place, and in patterns of pieces, and require the same parts of each.
 const std = @import("std");
 const testing = std.testing;
 const core = @import("core");
@@ -159,40 +159,65 @@ test "RFC 2046 §5.1.1: a boundary of 70 characters, and content that ends with 
     try support.expect_parts(&boundary, body, &.{.{ .name = "a", .content = near }});
 }
 
-test "decision 177: next hands on content up to the byte that may begin a delimiter" {
-    var reader = try MultipartReader.init("AaB03x");
+test "decision 177: next reads the first bytes of a delimiter, and hands them on when no boundary follows" {
+    var reader: MultipartReader = undefined;
+    try reader.init("AaB03x");
     const head = "--AaB03x\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n";
     const part = try reader.next(head ++ "abc\r\n--AaB0");
     try testing.expectEqual(head.len, part.consumed);
     try testing.expectEqualStrings("a", part.event.part.name);
-    // The 9 bytes left may begin the delimiter, so the reader leaves them unread.
+    // The content before the bytes that may begin a delimiter.
     const content = try reader.next("abc\r\n--AaB0");
     try testing.expectEqual(3, content.consumed);
     try testing.expectEqualStrings("abc", content.event.bytes);
-    try testing.expectEqual(MultipartReader.Step{ .consumed = 0, .event = .more }, try reader.next("\r\n--AaB0"));
+    // The reader reads the 8 bytes that may begin the delimiter, and counts them.
+    try testing.expectEqual(MultipartReader.Step{ .consumed = 8, .event = .more }, try reader.next("\r\n--AaB0"));
     try testing.expectError(error.BodyCut, reader.finish());
-    // The bytes that follow show that they began none.
-    const rest = try reader.next("\r\n--AaB0y");
-    try testing.expectEqualStrings("\r\n--AaB0y", rest.event.bytes);
-    try testing.expectEqual(MultipartReader.Step{ .consumed = 10, .event = .part_end }, try reader.next("\r\n--AaB03x--tail"));
+    // The next byte shows that no boundary followed. The 8 bytes are content, which the reader
+    // hands on from its own copy of the delimiter, and it reads no byte of the input.
+    const held = try reader.next("y!");
+    try testing.expectEqual(0, held.consumed);
+    try testing.expectEqualStrings("\r\n--AaB0", held.event.bytes);
+    try testing.expectEqualStrings("y!", (try reader.next("y!")).event.bytes);
+    // A delimiter that a piece cuts after its CR ends the part in the next piece.
+    try testing.expectEqual(MultipartReader.Step{ .consumed = 1, .event = .more }, try reader.next("\r"));
+    try testing.expectEqual(MultipartReader.Step{ .consumed = 9, .event = .part_end }, try reader.next("\n--AaB03x--tail"));
     try testing.expectEqual(MultipartReader.Step{ .consumed = 2, .event = .end }, try reader.next("--tail"));
     try reader.finish();
     try testing.expectEqual(MultipartReader.Step{ .consumed = 4, .event = .end }, try reader.next("tail"));
     try testing.expectEqual(MultipartReader.Step{ .consumed = 0, .event = .end }, try reader.next(""));
 }
 
+test "decision 177: a head that pieces cut is reported from the reader's copy, once its blank line arrived" {
+    var reader: MultipartReader = undefined;
+    try reader.init("b");
+    const head = "--b\r\nContent-Disposition: form-data; name=\"field\"; filename=\"f.txt\"\r\nContent-Type: text/plain\r\n\r";
+    try testing.expectEqual(MultipartReader.Step{ .consumed = 20, .event = .more }, try reader.next(head[0..20]));
+    try testing.expectEqual(MultipartReader.Step{ .consumed = head.len - 20, .event = .more }, try reader.next(head[20..]));
+    const part = try reader.next("\nv");
+    try testing.expectEqual(1, part.consumed);
+    try testing.expectEqualStrings("field", part.event.part.name);
+    try testing.expectEqualStrings("f.txt", part.event.part.filename.?);
+    try testing.expectEqualStrings("text/plain", part.event.part.content_type.?);
+    // The slices are parts of the reader, so they outlive the pieces.
+    const held = @intFromPtr(&reader.head);
+    try testing.expect(@intFromPtr(part.event.part.name.ptr) >= held and @intFromPtr(part.event.part.name.ptr) < held + reader.head.len);
+}
+
 test "RFC 2046 §5.1.1: init refuses a boundary outside the syntax" {
-    try testing.expectError(error.BoundaryMalformed, MultipartReader.init(""));
-    try testing.expectError(error.BoundaryMalformed, MultipartReader.init("a\rb"));
-    try testing.expectError(error.BoundaryMalformed, MultipartReader.init("a\"b"));
-    try testing.expectError(error.BoundaryMalformed, MultipartReader.init("ends with a space "));
-    try testing.expectError(error.BoundaryMalformed, MultipartReader.init(&@as([boundary_len_max + 1]u8, @splat('b'))));
-    _ = try MultipartReader.init(&@as([boundary_len_max]u8, @splat('b')));
+    var reader: MultipartReader = undefined;
+    try testing.expectError(error.BoundaryMalformed, reader.init(""));
+    try testing.expectError(error.BoundaryMalformed, reader.init("a\rb"));
+    try testing.expectError(error.BoundaryMalformed, reader.init("a\"b"));
+    try testing.expectError(error.BoundaryMalformed, reader.init("ends with a space "));
+    try testing.expectError(error.BoundaryMalformed, reader.init(&@as([boundary_len_max + 1]u8, @splat('b'))));
+    try reader.init(&@as([boundary_len_max]u8, @splat('b')));
 }
 
 test "RFC 2046 §5.1.1: bytes after a boundary that are no --, whitespace or CRLF are refused" {
     const disposition = "Content-Disposition: form-data; name=\"a\"\r\n\r\n";
-    for ([_][]const u8{ "--bx\r\n", "--b-x", "--b-\r\n", "--b\rx", "--b\n", "--b \tx\r\n", "--b \n", "--b --\r\n" }) |open| {
+    // The last one holds whitespace after the line's CR, which only a CR and an LF end.
+    for ([_][]const u8{ "--bx\r\n", "--b-x", "--b-\r\n", "--b\rx", "--b\n", "--b \tx\r\n", "--b \n", "--b --\r\n", "--b\r \n" }) |open| {
         var body: [96]u8 = undefined;
         const text = try std.fmt.bufPrint(&body, "{s}{s}v\r\n--b--", .{ open, disposition });
         const before = try support.expect_failure("b", text, error.DelimiterMalformed);
@@ -221,6 +246,15 @@ test "RFC 7578 §4.2: a head's refusal comes after the parts before it" {
         try testing.expectEqual(1, before.count);
         try testing.expect(before.parts()[0].ended and !before.ended);
     }
+}
+
+test "RFC 2046 §5.1.1: a CR before the blank line's CRLF is a byte of the head's last line" {
+    // The head ends at the first CRLF CRLF, and the CR before it is a bare CR in a line.
+    const body = "--b\r\nContent-Disposition: form-data; name=\"a\"\r\r\n\r\nv\r\n--b--";
+    _ = try support.expect_failure("b", body, error.HeadMalformed);
+    // Two CRs before the blank line's own are read the same way.
+    const twice = "--b\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\r\n\r\nv\r\n--b--";
+    _ = try support.expect_failure("b", twice, error.HeadMalformed);
 }
 
 test "RFC 2046 §5.1.1: a body that ends before its close delimiter is cut, at each place" {
@@ -266,17 +300,22 @@ test "decision 177: a head of multipart_part_head_len_max bytes is read, and one
 }
 
 test "decision 177: a head is refused once multipart_part_head_len_max bytes hold no end of it" {
-    var reader = try MultipartReader.init("b");
+    var reader: MultipartReader = undefined;
+    try reader.init("b");
     _ = try reader.next("--b\r\n");
     const unended: [head_len_max]u8 = @splat('h');
-    // One byte fewer may still end inside the limit, so the reader waits.
-    try testing.expectEqual(MultipartReader.Step{ .consumed = 0, .event = .more }, try reader.next(unended[0 .. head_len_max - 1]));
-    try testing.expectError(error.HeadTooLong, reader.next(&unended));
+    // One byte fewer may still end inside the limit, so the reader reads them and waits.
+    try testing.expectEqual(MultipartReader.Step{ .consumed = head_len_max - 1, .event = .more }, try reader.next(unended[0 .. head_len_max - 1]));
+    try testing.expectError(error.HeadTooLong, reader.next("h"));
+    // The refusal changed nothing: a byte that ends the head inside the limit cannot come, and
+    // the same byte is refused again.
+    try testing.expectError(error.HeadTooLong, reader.next("h"));
 }
 
 test "decision 177: multipart_parts_max parts are read, and one more is refused" {
     const unit = "\r\n--b\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nv";
-    var reader = try MultipartReader.init("b");
+    var reader: MultipartReader = undefined;
+    try reader.init("b");
     var heads: usize = 0;
     var contents: usize = 0;
     for (0..parts_max) |_| {

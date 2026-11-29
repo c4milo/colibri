@@ -121,6 +121,12 @@ pub const forms_report_len_max: usize = 4096;
 /// header, and the report or the form that the route writes whole.
 pub const forms_response_buffer_bytes: usize = 2 * forms_report_len_max;
 
+/// The most bytes of a body that `POST /form` of the `--routes forms` mode takes: 8 GiB, more
+/// than the form of 5 GiB that `tools/large_uploads.sh` posts. And the most that `POST /small`
+/// takes (decision 178).
+pub const forms_upload_len_max: u64 = 8 * 1024 * 1024 * 1024;
+pub const forms_small_len_max: u64 = 1024;
+
 /// Bytes of the file that `GET /form` of the `--routes forms` mode writes as a part.
 pub const forms_file_len: usize = 2048;
 

@@ -64,3 +64,35 @@ posted one, read and wrote the bytes itself.
     which fields are small, and copies the ones it wants.
   - The whole `source` of the HTML Standard in `docs/rfcs/`, 8.1 MB, for one section of 72
     lines.
+
+**Amended by the owner on 2026-11-29, for design §8 step 82: the reader reads every byte.** The
+session put this change to the owner once an upload failed, and the owner told it to finish the
+forms work.
+- **What failed.** An upload of 32 MiB as a form's file got 413 from a stream route. The router
+  joins the bytes that a route kept with the next body event in the entry's
+  `request_body_bytes`, and answers 413 past it (decision 163 ruling 6). The reader left one
+  byte unread whenever a piece ended with a carriage return, since a delimiter may begin there.
+  In that upload it did so 19 times, and each next event held about 16 KiB.
+- **The reader holds a part's head itself**, `multipart_part_head_len_max` bytes, and copies each
+  byte of a head into it until the blank line. The slices of a `part` event are parts of that
+  copy. This takes back two points above: a head is no longer a slice of the caller's bytes, and
+  the first alternative refused is now what is built.
+- **The reader counts the first bytes of a delimiter and reads them.** When the next bytes show
+  that no boundary followed, it hands those bytes on as content, as a slice of its own copy of
+  the delimiter. A delimiter holds one carriage return, its first byte, so those bytes begin
+  no other delimiter.
+- **`next` reads every byte it is given.** `more` says that it read them all and reports
+  nothing. A route never calls `keep`, and its entry's `request_body_bytes` holds no byte of an
+  upload.
+- **A slice of an event is valid until the next call of `next`.**
+- **`init` starts a reader in place**, since the reader holds 4,096 bytes for a head.
+- The reader still holds no content of a part.
+- Cost: a reader is about 4.2 KB, where it was under 100 bytes. A route's `State` holds it, so
+  each entry of a router with such a route holds it.
+- The alternatives refused:
+  - A larger `request_body_bytes`. It must hold the longest body event beside the kept bytes,
+    and each entry of the router reserves it. The event's length depends on the program's
+    reads, which a route cannot know.
+  - The count of a delimiter's first bytes with no copy of a head. Then a route keeps bytes only
+    for a head that an event cut, and still needs memory for the next event beside them.
+

@@ -1,7 +1,7 @@
 //! The command line of `zig build quic-udp` (design §8 step 9e, piece 11):
 //!
 //!     quic-udp server <address> <port> <identity-prefix> <www> [once] [retry] [errors] [no-ecn]
-//!         [no-switch] [no-gso] [h3] [routes=github] [bbr] [newreno] [careful-resume]
+//!         [no-switch] [no-gso] [h3] [routes=github | routes=forms] [bbr] [newreno] [careful-resume]
 //!         [idle=<milliseconds>] [connections=<n>] [seconds=<unix-seconds>]
 //!         [qlogdir=<directory>] [rsa=<prefix>] [mldsa87=<prefix>]
 //!     quic-udp client <address> <port> <anchor-prefix> <hostname> <unix-seconds> <downloads>
@@ -28,7 +28,8 @@
 //!   holds `quic_connections_max` connections, and writes no qlog.
 //! - `routes=github`, with `h3`, routes each request through `server.Router` over the GitHub API's
 //!   routes, as the TCP server's `--routes github` does, and answers every route with 200 and
-//!   "ok\n", in place of the files of `<www>` (design §8 step 13f).
+//!   "ok\n", in place of the files of `<www>` (design §8 step 13f). `routes=forms` routes the
+//!   routes of the TCP server's `--routes forms`, which read and write forms (design §8 step 82).
 //! - `bbr`, with `h3`, runs BBRv3 on each connection in place of CUBIC (decision 136, design §8
 //!   step 29c), as the judge's `bulk` and `network` inputs measure it.
 //! - `newreno`, with `h3`, runs RFC 9002's NewReno on each connection in place of CUBIC (decision
@@ -70,6 +71,9 @@ const quic = @import("quic");
 
 pub const Role = enum { server, client };
 
+/// The route tables of the h3 server.
+pub const Routes = enum { none, github, forms };
+
 pub const Server = struct {
     /// Where the server binds: an IPv4 or IPv6 address, and the port.
     address: udp.Address,
@@ -90,8 +94,9 @@ pub const Server = struct {
     segments: bool = true,
     /// Whether the server serves h3 alone, through `server` (design §8 step 17b).
     h3: bool = false,
-    /// Whether the h3 server routes the GitHub API's routes (`routes=github`, design §8 step 13f).
-    routes: bool = false,
+    /// The route table the h3 server routes, or none: the GitHub API's routes (`routes=github`,
+    /// design §8 step 13f), or the routes of forms (`routes=forms`, design §8 step 82).
+    routes: Routes = .none,
     /// Whether the h3 server's connections run BBRv3 (`bbr`, decision 136).
     bbr: bool = false,
     /// Whether the h3 server's connections run RFC 9002's NewReno (`newreno`, decision 133 as
@@ -116,7 +121,7 @@ pub const Server = struct {
     /// run through `server`, which the `h3` mode alone runs on, and a server runs one controller.
     fn complete(server: Server) bool {
         if (server.bbr and server.newreno) return false;
-        const through_server = server.routes or server.bbr or server.newreno or server.careful_resume or server.idle_ms != null;
+        const through_server = server.routes != .none or server.bbr or server.newreno or server.careful_resume or server.idle_ms != null;
         return !through_server or server.h3;
     }
 
@@ -183,7 +188,7 @@ fn parse_server(arguments: *std.process.Args.Iterator, address: udp.Address) Ser
 
 /// The server the words of `arguments` name, or null when they break the usage. `arguments` is
 /// any iterator whose `next` gives the words in turn.
-fn server_of(arguments: anytype, address: udp.Address) ?Server {
+pub fn server_of(arguments: anytype, address: udp.Address) ?Server {
     var server: Server = .{
         .address = address,
         .identity_prefix = arguments.next() orelse return null,
@@ -241,8 +246,10 @@ fn parse_server_word(server: *Server, word: []const u8) bool {
         server.careful_resume = true;
     } else if (std.mem.eql(u8, word, h3_word)) {
         server.h3 = true;
-    } else if (std.mem.eql(u8, word, routes_word)) {
-        server.routes = true;
+    } else if (std.mem.eql(u8, word, routes_github_word)) {
+        server.routes = .github;
+    } else if (std.mem.eql(u8, word, routes_forms_word)) {
+        server.routes = .forms;
     } else return false;
     return true;
 }
@@ -266,18 +273,19 @@ const resumption_paths_min: usize = 2;
 const server_options_count: usize = 17;
 /// The word that makes the h3 server keep RFC 9959's saved sets.
 const careful_resume_word = "careful-resume";
-/// The one route table the h3 server routes.
-const routes_word = "routes=github";
+/// The words of the route tables the h3 server routes.
+const routes_github_word = "routes=github";
+const routes_forms_word = "routes=forms";
 
 const connections_prefix = "connections=";
-const seconds_prefix = "seconds=";
+pub const seconds_prefix = "seconds=";
 const idle_prefix = "idle=";
 const qlogdir_prefix = "qlogdir=";
 const rsa_prefix = "rsa=";
 const mldsa87_prefix = "mldsa87=";
 
 /// The directory of `qlogdir=<directory>`, or null for any other word, or for an empty directory.
-fn parse_qlogdir(word: []const u8) ?[]const u8 {
+pub fn parse_qlogdir(word: []const u8) ?[]const u8 {
     if (!std.mem.startsWith(u8, word, qlogdir_prefix)) return null;
     const directory = word[qlogdir_prefix.len..];
     if (directory.len == 0) return null;
@@ -286,7 +294,7 @@ fn parse_qlogdir(word: []const u8) ?[]const u8 {
 
 /// The number of `<prefix><number>`, or null for any other word, or for 0: chapulin reads 0 Unix
 /// seconds as no clock, and an idle timeout of 0 is none (RFC 9000 §18.2).
-fn parse_positive(word: []const u8, prefix: []const u8) ?u64 {
+pub fn parse_positive(word: []const u8, prefix: []const u8) ?u64 {
     if (!std.mem.startsWith(u8, word, prefix)) return null;
     const number = std.fmt.parseUnsigned(u64, word[prefix.len..], decimal) catch return null;
     if (number == 0) return null;
@@ -295,7 +303,7 @@ fn parse_positive(word: []const u8, prefix: []const u8) ?u64 {
 
 /// The count of `connections=<n>`, or null for any other word, or for a count the table cannot
 /// hold: from 1 to `quic_connections_max`.
-fn parse_connections(word: []const u8) ?usize {
+pub fn parse_connections(word: []const u8) ?usize {
     if (!std.mem.startsWith(u8, word, connections_prefix)) return null;
     const count = std.fmt.parseUnsigned(usize, word[connections_prefix.len..], decimal) catch return null;
     if (count == 0 or count > constants.quic_connections_max) return null;
@@ -364,7 +372,7 @@ fn parse_paths(arguments: *std.process.Args.Iterator, first: []const u8) []const
 /// An IPv4 address in dotted decimal or an IPv6 address in RFC 4291 §2.2's text form, and the
 /// port, or null. The parser refuses an IPv6 address that names an interface, which the endpoint
 /// never binds.
-fn parse_address(text: []const u8, port: u16) ?udp.Address {
+pub fn parse_address(text: []const u8, port: u16) ?udp.Address {
     const parsed = std.Io.net.IpAddress.parse(text, port) catch return null;
     return switch (parsed) {
         .ip4 => |ip4| udp.Address.ipv4(ip4.bytes, port),
@@ -374,126 +382,13 @@ fn parse_address(text: []const u8, port: u16) ?udp.Address {
 
 pub fn usage() noreturn {
     std.debug.print(
-        "usage: quic-udp server <address> <port> <identity-prefix> <www> [once] [retry] [errors] [no-ecn] [no-switch] [no-gso] [h3] [routes=github] [bbr] [newreno] [careful-resume] [idle=<milliseconds>] [connections=<n>] [seconds=<unix-seconds>] [qlogdir=<directory>] [rsa=<prefix>] [mldsa87=<prefix>]\n" ++
+        "usage: quic-udp server <address> <port> <identity-prefix> <www> [once] [retry] [errors] [no-ecn] [no-switch] [no-gso] [h3] [routes=github | routes=forms] [bbr] [newreno] [careful-resume] [idle=<milliseconds>] [connections=<n>] [seconds=<unix-seconds>] [qlogdir=<directory>] [rsa=<prefix>] [mldsa87=<prefix>]\n" ++
             "       quic-udp client <address> <port> <anchor-prefix> <hostname> <unix-seconds> <downloads> [keyupdate] [resumption] [h3] [pin] [chacha20] [v2] [qlogdir=<directory>] <path>...\n",
         .{},
     );
     std.process.exit(check_file.exit_usage);
 }
 
-const testing = std.testing;
-
-test "an address is IPv4 in dotted decimal or IPv6 in RFC 4291 text, with its port" {
-    const port: u16 = 443;
-    const v4 = parse_address("127.0.0.1", port).?;
-    try testing.expectEqual(udp.Address.Family.ipv4, v4.family);
-    try testing.expectEqualSlices(u8, &.{ 127, 0, 0, 1 }, v4.bytes[0..udp.Address.ipv4_bytes]);
-    try testing.expectEqual(port, v4.port);
-    const v6 = parse_address("fd00:cafe:cafe:100::100", port).?;
-    try testing.expectEqual(udp.Address.Family.ipv6, v6.family);
-    const expected = [_]u8{ 0xfd, 0x00, 0xca, 0xfe, 0xca, 0xfe, 0x01, 0x00, 0, 0, 0, 0, 0, 0, 0x01, 0x00 };
-    try testing.expectEqualSlices(u8, &expected, &v6.bytes);
-    try testing.expectEqual(port, v6.port);
-    const any = parse_address("::", port).?;
-    try testing.expectEqual(udp.Address.Family.ipv6, any.family);
-    try testing.expectEqual(null, parse_address("127.0.0", port));
-    try testing.expectEqual(null, parse_address("256.0.0.1", port));
-    try testing.expectEqual(null, parse_address("server4", port));
-    try testing.expectEqual(null, parse_address("fe80::1%eth0", port));
-}
-
-test "a server holds from 1 to quic_connections_max connections, and names the count in one word" {
-    try testing.expectEqual(1, parse_connections("connections=1").?);
-    const most = std.fmt.comptimePrint("connections={d}", .{constants.quic_connections_max});
-    const too_many = std.fmt.comptimePrint("connections={d}", .{constants.quic_connections_max + 1});
-    try testing.expectEqual(constants.quic_connections_max, parse_connections(most).?);
-    try testing.expectEqual(null, parse_connections(too_many));
-    try testing.expectEqual(null, parse_connections("connections=0"));
-    try testing.expectEqual(null, parse_connections("connections="));
-    try testing.expectEqual(null, parse_connections("connection=4"));
-    try testing.expectEqual(null, parse_connections("once"));
-}
-
-test "a server's Unix seconds advance with Rotor's instant, and 0 stays no clock" {
-    const started_ns: u64 = 7 * constants.nanoseconds_per_second;
-    var server: Server = .{ .address = undefined, .identity_prefix = "", .www = "", .now_seconds = 1_790_000_000 };
-    try testing.expectEqual(1_790_000_000, server.seconds_at(started_ns, started_ns));
-    const later_ns = started_ns + 90 * constants.nanoseconds_per_second - 1;
-    try testing.expectEqual(1_790_000_089, server.seconds_at(started_ns, later_ns));
-    server.now_seconds = 0;
-    try testing.expectEqual(0, server.seconds_at(started_ns, later_ns));
-}
-
-test "a server's clock is one word of Unix seconds, and 0 is no clock" {
-    const seconds: u64 = 1_790_000_000;
-    try testing.expectEqual(seconds, parse_positive("seconds=1790000000", seconds_prefix).?);
-    try testing.expectEqual(null, parse_positive("seconds=0", seconds_prefix));
-    try testing.expectEqual(null, parse_positive("seconds=", seconds_prefix));
-    try testing.expectEqual(null, parse_positive("second=1790000000", seconds_prefix));
-    try testing.expectEqual(null, parse_positive("connections=4", seconds_prefix));
-}
-
-test "main schema §12.1: a qlog directory is one word, and an empty one is none" {
-    try testing.expectEqualStrings("/logs/qlog/", parse_qlogdir("qlogdir=/logs/qlog/").?);
-    try testing.expectEqual(null, parse_qlogdir("qlogdir="));
-    try testing.expectEqual(null, parse_qlogdir("qlog=/logs"));
-    try testing.expectEqual(null, parse_qlogdir("/index.html"));
-}
-
-/// The words of a command line after the address and the port, which `server_of` takes in turn.
-/// Test-only.
-const Words = struct {
-    words: []const []const u8,
-    fn next(words: *Words) ?[]const u8 {
-        if (words.words.len == 0) return null;
-        defer words.words = words.words[1..];
-        return words.words[0];
-    }
-};
-
-test "routes=github is one word, and a server routes over h3 alone" {
-    const address = udp.Address.ipv4(.{ 127, 0, 0, 1 }, 443);
-    var routed: Words = .{ .words = &.{ "identity", "www", "h3", "routes=github" } };
-    const server = server_of(&routed, address).?;
-    try testing.expect(server.h3 and server.routes);
-    var alone: Words = .{ .words = &.{ "identity", "www", "routes=github" } };
-    try testing.expectEqual(null, server_of(&alone, address));
-    var other: Words = .{ .words = &.{ "identity", "www", "h3", "routes=gitlab" } };
-    try testing.expectEqual(null, server_of(&other, address));
-}
-
-test "no-gso is one word, and a server sends segments without it" {
-    const address = udp.Address.ipv4(.{ 127, 0, 0, 1 }, 443);
-    var plain: Words = .{ .words = &.{ "identity", "www", "h3" } };
-    try testing.expect(server_of(&plain, address).?.segments);
-    var single: Words = .{ .words = &.{ "identity", "www", "h3", "no-gso" } };
-    try testing.expect(!server_of(&single, address).?.segments);
-    var other: Words = .{ .words = &.{ "identity", "www", "h3", "no-gro" } };
-    try testing.expectEqual(null, server_of(&other, address));
-    // `bbr` runs through `server`, which the `h3` mode alone does.
-    var bbr: Words = .{ .words = &.{ "identity", "www", "h3", "bbr" } };
-    try testing.expect(server_of(&bbr, address).?.bbr);
-    var bbr_alone: Words = .{ .words = &.{ "identity", "www", "bbr" } };
-    try testing.expectEqual(null, server_of(&bbr_alone, address));
-    // `newreno` likewise, and a server runs one controller.
-    var newreno: Words = .{ .words = &.{ "identity", "www", "h3", "newreno" } };
-    try testing.expect(server_of(&newreno, address).?.newreno);
-    var newreno_alone: Words = .{ .words = &.{ "identity", "www", "newreno" } };
-    try testing.expectEqual(null, server_of(&newreno_alone, address));
-    var both: Words = .{ .words = &.{ "identity", "www", "h3", "bbr", "newreno" } };
-    try testing.expectEqual(null, server_of(&both, address));
-    // `careful-resume` likewise, under any controller.
-    var resumes: Words = .{ .words = &.{ "identity", "www", "h3", "bbr", "careful-resume" } };
-    try testing.expect(server_of(&resumes, address).?.careful_resume);
-    var without: Words = .{ .words = &.{ "identity", "www", "h3", "bbr" } };
-    try testing.expect(!server_of(&without, address).?.careful_resume);
-    var resumes_alone: Words = .{ .words = &.{ "identity", "www", "careful-resume" } };
-    try testing.expectEqual(null, server_of(&resumes_alone, address));
-    // `idle=<milliseconds>` likewise, and no server advertises an idle timeout of 0.
-    var idle: Words = .{ .words = &.{ "identity", "www", "h3", "idle=2000" } };
-    try testing.expectEqual(2000, server_of(&idle, address).?.idle_ms.?);
-    var idle_alone: Words = .{ .words = &.{ "identity", "www", "idle=2000" } };
-    try testing.expectEqual(null, server_of(&idle_alone, address));
-    var idle_none: Words = .{ .words = &.{ "identity", "www", "h3", "idle=0" } };
-    try testing.expectEqual(null, server_of(&idle_none, address));
+test {
+    _ = @import("udp_arguments_test.zig");
 }

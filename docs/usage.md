@@ -1047,6 +1047,7 @@ A program names the last three, 0 included ([decision
 | Function or struct | A function route or a stream route |
 | `.path` | A struct with one `[]const u8` field for each parameter, and `rest` for `*` |
 | `.query` | `http.QueryParameters`, or a struct whose fields name the query's pairs ([Query](#query)) |
+| `.request_body_max` | The most bytes of the request body the route takes, a `u64`; past it, 413 ([decision 178](decisions/0178-a-route-names-the-most-bytes.md)) |
 | `.middleware` | This route's chain, after the table's ([Middleware](#middleware)) |
 
 #### Function routes
@@ -1203,6 +1204,7 @@ Over h11 the next request follows the body ([decision
 | A query has more than `http.constants.limits.query_parameters_max` pairs | 414 |
 | A header copy passes `request_header_bytes` | 431 (RFC 6585 §5) |
 | A body passes `request_body_bytes` | 413 (RFC 9110 §15.5.14) |
+| A Content-Length or a body passes the route's `.request_body_max` | 413 (RFC 9110 §15.5.14), at the head when the Content-Length says so |
 
 None of these calls a route. A head with no room waits for `writable`, and the router cancels one
 past `requests`.
@@ -2070,38 +2072,46 @@ fn post_album() !void {
 ### Read an upload
 
 A stream route reads a `multipart/form-data` body as it arrives. `on_request` reads the boundary
-from the request's Content-Type, and `on_data` passes each piece of the body to the reader:
+from the request's Content-Type and starts the reader, and `on_data` passes each piece of the
+body to it:
 
 ```zig
 pub fn on_request(_: *App, _: *server.RequestContext, state: *State, request: *const server.Request, _: *server.Response) !void {
     const content_type = request.headers.find("content-type") orelse return error.NotAForm;
     const boundary = http.multipart.boundary(content_type.value) orelse return error.NotAForm;
-    state.reader = try http.MultipartReader.init(boundary);
+    try state.reader.init(boundary);
 }
 ```
 
 ```zig
-fn read_form(state: *Upload.State, piece: []const u8) ![]const u8 {
+fn read_form(state: *Upload.State, piece: []const u8) !void {
     var rest = piece;
-    // Bounded: each event but `more` and `end` reads a byte of the piece at least.
-    for (0..piece.len + 1) |_| {
+    // Bounded: a byte of the piece brings two events at most.
+    for (0..events_per_byte * (piece.len + 1)) |_| {
         const step = try state.reader.next(rest);
         rest = rest[step.consumed..];
         switch (step.event) {
-            // The head's slices are parts of the piece, so the route copies what it keeps.
+            // The head's slices are valid until the next call, so the route copies what it keeps.
             .part => |part| state.field = try field_of(state, part),
-            .bytes => |bytes| try store(state, bytes),
+            .bytes => |bytes| {
+                // A step that read no byte hands on bytes that began a delimiter in an earlier
+                // piece, and that no boundary followed.
+                if (step.consumed == 0) state.held += bytes.len;
+                try store(state, bytes);
+            },
             .part_end => state.field = .none,
-            .more => return rest,
+            // The reader read every byte of the piece.
+            .more => return,
             // The close delimiter arrived, and the reader ignores each byte after it.
-            .end => return rest[rest.len..],
+            .end => return,
         }
     }
     return error.FormUnread;
 }
 ```
 
-`next` reads the front of the bytes it gets. It returns how many bytes it read, and one event:
+`next` reads the front of the bytes it gets. It returns how many bytes it read, and one event.
+Call it again with the bytes after them:
 
 | Event | What arrived |
 | --- | --- |
@@ -2109,15 +2119,7 @@ fn read_form(state: *Upload.State, piece: []const u8) ![]const u8 {
 | `bytes` | Bytes of the part's content. |
 | `part_end` | The end of the part's content. |
 | `end` | The close delimiter. Each later call returns `end` again. |
-| `more` | Nothing whole. The bytes left begin a head or a delimiter, or none is left. |
-
-The route keeps the bytes that the reader left unread, and the next piece starts with them:
-
-```zig
-const piece = body.next() orelse break;
-const unread = try read_form(state, piece);
-body.keep(unread.len);
-```
+| `more` | Nothing to report. The reader read every byte. |
 
 Once the body ended, `finish` refuses a body that was cut before its close delimiter:
 
@@ -2127,21 +2129,22 @@ if (!body.ended()) return;
 try state.reader.finish();
 ```
 
-- The reader holds no part. Its state is the delimiter and two counters, so a file of any length
-  passes through a route that holds none of it.
-- Each slice of an event is a part of the piece. Copy what you keep past the call.
-- The reader leaves a head unread until every byte of it arrived, 4,095 bytes at most. In the
-  content of a part it leaves 73 bytes unread at most, which may begin a delimiter.
-- Kept bytes and the next event's bytes share the entry's `.request_body_bytes`, and past it the
-  router answers 413. So that memory holds what the route kept and the longest body event that
-  the program passes the engine. A file whose piece ends with a carriage return keeps one byte,
-  so an upload meets this at any length. The run of design §8 step 82 saw events of up to
-  16,645 bytes.
+- The reader reads every byte it is given, so the route keeps none with `keep`, and the
+  router's `.request_body_bytes` holds no byte of an upload.
+- The reader holds no content. A file of any length passes through a route that holds none of
+  it. Set the route's `.request_body_max` to bound it.
+- The reader holds one part's head, 4,096 bytes at most, and is about 4.2 KB. A route's `State`
+  holds it.
+- A slice of an event is valid until the next call of `next`. Copy what you keep.
+- A `bytes` event of a step that read no byte holds bytes of an earlier piece. They began a
+  delimiter, and no boundary followed, so they are content.
 - A function route may pass `next` the whole body in one piece. The router then holds the whole
   body, so use a stream route for a file.
 - A name and a file name arrive as they were sent. A browser writes a line feed as `%0A`, a
   carriage return as `%0D` and a quote as `%22`, and `http.multipart.unescape` reads the three
   back. It cannot tell an escape from the same text that a user typed.
+- A sender that writes a quote of a name as a backslash and a quote, as Go's `mime/multipart`
+  does, gets `HeadMalformed`.
 - A file name is the sender's choice of bytes. Check one before you use it as a path.
 - The reader checks no charset and no UTF-8, and reports a nested `multipart/mixed` part as one
   part.

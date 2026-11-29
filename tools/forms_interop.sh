@@ -15,7 +15,14 @@
 #   5. Four bodies must get 400: a quote written as a backslash and a quote, which colibri does
 #      not read (decision 177), a body cut before its close delimiter, a part coded in base64,
 #      and a body that is no form.
-# It needs curl with HTTP/2, go and python3, and it is not part of `zig build test`.
+#   6. `POST /small` takes 1,024 bytes of body (decision 178). A form within them is read, and
+#      the form of 5,000 bytes gets 413, over h11 and over h2.
+#   7. Over h3, the UDP server runs `h3 routes=forms`, the same routes. aioquic's client,
+#      tools/quic_interop/form_upload.py, posts the file as a form: `/form` must report it, and
+#      `/small` must answer 413.
+# It needs curl with HTTP/2, go and python3, and the network once for aioquic, which
+# tools/python_venv.sh installs into a cached virtual environment. It is not part of
+# `zig build test`.
 #
 #   tools/forms_interop.sh
 #
@@ -28,8 +35,14 @@ readonly upload_len=5000
 # Seconds one request may take, and the server has to say its port.
 readonly request_seconds=30
 readonly start_seconds=10
-# The status of a form that the server refuses (RFC 9110 §15.5.1).
+# The status of a form that the server refuses (RFC 9110 §15.5.1), and of a body past the
+# route's `request_body_max` (RFC 9110 §15.5.14).
 readonly refused=400
+readonly too_large=413
+# The test identity of the h3 server, the CA bundle aioquic judges it with, and aioquic's pin.
+readonly identity="src/testing/testdata/identity"
+readonly aioquic_version="1.3.0"
+readonly venv="${XDG_CACHE_HOME:-$HOME/.cache}/colibri/aioquic-${aioquic_version}"
 
 readonly repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${repository_root}"
@@ -45,8 +58,10 @@ done
 
 readonly scratch="$(mktemp -d)"
 server_pid=""
+h3_pid=""
 cleanup() {
   [[ -z "${server_pid}" ]] || kill "${server_pid}" 2>/dev/null || true
+  [[ -z "${h3_pid}" ]] || kill "${h3_pid}" 2>/dev/null || true
   rm -rf "${scratch}"
 }
 trap cleanup EXIT
@@ -54,6 +69,7 @@ trap cleanup EXIT
 echo "forms_interop.sh: building the server and the Go peer"
 zig build install -Drelease
 (cd tools/forms_interop && go build -o "${scratch}/go_forms" go_forms.go)
+tools/python_venv.sh "${venv}" aioquic "aioquic==${aioquic_version}"
 readonly server="zig-out/bin/http-server"
 readonly go_forms="${scratch}/go_forms"
 
@@ -105,12 +121,17 @@ write("cut.body", head + b"\r\n\r\nv\r\n--b\r\n")
 write("coded.body", head + b"\r\nContent-Transfer-Encoding: base64\r\n\r\ndg==\r\n--b--\r\n")
 write("accepted.body", head + b"\r\n\r\nv\r\n--b--\r\n")
 write("accepted.expected", line("a", "-", "-", b"v"))
+write("h3.expected", "status 200\n" + line("file", "upload.bin", "application/octet-stream", upload))
 PYTHON
 
 "${server}" --port 0 --routes forms >"${scratch}/server.log" 2>&1 &
 server_pid="$!"
 port="$(tools/listening_port.sh "${scratch}/server.log" "${start_seconds}")" || fail "the server did not start"
 readonly origin="http://127.0.0.1:${port}"
+mkdir -p "${scratch}/www"
+zig-out/bin/quic-udp server 127.0.0.1 0 "${identity}" "${scratch}/www" h3 routes=forms >"${scratch}/h3.log" 2>&1 &
+h3_pid="$!"
+h3_port="$(tools/listening_port.sh "${scratch}/h3.log" "${start_seconds}")" || fail "the h3 server did not start"
 
 # same <label> <expected> <actual>: the two files hold the same bytes.
 same() {
@@ -171,5 +192,34 @@ done
 status="$(status_of accepted.body "text/plain")" || fail "curl failed"
 [[ "${status}" == "${refused}" ]] || fail "a body that is no form got ${status}, not ${refused}"
 echo "forms_interop.sh: the server refused a quoted-pair, a cut body, a coded part and a body that is no form with ${refused}"
+
+# limited <label> <curl argument...>: a form within the limit of `/small` is read, and a longer
+# one gets 413.
+limited() {
+  local label="$1" status
+  shift
+  status="$(curl -sS --max-time "${request_seconds}" "$@" -o "${scratch}/answer" -w '%{http_code}' \
+    --data-binary "@${scratch}/accepted.body" -H "content-type: ${form_type}" "${origin}/small")" || fail "curl failed"
+  [[ "${status}" == 200 ]] || fail "${label}: a form within the limit got ${status}, not 200"
+  status="$(curl -sS --max-time "${request_seconds}" "$@" -o /dev/null -w '%{http_code}' \
+    -F "picture=@${scratch}/upload.bin" "${origin}/small")" || fail "curl failed"
+  [[ "${status}" == "${too_large}" ]] || fail "${label}: a form past the limit got ${status}, not ${too_large}"
+  echo "forms_interop.sh: ${label}: the server read a form within a route's limit, and refused a longer one with ${too_large}"
+}
+limited h11 --http1.1
+limited h2 --http2-prior-knowledge
+
+# h3_post <path> <answer file>: aioquic posts the file as a form over h3.
+h3_post() {
+  timeout "${request_seconds}" "${venv}/bin/python" tools/quic_interop/form_upload.py 127.0.0.1 "${h3_port}" \
+    "${identity}.bundle.pem" localhost "$1" "${scratch}/upload.bin" upload.bin >"${scratch}/$2" ||
+    fail "h3: aioquic's post to $1 failed"
+}
+h3_post /form h3.actual
+same "h3: the server read aioquic's form" h3.expected h3.actual
+h3_post /small h3_small.actual
+[[ "$(head -n 1 "${scratch}/h3_small.actual")" == "status ${too_large}" ]] ||
+  fail "h3: a form past the limit got $(head -n 1 "${scratch}/h3_small.actual"), not ${too_large}"
+echo "forms_interop.sh: h3: the server refused a form past a route's limit with ${too_large}"
 
 echo "forms_interop.sh: every form arrived as it was sent"

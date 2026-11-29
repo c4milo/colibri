@@ -209,8 +209,11 @@ deadline_lines="${deadline_lines}"$'\n'"$(grep -E "^slow_peer: " "${scratch}/las
 section "Large transfers on 16 connections, cleartext and TLS" tools/large_transfers.sh
 large_transfer_lines="$(grep -E "^large_transfers.sh: (h11|h2|every) " "${scratch}/last.log")"
 # Design §8 step 82: forms against curl and Go's mime/multipart, read and written.
-section "Forms against curl and Go" tools/forms_interop.sh
-forms_lines="$(grep -E "^forms_interop.sh: (h11|h2|the server|Go's|every) " "${scratch}/last.log")"
+section "Forms against curl, Go and aioquic" tools/forms_interop.sh
+forms_lines="$(grep -E "^forms_interop.sh: (h11|h2|h3|the server|Go's|every) " "${scratch}/last.log")"
+# Design §8 step 82: forms with a file of 1 GiB and of 5 GiB, over h11, h2 and h3.
+section "Uploads of 1 GiB and 5 GiB as a form's file" tools/large_uploads.sh
+forms_lines="${forms_lines}"$'\n'"$(grep -E "^large_uploads.sh: (h11|h2|h3|every) " "${scratch}/last.log")"
 section "TLS handshake, colibri as client" tools/tls_handshake.sh
 tls_lines="$(grep -E "^tls-handshake:|^tls_handshake: a refused handshake" "${scratch}/last.log")"
 section "TLS handshake, colibri as server" tools/tls_accept.sh

@@ -701,21 +701,31 @@ Everything below exists. Change this section when a step adds or renames a comma
   to every byte. curl fetches it 16 times at once on 16 connections, and over h2 also as 16
   streams of one connection, and each response must be the pattern byte for byte. h2load posts
   32 MiB of the pattern 16 times at once, which the server checks byte by byte, and one post
-  whose last byte is changed must end with 422. It needs curl with HTTP/2, h2load and
-  `python3`, and `tools/ci.sh` runs it.
+  whose last byte is changed must end with 422. 16 curls post the 32 MiB as a form's file at
+  once, to a server with `--routes forms`, and each report must hold the file's SHA-256 (design
+  §8 step 82). It needs curl with HTTP/2, h2load and `python3`, and `tools/ci.sh` runs it.
 - Forms: `tools/forms_interop.sh` runs the test-only server with `--routes forms`, whose routes
   read a form through `http.MultipartReader` and `http.QueryParameters.read`, and write one
   through `http.MultipartWriter` and `http.QueryParameters.write` (design §8 step 82). curl posts
   a form of two fields and a file over h11 and h2, and Go's `mime/multipart` posts one. The
   server must report each part's name, bytes and SHA-256. Go's `mime/multipart` and `net/url`
   must read the form and the pairs that the server writes. Four bodies must get 400: a quote
-  written as a backslash and a quote, a cut body, a coded part, and a body that is no form. It
-  needs curl with HTTP/2, `go` and `python3`, and `tools/ci.sh` runs it.
+  written as a backslash and a quote, a cut body, a coded part, and a body that is no form.
+  `POST /small` takes 1,024 bytes (decision 178): a longer form must get 413 over h11 and h2.
+  Over h3 the UDP server runs `h3 routes=forms`, and aioquic's client,
+  `tools/quic_interop/form_upload.py`, posts the file: `/form` must report it and `/small` must
+  answer 413. It needs curl with HTTP/2, `go` and `python3`, and `tools/ci.sh` runs it.
+- Large uploads: `tools/large_uploads.sh [<bytes>...]` posts a file of 1 GiB and then of 5 GiB as
+  a form's file, or of each size named, to `POST /form`, whose `request_body_max` is 8 GiB: with
+  curl over h11 and h2, in cleartext and over TLS, and with aioquic's client over h3 (design §8
+  step 82). Each MiB of the file begins with its index and ends as a delimiter begins. Each
+  report must hold the file's bytes and SHA-256. It needs curl with HTTP/2, `python3` and the
+  disk for the largest file, and `tools/ci.sh` runs it.
 - QUIC check: `tools/quic_loopback.sh` runs a colibri client and a colibri server over the QUIC
   object in one process, through one handshake and one stream, and writes the secrets to
   `$SSLKEYLOGFILE` when it is set. It needs a Go toolchain, and `tools/ci.sh` runs it.
 - UDP QUIC endpoint: `zig build quic-udp -- server <address> <port> <identity-prefix> <www> [once]
-  [retry] [errors] [no-ecn] [no-gso] [h3] [routes=github] [bbr] [newreno] [careful-resume]
+  [retry] [errors] [no-ecn] [no-gso] [h3] [routes=github | routes=forms] [bbr] [newreno] [careful-resume]
   [idle=<milliseconds>] [connections=<n>] [seconds=<unix-seconds>] [qlogdir=<directory>]
   [rsa=<prefix>] [mldsa87=<prefix>]`
   and `-- client <address> <port> <anchor-prefix> <hostname> <unix-seconds> <downloads> [keyupdate]
@@ -731,7 +741,9 @@ Everything below exists. Change this section when a step adds or renames a comma
   alone through the `server` module's `Engine` (design §8 step 17b), holds `quic_connections_max`
   connections, and with `qlogdir` writes each one's qlog through the endpoint's log provider; `tools/h3spec.sh`, `tools/h3load.sh` and the runner's `http3` run
   it. With `routes=github` too, `server.Router` answers every request over the GitHub API's routes
-  in place of the files, as `bench/run_latency.sh` runs it (design §8 step 13f). With `bbr` too,
+  in place of the files, as `bench/run_latency.sh` runs it (design §8 step 13f). With
+  `routes=forms` too, it routes the forms routes of the TCP server's `--routes forms` (design §8
+  step 82). With `bbr` too,
   each connection runs BBRv3 in place of CUBIC (design §8 step 29c). With `newreno` too, each connection runs RFC 9002's NewReno (design §8 step 34).
   With `careful-resume` too, the server keeps what each connection observed of its path, and gives
   it to the next connection of that client's host (RFC 9959, design §8 step 35e). With

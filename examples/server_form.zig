@@ -7,20 +7,20 @@
 //! The upload is a `multipart/form-data` body (RFC 7578), which a stream route reads.
 //! `http.MultipartReader` reads the body as it arrives, and holds no part (decision 177). The
 //! route passes it each piece of the body. The reader hands back one event a call: a part's
-//! head, bytes of the part's content, the part's end, or the body's end. Each slice of an event
-//! is a part of the piece, so the route copies what it keeps past its `on_data`: here the two
-//! fields and the file's name. A program writes the file's bytes to its disk as they arrive. The
-//! example compares them with the bytes the client sent.
+//! head, bytes of the part's content, the part's end, or the body's end. A slice of an event is
+//! valid until the next call, so the route copies what it keeps: here the two fields and the
+//! file's name. A program writes the file's bytes to its disk as they arrive. The example
+//! compares them with the bytes the client sent.
 //!
 //! The run goes in this order:
 //! 1. The client posts the form with no file. `create_album` reads its two pairs and answers.
 //! 2. The client posts the upload. `on_request` reads the boundary from the request's
 //!    Content-Type with `http.multipart.boundary`, and starts the reader on it.
 //! 3. `on_data` gets each piece with `next`, and passes it to `read_form`, which calls the
-//!    reader until it says `more`.
-//! 4. The reader leaves the bytes it cannot judge yet: a head that is not whole, or bytes that
-//!    may begin a delimiter. `keep` leaves them unread, and the next `next` gives them again,
-//!    joined with the bytes that arrive later.
+//!    reader until it read every byte of the piece.
+//! 4. The reader holds what it cannot judge yet itself: a head that is not whole, and the count
+//!    of the bytes that may begin a delimiter. So the route keeps no byte of a piece, and the
+//!    router's body memory holds none of the upload.
 //! 5. Once `ended` is true, `finish` refuses a body that was cut before its close delimiter, and
 //!    the route answers.
 //! 6. `on_finished` counts the form. The client closes its socket, and the connection ends.
@@ -56,6 +56,10 @@ const output_len = 16384;
 const events_per_turn_max = 64;
 const sends_per_event_max = 4;
 
+/// The events that one byte of a piece brings, at most: bytes that the reader held, and the
+/// byte's own.
+const events_per_byte = 2;
+
 /// Pieces one `on_data` takes, at most. With no middleware's wrapper, the first `next` gives every
 /// byte that has arrived in one piece, and the second returns null.
 const pieces_per_event_max = 4;
@@ -68,14 +72,18 @@ const value_len_max = 64;
 /// fills them is too long.
 const album_form_len = 128;
 
+/// The most bytes of an upload's body that the route takes. The router answers 413 past it (RFC
+/// 9110 §15.5.14), at the head when the request's Content-Length says so.
+const upload_len_max = 1024 * 1024;
+
 /// Requests the router answers at once: one form at a time.
 const requests_max = 1;
 /// Bytes of the entry's response memory: the copies of the header, and the answer.
 const response_buffer_bytes = 256;
-/// Bytes of the entry's body memory: what `keep` left unread between two body events, joined with
-/// the bytes of the next event. The reader leaves a head that is not whole unread, so the memory
-/// holds the longest head that the reader takes. Bytes past it get 413 (RFC 9110 §15.5.14).
-const request_body_bytes = http.constants.limits.multipart_part_head_len_max;
+/// Bytes of the entry's body memory: every byte of a function route's body, here the form with
+/// no file. Bytes past it get 413 (RFC 9110 §15.5.14). The upload's route reads each piece
+/// whole, so the upload takes none of this memory.
+const request_body_bytes = album_form_len;
 /// Bytes of the entry's copy of a request's header. A function route runs once the request's
 /// body arrived, so the router keeps a copy of the header for it.
 const request_header_bytes = 256;
@@ -106,23 +114,25 @@ var accepted: ?server.ConnectionHandle align(@alignOf(server.ConnectionHandle)) 
 var ended: u32 = 0;
 
 /// The server's own state, which each callback gets: the albums whose pairs arrived as the client
-/// holds them, the uploads whose every part arrived as the client sent it, the bytes that the
-/// reader left unread and the route kept, and the uploads whose response went whole.
+/// holds them, the uploads whose every part arrived as the client sent it, the bytes of content
+/// that the reader handed on from its own copy of a delimiter, and the uploads whose response
+/// went whole.
 const App = struct {
     albums: u32 = 0,
     stored: u32 = 0,
-    kept: usize = 0,
+    held: usize = 0,
     sent: u32 = 0,
 };
 var app: App align(@alignOf(App)) = .{};
 
 /// The route table: a function route, which takes the form with no file, and a stream route,
-/// which takes the upload. The router answers any other request with 404, 405 or 501 itself.
+/// which takes the upload, of `upload_len_max` bytes at most. The router answers any other
+/// request with 404, 405 or 501 itself.
 const routes = .{
     .error_handler = on_error,
     .routes = .{
         .{ .post, peer.album_path, create_album },
-        .{ .post, peer.path, Upload },
+        .{ .post, peer.path, Upload, .{ .request_body_max = upload_len_max } },
     },
 };
 
@@ -179,7 +189,7 @@ const Upload = struct {
         note: Value = .{},
         picture_name: Value = .{},
         picture_len: usize = 0,
-        kept: usize = 0,
+        held: usize = 0,
     };
 
     /// Runs at the request's head. The request's Content-Type names the form's boundary. A
@@ -187,18 +197,16 @@ const Upload = struct {
     pub fn on_request(_: *App, _: *server.RequestContext, state: *State, request: *const server.Request, _: *server.Response) !void {
         const content_type = request.headers.find("content-type") orelse return error.NotAForm;
         const boundary = http.multipart.boundary(content_type.value) orelse return error.NotAForm;
-        state.reader = try http.MultipartReader.init(boundary);
+        try state.reader.init(boundary);
     }
 
-    /// Runs at each event of the request's body. It reads what each piece holds of the form, and
-    /// keeps the bytes that the reader left unread. Once the body ended, it answers.
+    /// Runs at each event of the request's body. It passes each piece to the reader, which reads
+    /// every byte of it. Once the body ended, it answers.
     pub fn on_data(_: *App, _: *server.RequestContext, state: *State, body: *server.RequestBodyStream, response: *server.Response) !void {
         // Bounded: each pass takes one piece.
         for (0..pieces_per_event_max) |_| {
             const piece = body.next() orelse break;
-            const unread = try read_form(state, piece);
-            body.keep(unread.len);
-            state.kept += unread.len;
+            try read_form(state, piece);
         }
         if (!body.ended()) return;
         // A body that ended before its close delimiter was cut.
@@ -210,27 +218,33 @@ const Upload = struct {
     /// Runs once the request is over. A `sent` result says the response went whole.
     pub fn on_finished(app_state: *App, _: *server.RequestContext, state: *State, result: server.Result) void {
         app_state.stored += @intFromBool(arrived_whole(state));
-        app_state.kept += state.kept;
+        app_state.held += state.held;
         app_state.sent += @intFromBool(result == .sent);
     }
 };
 
-/// Passes `piece` to the reader until it asks for more, and returns the bytes it left unread:
-/// the first bytes of a head or of a delimiter, or none.
-fn read_form(state: *Upload.State, piece: []const u8) ![]const u8 {
+/// Passes `piece` to the reader until it read every byte of it. Each call reads the front of
+/// the bytes and reports one event.
+fn read_form(state: *Upload.State, piece: []const u8) !void {
     var rest = piece;
-    // Bounded: each event but `more` and `end` reads a byte of the piece at least.
-    for (0..piece.len + 1) |_| {
+    // Bounded: a byte of the piece brings two events at most.
+    for (0..events_per_byte * (piece.len + 1)) |_| {
         const step = try state.reader.next(rest);
         rest = rest[step.consumed..];
         switch (step.event) {
-            // The head's slices are parts of the piece, so the route copies what it keeps.
+            // The head's slices are valid until the next call, so the route copies what it keeps.
             .part => |part| state.field = try field_of(state, part),
-            .bytes => |bytes| try store(state, bytes),
+            .bytes => |bytes| {
+                // A step that read no byte hands on bytes that began a delimiter in an earlier
+                // piece, and that no boundary followed.
+                if (step.consumed == 0) state.held += bytes.len;
+                try store(state, bytes);
+            },
             .part_end => state.field = .none,
-            .more => return rest,
+            // The reader read every byte of the piece.
+            .more => return,
             // The close delimiter arrived, and the reader ignores each byte after it.
-            .end => return rest[rest.len..],
+            .end => return,
         }
     }
     return error.FormUnread;
@@ -382,14 +396,14 @@ fn sleep_ns() u64 {
 }
 
 /// Each route read its form as the client sent it, the client got both answers, the upload's
-/// response went whole, and the connection ended. The reader left the end of each block of the file unread, so
-/// the route kept bytes.
+/// response went whole, and the connection ended. Each block of the file ends as a delimiter
+/// begins, so the reader handed those bytes on from its own copy once the next piece came.
 fn check() Error!void {
-    const kept_min = peer.picture.len / peer.block_len * peer.block_end.len;
-    if (peer.check() and app.albums == 1 and app.stored == 1 and app.kept >= kept_min and app.sent == 1 and ended == 1) {
+    const held = peer.picture.len / peer.block_len * peer.block_end.len;
+    if (peer.check() and app.albums == 1 and app.stored == 1 and app.held == held and app.sent == 1 and ended == 1) {
         std.debug.print("server_form: the pairs, both fields and the file arrived as the client sent them\n", .{});
         return;
     }
-    std.debug.print("server_form: albums {d}, stored {d}, kept {d}, sent {d}, ended {d}\n", .{ app.albums, app.stored, app.kept, app.sent, ended });
+    std.debug.print("server_form: albums {d}, stored {d}, held {d}, sent {d}, ended {d}\n", .{ app.albums, app.stored, app.held, app.sent, ended });
     return error.ExchangeWrong;
 }
