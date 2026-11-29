@@ -214,6 +214,10 @@ forms_lines="$(grep -E "^forms_interop.sh: (h11|h2|h3|the server|Go's|every) " "
 # Design §8 step 82: forms with a file of 1 GiB and of 5 GiB, over h11, h2 and h3.
 section "Uploads of 1 GiB and 5 GiB as a form's file" tools/large_uploads.sh
 forms_lines="${forms_lines}"$'\n'"$(grep -E "^large_uploads.sh: (h11|h2|h3|every) " "${scratch}/last.log")"
+# Decision 179 as amended: h2's windows at a round trip of 50 ms. curl's form, Go's post and the
+# test-only client's fetches each move at least 10 MiB a second (design §8 step 84).
+section "h2 windows at a round trip of 50 ms" tools/h2_windows.sh
+window_lines="$(grep -E "^h2_windows.sh: (h2|every) " "${scratch}/last.log")"
 section "TLS handshake, colibri as client" tools/tls_handshake.sh
 tls_lines="$(grep -E "^tls-handshake:|^tls_handshake: a refused handshake" "${scratch}/last.log")"
 section "TLS handshake, colibri as server" tools/tls_accept.sh
@@ -365,6 +369,7 @@ fi
     echo "${deadline_lines}"
     echo "${large_transfer_lines}"
     echo "${forms_lines}"
+    echo "${window_lines}"
   } | fenced
   echo
   echo "## TLS, both directions"

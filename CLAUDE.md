@@ -436,6 +436,9 @@ Everything below exists. Change this section when a step adds or renames a comma
   Every check is also a test inside its module, so `zig build test` runs them, silently. The QUIC
   checks have no command line of their own: `zig build test-sim-run-quic` runs them, in a module
   with no HTTP module in its graph (decision 5), and each one's census is pinned in its test.
+  The h2 window check, `src/sim/h2_window_check.zig`, moves 32 MiB between a colibri client and
+  server over a simulated round trip of 50 ms at 1 Gbit/s, on its own clock, and each transfer
+  must end within its count of round trips (design §8 step 84).
 - Conformance: `tools/h2spec.sh [--tls]`, `tools/h3spec.sh`, `tools/interop.sh` —
   each starts the test-only endpoint of design §9 and runs the pinned suite version.
   `tools/h2spec.sh` runs the suite in cleartext twice: against the server with `--h2`, which
@@ -721,6 +724,15 @@ Everything below exists. Change this section when a step adds or renames a comma
   step 82). Each MiB of the file begins with its index and ends as a delimiter begins. Each
   report must hold the file's bytes and SHA-256. It needs curl with HTTP/2, `python3` and the
   disk for the largest file, and `tools/ci.sh` runs it.
+- h2 windows: `tools/h2_windows.sh` runs the test-only TLS server behind
+  `tools/h2_windows/delay_relay.py`, which holds each byte for 25 ms in each direction (decision
+  179 as amended, design §8 step 84). curl posts 32 MiB as a form's file to `--routes forms`,
+  whose route opens the stream's window, and the report must hold the file's SHA-256. Go's
+  net/http posts 32 MiB to `--pattern`, whose stream window grows from round trips, and must get
+  200. The test-only client fetches 16 responses of 1 MiB on one connection, and each CRC-32 must
+  be the pattern's. Each transfer must move at least 10 MiB a second, which a window of 65,535
+  bytes that never grows cannot. It needs curl with HTTP/2, `go` and `python3`, and `tools/ci.sh`
+  runs it.
 - QUIC check: `tools/quic_loopback.sh` runs a colibri client and a colibri server over the QUIC
   object in one process, through one handshake and one stream, and writes the secrets to
   `$SSLKEYLOGFILE` when it is set. It needs a Go toolchain, and `tools/ci.sh` runs it.

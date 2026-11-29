@@ -7,15 +7,16 @@
 then moved at most 64 KiB in each round trip. The owner asked what other implementations do, then
 ruled that the windows grow from measured round trips, with no setting for a program.
 
-- **No public name changes.** The Receiver of `h2`'s windows moves to `window_receiver.zig`, and
-  `window.zig` names it as before. h2's policy constants gain `window_credit_fraction`,
-  `window_tune_round_trips`, `window_growth` and `window_grown_max`.
+- **No public name changes**, as first built. The Receiver of `h2`'s windows moves to
+  `window_receiver.zig`, and `window.zig` names it as before. h2's policy constants gain
+  `window_credit_fraction`, `window_tune_round_trips`, `window_growth` and `window_grown_max`. The
+  amendment below adds two public names.
 - **What colibri does.**
   - Each window starts at 65,535 bytes. SETTINGS_INITIAL_WINDOW_SIZE stays 65,535.
   - A window owes a WINDOW_UPDATE once half of it is freed. Before, the half of 65,535 was fixed.
   - When colibri gives credit back less than two round trips after its last credit on the same
-    window, the window doubles, up to 16 MiB. The increment carries the growth (RFC 9113
-    §6.9.1). No rule shrinks a window.
+    window, the window doubles, up to 16 MiB, and 64 MiB since the amendment. The increment
+    carries the growth (RFC 9113 §6.9.1). No rule shrinks a window.
   - The first acknowledgment of colibri's SETTINGS (RFC 9113 §6.5.3) sets the connection's
     round trip, from the instant `settings.Pending` kept and the instant `receive` took. No frame
     is added. A client that holds a stream's credit gives it back between two calls of
@@ -81,3 +82,58 @@ ruled that the windows grow from measured round trips, with no setting for a pro
     and its intervals are counts of steps. It measured a round trip of 6 ms on the 50 ms path,
     and a program on a clock measures 50.
   - No document publishes these numbers as colibri's speed (decision 32).
+
+## Amended on 2026-11-29
+
+The owner asked why the windows do not open at 10 MiB, and ruled for each role apart
+([decision 179](../../decisions/0179-h2-grows-its-receive-windows-from.md) as amended).
+
+- **Public names.** Two are added.
+  - `h2.Connection.widen_stream_window`, which the server's engine calls.
+  - `server.Engine.expect_body`, which a program calls at a request's head when it reads the
+    body. The router calls it for each route that takes a body. A program with no router calls it
+    itself, as the server of `examples/client_stream_peer.zig` does, which docs/usage.md shows.
+- **What colibri does.**
+  - A client advertises `window_initial_client`, 10 MiB, in SETTINGS_INITIAL_WINDOW_SIZE, and
+    each stream it opens starts there. A server's streams start at 65,535 bytes.
+  - Each role writes a WINDOW_UPDATE on stream 0 after its SETTINGS, which opens the connection
+    window to `window_connection_opened`, 64 MiB (RFC 9113 §6.9.2).
+  - When the router accepts a request whose body follows, it calls `expect_body` with the least of
+    the request's Content-Length, the route's `.request_body_max` and, for a function route,
+    `request_body_bytes`. Over h2 the engine widens the stream's window to that, up to
+    `window_grown_max`, and owes the growth in a WINDOW_UPDATE, which it writes at once.
+  - `window_grown_max` is 64 MiB.
+- **What it costs.** colibri's preface carries one more frame of 13 bytes, which the cost checks
+  of `src/sim/cost_check.zig` count: 71 bytes written for a request at a server, from 58, and 113
+  at a client, from 100. No struct grows.
+- **The simulator.**
+  - The h2 stall check (https://github.com/c4milo/colibri/issues/85) puts each endpoint's windows
+    back at 65,535 bytes after they open, through `src/sim/h2_initial_windows.zig`. With windows
+    this wide no seed of 1,024 filled a reply queue, and the check's question is whether full
+    queues stop two endpoints. Its pinned seed stalls again with the old order of writes.
+  - The deadline trace run gives half its seeds a client that keeps 65,535 bytes, as nghttp and
+    Node.js do. With colibri's client alone no seed held a send, and the run timed no send. It
+    now times 98, from 21. Its application calls `expect_body` at each head with a body. A frame
+    list holds 160 frames, from 48: a small `ProduceStep` fills colibri's output with small DATA
+    frames once the client's window is wide.
+  - The censuses of the content coding, deadline, deadline trace, TCP trace, endpoint and client
+    trace runs changed and were pinned again. The deadline check's seed 0x1f4c holds its second
+    and third answers for room now, where it held its second alone.
+- **The models.**
+  - `spec/tla/server_deadlines` takes `ConnectionOpen` and `PeerConnectionOpen`, the windows each
+    side opens its connection's to after its preface, and `Widens`, a route that opens a stream's
+    window to its body. colibri holds `DefaultWindow`, §6.5.2's default, for the client's streams
+    until it reads the client's preface. With all three off each configuration reaches the states
+    it reached before: `ServerDeadlines_colibri.cfg` 7,525,308.
+  - `spec/tla/h2_flow_control` takes `ClientInit`, `ConnectionOpen` and `Widens` the same way.
+- **The checks of speed**, the owner's ruling of 2026-11-29. No earlier check measured how fast a
+  body moves, so a window that stopped growing passed every one.
+  - `src/sim/h2_window_check.zig`, in `zig build test`, moves 32 MiB between a colibri client and
+    server over a simulated round trip of 50 ms at 1 Gbit/s, on its own clock. The download took 7
+    round trips, the upload whose route opened the window 8, and the upload whose window grew 14.
+    Each must end within 9, 9 and 18. A window of 65,535 bytes that never grows takes 513.
+  - `tools/h2_windows.sh`, which `tools/ci.sh` runs, sends real peers through a relay that holds
+    each byte for 25 ms each way. On x86-64 Linux on 2026-11-29 curl posted 32 MiB as a form's file
+    at 143.8 MiB/s, Go's net/http posted 32 MiB at 49.0 MiB/s, and the test-only client fetched 16
+    responses of 1 MiB on one connection at 77.8 MiB/s. Each must move at least 10 MiB a second,
+    and a window of 65,535 bytes moves 1.25 MiB a second at 50 ms.

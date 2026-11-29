@@ -372,6 +372,8 @@ pub const tcp_trace = @import("constants_tcp_trace.zig");
 pub const h3_trace = @import("constants_h3_trace.zig");
 pub const h2_trace = @import("constants_h2_trace.zig");
 pub const h2_stall = @import("constants_h2_stall.zig");
+/// The h2 window check's limits (decision 179 as amended, design §8 step 84).
+pub const h2_window = @import("constants_h2_window.zig");
 pub const client_trace = @import("constants_client_trace.zig");
 pub const content_coding = @import("constants_content_coding.zig");
 pub const deadline = @import("constants_deadline.zig");
