@@ -97,12 +97,15 @@ pub const TcpServer = struct {
         server.running = false;
     }
 
-    /// Takes bytes the client sent.
-    pub fn take(server: *TcpServer, octets: []const u8) !void {
-        if (!server.running) return;
-        if (server.input_used + octets.len > server.input.len) return error.ServerInputFull;
-        @memcpy(server.input[server.input_used..][0..octets.len], octets);
-        server.input_used += octets.len;
+    /// Takes as many of the bytes the client sent as its input holds, and returns how many. The
+    /// rest stays in the link, as TCP keeps what a receiver has no room for (RFC 9293 §3.8.6). A
+    /// server that stopped takes every byte and keeps none.
+    pub fn take(server: *TcpServer, octets: []const u8) usize {
+        if (!server.running) return octets.len;
+        const len = @min(octets.len, server.input.len - server.input_used);
+        @memcpy(server.input[server.input_used..][0..len], octets[0..len]);
+        server.input_used += len;
+        return len;
     }
 
     /// Runs the handshake, reads the requests, acts on each that is due, and sends what it wrote.

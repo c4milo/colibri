@@ -250,16 +250,16 @@ pub const Pending = struct {
         pending.count += 1;
     }
 
-    /// Pops the oldest frame, whose values are in force from now on (RFC 9113 §6.5.3): the
-    /// connection holds them in `local`. Null when nothing is pending.
-    pub fn acknowledge(pending: *Pending) ?Values {
+    /// Pops the oldest frame, or null when nothing is pending. Its values are in force from now on
+    /// (RFC 9113 §6.5.3), and its instant times the round trip (decision 179).
+    pub fn acknowledge(pending: *Pending) ?Sent {
         assert(pending.count <= constants.limits.settings_pending_max);
         if (pending.count == 0) return null;
         const oldest = pending.ring[pending.first];
         pending.first = (pending.first + 1) % constants.limits.settings_pending_max;
         pending.count -= 1;
         assert(is_well_formed(oldest.values));
-        return oldest.values;
+        return oldest;
     }
 
     /// The oldest frame's instant plus `settings_timeout_ns`: when its acknowledgment is overdue
@@ -435,9 +435,9 @@ test "acknowledge pops the oldest pending frame first and null when none is pend
     try pending.push(test_values(2), test_sent_at_ns + 1);
     try pending.push(test_values(3), test_sent_at_ns + 2);
     try testing.expectEqual(3, pending.len());
-    try testing.expectEqual(1, pending.acknowledge().?.header_table_size);
-    try testing.expectEqual(2, pending.acknowledge().?.header_table_size);
-    try testing.expectEqual(3, pending.acknowledge().?.header_table_size);
+    try testing.expectEqual(1, pending.acknowledge().?.values.header_table_size);
+    try testing.expectEqual(2, pending.acknowledge().?.values.header_table_size);
+    try testing.expectEqual(3, pending.acknowledge().?.values.header_table_size);
     try testing.expectEqual(null, pending.acknowledge());
     try testing.expectEqual(0, pending.len());
 }
@@ -450,7 +450,7 @@ test "push refuses a frame past settings_pending_max and accepts one once an ACK
     }
     try testing.expectEqual(constants.limits.settings_pending_max, pending.len());
     try testing.expectError(error.TooManyPending, pending.push(test_values(99), test_sent_at_ns));
-    try testing.expectEqual(0, pending.acknowledge().?.header_table_size);
+    try testing.expectEqual(0, pending.acknowledge().?.values.header_table_size);
     try pending.push(test_values(99), test_sent_at_ns);
     try testing.expectEqual(constants.limits.settings_pending_max, pending.len());
 }
@@ -467,7 +467,7 @@ test "the ring wraps: frames pushed after acknowledgments still pop oldest first
     try pending.push(test_values(11), test_sent_at_ns);
     const expected = [_]u32{ 2, 3, 10, 11 };
     for (expected) |header_table_size| {
-        try testing.expectEqual(header_table_size, pending.acknowledge().?.header_table_size);
+        try testing.expectEqual(header_table_size, pending.acknowledge().?.values.header_table_size);
     }
     try testing.expectEqual(null, pending.acknowledge());
 }

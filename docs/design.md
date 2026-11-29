@@ -609,6 +609,7 @@ library.
 | <a id="step-81"></a>[81](design/steps/step-81.md) | Step 81 — a check of large transfers on 16 connections, 2026-11-29 |
 | <a id="step-82"></a>[82](design/steps/step-82.md) | Step 82 — form bodies, read as a stream and written in place, 2026-11-29 |
 | <a id="step-83"></a>[83](design/steps/step-83.md) | Step 83 — a route names the most bytes of its request body, 2026-11-29 |
+| <a id="step-84"></a>[84](design/steps/step-84.md) | Step 84 — h2's receive windows grow from a measured round trip, 2026-11-29 |
 
 ## 9. Test-only entry points
 

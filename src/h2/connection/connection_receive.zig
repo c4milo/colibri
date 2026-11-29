@@ -47,6 +47,8 @@ pub fn receive(target: *Connection, input: []const u8, now_ns: u64) Error!Receiv
     if (reader.remaining_len() < header.length) return nothing();
     if (waits_for_slot(target, header)) return nothing();
     const payload = reader.take(header.length) catch unreachable;
+    // Credit the caller gives back before the next frame takes this instant (decision 179).
+    target.round_trip.received_at_ns = now_ns;
     const replies_before = target.replies.stream_reply_count;
     const event = try dispatch(target, header, payload, now_ns);
     // One frame owes at most one reply about one stream, which the slot `is_full` left holds.
@@ -93,7 +95,7 @@ fn dispatch(target: *Connection, header: frame.Header, payload: []const u8, now_
         return refuse_parse(target, header, failure, now_ns);
     };
     return switch (parsed) {
-        .settings => |values| control.on_settings(target, values),
+        .settings => |values| control.on_settings(target, values, now_ns),
         .ping => |ping| control.on_ping(target, ping),
         .goaway => |goaway| control.on_goaway(target, goaway),
         // RFC 9113 §6.9: a WINDOW_UPDATE on stream 0 moves the connection's window and one on any

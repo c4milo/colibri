@@ -332,10 +332,16 @@ pub const World = struct {
             @memcpy(world.crossing[0..delivery.octets.len], delivery.octets);
             try world.to_pool(.{ .datagram = .{ .bytes = world.crossing[0..delivery.octets.len], .from = world.pool.quic_link.to } });
         }
-        const arrived = world.to_server.arrived(world.now_ns);
-        world.tcp_server.take(arrived) catch {};
-        world.to_server.consume(arrived.len);
+        _ = world.stream_to_server();
         try world.stream_to_pool();
+    }
+
+    /// Passes the TCP server the bytes that arrived for it, as many as its input holds, and
+    /// returns whether any moved. The rest stays in the link for a later round.
+    fn stream_to_server(world: *World) bool {
+        const taken = world.tcp_server.take(world.to_server.arrived(world.now_ns));
+        world.to_server.consume(taken);
+        return taken > 0;
     }
 
     fn quic_open(world: *const World) bool {
@@ -371,6 +377,7 @@ pub const World = struct {
         for (0..limits.settle_rounds_max) |_| {
             var moved = try world.collect();
             moved = try send.pool_sends(world) or moved;
+            moved = world.stream_to_server() or moved;
             moved = try world.servers_serve() or moved;
             try world.stream_to_pool();
             if (!moved) return;

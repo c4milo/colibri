@@ -35,6 +35,14 @@
 (*     (ChargeAfterReset). Resets queued with the replies with no room     *)
 (*     checked, as colibri queued them before decision 113, overflow the   *)
 (*     queue: the configuration reset_in_queue keeps that path;            *)
+(*   - with Grow, a receiver that owes a WINDOW_UPDATE may also grow its   *)
+(*     window: double it, up to Cap, and add the growth to the increment   *)
+(*     (decision 179). Time is out of the model, so it may grow whenever   *)
+(*     it owes one. Its window's size is what it can still be sent and the *)
+(*     credit it owes, since its credit goes back at once. A receiver that *)
+(*     sends the growth and does not count it in its own window refuses    *)
+(*     DATA the sender may send: the configuration grow_unrecorded keeps   *)
+(*     that path;                                                          *)
 (*   - colibri never changes the initial window it advertises. Changer, a  *)
 (*     peer that is not colibri, may: it adjusts what it advertised when   *)
 (*     it sends the SETTINGS, and takes what the sender sent before        *)
@@ -65,7 +73,9 @@
 (*                                                                         *)
 (* Numbers are small stand-ins: Max for 2^31-1 (§6.9.1), InitialWindow for *)
 (* the 65,535-byte initial window, Threshold for window_update_threshold, *)
-(* Floor for data_frame_len_min and FrameMax for SETTINGS_MAX_FRAME_SIZE.  *)
+(* Floor for data_frame_len_min, FrameMax for SETTINGS_MAX_FRAME_SIZE and  *)
+(* Cap for window_grown_max. A grown window owes its WINDOW_UPDATE at half *)
+(* its own size, and the model keeps Threshold, which owes it no later.    *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 
@@ -98,7 +108,10 @@ CONSTANTS
     ServerTimeout,      \* whether the server's send deadline ends a connection whose client takes
                         \* nothing (decision 110)
     OwedFirst,          \* the endpoints that write what they owe before a frame of their own
-    Weighted            \* whether the channel counts DATA units rather than frames
+    Weighted,           \* whether the channel counts DATA units rather than frames
+    Grow,               \* whether a receiver grows its windows (decision 179)
+    Cap,                \* the largest a window grows to (window_grown_max)
+    GrowRecorded        \* whether a receiver counts the growth in its own window
 
 Endpoints == {Client, Server}
 Peer(e) == IF e = Client THEN Server ELSE Client
@@ -118,6 +131,10 @@ ASSUME /\ Streams \subseteq Nat \ {Connection}
        /\ OwedFirst \subseteq Endpoints /\ Weighted \in BOOLEAN
        \* A weighted channel cuts a frame to the windows, so it sends none on a window not positive.
        /\ Weighted => HonourNegative
+       /\ Grow \in BOOLEAN /\ GrowRecorded \in BOOLEAN /\ Cap \in Nat
+       /\ InitialWindow <= Cap /\ Cap <= Max
+       \* Growth is colibri's, and colibri never changes its initial window.
+       /\ Grow => Changer = Nobody
 
 States == {"idle", "open", "half_closed_local", "half_closed_remote", "closed"}
 Active == {"open", "half_closed_local", "half_closed_remote"}
@@ -397,15 +414,33 @@ ChangeSettings(e, value) ==
 (* window moves by what was gathered before.                               *)
 Gathered(count, n) == count + n >= Threshold
 
+(* A window's size at e: what the peer may still fill and the credit e     *)
+(* owes on it, since e gives credit back at once (window.Receiver.size).   *)
+StreamSize(e, s) == receiveWindow[e][s] + released[e][s]
+ConnectionSize(e) == connectionReceive[e] + connectionReleased[e]
+
+(* The growths a window of size may take when it owes a WINDOW_UPDATE:     *)
+(* none, or what doubles it up to Cap (window_receiver.zig's tune). Which  *)
+(* one depends on the time since the last credit, which the model leaves   *)
+(* free.                                                                   *)
+Growths(gathered, size) ==
+    IF Grow /\ gathered /\ size < Cap THEN {0, Min(size, Cap - size)} ELSE {0}
+
+(* The growth e counts in its own window: all of it, or none in the        *)
+(* configuration grow_unrecorded.                                          *)
+Recorded(g) == IF GrowRecorded THEN g ELSE 0
+
 (* The connection window takes a DATA frame's n units and its credit goes  *)
-(* back at once (window.Receiver), whatever the stream does with the frame.*)
-ChargeConnection(e, n) ==
+(* back at once (window.Receiver), whatever the stream does with the       *)
+(* frame, with a growth of g when it owes a WINDOW_UPDATE.                 *)
+ChargeConnection(e, n, g) ==
     /\ connectionReceive' = [connectionReceive EXCEPT ![e] =
-            IF Gathered(connectionReleased[e], n) THEN @ + connectionReleased[e] ELSE @ - n]
+            IF Gathered(connectionReleased[e], n) THEN @ + connectionReleased[e] + Recorded(g)
+            ELSE @ - n]
     /\ connectionReleased' = [connectionReleased EXCEPT ![e] =
             IF Gathered(@, n) THEN 0 ELSE @ + n]
     /\ connectionOwed' = [connectionOwed EXCEPT ![e] =
-            IF Gathered(connectionReleased[e], n) THEN @ + connectionReleased[e] + n ELSE @]
+            IF Gathered(connectionReleased[e], n) THEN @ + connectionReleased[e] + n + g ELSE @]
 
 (* Reads a DATA frame of n units on s: both windows count it, the credit   *)
 (* goes back at once, and a stream that ends changes state after the       *)
@@ -417,15 +452,19 @@ ReceiveData(e, frame) ==
         n == frame.value
         tolerated == unacknowledged[e] > 0     \* §6.9.3, Changer alone
         streamGathered == Gathered(released[e][s], n)
-        owedHere == IF streamGathered /\ ~(DropOnEnd /\ frame.end)
-                    THEN Append(streamOwed[e], <<s, released[e][s] + n>>)
-                    ELSE streamOwed[e]
-        stillOwed == IF DropOnEnd /\ frame.end THEN DropCredit(owedHere, s) ELSE owedHere
-    IN /\ flowError' = (flowError \/ connectionReceive[e] < n
+        connectionGathered == Gathered(connectionReleased[e], n)
+    IN \E g \in Growths(streamGathered, StreamSize(e, s)),
+          cg \in Growths(connectionGathered, ConnectionSize(e)) :
+       LET owedHere == IF streamGathered /\ ~(DropOnEnd /\ frame.end)
+                       THEN Append(streamOwed[e], <<s, released[e][s] + n + g>>)
+                       ELSE streamOwed[e]
+           stillOwed == IF DropOnEnd /\ frame.end THEN DropCredit(owedHere, s) ELSE owedHere
+       IN
+       /\ flowError' = (flowError \/ connectionReceive[e] < n
                                    \/ (receiveWindow[e][s] < n /\ ~tolerated))
-       /\ ChargeConnection(e, n)
+       /\ ChargeConnection(e, n, cg)
        /\ receiveWindow' = [receiveWindow EXCEPT ![e][s] =
-            IF streamGathered THEN @ + released[e][s] ELSE @ - n]
+            IF streamGathered THEN @ + released[e][s] + Recorded(g) ELSE @ - n]
        /\ released' = [released EXCEPT ![e][s] = IF streamGathered THEN 0 ELSE @ + n]
        /\ streamOwed' = [streamOwed EXCEPT ![e] = stillOwed]
        /\ state' = IF frame.end THEN [state EXCEPT ![e][s] = AfterReceivedEnd(@)] ELSE state
@@ -437,7 +476,9 @@ ReceiveData(e, frame) ==
 (* window"; the stream's window is not charged (connection_data.zig).      *)
 ReceiveDataAfterReset(e, frame) ==
     /\ flowError' = (flowError \/ connectionReceive[e] < frame.value)
-    /\ IF ChargeAfterReset THEN ChargeConnection(e, frame.value)
+    /\ IF ChargeAfterReset
+       THEN \E cg \in Growths(Gathered(connectionReleased[e], frame.value), ConnectionSize(e)) :
+                ChargeConnection(e, frame.value, cg)
        ELSE UNCHANGED <<connectionReceive, connectionReleased, connectionOwed>>
     /\ UNCHANGED <<state, headersSent, left, sendWindow, connectionSend, receiveWindow, released,
                    peerInit, localInit, unacknowledged, acksOwed, streamOwed>>

@@ -43,6 +43,7 @@ const connection_altsvc = @import("connection_altsvc.zig");
 const connection_event = @import("connection_event.zig");
 const connection_send_data = @import("connection_send_data.zig");
 const connection_data_release = @import("connection_data_release.zig");
+const connection_round_trip = @import("connection_round_trip.zig");
 const internal = @import("connection_internal.zig");
 
 const Role = @import("../role.zig").Role;
@@ -111,6 +112,8 @@ pub const Connection = struct {
     send_window: window.Window,
     /// The space colibri gave the peer for DATA on the connection (§6.9.1).
     receive_window: window.Receiver,
+    /// The connection's round trip, which the growth of its receive windows reads (decision 179).
+    round_trip: connection_round_trip.RoundTrip,
     /// The frames colibri owes the peer (`connection_reply.zig`).
     replies: reply.Replies,
     /// Whether a stream that holds its credit keeps a WINDOW_UPDATE back, because the reply queue
@@ -224,6 +227,7 @@ pub const Connection = struct {
         // SETTINGS_INITIAL_WINDOW_SIZE never changes it; only stream windows move with it.
         connection.send_window = window.Window.init(constants.protocol.initial_window_size_initial);
         connection.receive_window = window.Receiver.init(constants.protocol.initial_window_size_initial);
+        connection.round_trip = .{};
         connection.replies.init();
         connection.stream_credit_waiting = false;
         connection.block_discarded = false;

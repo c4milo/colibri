@@ -58,7 +58,7 @@ pub const Stream = struct {
     /// The space the peer advertised for the DATA colibri sends on this stream (RFC 9113 §6.9.1).
     send_window: window.Window = .{ .available = 0 },
     /// The space colibri advertised for the DATA the peer sends on this stream.
-    receive: window.Receiver = .{ .window = .{ .available = 0 }, .unreleased = 0, .released = 0 },
+    receive: window.Receiver = .{ .window = .{ .available = 0 }, .unreleased = 0, .released = 0, .size = 0, .credited_at_ns = null },
     /// Whether the peer opened the stream: its identifier has the peer's parity (RFC 9113 §5.1.1).
     peer_initiated: bool = false,
     /// The content-length the message declared, which the connection compares with the DATA

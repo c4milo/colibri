@@ -5,8 +5,9 @@
 //! `Window` is the counter. On the send side it holds the space the peer advertised: DATA payloads
 //! consume it, the peer's WINDOW_UPDATE frames add to it, and a change to the peer's
 //! SETTINGS_INITIAL_WINDOW_SIZE adjusts every stream window by the difference (§6.9.2). On the
-//! receive side it holds the space colibri advertised, with the roles mirrored. `Receiver` wraps
-//! the receive side and decides when the credit the application freed is worth a WINDOW_UPDATE.
+//! receive side it holds the space colibri advertised, with the roles mirrored. `Receiver`, in
+//! `window_receiver.zig`, wraps the receive side, decides when the credit the application freed is
+//! worth a WINDOW_UPDATE, and grows the window (decision 179).
 //!
 //! The counter is signed (invariant 15). A send window goes below zero when a reduction in the
 //! peer's SETTINGS_INITIAL_WINDOW_SIZE outruns data already sent (§6.9.2), and a receive window
@@ -21,6 +22,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("constants.zig");
+const window_receiver = @import("window_receiver.zig");
 
 /// The largest window, as the signed quantity the counter holds (RFC 9113 §6.9.1).
 const available_max: i64 = constants.protocol.window_max;
@@ -119,98 +121,10 @@ pub fn initial_window_delta(old: u32, new: u32) i64 {
     return delta;
 }
 
-/// colibri's receive side of one window, connection or stream: the window it advertised to the
-/// peer, the bytes received that the application has not yet consumed, and the credit the
-/// application freed that colibri has not yet sent back in a WINDOW_UPDATE. The connection owns
-/// one for the connection window and one per stream.
-///
-/// The window is at least `window_update_threshold` bytes, at `init` and after every adjustment
-/// the connection makes to `window` when it lowers the initial window it advertises (RFC 9113
-/// §6.9.3). A smaller window could fill without the freed credit ever reaching the threshold, so
-/// no WINDOW_UPDATE would go out and the peer would stall at a zero window, because WINDOW_UPDATE
-/// frames are what let a sender resume (§6.9.3). `init` asserts the contract; the initial window
-/// colibri advertises is `window_initial`, and the threshold is half of it.
-pub const Receiver = struct {
-    /// The space the peer may still fill.
-    window: Window,
-    /// Bytes received and charged to the window that the application has not yet consumed.
-    unreleased: u32,
-    /// Bytes the application consumed since the last WINDOW_UPDATE, not yet credited back.
-    released: u32,
-
-    /// A receiver whose window holds `initial` bytes and whose application has freed nothing.
-    /// `initial` is at least `window_update_threshold`, as the type's comment explains.
-    pub fn init(initial: u32) Receiver {
-        assert(initial >= constants.policy.window_update_threshold);
-        const receiver: Receiver = .{
-            .window = Window.init(initial),
-            .unreleased = 0,
-            .released = 0,
-        };
-        assert(receiver.in_range());
-        return receiver;
-    }
-
-    /// Whether the window is within invariant 15's range and the three counts add up to the
-    /// initial window colibri currently advertises: every byte of that window is either still
-    /// available, held by the application, or freed and waiting to be credited back, so the sum
-    /// is within `[0, window_max]`.
-    pub fn in_range(receiver: *const Receiver) bool {
-        const advertised = @as(i64, receiver.unreleased) + receiver.released +
-            receiver.window.available;
-        return receiver.window.in_range() and advertised >= 0 and advertised <= available_max;
-    }
-
-    /// Charges a DATA payload the peer sent against the window. The connection calls this on the
-    /// connection window for every flow-controlled frame, even one in error, unless it treats the
-    /// frame as a connection error (RFC 9113 §6.9). `error.Exceeded` means the peer sent past the
-    /// limit colibri imposed, which a sender MUST respect (§5.2.1): the connection answers with
-    /// FLOW_CONTROL_ERROR (§7). The connection decides one exception: on a stream window
-    /// colibri itself reduced, the peer may have sent the data before it processed the SETTINGS
-    /// frame, and §6.9.3 lets the connection either keep processing the stream or reset it with
-    /// FLOW_CONTROL_ERROR. The window does not move on `error.Exceeded` either way.
-    pub fn receive(receiver: *Receiver, len: u32) error{Exceeded}!void {
-        assert(receiver.in_range());
-        try receiver.window.consume(len);
-        receiver.unreleased += len;
-        assert(receiver.in_range());
-    }
-
-    /// The application consumed `len` bytes, at most the `unreleased` bytes it was given. The
-    /// credit accumulates in `released` until it reaches `window_update_threshold`, then goes back
-    /// into the window and comes back as the increment the connection must send in a
-    /// WINDOW_UPDATE (RFC 9113 §6.9.1 advises against very small increments; the threshold is
-    /// colibri's, design §7). Below the threshold, null.
-    pub fn release(receiver: *Receiver, len: u32) ?u32 {
-        assert(receiver.in_range());
-        assert(len <= receiver.unreleased);
-        receiver.unreleased -= len;
-        const released = @as(i64, receiver.released) + len;
-        if (released < constants.policy.window_update_threshold) {
-            receiver.released = @intCast(released);
-            assert(receiver.in_range());
-            return null;
-        }
-        const increment: u32 = @intCast(released);
-        assert(increment >= 1 and increment <= constants.protocol.window_max);
-        // `in_range` held on entry, so the credit fits back into the window: no overflow.
-        receiver.window.add(increment) catch unreachable;
-        receiver.released = 0;
-        assert(receiver.in_range());
-        return increment;
-    }
-
-    /// The application consumed `len` bytes, as `release` counts them, but the credit stays in
-    /// `released`, whatever its size, until a later `release` gives it back. The connection calls
-    /// it when it has no room to queue the WINDOW_UPDATE now.
-    pub fn release_later(receiver: *Receiver, len: u32) void {
-        assert(receiver.in_range());
-        assert(len <= receiver.unreleased);
-        receiver.unreleased -= len;
-        receiver.released += len;
-        assert(receiver.in_range());
-    }
-};
+/// colibri's receive side of one window, which grows (decision 179), and the instant and round
+/// trip its growth reads. `window_receiver.zig` holds them.
+pub const Receiver = window_receiver.Receiver;
+pub const Timing = window_receiver.Timing;
 
 // Tests.
 
@@ -308,92 +222,4 @@ test "the initial-window delta is the new value minus the old, in both direction
     try testing.expectEqual(0, initial_window_delta(65_535, 65_535));
     const largest_drop = -@as(i64, constants.protocol.window_max);
     try testing.expectEqual(largest_drop, initial_window_delta(constants.protocol.window_max, 0));
-}
-
-test "a receiver charges each DATA payload, and one past the window is Exceeded" {
-    var receiver = Receiver.init(constants.policy.window_initial);
-    try receiver.receive(constants.policy.window_update_threshold);
-    const rest = constants.policy.window_initial - constants.policy.window_update_threshold;
-    try testing.expectEqual(rest, receiver.window.available);
-    try receiver.receive(rest);
-    try testing.expectError(error.Exceeded, receiver.receive(1));
-    try testing.expectEqual(0, receiver.window.available);
-    try receiver.receive(0);
-    try testing.expectEqual(constants.policy.window_initial, receiver.unreleased);
-    try testing.expectEqual(0, receiver.released);
-}
-
-test "a receive window reduced under RFC 9113 §6.9.3 goes negative and comes back on release" {
-    var receiver = Receiver.init(constants.policy.window_initial);
-    try receiver.receive(constants.policy.window_initial);
-    const reduced = constants.policy.window_update_threshold;
-    try receiver.window.adjust(initial_window_delta(constants.policy.window_initial, reduced));
-    const negative = @as(i64, reduced) - @as(i64, constants.policy.window_initial);
-    try testing.expectEqual(negative, receiver.window.available);
-    try testing.expect(receiver.in_range());
-    try receiver.receive(0);
-    try testing.expectError(error.Exceeded, receiver.receive(1));
-    try testing.expectEqual(negative, receiver.window.available);
-    try testing.expectEqual(constants.policy.window_initial, receiver.release(constants.policy.window_initial));
-    try testing.expectEqual(reduced, receiver.window.available);
-    try testing.expectEqual(0, receiver.unreleased);
-}
-
-test "released credit below the threshold accumulates and sends no WINDOW_UPDATE" {
-    var receiver = Receiver.init(constants.policy.window_initial);
-    try receiver.receive(constants.policy.window_update_threshold);
-    try testing.expectEqual(null, receiver.release(1));
-    try testing.expectEqual(null, receiver.release(constants.policy.window_update_threshold - 2));
-    try testing.expectEqual(constants.policy.window_update_threshold - 1, receiver.released);
-    try testing.expectEqual(1, receiver.unreleased);
-    const charged = constants.policy.window_initial - constants.policy.window_update_threshold;
-    try testing.expectEqual(charged, receiver.window.available);
-}
-
-test "released credit at the threshold goes back into the window and out as a WINDOW_UPDATE" {
-    var receiver = Receiver.init(constants.policy.window_initial);
-    try receiver.receive(constants.policy.window_update_threshold);
-    try testing.expectEqual(null, receiver.release(constants.policy.window_update_threshold - 1));
-    try testing.expectEqual(constants.policy.window_update_threshold, receiver.release(1));
-    try testing.expectEqual(0, receiver.released);
-    try testing.expectEqual(0, receiver.unreleased);
-    try testing.expectEqual(constants.policy.window_initial, receiver.window.available);
-}
-
-test "after a WINDOW_UPDATE the next release starts a new count" {
-    var receiver = Receiver.init(constants.policy.window_initial);
-    try receiver.receive(constants.policy.window_initial);
-    const threshold = constants.policy.window_update_threshold;
-    try testing.expectEqual(threshold, receiver.release(threshold));
-    try testing.expectEqual(null, receiver.release(1));
-    try testing.expectEqual(1, receiver.released);
-    try testing.expectEqual(constants.policy.window_update_threshold, receiver.window.available);
-}
-
-test "a release past the threshold returns all of the credit, not just the threshold" {
-    var receiver = Receiver.init(constants.policy.window_initial);
-    try receiver.receive(constants.policy.window_initial);
-    try testing.expectEqual(constants.policy.window_initial, receiver.release(constants.policy.window_initial));
-    try testing.expectEqual(0, receiver.released);
-    try testing.expectEqual(constants.policy.window_initial, receiver.window.available);
-}
-
-test "the smallest window the contract admits, once filled and freed, earns a WINDOW_UPDATE" {
-    var receiver = Receiver.init(constants.policy.window_update_threshold);
-    try receiver.receive(constants.policy.window_update_threshold);
-    try testing.expectEqual(0, receiver.window.available);
-    const threshold = constants.policy.window_update_threshold;
-    try testing.expectEqual(threshold, receiver.release(constants.policy.window_update_threshold));
-    try testing.expectEqual(constants.policy.window_update_threshold, receiver.window.available);
-}
-
-test "credit released later stays in released, and the next release gives all of it back" {
-    var receiver = Receiver.init(constants.policy.window_initial);
-    try receiver.receive(constants.policy.window_update_threshold + 1);
-    receiver.release_later(constants.policy.window_update_threshold);
-    try testing.expectEqual(constants.policy.window_update_threshold, receiver.released);
-    try testing.expectEqual(1, receiver.unreleased);
-    try testing.expectEqual(constants.policy.window_update_threshold + 1, receiver.release(1).?);
-    try testing.expectEqual(0, receiver.released);
-    try testing.expectEqual(constants.policy.window_initial, receiver.window.available);
 }

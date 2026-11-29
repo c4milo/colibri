@@ -350,7 +350,7 @@ test "client trace run: every seed closes the pool with each exchange reported o
     // replays in every build mode (invariant 5), so the census is pinned, as Debug and
     // `-Drelease` both give it.
     try testing.expectEqual(Result{
-        .states = 2630,
+        .states = 2639,
         .requests = 534,
         .responses = 328,
         .refused = 85,
@@ -365,11 +365,11 @@ test "client trace run: every seed closes the pool with each exchange reported o
         .retired = 4,
         .keep_alives = 10,
         .streamed = 80,
-        .taken = 120,
-        .pieces = 141,
+        .taken = 127,
+        .pieces = 145,
         .prefer_tcp = 137,
         .quic_after_tcp = 11,
-        .trailers = 113,
+        .trailers = 123,
     }, census.result);
     // Every byte the pool sent, so a change to one changes it (decision 175).
     try testing.expectEqual(census_wire_crc32_expected, census.wire_crc32.final());
@@ -377,4 +377,4 @@ test "client trace run: every seed closes the pool with each exchange reported o
 
 /// The census's `wire_crc32`, committed with its new value once the check passes in both build
 /// modes.
-const census_wire_crc32_expected: u32 = 0x538c78ad;
+const census_wire_crc32_expected: u32 = 0xfebacd3a;

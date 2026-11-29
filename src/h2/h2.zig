@@ -98,6 +98,7 @@ test {
     std.testing.refAllDecls(files);
     // Every name the root exports resolves, in each namespace it declares.
     _ = core.public_names.reference(@This(), &.{ "core", "wire", "http", "hpack", "tls_provider" });
+    _ = @import("window_receiver.zig");
     _ = @import("stream/streams_slot.zig");
     _ = @import("stream/streams_window.zig");
     _ = @import("field_block/field_block_decode.zig");
@@ -108,6 +109,8 @@ test {
     _ = @import("connection/connection_data.zig");
     _ = @import("connection/connection_headers.zig");
     _ = @import("connection/connection_reply.zig");
+    _ = @import("connection/connection_round_trip.zig");
+    _ = @import("connection/connection_window_grow_test.zig");
     _ = @import("connection/connection_send.zig");
     _ = @import("connection/connection_request.zig");
     _ = @import("connection/connection_tls.zig");

@@ -31,8 +31,11 @@ pub fn release_stream(target: *Connection, stream_id: u32, len: u32) void {
     assert(len <= record.receive.unreleased);
     // RFC 9113 §5.1: once the peer ended its side, or the stream closed, no DATA comes on it and
     // no WINDOW_UPDATE may follow. The count still moves, so the window stays whole.
+    // The caller gives the credit back between two calls of `receive`, so it takes the instant
+    // of the last one (decision 179).
+    const timing = target.round_trip.timing(target.round_trip.received_at_ns);
     if (!receives_data(record)) {
-        _ = record.receive.release(len);
+        _ = record.receive.release(len, timing);
         return;
     }
     if (!has_stream_room(target)) {
@@ -40,7 +43,7 @@ pub fn release_stream(target: *Connection, stream_id: u32, len: u32) void {
         target.stream_credit_waiting = true;
         return;
     }
-    const increment = record.receive.release(len) orelse return;
+    const increment = record.receive.release(len, timing) orelse return;
     push_update(target, record, increment);
 }
 
@@ -57,10 +60,11 @@ pub fn queue_waiting(target: *Connection) void {
     // Bounded by the table's capacity, `concurrent_streams_max`.
     while (records.next()) |record| {
         if (!record.hold_credit or !receives_data(record)) continue;
-        if (record.receive.released < constants.policy.window_update_threshold) continue;
+        if (!record.receive.credit_due()) continue;
         if (!has_stream_room(target)) return;
-        // The credit is at the threshold, so a release of no more bytes gives all of it back.
-        push_update(target, record, record.receive.release(0).?);
+        // The credit is due, so a release of no more bytes gives all of it back.
+        const timing = target.round_trip.timing(target.round_trip.received_at_ns);
+        push_update(target, record, record.receive.release(0, timing).?);
     }
     target.stream_credit_waiting = false;
 }

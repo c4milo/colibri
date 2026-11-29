@@ -59,7 +59,8 @@ pub fn write_config(writer: *Writer, plan: *const Plan, world: *const World, ste
     try print(writer, "    OutputLen = {d}\n    ChannelLen = {d}\n", .{ server.constants.limits.output_len, plan.channel_len });
     try print(writer, "    Pipelining = {s}\n    MaximalUploads = TRUE\n", .{boolean(plan.pipelining)});
     try writer.write_bytes("    IdleAfterOutput = TRUE\n    SettingsPause = TRUE\n    FloorOnlyAbove = TRUE\n");
-    try writer.write_bytes("    FloorAfterSmall = TRUE\n    BodyPauseForUpdate = TRUE\n");
+    try writer.write_bytes("    FloorAfterSmall = TRUE\n    BodyPauseForUpdate = TRUE\n    Grow = TRUE\n");
+    try print(writer, "    GrowMax = {d}\n    CreditFraction = {d}\n", .{ h2.constants.policy.window_grown_max, h2.constants.policy.window_credit_fraction });
     try writer.write_bytes("    Trace <- SeedTrace\n    Goal <- SeedGoal\n");
     try print(writer, "    StepsMax = {d}\nCONSTRAINT Within\nINVARIANT Unfinished\nCHECK_DEADLOCK FALSE\n", .{steps_max});
 }

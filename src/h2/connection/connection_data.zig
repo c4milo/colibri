@@ -27,7 +27,7 @@ const Stream = streams_table.Stream;
 
 /// Reads one DATA frame.
 pub fn on_data(target: *Connection, header: frame.Header, payload: frame.Data, now_ns: u64) Error!?Event {
-    try count_connection_window(target, header.length);
+    try count_connection_window(target, header.length, now_ns);
     const found = try stream_frames.find(target, header.stream_id, .data, payload.end_stream, now_ns);
     switch (found) {
         .refused => |event| return event,
@@ -64,7 +64,7 @@ pub fn on_data(target: *Connection, header: frame.Header, payload: frame.Data, n
 }
 
 /// Counts the whole payload against the connection's receive window and releases it at once.
-fn count_connection_window(target: *Connection, payload_len: u32) Error!void {
+fn count_connection_window(target: *Connection, payload_len: u32, now_ns: u64) Error!void {
     target.receive_window.receive(payload_len) catch {
         // RFC 9113 §6.9.1: a receiver that is sent more than its connection window is a connection
         // error of FLOW_CONTROL_ERROR.
@@ -72,9 +72,8 @@ fn count_connection_window(target: *Connection, payload_len: u32) Error!void {
     };
     // RFC 9113 §6.9.1: the receiver gives the space back with a WINDOW_UPDATE once enough has been
     // consumed to be worth a frame, which `window.Receiver` decides.
-    if (target.receive_window.release(payload_len)) |increment| {
-        target.replies.add_connection_increment(increment);
-    }
+    const increment = target.receive_window.release(payload_len, target.round_trip.timing(now_ns)) orelse return;
+    target.replies.add_connection_increment(increment);
 }
 
 /// Counts the whole payload against the stream's receive window and releases it. A stream that
@@ -90,7 +89,7 @@ fn count_stream_window(target: *Connection, header: frame.Header, record: *Strea
     assert(padding_len <= header.length);
     const released = if (record.hold_credit) padding_len else header.length;
     if (released == 0) return null;
-    if (record.receive.release(released)) |increment| {
+    if (record.receive.release(released, target.round_trip.timing(now_ns))) |increment| {
         target.replies.push_stream_reply(.{
             .stream_id = header.stream_id,
             .kind = .window_update,
@@ -186,19 +185,17 @@ test "a WINDOW_UPDATE goes back to the peer once half the window has been consum
 test "§6.9.1: DATA past the connection window ends the connection, and past a stream window ends the stream" {
     try start_server();
     _ = try feed_request(1, "/", false);
-    // The window is set to what the peer has left to fill, so the next frame passes it.
-    test_connection.receive_window = window.Receiver.init(constants.policy.window_update_threshold);
+    // The window is one byte shorter than a full frame, so the frame passes it.
+    const shorter = constants.limits.frame_size_max - 1;
+    test_connection.receive_window = window.Receiver.init(shorter);
     var payload: [constants.limits.frame_size_max]u8 = @splat('x');
-    // The first frame fits in what is left of that window and the second does not.
-    _ = try feed_data(1, &payload, false);
     const bytes = try frame_bytes(test_input, constants.protocol.frame_type_data, 0, 1, &payload);
     try testing.expectEqual(error.ConnectionFailed, test_connection.receive(bytes, 0));
     try testing.expectEqual(constants.protocol.error_flow_control_error, test_connection.failure.?);
     try start_server();
     _ = try feed_request(1, "/", false);
     const record = test_connection.streams.lookup(1).live;
-    record.receive = window.Receiver.init(constants.policy.window_update_threshold);
-    _ = try feed_data(1, &payload, false);
+    record.receive = window.Receiver.init(shorter);
     const refused = (try feed_data(1, &payload, false)).?;
     try testing.expectEqual(1, refused.stream_refused.stream_id);
     try testing.expectEqual(constants.protocol.error_flow_control_error, refused.stream_refused.error_code);
@@ -318,9 +315,9 @@ test "§5.1: once the peer ends a stream, or either side resets it, its owed WIN
     try testing.expect(std.mem.indexOfScalar(u8, queued, constants.protocol.frame_type_rst_stream) != null);
     // colibri's own refusal of the stream resets it too, here DATA past its window (§6.9.1).
     try owe_stream_credit();
-    test_connection.streams.lookup(1).live.receive = window.Receiver.init(constants.policy.window_update_threshold);
+    // The window is one byte shorter than a full frame, so the frame passes it.
+    test_connection.streams.lookup(1).live.receive = window.Receiver.init(constants.limits.frame_size_max - 1);
     var payload: [constants.limits.frame_size_max]u8 = @splat('x');
-    _ = try feed_data(1, &payload, false);
     try testing.expectEqual(1, (try feed_data(1, &payload, false)).?.stream_refused.stream_id);
     try testing.expectEqual(0, try updates_on(write_queued(), 1));
     // Credit the peer can still use is sent as before.

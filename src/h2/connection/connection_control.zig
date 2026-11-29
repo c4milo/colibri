@@ -24,9 +24,10 @@ const Connection = connection.Connection;
 const Event = connection.Event;
 const Error = connection.Connection.Error;
 
-/// Applies one SETTINGS frame, or the peer's acknowledgment of one colibri sent (RFC 9113 §6.5.3).
-pub fn on_settings(target: *Connection, values: frame.Settings) Error!?Event {
-    if (values.ack) return acknowledge(target);
+/// Applies one SETTINGS frame, or the peer's acknowledgment of one colibri sent (RFC 9113 §6.5.3),
+/// which arrived at `now_ns`.
+pub fn on_settings(target: *Connection, values: frame.Settings, now_ns: u64) Error!?Event {
+    if (values.ack) return acknowledge(target, now_ns);
     var entries = values.iterator();
     while (entries.next()) |entry| try apply_one(target, entry.id, entry.value);
     // RFC 9113 §6.5.3: the receiver acknowledges the frame once it has applied every value in it.
@@ -35,12 +36,14 @@ pub fn on_settings(target: *Connection, values: frame.Settings) Error!?Event {
 }
 
 /// Reads the peer's acknowledgment of the oldest SETTINGS frame colibri sent, which puts those
-/// values in force (RFC 9113 §6.5.3).
-fn acknowledge(target: *Connection) ?Event {
+/// values in force (RFC 9113 §6.5.3). The first one times the connection's round trip, which its
+/// receive windows grow by (decision 179).
+fn acknowledge(target: *Connection, now_ns: u64) ?Event {
     // RFC 9113 §6.5.3 gives no rule for an acknowledgment of a frame that was never sent, so
     // colibri discards it, unlike a PING acknowledgment it did not ask for, which `on_ping` still reports to the caller (§6.7).
     const acknowledged = target.pending.acknowledge() orelse return null;
-    target.local = acknowledged;
+    target.round_trip.on_settings_acknowledged(acknowledged.sent_at_ns, now_ns);
+    target.local = acknowledged.values;
     return .settings_acknowledged;
 }
 
