@@ -201,6 +201,13 @@ fn fill_reply_queue() !void {
     try testing.expectEqual(constants.limits.stream_replies_max, test_connection.replies.stream_reply_count);
 }
 
+test "decision 179 as amended: widen_stream_window does nothing while the reply queue is full" {
+    try fill_reply_queue();
+    test_connection.widen_stream_window(plain_stream_id, constants.policy.window_grown_max);
+    try testing.expectEqual(constants.policy.window_initial, test_connection.streams.lookup(plain_stream_id).live.receive.size);
+    try testing.expectEqual(constants.limits.stream_replies_max, test_connection.replies.stream_reply_count);
+}
+
 test "a release while the reply queue is full keeps its credit until the queue empties" {
     try fill_reply_queue();
     test_connection.release_stream(1, 2 * full_payload.len);
