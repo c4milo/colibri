@@ -247,3 +247,5 @@ The owner ruled "Build it now" on the draft of this entry.
   - By the admission rule, this step does not pass while h11-one loses. The owner ruled on
     2026-11-28 to do the redesign that [#169](https://github.com/c4milo/colibri/issues/169)
     holds: [step 80](step-80.md).
+- **The commit ids** of 2026-11-27 and later that this entry names are the ids from before
+  2026-11-29. [Step 80](step-80.md) maps them to the ids on `main`.

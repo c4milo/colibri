@@ -15,6 +15,22 @@ the rule of the proposal in the issue, and chose the exact heap first.
 - **The words.** Queued bytes are bytes that a connection holds and that are not in flight.
   Until 2026-11-29 the code and this entry had other words: `output_stream` "lent" its bytes,
   and a send that begins was a "lend". The issues and the commits before that date keep them.
+- **The commit ids.** The commits of 2026-11-27 to 2026-11-29 were written again on 2026-11-29
+  to correct their author, and each got a new id. No file, no date and no message changed. This
+  entry, step 79's, the issues and the judge's runs name the ids from before:
+
+  | Id in the records and the runs | Id on `main` | Commit |
+  | --- | --- | --- |
+  | `277246bb` | `fb857920` | docs: rewrite usage.md around code, with no walls of prose |
+  | `461895d` | `255974dc` | docs: record the cost of design §8 step 79 and its three fixes |
+  | `354be44` | `9e28ba24` | docs: record the judge of step 79's fixes, which fails on h11-one |
+  | `41762a5` | `4d87abb2` | docs: record design §8 step 80, and amend decisions 110 and 176 |
+  | `ddabd30` | `61abb03b` | docs: record the judge's first run of step 80 and its fix |
+  | `cccbee3` | `93813877` | perf(colibri): give a TLS socket its records when the loop arms it |
+  | `dcc5745` | `e9cfdc08` | docs: write the send path's records with in flight and queued |
+
+  A commit that an issue names by another id of those days is found by its subject, which did
+  not change.
 - **No public name changes.** No root gains or loses a name. `server.Engine` keeps `output_stream`,
   `sent_stream` and `send_stream`, and their comments say the rule. docs/usage.md says what a
   program does.
