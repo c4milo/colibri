@@ -10,18 +10,29 @@
 //! `h3_mapped_files_max` is mapped for its request alone.
 const std = @import("std");
 const assert = std.debug.assert;
+const quic = @import("quic");
 const server = @import("server");
 const constants = @import("../../constants.zig");
 const hq = @import("../hq/hq.zig");
 const hq_file = @import("../hq/hq_file.zig");
 
-/// The engine the `h3` mode serves through: as many connections as the UDP server holds, each
-/// with its receive pool.
-pub const Engine = server.Engine(.{
+/// What the `h3` mode's engine holds: as many connections as the UDP server holds, each with the
+/// receive pool `server.Engine` places by default.
+const capacity: server.Capacity = .{
     .tcp_connections = 0,
     .quic_connections = constants.quic_connections_max,
-    .receive_pool_len = constants.h3_receive_pool_len,
-});
+};
+
+/// The engine the `h3` mode serves through.
+pub const Engine = server.Engine(capacity);
+
+comptime {
+    // Decision 49 as amended: a stream's receive window grows up to the pool less its reserve, so
+    // a pool of one window and its reserve would hold an upload to one window each round trip.
+    const window = server.constants.policy.quic_stream_window;
+    const reserve = window * quic.constants.limits.stream_window_reserve_windows;
+    assert(capacity.receive_pool_len > window + reserve);
+}
 
 /// One request, from its head until it is done or cancelled.
 const Answer = struct {

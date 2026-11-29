@@ -165,6 +165,12 @@
     that each upload ended. No document publishes them as colibri's speed (decision 32).
   - Over h3 the client is the limit: aioquic's Python process ran its core at 99%, and the h3
     server's at 13% to 21%.
+  - A later run sent one h3 upload of 32 MiB through a relay that held each direction 25 ms. It
+    ran at 0.7 MiB/s. The h3 mode gave each connection a receive pool of one window, 64 KiB, so
+    decision 49 could not grow a stream's window. The mode now takes `server.Engine`'s default
+    pool of 1 MiB. The same upload then ran at 7.2 MiB/s, and aioquic and the relay were the
+    limit. A comptime assert in `udp_h3_files.zig` refuses a pool of one window and its reserve:
+    CAUGHT.
   - curl 8.5.0 on this machine has no h3, so aioquic is the one h3 client from another
     implementation that the check runs.
   - Faults, each CAUGHT: the h3 server serving files in place of the forms routes
