@@ -48,7 +48,8 @@ the rule of the proposal in the issue, and chose the exact heap first.
   of what it was lent, from the same bytes, and the program calls `sent_stream` once they are
   all out or the socket failed. `end_send` does it in both loops. Before a `close`, a count of
   part of a lend goes back at once, as before. The rule follows from the proposal's "the
-  program lets the send end, and then closes".
+  program lets the send end, and then closes". The owner ruled it so on 2026-11-29: the
+  socket sends the rest.
 - **The loops**, of `colibri.Server` (`server_pump.zig`, `server_loop.zig`) and of the
   test-only server (`server_session.zig`, `server_worker.zig`):
   - In cleartext a step lends before it reads the engine's events, where `send_stream` was

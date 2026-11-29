@@ -52,7 +52,9 @@ The owner approved the rule of the proposal there, and chose the exact heap firs
   as many sends as it takes, and the program calls `sent_stream` once they are all out or the
   socket failed. Before a `close`, a count of part of a lend goes back at once, and the engine
   lends the rest again, as before. The proposal did not name this case. It follows from its
-  rule that the program lets the send end and then closes.
+  rule that the program lets the send end and then closes. The owner ruled it so on
+  2026-11-29, over two alternatives: the engine lends the rest again after a `close`, and the
+  `close` waits for the send's end. Both are among the alternatives refused below.
 - **When a program calls `output_stream`.** It calls once for each send, for a socket that
   holds no lent bytes. In cleartext it calls straight after its writes, before its next
   `receive`. The engine then reports no `send` for those bytes, and the program reads a `close`
