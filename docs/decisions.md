@@ -255,3 +255,4 @@ Entry 36 was ruled after entries 1 to 35 were numbered, so it takes the next num
 | <a id="decision-176"></a>[176](decisions/0176-a-tcp-socket-sends-from-its.md) | A TCP socket sends from its connection's output, through `output_stream` and `sent_stream`. |
 | <a id="decision-177"></a>[177](decisions/0177-http-reads-and-writes-form-bodies.md) | `http` reads and writes form bodies: `multipart/form-data` as a stream, and urlencoded pairs. |
 | <a id="decision-178"></a>[178](decisions/0178-a-route-names-the-most-bytes.md) | A route names the most bytes of its request body, with `.request_body_max`. |
+| <a id="decision-179"></a>[179](decisions/0179-h2-grows-its-receive-windows-from.md) | h2 grows its receive windows by decision 49's rule, up to 16 MiB, from the round trip that its SETTINGS measure. |
