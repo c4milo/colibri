@@ -138,6 +138,11 @@ const allowed_rotor_build =
     \\
 ;
 
+/// The directories both walks leave out beside pepegrillo's own: `zig-pkg`, where Zig 0.16 keeps
+/// the packages a project fetched, such as an example under `examples/` that a person builds as a
+/// user does (decision 181).
+const skipped_directories = [_][]const u8{"zig-pkg"};
+
 pub const Options = struct {
     /// Every directory the complexity score reads, beside build.zig itself.
     source_directories: []const []const u8,
@@ -152,8 +157,7 @@ pub const Options = struct {
 };
 
 pub fn add(b: *std.Build, options: Options) *std.Build.Step {
-    const complexity_run = b.addRunArtifact(options.complexity);
-    complexity_run.addArgs(&.{ "--max", cognitive_complexity_max });
+    const complexity_run = add_complexity_run(b, options.complexity);
     complexity_run.addFileArg(b.path("build.zig"));
     for (options.source_directories) |directory| {
         complexity_run.addDirectoryArg(b.path(directory));
@@ -179,20 +183,44 @@ pub fn add(b: *std.Build, options: Options) *std.Build.Step {
     }
     canary_run.step.dependOn(&tree_run.step);
 
-    // Decision 159: the files rotor-import allows give no finding, so the run exits 0.
+    // Decision 159: the files rotor-import allows give no finding, so the run exits 0. The tree
+    // also holds an example's `zig-pkg/`, whose file does not parse, so both runs exit 0 only when
+    // both walks leave it out (decision 181).
+    const allowed_tree = add_allowed_tree(b);
     const allowed_run = add_rules_run(b, options.rules);
-    allowed_run.addDirectoryArg(add_allowed_tree(b));
+    allowed_run.addDirectoryArg(allowed_tree);
     allowed_run.expectExitCode(0);
     allowed_run.step.dependOn(&canary_run.step);
+    const allowed_complexity_run = add_complexity_run(b, options.complexity);
+    allowed_complexity_run.addDirectoryArg(allowed_tree);
+    allowed_complexity_run.expectExitCode(0);
+    // The summary line goes to a file, so a run that passes prints nothing.
+    _ = allowed_complexity_run.captureStdOut(.{});
+    allowed_complexity_run.step.dependOn(&allowed_run.step);
 
     const lint_step = b.step("lint", "Score cognitive complexity, then run the tools/lint rules");
-    lint_step.dependOn(&allowed_run.step);
+    lint_step.dependOn(&allowed_complexity_run.step);
     return lint_step;
 }
 
-/// A run of the tools/lint driver with every registered rule enabled. Both runs start here.
+/// A run of the complexity score at the threshold, with the skipped directories left out.
+fn add_complexity_run(b: *std.Build, complexity: *std.Build.Step.Compile) *std.Build.Step.Run {
+    const run = b.addRunArtifact(complexity);
+    run.addArgs(&.{ "--max", cognitive_complexity_max });
+    add_skipped_directories(run);
+    return run;
+}
+
+fn add_skipped_directories(run: *std.Build.Step.Run) void {
+    for (skipped_directories) |name| run.addArgs(&.{ "--skip-directory", name });
+}
+
+/// A run of the tools/lint driver with every registered rule enabled, and the skipped directories
+/// left out. Every run starts here.
 fn add_rules_run(b: *std.Build, rules: *std.Build.Step.Compile) *std.Build.Step.Run {
-    return b.addRunArtifact(rules);
+    const run = b.addRunArtifact(rules);
+    add_skipped_directories(run);
+    return run;
 }
 
 fn add_canary_tree(b: *std.Build) std.Build.LazyPath {
@@ -213,5 +241,7 @@ fn add_allowed_tree(b: *std.Build) std.Build.LazyPath {
     _ = tree.add("build/rotor.zig", allowed_rotor_build);
     _ = tree.add("src/colibri/rotor_host.zig", canary_rotor_source);
     _ = tree.add("src/testing/canary_rotor.zig", canary_rotor_source);
+    // A package that a person's build of an example fetched: no rule and no score reads it.
+    _ = tree.add("examples/fetched/" ++ skipped_directories[0] ++ "/package/broken.zig", "fn broken( {\n");
     return tree.getDirectory();
 }
