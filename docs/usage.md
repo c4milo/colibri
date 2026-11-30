@@ -2060,7 +2060,8 @@ fn on_finished(ended: client.Finished) !void {
 [`examples/server_form.zig`](../examples/server_form.zig) reads one form of each kind by hand, and
 [`examples/server_form_peer.zig`](../examples/server_form_peer.zig) posts them.
 [`examples/server_form_fields.zig`](../examples/server_form_fields.zig) reads the same two forms
-by field name ([decision 180](decisions/0180-a-form-fills-a-struct-by.md)).
+by field name ([decision 180](decisions/0180-a-form-fills-a-struct-by.md)), and
+[`examples/server_signup.zig`](../examples/server_signup.zig) runs a sign-up service on them.
 
 ### Read a form's fields by name
 
@@ -2140,6 +2141,94 @@ The router answers, with no call of the route:
 | 415 | Its Content-Type names neither form body (RFC 9110 §15.5.16). |
 | 413 | Its values pass `request_body_bytes`, or its body passes `.request_body_max` (§15.5.14). |
 | 400 | Its form lacks a field with no default, the reader refuses its body, or a function route gets a file part (§15.5.1). |
+
+### A sign-up service
+
+[`examples/signup_service.zig`](../examples/signup_service.zig) holds the routes of a service that
+takes a sign-up form and an avatar upload. A browser sends no pair for an unchecked box, so a
+checkbox is a `?[]const u8` field:
+
+```zig
+const Signup = struct {
+    email: []const u8,
+    password: []const u8,
+    display_name: ?[]const u8,
+    plan: []const u8 = "free",
+    newsletter: ?[]const u8,
+};
+```
+
+The route checks what the service needs of each field. The router has already answered a form
+that is no form, or that lacks a field with no default. The values are slices of the router's
+memory, valid during the call alone, so the account keeps copies:
+
+```zig
+fn signup(service: *Service, ctx: *server.RequestContext, _: *const server.Request, response: *server.Response) !void {
+    const form = ctx.form(Signup);
+    if (!is_email(form.email)) return refuse(response, "email: write an address such as ada@example.com");
+    if (form.password.len < password_len_min or form.password.len > password_len_max)
+        return refuse(response, "password: use 12 to 128 characters");
+    const plan = std.meta.stringToEnum(Plan, form.plan) orelse return refuse(response, "plan: choose free or pro");
+    const name = form.display_name orelse form.email[0..std.mem.indexOfScalar(u8, form.email, '@').?];
+    if (name.len == 0 or name.len > display_name_len_max) return refuse(response, "display_name: use 1 to 64 characters");
+    if (service.find(form.email) != null) {
+        response.status = .conflict;
+        return response.body().writeAll("email: an account holds this address already\n");
+    }
+    if (service.account_count == accounts_max) return error.AccountsFull;
+    const index = service.account_count;
+    const account = &service.accounts[index];
+    account.* = .{ .plan = plan, .newsletter = form.newsletter != null };
+    account.email.set(form.email);
+    account.display_name.set(name);
+    // A real service keeps a slow hash of `form.password`, such as Argon2id's, never the password.
+    service.account_count += 1;
+    // RFC 9110 §15.4.4: 303 sends the browser on to the new account with a GET.
+    var location: [location_len_max]u8 = undefined;
+    response.status = .see_other;
+    try response.header("location", try std.fmt.bufPrint(&location, "/accounts/{d}", .{index}));
+}
+```
+
+The upload is a stream route, so the service never holds the whole image. `on_file` refuses a
+file that is no image, or that grows past the service's bound, as the bytes arrive:
+
+```zig
+    pub fn on_file(_: *Service, _: *server.RequestContext, state: *State, file: *const server.FormFile, response: *server.Response) !void {
+        // A file part of another name is no avatar, and the route drops its bytes.
+        if (!std.mem.eql(u8, file.name, "avatar")) return;
+        // RFC 7578 §4.4: a part that names no type is text/plain.
+        if (!is_image(file.content_type orelse "text/plain")) return stop(response, .unsupported_media_type);
+        state.len += file.bytes.len;
+        if (state.len > avatar_len_max) return stop(response, .content_too_large);
+        state.sha256.update(file.bytes);
+        // A real service writes `file.bytes` to its object store here.
+        state.files += @intFromBool(file.end);
+    }
+```
+
+A route that ends its response stops the request: the router calls no other callback of it, and
+drops the rest of the body. `on_request` ends one for an account that does not exist:
+
+```zig
+fn stop(response: *server.Response, status: http.Status) !void {
+    response.status = status;
+    try response.end();
+}
+```
+
+[`examples/server_signup_peer.zig`](../examples/server_signup_peer.zig) posts eight forms, and
+each gets its answer:
+
+| Post | Answer |
+| --- | --- |
+| A sign-up of pairs, and one of parts | 303, with the new account's Location |
+| An address that an account holds, in other capitals | 409 |
+| An address with no domain | 422, with the field and what it needs |
+| A form with no password | 400, from the router |
+| An avatar of 40 KiB, which `on_file` gets in five pieces | 201, with its SHA-256 |
+| An avatar for an account that does not exist | 404, from `on_request` |
+| A file that is no image | 415, from `on_file` |
 
 ### A form with no router
 

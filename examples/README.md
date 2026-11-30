@@ -24,6 +24,7 @@ zig build example-server_exchange
 | [`server_stream.zig`](server_stream.zig) | A stream route that answers a gRPC-shaped POST as its body arrives: `on_request`, `on_data`, `on_finished`, and `next`, `keep` and `ended` on the request body. |
 | [`server_form.zig`](server_form.zig) | Forms: a function route that reads a body of `name=value` pairs, and a stream route that reads an upload with `http.MultipartReader` and `keep`. |
 | [`server_form_fields.zig`](server_form_fields.zig) | The same two forms, read by field name with a route's `.form`: a function route, and a stream route whose `on_file` gets the file as it arrives (decision 180). |
+| [`server_signup.zig`](server_signup.zig) | A sign-up service on `.form`: it checks each field and answers 303, 409 or 422, and takes an avatar in pieces in `on_file`, with 404, 413 and 415 as the request runs. |
 | [`form_reader.zig`](form_reader.zig) | `http.FormReader` with no router: a body of pairs and an upload, read into structs by field name. |
 | [`client_exchange.zig`](client_exchange.zig) | One `client.ConnectionPool` that opens QUIC first and falls back to TCP: `open`, `send`, `close`, tickets, a refused connect and `transport_closed`. |
 | [`client_pool.zig`](client_pool.zig) | A pool of four TCP connections over h11, and `set_destination` after a later DNS answer. |
@@ -44,6 +45,8 @@ These files are parts of the examples, not examples by themselves:
 | [`server_resume.zig`](server_resume.zig) | The `server.ResumeProvider` `server_exchange.zig` gives its engine, which keeps RFC 9959's saved sets for each client host ([decision 149](../docs/decisions/0149-colibris-quic-connections-may-resume-congestion.md)). |
 | [`server_stream_peer.zig`](server_stream_peer.zig) | The client `server_stream.zig` answers. |
 | [`server_form_peer.zig`](server_form_peer.zig) | The client `server_form.zig` answers. It posts both forms, with `http.QueryParameters.write` and `http.MultipartWriter`. |
+| [`signup_service.zig`](signup_service.zig) | The routes `server_signup.zig` serves, as a service writes them. |
+| [`server_signup_peer.zig`](server_signup_peer.zig) | The client `server_signup.zig` answers. It posts eight forms, as a browser writes them. |
 | [`client_peer.zig`](client_peer.zig) | The server `client_exchange.zig` sends to. |
 | [`client_pool_peer.zig`](client_pool_peer.zig) | The server `client_pool.zig` sends to. |
 | [`client_stream_peer.zig`](client_stream_peer.zig) | The server `client_stream.zig` sends to. |
