@@ -50,7 +50,14 @@ pub const ipv4_octets: usize = 4;
 /// The bytes of every pool's memory in a run: a pool of one TCP connection for each socket the
 /// run may hold. Each TCP connection of a pool adds the same bytes, so a run whose sockets fit
 /// fits this memory too.
-pub const pool_memory_len: usize = constants.client_sockets_max * client.ConnectionPool(.{}).memory_bytes(.{});
+pub const pool_memory_len: usize = constants.client_sockets_max * pool_stride(1);
+
+/// The bytes a pool of `tcp_connections` takes in a run's memory: its `memory_bytes`, which
+/// `client_loop.memory_of` places at the pool's alignment.
+pub fn pool_stride(tcp_connections: u16) usize {
+    const Pool = client.ConnectionPool(.{});
+    return std.mem.alignForward(usize, Pool.memory_bytes(.{ .tcp_connections = tcp_connections }), Pool.memory_alignment);
+}
 
 /// The TCP connections each pool of `run` holds, which its `Config` names.
 pub fn pool_tcp_connections(run: *const Run) u16 {
@@ -250,7 +257,10 @@ test "decision 125: --tcp-connections sets each pool's TCP slots, within the soc
     try testing.expect(test_read(&[_][]const u8{ "--tcp-connections", "17", "--get", "/" }) == null);
     // 4 pools of 16 slots hold every socket a run holds, and 5 hold more.
     const full = test_read(&[_][]const u8{ "--connections", "4", "--tcp-connections", "16", "--get", "/" }).?;
-    try testing.expect(full.connections_count * client.ConnectionPool(.{}).memory_bytes(.{ .tcp_connections = pool_tcp_connections(&full) }) <= pool_memory_len);
+    try testing.expect(full.connections_count * pool_stride(pool_tcp_connections(&full)) <= pool_memory_len);
+    // A pool for each socket, each at its alignment, as `client_loop.memory_of` places them.
+    const most = test_read(&[_][]const u8{ "--connections", "64", "--get", "/" }).?;
+    try testing.expect(most.connections_count * pool_stride(pool_tcp_connections(&most)) <= pool_memory_len);
     try testing.expect(test_read(&[_][]const u8{ "--connections", "5", "--tcp-connections", "16", "--get", "/" }) == null);
     // `--pool` holds one TCP connection.
     try testing.expect(test_read(&([_][]const u8{ "--pool", "--tcp-connections", "2" } ++ test_tls)) == null);
