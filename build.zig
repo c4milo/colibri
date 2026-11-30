@@ -91,10 +91,10 @@ pub fn build(b: *std.Build) void {
     // zig-out/docs/: the performance method to performance/ and the API guide to api.md.
     const pepegrillo_build = b.lazyImport(@This(), "pepegrillo") orelse return;
     pepegrillo_build.add_guide_step(b, pepegrillo_dependency);
-    // Decision 58: Rotor is the loop of `src/testing/`'s endpoints, and decision 96 makes it the
-    // loop of `examples/`. colibri's own build runs both, so it asks for the lazy package here
-    // whatever the option `rotor` says: the option decides the `colibri` module alone (decision
-    // 159).
+    // Decision 58: Rotor is the loop of `src/testing/`'s endpoints, and the examples, which run
+    // with `--system` naming this tree's `zig-pkg`, need it there (decision 181). So colibri's own
+    // build asks for the lazy package here whatever the option `rotor` says: the option decides the
+    // `colibri` module alone (decision 159).
     const rotor = modules.rotor_module(b, target, optimize) orelse return;
     // Design §8 step 16b: the UDP endpoint's sessions are `tls`'s, over the `KEYLOG=on` objects.
     const testing_udp = modules_testing_udp.add(b, graph, rotor, target, optimize);
@@ -106,12 +106,12 @@ pub fn build(b: *std.Build) void {
     // Rotor's loop too.
     graph.testing.addImport("rotor", rotor);
     graph.testing_client.addImport("rotor", rotor);
-    // Decision 96: the programs of examples/ run over an in-memory link on rotor's loop.
+    // Decision 181: each example is a project of its own, which this build runs against this tree.
+    examples.add(b, optimize);
     // The owner's ruling of 2026-09-28: the test identity, which `tls_keylog`, `sim_run` and the
     // roots the tests of `tls`, `server` and `client` compile from import, and no packaged
     // module does. It is made here, in colibri's own build alone.
     const testdata = modules_test_roots.add_testdata(b, graph, target, optimize);
-    examples.add(b, graph, rotor, testdata, target, optimize);
 
     const install_step = b.getInstallStep();
     const test_step = b.step("test", "Run the lint, then every module's unit tests");
@@ -220,11 +220,8 @@ pub fn build(b: *std.Build) void {
     add_lean_step(b, pepegrillo);
     add_hooks_step(b);
 
-    const fmt_step = b.step("fmt", "Check formatting of every Zig source");
-    fmt_step.dependOn(&b.addFmt(.{
-        .paths = &(.{"build.zig"} ++ source_directories),
-        .check = true,
-    }).step);
+    // A person who builds an example in its folder fetches its packages there (decision 181).
+    test_step.dependOn(examples.add_fmt(b, &(.{"build.zig"} ++ source_directories)));
 
     // After every step is made: `zig build test` fails when it does not run a `-check` step.
     check_steps.require(b, test_step);

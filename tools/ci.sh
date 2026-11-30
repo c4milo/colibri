@@ -154,7 +154,7 @@ throughput() {
 : >"${scratch}/verdicts"
 : >"${scratch}/failures"
 
-section "Format" zig fmt --check build.zig bench build examples src tools
+section "Format" zig build fmt
 section "Lint and tests" zig build test --summary all
 tests_line="$(grep -E "Build Summary" "${scratch}/last.log" | tail -1)"
 # Decision 47 as amended: the tests in ReleaseSafe too, the mode colibri ships in.
@@ -169,8 +169,10 @@ case "$(uname -m)" in
   *) cpu_without_aes=generic ;;
 esac
 section "TLS tests on a CPU model without AES" zig build test-tls test-tls-keylog -Dcpu="${cpu_without_aes}" --summary all
-# Decision 96: every program in examples/ builds and runs.
+# Decisions 96 and 181: every example project builds and runs, against this tree.
 section "Examples" zig build examples
+# Decision 181: each example fetches colibri at its pin, as a user's project does.
+section "Examples as a user fetches them" tools/examples_fetch_check.sh
 # Every Zig block in README.md and the docs is an excerpt of code that runs, and a project that
 # depends on colibri builds and runs with the lines README.md shows.
 section "Doc snippets" tools/doc_snippets.sh

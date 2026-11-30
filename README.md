@@ -85,7 +85,7 @@ const platform = stdx.platform;
 
 `colibri.Server` binds one port and serves a router on it: h11 and h2 over TCP, and h3 over UDP
 on the same port. ALPN picks the version. The code in this section and the next is from
-[`examples/colibri_server.zig`](examples/colibri_server.zig).
+[`examples/colibri_server/main.zig`](examples/colibri_server/main.zig).
 
 Declare the routes, the router and the server once, outside any stack frame:
 
@@ -207,7 +207,7 @@ fn serve(cpu_features: platform.CpuFeatures) void {
 
 A route's function takes the program's context, the request context, the request and the
 response. The router fills the path's struct by its field names. These lines are from
-[`examples/server_exchange.zig`](examples/server_exchange.zig):
+[`examples/server_exchange/main.zig`](examples/server_exchange/main.zig):
 
 ```zig
 /// The path and the query of `/greetings/:name`, which the route names as `.path` and `.query`.
@@ -261,16 +261,17 @@ if (!std.mem.eql(u8, greeting, body[0..got.body_len])) return error.ResponseWron
 
 | To | Read | Run |
 | --- | --- | --- |
-| Use the router: middleware, request values, queries and bodies | [Router](docs/usage.md#router) | [`server_exchange.zig`](examples/server_exchange.zig) |
-| Read a request body as it arrives, as gRPC and Connect need | [Router](docs/usage.md#router) | [`server_stream.zig`](examples/server_stream.zig) |
-| Stream a request body or a response body from a client | [Streamed bodies](docs/usage.md#streamed-bodies) | [`client_stream.zig`](examples/client_stream.zig) |
-| Read a form or an uploaded file, or post one | [Forms](docs/usage.md#forms) | [`server_form.zig`](examples/server_form.zig) |
-| Run colibri on your own loop (`.hosted`) | [Host colibri on your own loop](docs/usage.md#host-colibri-on-your-own-loop) | [`colibri_hosted.zig`](examples/colibri_hosted.zig) |
-| Drive `server.Engine` or `client.ConnectionPool` yourself | [The server](docs/usage.md#the-server), [The client](docs/usage.md#the-client) | [`server_exchange.zig`](examples/server_exchange.zig), [`client_exchange.zig`](examples/client_exchange.zig) |
-| Use one protocol by itself | [h11](docs/usage.md#h11), [h2](docs/usage.md#h2) | [`h11_exchange.zig`](examples/h11_exchange.zig), [`h2_exchange.zig`](examples/h2_exchange.zig) |
-| Check a DNSSEC signature | [DNSSEC](docs/usage.md#dnssec) | [`dnssec_check.zig`](examples/dnssec_check.zig) |
+| Use the router: middleware, request values, queries and bodies | [Router](docs/usage.md#router) | [`server_exchange`](examples/server_exchange) |
+| Read a request body as it arrives, as gRPC and Connect need | [Router](docs/usage.md#router) | [`server_stream`](examples/server_stream) |
+| Stream a request body or a response body from a client | [Streamed bodies](docs/usage.md#streamed-bodies) | [`client_stream`](examples/client_stream) |
+| Read a form or an uploaded file, or post one | [Forms](docs/usage.md#forms) | [`server_form`](examples/server_form), [`server_signup`](examples/server_signup) |
+| Run colibri on your own loop (`.hosted`) | [Host colibri on your own loop](docs/usage.md#host-colibri-on-your-own-loop) | [`colibri_hosted`](examples/colibri_hosted) |
+| Drive `server.Engine` or `client.ConnectionPool` yourself | [The server](docs/usage.md#the-server), [The client](docs/usage.md#the-client) | [`server_exchange`](examples/server_exchange), [`client_exchange`](examples/client_exchange) |
+| Use one protocol by itself | [h11](docs/usage.md#h11), [h2](docs/usage.md#h2) | [`h11_exchange`](examples/h11_exchange), [`h2_exchange`](examples/h2_exchange) |
+| Check a DNSSEC signature | [DNSSEC](docs/usage.md#dnssec) | [`dnssec_check`](examples/dnssec_check) |
 
-`zig build examples` runs every example, and `zig build example-<name>` runs one.
+Each example is a Zig project of its own that fetches colibri as yours would. `zig build
+examples` runs every one against this tree, and `zig build example-<name>` runs one.
 
 ## Conformance
 
@@ -384,7 +385,7 @@ shows of the cause, and what it does not.
 | Document | What it covers |
 | --- | --- |
 | [`docs/usage.md`](docs/usage.md) | Adding colibri, driving each protocol, TLS, and the buffers you own |
-| [`examples/`](examples) | Whole programs for `colibri.Server` and `colibri.Client` in both kinds, the `server` and `client` modules, h11 and h2 by themselves, and DNSSEC, which CI runs |
+| [`examples/`](examples) | A Zig project for each example, which fetches colibri as yours would: `colibri.Server` and `colibri.Client` in both kinds, the `server` and `client` modules, h11 and h2 by themselves, and DNSSEC, which CI runs |
 | [`docs/design.md`](docs/design.md) | The module graph, the wire formats, and the numbered build plan with each step's record |
 | [`docs/decisions.md`](docs/decisions.md) | Every design decision, with the alternatives it beat |
 | [`docs/invariants.md`](docs/invariants.md) | The numbered invariants, each one a runtime assertion |

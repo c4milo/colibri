@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
 # Every Zig snippet in README.md, docs/usage.md and examples/README.md is a verbatim excerpt of a
-# file that runs: a program in examples/, which `zig build examples` runs, or tools/consumer/ or
-# tools/consumer_hosted/, which tools/consumer_check.sh builds and runs. A snippet found in none
-# is code no build checks, and this refuses it. Indentation is ignored, so an excerpt may come
-# from inside a function.
+# file that runs: a file of a project in examples/, which `zig build examples` runs, or
+# tools/consumer/ or tools/consumer_hosted/, which tools/consumer_check.sh builds and runs. A
+# snippet found in none is code no build checks, and this refuses it. Indentation is ignored, so
+# an excerpt may come from inside a function.
 #
 #   tools/doc_snippets.sh
 set -euo pipefail
@@ -19,7 +19,9 @@ import sys
 root = pathlib.Path(sys.argv[1])
 documents = ["README.md", "docs/usage.md", "examples/README.md"]
 consumers = ["tools/consumer/build.zig", "tools/consumer/main.zig", "tools/consumer_hosted/build.zig", "tools/consumer_hosted/main.zig"]
-sources = sorted(root.glob("examples/*.zig")) + [root / path for path in consumers]
+# Each project's own files: a package a person's build fetched into a project's zig-pkg/ is no
+# example (decision 181).
+sources = sorted(root.glob("examples/*/*.zig")) + [root / path for path in consumers]
 source_lines = {path: path.read_text().splitlines() for path in sources}
 
 

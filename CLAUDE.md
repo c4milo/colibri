@@ -264,20 +264,24 @@ is added to the root and to the list in its test, which prints the name that dif
   share belongs in `src/core/constants_limits.zig`. A comptime assert stays with the constant it
   pins.
 - Tests belong in the file they test. Fixtures and corpora belong beside the module that reads them.
-  The one exception is the TLS test identity, which the tests of several modules and the examples
-  over TLS read: it lives once in `src/testing/testdata/`, a test-only module no packaged module
-  imports, beside the openssl commands that made it.
+  The one exception is the TLS test identity, which the tests of several modules read: it lives
+  once in `src/testing/testdata/`, a test-only module no packaged module imports, beside the
+  openssl commands that made it. Each example over TLS has an identity of its own (decision 181).
 - `src/testing/` holds the test-only entry points of design §9. It is excluded from the packaged
   library and is one of two places permitted to open a socket. The other is the Rotor adapter
   of `.private`, `src/colibri/rotor_host*.zig`, with the tests of `.private` on loopback
   (decisions 150 and 159). Every endpoint there does its I/O
   without blocking: Rotor's one system call per tick, and no other call that waits (decisions 46,
   58 and 83).
-- `examples/` holds programs a project that depends on colibri would write. Each imports
-  `colibri` alone, as a dependent does (decision 170). They run on Rotor's loop over an in-memory
-  link, and every one opens no socket except two. `examples/colibri_server.zig` binds loopback
-  through `colibri`, and `examples/colibri_shared_rotor.zig` binds it in the program's own
-  adapter of `.hosted` objects (decision 159). `zig build examples` runs every one (decision 96 as amended).
+- `examples/` holds a Zig project for each example, which a project that depends on colibri could
+  be (decision 181). Each `build.zig.zon` fetches colibri by URL and hash, as `zig fetch --save`
+  writes it, and each program imports `colibri` alone, as a dependent does (decision 170). They
+  run on Rotor's loop over the in-memory links of `examples/harness/`, a package each depends on
+  by path, and every one opens no socket except two. `examples/colibri_server/` binds loopback
+  through `colibri`, and `examples/colibri_shared_rotor/` binds it in the program's own adapter of
+  `.hosted` objects (decision 159). Each example over TLS has an identity of its own in its `tls/`
+  folder, which `tools/h2_interop/tls_identity.go` minted. A project keeps its files at its
+  folder's root, beside its `build.zig`, since the lint reads a `src/` folder as the library's.
 - `src/golden/` holds the byte-exact corpus with a manifest naming each file's length, checksum
   and expected verdict.
 - `tools/` is developer tooling, run by `zig build lint` and never linked into the library. Its rule
@@ -367,7 +371,8 @@ Everything below exists. Change this section when a step adds or renames a comma
   module's root exports no file but `constants`, and lists what it exports in a test; decision
   115) and rotor-import (only `colibri`, `testing`, `testing_client`, `testing_udp` and `example`
   get Rotor, only through `lazyDependency`, and only `src/testing/` and
-  `src/colibri/rotor_host*.zig` import it; decision 159), type-function-suffix (a public type
+  `src/colibri/rotor_host*.zig` import it; decision 159; an example's build is its own project's,
+  decision 181), type-function-suffix (a public type
   function is named for its thing, never `...Of`) and kept-options-pointer (an `init` copies
   what it keeps of a `*const` options parameter; decision 158 ruling 2) and slow-std (no
   `std.mem.copyForwards` or `std.mem.copyBackwards`, which copy one byte a step in Zig 0.16;
@@ -377,7 +382,8 @@ Everything below exists. Change this section when a step adds or renames a comma
   run over the files rotor-import allows must exit 0. The
   rules read `bench/`, `build/`, `examples/`, `src/`, `tools/` and `docs/`, and the Markdown
   files at the repository root, which `lint_rule_files` in `build.zig` names. A new one joins
-  that list.
+  that list. Both walks pass pepegrillo's `--skip-directory zig-pkg`, so a package that a
+  person's build fetched into an example's folder is not read (decision 181).
 - Test: `zig build test` — depends on `lint`, then every module's unit tests and `golden-check`.
   `zig build test-<module>` runs one target's tests with nothing else in the graph, which is what
   a mutation is measured against.
@@ -842,9 +848,18 @@ Everything below exists. Change this section when a step adds or renames a comma
   proved definitions give; `zig build lean -- write` rewrites them. `spec/lean/lean-toolchain` pins the Lean release, which elan installs.
   `tools/ci.sh` runs it where lake is installed (decision 77), and the workflow installs that
   release for it (decision 47 as amended).
-- Format: `zig fmt --check build.zig bench build examples src tools`.
-- Examples: `zig build examples` builds and runs every program in `examples/`, and `zig build
-  example-<name>` runs one (decision 96). Each checks what arrived byte for byte.
+- Format: `zig build fmt` checks `build.zig`, `bench`, `build`, `examples`, `src` and `tools`, and
+  leaves out each example's `zig-pkg/`. `zig build fmt-exclude-check`, which `zig build test`
+  runs, runs the same command over a tree whose example holds a `zig-pkg/` (decision 181).
+- Examples: `zig build examples` runs `zig build test` in each project of `examples/`, and `zig
+  build example-<name>` runs one project's `run` (decisions 96 and 181). Each runs with `--fork`
+  naming this tree, so it builds this tree's colibri in place of the commit it pins, and with
+  `--system` naming this tree's `zig-pkg` and with this tree's caches. Each checks what arrived
+  byte for byte. In a project's folder, a plain `zig build run` fetches colibri at its pin, as a
+  user's project does, into the folder's `zig-pkg/`. `tools/examples_fetch_check.sh [project...]`
+  builds each project that way, in a scratch copy; it needs the network, and `tools/ci.sh` runs it.
+  An example that needs a call newer than its pin moves the pin of every project to a commit on
+  GitHub that holds the call.
   `tools/doc_snippets.sh` requires every Zig block in README.md, docs/usage.md and
   examples/README.md to be a verbatim excerpt of an example, of `tools/consumer/` or of
   `tools/consumer_hosted/`. `tools/consumer_check.sh` builds and runs `tools/consumer/` as a

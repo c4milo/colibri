@@ -1,0 +1,25 @@
+.{
+    .name = .colibri_shared_rotor,
+    .version = "0.0.0",
+    .fingerprint = 0xfe1836b45508b581,
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        // `zig fetch --save git+https://github.com/c4milo/colibri` writes this, as it does for any
+        // project. Inside colibri's tree, `zig build examples` builds the tree in its place.
+        .colibri = .{
+            .url = "git+https://github.com/c4milo/colibri#a0c5f8a0907f8d47a96590c0547222fefe914a35",
+            .hash = "colibri-0.23.0-Wo-AvnszvAQexqZYnSeXy0IuoS6X9LTy7IeMV-jx6XLo",
+        },
+        // The stdx colibri pins, so Zig gives both requests one package.
+        .stdx = .{
+            .url = "git+https://github.com/c4milo/stdx#fdfbb709feeb2c558c5d21b6d6a3c7217b42bf50",
+            .hash = "stdx-0.4.0-BD60tvuUXQBuq35OosQAVuvK1bsLnFksAkqhCpMeWw9H",
+        },
+        // The Rotor colibri pins, so Zig gives both requests one package.
+        .rotor = .{
+            .url = "git+https://github.com/c4milo/rotor#af06860db3c56180557dc7d7e10ab51c58c43094",
+            .hash = "rotor-0.11.0-YZkxRGc9JwCI6Lyp1nPvw5o6XKWk8KoXi3ciP7CwKEtW",
+        },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "README.md", "main.zig" },
+}

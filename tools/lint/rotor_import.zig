@@ -1,7 +1,7 @@
 //! rotor-import: only the programs that run on Rotor get it, and only colibri's Rotor adapter
 //! imports it (decision 159). Rotor is a lazy package, so a dependent of the protocol modules or
 //! of the `.hosted` kind fetches no Rotor. The rule keeps it that way in two parts:
-//!   1. The build. In `build.zig` and in each `.zig` file of `build/`, each
+//!   1. The build. In `build.zig` and in each `.zig` file of `build/`, outside `examples/`, each
 //!      `<receiver>.addImport("rotor", ...)` names a receiver of `rotor_receivers`: `colibri`,
 //!      `testing`, `testing_client`, `testing_udp` and `example`, the module of each example. Each
 //!      call `dependency("rotor", ...)` is a finding, because only `lazyDependency` keeps the
@@ -51,6 +51,10 @@ const eager_method = "dependency";
 const build_script = "build.zig";
 const build_directory = "build";
 
+/// The directory of the examples. Each is a project whose build is its own, as a user's project
+/// is, and asks for Rotor as one does (decision 181).
+const examples_directory = "examples";
+
 /// Where the source part reads, and the two places that may import Rotor.
 const source_directory = "src";
 const testing_directory = "src/testing";
@@ -70,6 +74,7 @@ pub fn check(context: *report.Context, file: *const report.File) !void {
 /// Which part reads `path`, or null when neither does.
 fn part_of(path: []const u8) ?Part {
     if (!paths.has_extension(path, paths.zig_extension)) return null;
+    if (paths.is_under(path, examples_directory)) return null;
     if (std.mem.eql(u8, paths.basename(path), build_script)) return .build;
     if (std.mem.eql(u8, paths.parent_basename(path), build_directory)) return .build;
     if (!paths.is_under(path, source_directory)) return null;
@@ -242,7 +247,7 @@ test "rotor-import passes the Rotor adapter, src/testing/, and each file outside
         "src/colibri/rotor_host_client_test.zig",
         "src/testing/udp.zig",
         "./src/testing/quic/endpoint.zig",
-        "examples/link.zig",
+        "examples/harness/link.zig",
         "tools/consumer/main.zig",
     }) |path| {
         try harness.expect_messages(try findings_of(arena, path, source_fixture), &.{});
@@ -257,6 +262,9 @@ test "rotor-import reads no file of another kind, and no @import of another name
     try testing.expectEqual(Part.source, part_of("src/colibri/client.zig").?);
     try testing.expectEqual(Part.build, part_of("build/examples.zig").?);
     try testing.expectEqual(Part.build, part_of("build.zig").?);
+    // An example is a project of its own, whose build asks for Rotor as a user's does.
+    try testing.expectEqual(null, part_of("examples/harness/build.zig"));
+    try testing.expectEqual(null, part_of("examples/harness/link.zig"));
     try harness.expect_messages(try findings_of(arena, "src/colibri/client.zig",
         \\const rotor_host = @import("rotor_host.zig");
         \\const rotor = @import("rotor_core");

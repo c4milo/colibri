@@ -19,7 +19,7 @@ const routes = .{
 };
 ```
 
-This section is from [`examples/colibri_server.zig`](../examples/colibri_server.zig). The route
+This section is from [`examples/colibri_server/main.zig`](../examples/colibri_server/main.zig). The route
 table names each method, path and function, and the compiler checks it ([Router](#router)). Each
 route's function takes the program's state first:
 
@@ -143,7 +143,7 @@ const colibri = b.dependency("colibri", .{ .target = target, .release = true });
   the build.
 
 The root of `colibri` names each library module. From
-[`examples/colibri_server.zig`](../examples/colibri_server.zig):
+[`examples/colibri_server/main.zig`](../examples/colibri_server/main.zig):
 
 ```zig
 const colibri = @import("colibri");
@@ -199,7 +199,7 @@ _ = platform.set_data_independent_timing(cpu_features, true);
 const crypto = stdx.crypto.init(cpu_features, secure.random());
 ```
 
-From [`examples/colibri_server.zig`](../examples/colibri_server.zig): the program detects its CPU
+From [`examples/colibri_server/main.zig`](../examples/colibri_server/main.zig): the program detects its CPU
 once and makes one `stdx.crypto.Context` ([decision
 175](decisions/0175-colibri-takes-the-programs-stdxcryptocontext-once.md)). colibri reads its TLS
 stack as `stdx.crypto` ([decision 174](decisions/0174-colibri-takes-chapulin-through-stdx-as.md)).
@@ -256,7 +256,7 @@ start](#quick-start-serve-a-route-and-fetch-it) shows `init` and `run`.
 
 With an identity, ALPN picks h2 or h11, and h3 runs on the UDP socket of the same port.
 
-From [`examples/colibri_hosted.zig`](../examples/colibri_hosted.zig), a change of the ticket key:
+From [`examples/colibri_hosted/main.zig`](../examples/colibri_hosted/main.zig), a change of the ticket key:
 
 ```zig
 var next_ticket_key: [tls.constants.protocol.server_key_len]u8 = undefined;
@@ -279,7 +279,7 @@ const Client = colibri.Client(.{}, .private);
 var http_client: Client align(@alignOf(Client)) = undefined;
 ```
 
-From [`examples/colibri_server.zig`](../examples/colibri_server.zig): `colibri.Client` owns the
+From [`examples/colibri_server/main.zig`](../examples/colibri_server/main.zig): `colibri.Client` owns the
 sockets, the loop and a `client.ConnectionPool` ([decision
 153](decisions/0153-a-client-that-runs-on-a.md) ruling 8). The default capacity holds one TCP
 connection, one QUIC connection and 16 requests.
@@ -453,13 +453,13 @@ for (operations[0..turned.operations]) |operation| try self.perform(.server, ope
 waits[@intFromEnum(Side.server)] = turned.wait;
 ```
 
-From [`examples/colibri_hosted.zig`](../examples/colibri_hosted.zig): a `.hosted` object writes the
+From [`examples/colibri_hosted/main.zig`](../examples/colibri_hosted/main.zig): a `.hosted` object writes the
 operations it needs, and your loop gives back one completion for each ([decision
 159](decisions/0159-colibriclient-and-colibriserver-take-a-host.md)). It does no I/O, reads no clock
 and needs no Rotor.
 
 - It has the calls of `.private` except `run`, `fetch`, `port` and the bind.
-- [`examples/colibri_shared_rotor.zig`](../examples/colibri_shared_rotor.zig) hosts a server and a
+- [`examples/colibri_shared_rotor/main.zig`](../examples/colibri_shared_rotor/main.zig) hosts a server and a
   client on one Rotor loop beside a timer.
 - Only `.private` has published numbers ([decision
   32](decisions/0032-real-numbers-come-from-linux-and.md)).
@@ -518,7 +518,7 @@ colibri halts with its message when a host breaks one of these rules:
 ### A shared Rotor loop
 
 colibri exports no Rotor adapter, so your program writes one of about 140 lines. From
-[`examples/colibri_shared_rotor.zig`](../examples/colibri_shared_rotor.zig), the adapter puts its
+[`examples/colibri_shared_rotor/main.zig`](../examples/colibri_shared_rotor/main.zig), the adapter puts its
 own tag in the high 32 bits of each `user_data`, and colibri's `OperationId` in the low 32 bits:
 
 ```zig
@@ -545,7 +545,7 @@ calls `turn` at the instant of `turned.wait`. The rules above hold on every loop
 
 ## The server
 
-From [`examples/server_exchange.zig`](../examples/server_exchange.zig), where `link` and
+From [`examples/server_exchange/main.zig`](../examples/server_exchange/main.zig), where `link` and
 `datagram_link` stand in for a program's TCP and UDP sockets:
 
 ```zig
@@ -945,7 +945,7 @@ follows four rules:
   returned before, in as many sends as the socket takes. Then call `sent_stream` once, and
   close the socket.
 
-From [`examples/server_stream.zig`](../examples/server_stream.zig), a program that sends from a
+From [`examples/server_stream/main.zig`](../examples/server_stream/main.zig), a program that sends from a
 buffer of its own:
 
 ```zig
@@ -1029,7 +1029,7 @@ the program calls `transport_closed`.
 
 ### Router
 
-From [`examples/server_exchange.zig`](../examples/server_exchange.zig):
+From [`examples/server_exchange/main.zig`](../examples/server_exchange/main.zig):
 
 ```zig
 const routes = .{
@@ -1133,7 +1133,7 @@ router cancels the request instead.
 
 #### Stream routes
 
-From [`examples/server_stream.zig`](../examples/server_stream.zig), a route that answers gRPC
+From [`examples/server_stream/main.zig`](../examples/server_stream/main.zig), a route that answers gRPC
 messages while the body still arrives:
 
 ```zig
@@ -1280,7 +1280,7 @@ The check runs at compile time and adds no cost to `match`.
 
 ### Request context
 
-From [`examples/colibri_server.zig`](../examples/colibri_server.zig):
+From [`examples/colibri_server/main.zig`](../examples/colibri_server/main.zig):
 
 ```zig
 const Values = struct {
@@ -1342,7 +1342,7 @@ has no default.
 
 ### Middleware
 
-From [`examples/server_exchange.zig`](../examples/server_exchange.zig):
+From [`examples/server_exchange/main.zig`](../examples/server_exchange/main.zig):
 
 ```zig
 const Brand = struct {
@@ -1433,7 +1433,7 @@ struct by field name before the call, and `ctx.query(Mark)` reads it, as `greet_
 
 ### Over QUIC
 
-From [`examples/server_resume.zig`](../examples/server_resume.zig):
+From [`examples/server_exchange/resume.zig`](../examples/server_exchange/resume.zig):
 
 ```zig
 fn take(_: *anyopaque, address: server.Address, now_ns: u64) ?server.ResumeState {
@@ -1483,7 +1483,7 @@ The client takes the same three calls in `client.Config.resumes`, keyed by the s
 ## The client
 
 A program that drives a `client.ConnectionPool` itself places a request and a response for each
-exchange. From [`examples/client_exchange.zig`](../examples/client_exchange.zig):
+exchange. From [`examples/client_exchange/main.zig`](../examples/client_exchange/main.zig):
 
 ```zig
 var get_headers: [1024]u8 = undefined;
@@ -1548,7 +1548,7 @@ var asked: ConnectionPool align(@alignOf(ConnectionPool)) = undefined;
 
 ### Start the pool
 
-From [`examples/client_exchange.zig`](../examples/client_exchange.zig):
+From [`examples/client_exchange/main.zig`](../examples/client_exchange/main.zig):
 
 ```zig
 // One configuration serves both transports. Its TLS value names no protocol: the pool
@@ -1875,7 +1875,7 @@ exchange, so set your own limit on each one and call `cancel` when it passes.
 
 ### Several TCP connections
 
-From [`examples/client_pool.zig`](../examples/client_pool.zig), a pool of four h11 connections:
+From [`examples/client_pool/main.zig`](../examples/client_pool/main.zig), a pool of four h11 connections:
 
 ```zig
 const ConnectionPool = client.ConnectionPool(.{ .quic = false });
@@ -1937,7 +1937,7 @@ pool.set_destination(&.{ .addresses = &second_addresses, .port = server_port });
 
 ### Streamed bodies
 
-From [`examples/client_stream.zig`](../examples/client_stream.zig), a gRPC-shaped call streamed both
+From [`examples/client_stream/main.zig`](../examples/client_stream/main.zig), a gRPC-shaped call streamed both
 ways over h2 in cleartext:
 
 ```zig
@@ -2057,11 +2057,11 @@ fn on_finished(ended: client.Finished) !void {
 | Parts, with files | `multipart/form-data` (RFC 7578) | `http.MultipartReader` | `http.MultipartWriter` |
 | Either, by field name | Either | A route's `.form`, or `http.FormReader` | |
 
-[`examples/server_form.zig`](../examples/server_form.zig) reads one form of each kind by hand, and
-[`examples/server_form_peer.zig`](../examples/server_form_peer.zig) posts them.
-[`examples/server_form_fields.zig`](../examples/server_form_fields.zig) reads the same two forms
+[`examples/server_form/server_form.zig`](../examples/server_form/server_form.zig) reads one form of each kind by hand, and
+[`examples/server_form/peer.zig`](../examples/server_form/peer.zig) posts them.
+[`examples/server_form/server_form_fields.zig`](../examples/server_form/server_form_fields.zig) reads the same two forms
 by field name ([decision 180](decisions/0180-a-form-fills-a-struct-by.md)), and
-[`examples/server_signup.zig`](../examples/server_signup.zig) runs a sign-up service on them.
+[`examples/server_signup/main.zig`](../examples/server_signup/main.zig) runs a sign-up service on them.
 
 ### Read a form's fields by name
 
@@ -2144,7 +2144,7 @@ The router answers, with no call of the route:
 
 ### A sign-up service
 
-[`examples/signup_service.zig`](../examples/signup_service.zig) holds the routes of a service that
+[`examples/server_signup/service.zig`](../examples/server_signup/service.zig) holds the routes of a service that
 takes a sign-up form and an avatar upload. A browser sends no pair for an unchecked box, so a
 checkbox is a `?[]const u8` field:
 
@@ -2217,7 +2217,7 @@ fn stop(response: *server.Response, status: http.Status) !void {
 }
 ```
 
-[`examples/server_signup_peer.zig`](../examples/server_signup_peer.zig) posts eight forms, and
+[`examples/server_signup/peer.zig`](../examples/server_signup/peer.zig) posts eight forms, and
 each gets its answer:
 
 | Post | Answer |
@@ -2234,7 +2234,7 @@ each gets its answer:
 
 `http.FormReader(Fields)` is the reader that a route's `.form` uses. A program that reads a body
 some other way starts one with the request's Content-Type and the storage of its values, and
-passes it each piece. From [`examples/form_reader.zig`](../examples/form_reader.zig):
+passes it each piece. From [`examples/form_reader/main.zig`](../examples/form_reader/main.zig):
 
 ```zig
 fn read_avatar() !void {
@@ -2494,7 +2494,7 @@ no HTTP. The `server` and `client` modules are built on the same calls.
 ## h11
 
 One `h11.Connection` is one HTTP/1.1 connection. From
-[`examples/h11_exchange.zig`](../examples/h11_exchange.zig), where `link` stands in for a socket,
+[`examples/h11_exchange/main.zig`](../examples/h11_exchange/main.zig), where `link` stands in for a socket,
 a client writes a request head and sends its body from its own buffer:
 
 ```zig
@@ -2576,7 +2576,7 @@ its `storage()` to each connection in `Options.decoders` ([decision
 ## h2
 
 One `h2.Connection` is one HTTP/2 connection. Each side of
-[`examples/h2_exchange.zig`](../examples/h2_exchange.zig) runs this round: read every frame, then
+[`examples/h2_exchange/main.zig`](../examples/h2_exchange/main.zig) runs this round: read every frame, then
 write what colibri owes, with the server's answer between:
 
 ```zig
@@ -2736,7 +2736,7 @@ if (provider.negotiated_parameters()) |chosen| {
 
 ### PEM files
 
-From [`examples/server_exchange.zig`](../examples/server_exchange.zig), a server reads its
+From [`examples/server_exchange/main.zig`](../examples/server_exchange/main.zig), a server reads its
 chain and key:
 
 ```zig
@@ -2745,7 +2745,7 @@ try tls.pem.key(crypto, identity.key_pem, chain[0], &key);
 identities[0] = .{ .chain = chain, .key = &key };
 ```
 
-From [`examples/client_exchange.zig`](../examples/client_exchange.zig), a client reads its CA
+From [`examples/client_exchange/main.zig`](../examples/client_exchange/main.zig), a client reads its CA
 bundle:
 
 ```zig
@@ -2806,7 +2806,7 @@ pub fn chapulinAssertFail(condition: [*:0]const u8, file: [*:0]const u8, line: c
 
 ## DNSSEC
 
-From [`examples/dnssec_check.zig`](../examples/dnssec_check.zig), a resolver asks whether colibri
+From [`examples/dnssec_check/main.zig`](../examples/dnssec_check/main.zig), a resolver asks whether colibri
 checks what a record names:
 
 ```zig

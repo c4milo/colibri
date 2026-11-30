@@ -56,7 +56,7 @@ test "static-alignment asks the endpoint's memory for its alignment" {
 test "static-alignment passes a stated alignment, a primitive, and a file outside its scope" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
-    const stated = try findings_of(arena_state.allocator(), "examples/h2_exchange.zig",
+    const stated = try findings_of(arena_state.allocator(), "examples/h2_exchange/main.zig",
         \\var link: Link align(@alignOf(Link)) = undefined;
         \\var octets: [64]u8 = undefined;
     );
