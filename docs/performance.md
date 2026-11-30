@@ -373,8 +373,11 @@ Two readings of this run stand beside the mark, and one run does not tell them a
   busy 34% against 33% at 40,000. Over h11 at 80,000 both grew alike: colibri's 71% against 66%,
   and axum's 80% against 71%.
 
-`bench/run.sh --latency --waits` counts the server's instructions and system calls a request at
-these rates, and a run of it on each tag would tell the two apart.
+The judge's runs of `bench/run.sh --latency --waits` on v0.22.0, v0.23.0 and main told the two
+apart (design §8 step 13f.7). Over h2 at 80,000, colibri's instructions a request fell 1.4% from
+v0.22.0 to v0.23.0, and its system calls a request about 3%. The share of its core was 0.44 to
+0.48 on each commit. So the mark shows this run's runner, and not colibri. From the next release
+the chart reads both jobs of its run, and oha also offers 60,000 requests a second.
 
 At 80,000 over h2, oha's threads ran on 1.24 cores. Past 80,000, the load and not the server is
 the limit: over h2, oha reaches 85,823 requests a second against colibri, which serves 1,106,600

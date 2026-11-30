@@ -131,6 +131,59 @@ The judge, the competitor matrix and the memory measurement, under §11's method
           sets it false or holds no group. Each buffer size is a multiple of 8, as Rotor now
           requires.
         - The test ran in an Ubuntu 24.04 arm64 container, on io_uring, and passed.
+    - 13f.7: colibri's h2 p99 at 80,000 req/s, which the owner asked about on 2026-11-30.
+      v0.23.0's latency chart marked h2 with ▼. Its p99 at 80,000 was 10.33 ms in job 1 and
+      11.11 ms in job 2, past the bound of 10 ms.
+      - The judge ran `bench/run.sh --latency --waits` (13j) in two jobs on each of three
+        commits, on Linux 7.0.0-1020-azure. v0.22.0 (`3ac8c7bc`) ran in
+        [46411099499](https://github.com/c4milo/colibri/actions/runs/46411099499),
+        v0.23.0 (`f69a4f6f`) in
+        [46411149935](https://github.com/c4milo/colibri/actions/runs/46411149935),
+        and main (`1a9991e5`) in
+        [46411103140](https://github.com/c4milo/colibri/actions/runs/46411103140).
+        Over h2 at 80,000 req/s, job 1 and then job 2:
+
+        | Figure | v0.22.0 | v0.23.0 | main |
+        | --- | --- | --- | --- |
+        | instructions a request | 23,649 and 23,762 | 23,345 and 23,390 | 23,399 and 23,383 |
+        | system calls a request | 0.413 and 0.412 | 0.399 and 0.397 | 0.399 and 0.397 |
+        | share of the server's core | 0.457 and 0.442 | 0.459 and 0.484 | 0.465 and 0.436 |
+        | runs of the server a second | 15,664 and 15,254 | 14,798 and 14,958 | 14,813 and 14,970 |
+        | longest run, ms | 0.224 and 0.238 | 0.235 and 0.248 | 0.215 and 0.233 |
+        | TCP segments a response | 0.275 and 0.285 | 0.282 and 0.268 | 0.282 and 0.287 |
+        | answer p50, ms | 0.026 and 0.025 | 0.027 and 0.029 | 0.027 and 0.025 |
+        | p99, ms | 18.64 and 13.55 | 14.44 and 97.99 | 12.76 and 10.17 |
+
+      - From v0.22.0 to v0.23.0 the instructions a request fell 1.4%, and the system calls a
+        request about 3%. The share of the core did not move. The waits mode records the core
+        with perf sched and captures packets during each load. So each p99 here is higher than
+        in 13f's mode, and every commit passed 10 ms, v0.22.0 too.
+      - So the ▼ marks no change of the server. colibri's h2 p99 at 80,000 is near the bound,
+        and one job decides whether 80,000 holds. The rounds of v0.20.0, v0.21.0 and v0.22.0
+        measured 6.60 to 11.51 ms there (`docs/performance.md`).
+      - Three changes follow, the same day:
+        - `bench/run_latency.sh` offers 60,000 req/s, between 40,000 and 80,000. A p99 near the
+          bound at 80,000 then costs a step of 25%, and not half the rate. Each server and
+          protocol gets one load of nine in place of eight. The latency job ran 80 and 84
+          minutes for v0.23.0, under its limit of 210.
+        - `bench/chart.py latency` takes the reports of each job of one run, joined by commas,
+          and combines them in `bench/chart_jobs.py`. A rate counts as sustained only where each
+          job sustained it. Each point gives the lowest rate reached, the widest spread and the
+          highest p99 of the jobs. So one job alone does not decide the chart.
+        - The latency chart records its method beside each value in `latency.json`: the rates
+          oha offered and the count of jobs it read. A previous release with another method
+          compares nothing, and the chart's note says so (13u). The next release's chart is
+          the first with 60,000 and two jobs, so it marks no change since v0.23.0.
+      - **Check:** `python3 bench/chart.py --test`, in `tools/ci.sh`. Twenty-one mutations, each
+        CAUGHT: jobs of different bounds combined; jobs of different commits combined; the first
+        job's machine alone; the highest reach; the narrowest spread; the lowest p99; the
+        answers of any job; a rate sustained in any job; a missing point that keeps the first
+        job's verdict; a job's point at another rate; the first job's points alone; no note of
+        the jobs; a note of one job; two reports taken by the cpu chart; the reports not split;
+        the count of jobs left out of the method; no method recorded; values of another method
+        compared; no note of another method; another method read as the same; and the method
+        not kept. Two were NOT CAUGHT at first, the answers of any job and a note of one job,
+        and the change adds the tests that catch them.
 - **13h**, a profile of the server on the judge, which the owner ruled on 2026-10-27, to find
   where colibri spends its time. `bench/run.sh --profile` runs each input once after the
   warm-up, under `perf record` at 1,999 Hz with the call stacks, in place of `perf stat`. Each
@@ -764,8 +817,9 @@ The judge, the competitor matrix and the memory measurement, under §11's method
     answered. The base counted 17,136 and 17,139 instructions a request in the two jobs, against
     15,801 and 15,802 on h2-routes-many, with spreads of 0.15% or less.
 - **13m**, the README's charts, which the owner asked for on 2026-11-18, as connect-zig and
-  chapulin show theirs. `bench/chart.py` draws three SVGs into `docs/images/` from the first job
-  of one named run, and the README's Performance section shows them:
+  chapulin show theirs. `bench/chart.py` draws three SVGs into `docs/images/` from one named run,
+  and the README's Performance section shows them. The `cpu` and `throughput` charts read the
+  run's first job. Since 2026-11-30 the `latency` chart reads each job (13f.7):
   - `cpu`: the CPU time a request of each server, from a report of `--competitors --h11 --h3`.
   - `throughput`: the requests a second each server serves at full load, from a report of
     `--throughput` since 13q. Before 13q it read the most requests a second each server answered
@@ -994,6 +1048,9 @@ The judge, the competitor matrix and the memory measurement, under §11's method
     after each panel's name. A note at each chart's foot says what the marks compare.
   - A run on another CPU model compares nothing, and the note says so. A new kernel on the
     same CPU model still compares.
+  - Since 2026-11-30 the latency chart records its method beside each value: the rates oha
+    offered and the count of jobs it read (13f.7). A previous release whose method differs
+    compares nothing, and the note says so.
   - The redraw of a release passes the files that the commit before it holds, the previous
     release's values. v0.21.0's files come from its three runs' reports, 288, 291 and 292.
   - **Check:** `python3 bench/chart.py --test`, in `tools/ci.sh`. Ten mutations, each CAUGHT: a

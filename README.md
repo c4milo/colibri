@@ -366,8 +366,8 @@ nginx, hyper and axum each served 9% to 15% more than in v0.22.0's run, with no 
 | h11 | 80,000 | 7.04 ms | 9.23 ms |
 
 The chart marks h2 with ▼: colibri's p99 at 80,000 passed 10 ms, where v0.22.0's run measured
-7.99 ms. [`docs/performance.md`](docs/performance.md#the-charts-of-the-readme) says what this run
-shows of the cause, and what it does not.
+7.99 ms. The server's work did not change: its instructions and system calls a request fell.
+[`docs/performance.md`](docs/performance.md#the-charts-of-the-readme) gives the counts.
 
 ![Lines of each server's p99 latency against the rate offered, on log scales, one panel for each of h11, h2, h2 over TLS and h3, with the bound of 10 ms: colibri stays under it up to 80,000 requests a second over h11, 40,000 over h2 and h2 over TLS and 20,000 over h3; axum stays under it up to 80,000 over h11, 40,000 over h2 and h2 over TLS and 20,000 over h3](docs/images/latency.svg)
 
