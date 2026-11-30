@@ -565,9 +565,10 @@ Everything below exists. Change this section when a step adds or renames a comma
   rate and each server's highest rate whose p99 stays under 10 ms (design §8 step 13f). oha runs 4
   threads on its 2 cores. It keeps 512 requests in flight over h2, h2-tls and h3 and 128 over h11.
   The script builds colibri's server with `-Dserver-connections=160`, the connections each worker
-  holds, 32 by default (design §8 step 13f.8). A rate where oha's threads ran 90% of its cores, or its busiest thread 90% of the
-  load, measures oha: the report's column `oha the limit` says so, and neither the summary nor the
-  latency chart counts the rate. For each
+  holds, 32 by default (design §8 step 13f.8). A rate where oha's threads ran 80% of its cores, or its busiest thread 80% of the
+  load, while the server's threads ran under 90% of its core, measures oha: the report's column
+  `oha the limit` says so, and the latency chart leaves the rate out. A rate the server held there
+  still counts as held. For each
   load it also gives the share of the server's core and the cores of oha's threads that ran, which
   say whether the server or oha was the limit, and the UDP datagrams taken in, sent and dropped
   (design §8 step 13s). It needs

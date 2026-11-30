@@ -304,6 +304,37 @@ The judge, the competitor matrix and the memory measurement, under §11's method
         its 4 workers and its main thread, and colibri's p99 was 5.44 ms. The report and its tests
         are those of `39afb2ed`, and its 49 mutations stay CAUGHT. The 14 mutations of
         `f1ac8986` went with its code.
+      - Run [46493800097](https://github.com/c4milo/colibri/actions/runs/46493800097) of the
+        judge measured oha's 4 threads at `7bf34f5a`, in two jobs. The figures are job 1's and
+        then job 2's.
+        - colibri's p99 at 160,000 req/s was 5.59 and 6.03 ms over h2, and 6.83 and 6.74 ms over
+          h2-tls, with its core 30% to 33% busy. It sustained 160,000 over both.
+        - At 320,000 the load reached 175,763 and 178,382 req/s over h2 against colibri, whose
+          core was 30% busy. oha's cores were 82% busy and its busiest thread ran 43% of the load.
+          So on the judge oha reaches no more with its cores 82% busy, and a rule at 90% calls
+          none of it oha's.
+        - Over h11 at 160,000, colibri's core was 95% and 96% busy and axum's 99%: the servers set
+          the rate, and oha's cores were 86% to 90% busy beside them.
+        - Over h3 at 80,000, colibri's core was 81% and 83% busy, with oha's cores 88%. axum's
+          core was 99% busy from 80,000 on.
+      - So oha is now the limit where its cores were 80% busy, or its busiest thread ran 80% of the
+        load, while the server's threads ran under 90% of its core. A server whose core was full
+        set its own rate, however busy oha was. The judge's reports, under the new rule, leave out
+        colibri's 160,000 and 320,000 over h2 and h2-tls, its 80,000 and past over h3, and axum's
+        160,000 over h2.
+      - oha's limit adds latency and takes rate away, so a rate the server held under it still
+        counts as held. The summary and the chart's legend now count it. The chart does not draw
+        its point. So colibri sustains 160,000 over h2 and h2-tls at least, and the chart's lines
+        stop at 80,000.
+      - The chart's line on its jobs passed the chart's width, and it is now a line of its own.
+      - **Check:** `python3 bench/report_latency.py --test` and `python3 bench/chart.py --test`.
+        Fourteen mutations, each CAUGHT: the server's core left out of the rule; read the other
+        way; a full core at 0.95; oha's share at 0.9; oha's share past and not at; the summary
+        leaves out oha's held rates; no floor in the summary; a floor from any rate above; the
+        chart leaves out oha's held rates; the chart's note without the server; oha never the
+        limit; the summary without the server; a line on the jobs of one job; and no line on the
+        jobs. Of the 49 before, 38 still apply and stay CAUGHT. The other 11 test the old rule,
+        which the change replaces or reverses on purpose.
 - **13h**, a profile of the server on the judge, which the owner ruled on 2026-10-27, to find
   where colibri spends its time. `bench/run.sh --profile` runs each input once after the
   warm-up, under `perf record` at 1,999 Hz with the call stacks, in place of `perf stat`. Each

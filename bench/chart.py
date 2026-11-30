@@ -14,7 +14,8 @@ the rate reached in every round, and p99 under the bound. A hollow point is a ra
 sustain. It takes the reports of each job of one run, joined by commas, and then counts a rate as
 sustained only where every job sustained it, and draws the worse job's point (bench/chart_jobs.py,
 design §8 step 13f.7). It leaves out each rate that the report's column `oha the limit` marks: oha
-and not the server set its latency there (design §8 step 13f.8).
+and not the server set its latency there (design §8 step 13f.8). A rate it leaves out that the
+server held still counts as held, since oha's limit only adds latency and takes rate away.
 
 Each bar chart gives every other server's value as a multiple of colibri's, each panel on its own
 scale. Its title says where colibri is best, where another server ties it, and where another
@@ -432,7 +433,7 @@ def latency_chart(texts, run, change=None):
         "oha sends GET requests over the GitHub API's routes at fixed rates, with its latency correction. A filled point is a rate",
         f"the server sustained: every answer 200, 95% of the rate reached, and p99 under {bound:g} ms. chi is a router on Go's",
         f"net/http, and over h3 runs on quic-go, and axum on quinn. Each server runs on a core of its own. One run of bench.yml",
-        f"measured all: run {run}, commit {commit}, {machine}." + jobs_note(len(texts))] + oha_note(left_out))
+        f"measured all: run {run}, commit {commit}, {machine}."] + jobs_note(len(texts)) + oha_note(left_out))
     plot_h, columns, panel_w, gap_x = 150, 2, 372, 48
     legend_y, top = top + 4, top + 40
     height = top + math.ceil(len(panels) / columns) * (plot_h + 72) + 8
@@ -460,25 +461,26 @@ def latency_chart(texts, run, change=None):
 
 
 def jobs_note(count):
-    """What the subtitle adds when the chart combines the reports of more than one job."""
+    """The subtitle's line on the jobs, when the chart combines the reports of more than one job."""
     if count == 1:
-        return ""
-    return f" Each point is the worse of its {count} jobs, and holds only where each job held it."
+        return []
+    return [f"Each point is the worse of its {count} jobs, and holds only where each job held it."]
 
 
 def oha_note(left_out):
     """The subtitle's line on the rates the chart leaves out, when it leaves one out."""
     if not left_out:
         return []
-    share = f"{report_latency.OHA_LIMIT_SHARE:.0%}"
-    return [f"A rate where oha ran {share} of its cores, or one thread {share} of the load, measures oha, "
-            "and the chart leaves it out."]
+    share, full = f"{report_latency.OHA_LIMIT_SHARE:.0%}", f"{report_latency.SERVER_FULL_SHARE:.0%}"
+    return [f"A rate where oha ran {share} of its cores, or one thread {share} of the load, while the server ran less than {full}",
+            "of its core, measures oha, and the chart leaves it out."]
 
 
 def highest(points):
-    """A server's highest sustained rate among the rates oha did not limit, or None, and whether
-    oha limited the next rate, which makes the rate a floor: bench/report_latency.py's rule."""
-    held = [point[0] for point in points if point[5] and not point[6]]
+    """A server's highest sustained rate, or None, and whether oha limited the next rate, which
+    makes the rate a floor: bench/report_latency.py's rule. A rate oha limited that the server held
+    counts, though the chart does not draw it."""
+    held = [point[0] for point in points if point[5]]
     if not held:
         return None, False
     above = sorted(point for point in points if point[0] > max(held))
@@ -676,12 +678,14 @@ def test_oha_limit(latency):
     limited = latency_chart(with_oha_limit(LATENCY_REPORT, {("colibri", 4000)}), "78")
     assert "h2: colibri sustains at least 2,000 req/s," in limited, limited
     assert latency.count("<circle") == limited.count("<circle") + 1, limited
-    assert "oha ran 90% of its cores, or one thread 90% of the load, measures oha, and the chart leaves it out." in limited, limited
+    assert ("oha ran 80% of its cores, or one thread 80% of the load, while the server ran less than 90%</text>" in limited
+            and ">of its core, measures oha, and the chart leaves it out.</text>" in limited), limited
     # With no rate of oha's, the column changes nothing, and no line speaks of oha.
     assert latency_chart(with_oha_limit(LATENCY_REPORT, set()), "78") == latency and "measures oha" not in latency
-    # oha set colibri's 2,000, whose next rate it did not set: 1,000 is a floor, since 2,000 is next.
+    # oha set colibri's 2,000, which colibri held all the same: it counts, though the chart does not
+    # draw it, and oha did not set the 4,000 colibri failed, so 2,000 is no floor.
     second = latency_chart(with_oha_limit(LATENCY_REPORT, {("colibri", 2000)}), "78")
-    assert "h2: colibri sustains at least 1,000 req/s," in second, second
+    assert "h2: colibri sustains 2,000 req/s," in second and latency.count("<circle") == second.count("<circle") + 1, second
     # chi failed at 2,000 itself, so its 1,000 is no floor though oha set its 4,000.
     third = latency_chart(with_oha_limit(LATENCY_REPORT, {("chi", 4000)}), "78")
     assert "net/http + chi sustains 1,000 req/s" in third and "at least" not in third, third

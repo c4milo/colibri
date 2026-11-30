@@ -7,10 +7,11 @@ median p99 stays under the bound, every request was answered 200, and oha reache
 in every round. The summary gives each server's highest sustained rate.
 
 A rate where oha's threads together ran OHA_LIMIT_SHARE of oha's cores or more, or its busiest
-thread ran that share of the middle of the load, measures oha and not the server (design §8 step
-13f.8). The table of each protocol says so in its column `oha the limit`, and the summary counts
-no such rate. A highest rate whose next rate oha limited is a floor, which the summary marks with
-≥.
+thread ran that share of the middle of the load, while the server's threads ran less than
+SERVER_FULL_SHARE of its core, measures oha and not the server (design §8 step 13f.8). The table
+of each protocol says so in its column `oha the limit`. oha's limit adds latency and takes rate
+away, so a rate the server held all the same still counts as held. A highest rate whose next rate
+oha limited is a floor, which the summary marks with ≥.
 
 Each run may have a <rate>.busy beside its JSON (design §8 step 13s): the threads of the server
 and of oha, each with the nanoseconds it had run at the start and at the end of the middle of the
@@ -55,8 +56,12 @@ REACHED_SHARE = 0.95
 # The share of the middle of a load that oha's busiest thread runs, or of oha's cores that its
 # threads run together, at or past which oha and not the server sets the latency: requests wait
 # for oha's threads (design §8 step 13f.8). oha may run more threads than it has cores, and then
-# its cores are full while no thread runs that share.
-OHA_LIMIT_SHARE = 0.9
+# its cores are full while no thread runs that share. On the judge oha reached no more with its
+# cores 82% busy, while colibri's core was 30% busy.
+OHA_LIMIT_SHARE = 0.8
+# The share of the middle of a load that the server's threads run, at or past which the server's
+# core sets the rate, however busy oha was.
+SERVER_FULL_SHARE = 0.9
 # Milliseconds in a second: oha reports seconds.
 MS = 1000.0
 PERCENTILES = ("p50", "p99", "p99.9")
@@ -145,24 +150,27 @@ def oha_share(measurement):
 
 
 def oha_limited(measurements):
-    """Whether oha's share, as oha_share gives it, is OHA_LIMIT_SHARE or more, at the median of
-    the rounds that counted it."""
+    """Whether oha's share, as oha_share gives it, is OHA_LIMIT_SHARE or more, and the server's
+    threads ran less than SERVER_FULL_SHARE of its core, at the median of the rounds that counted
+    them."""
     shares = [share for share in map(oha_share, measurements) if share is not None]
-    return bool(shares) and statistics.median(shares) >= OHA_LIMIT_SHARE
+    if not shares or statistics.median(shares) < OHA_LIMIT_SHARE:
+        return False
+    return statistics.median(m["Server busy"] for m in measurements if "Server busy" in m) < SERVER_FULL_SHARE
 
 
 def highest_cell(runs, protocol, server, bound_ms):
-    """A server's highest sustained rate over a protocol among the rates oha did not limit, marked
-    ≥ when oha limited the next rate the server was offered."""
+    """A server's highest sustained rate over a protocol, marked ≥ when oha limited the next rate
+    the server was offered. A rate oha limited that the server held counts: oha's limit only adds
+    latency and takes rate away."""
     rates = sorted(rate for (p, s, rate) in runs if p == protocol and s == server)
     if not rates:
         return "—"
-    measured = [rate for rate in rates if not oha_limited(runs[(protocol, server, rate)])]
-    held = [rate for rate in measured if sustained(runs[(protocol, server, rate)], rate, bound_ms)]
+    held = [rate for rate in rates if sustained(runs[(protocol, server, rate)], rate, bound_ms)]
     if not held:
         return "none"
     above = [rate for rate in rates if rate > max(held)]
-    floor = bool(above) and above[0] not in measured
+    floor = bool(above) and oha_limited(runs[(protocol, server, above[0])])
     return f"{'≥ ' if floor else ''}{max(held)} req/s"
 
 
@@ -179,7 +187,8 @@ def report(scratch, bound_ms):
               f"The highest rate whose median p99 stays under {bound_ms} ms, with every request answered "
               f"200 and {REACHED_SHARE:.0%} of the rate reached in every round. A rate where oha's threads ran "
               f"{OHA_LIMIT_SHARE:.0%} of its cores or more, or its busiest thread {OHA_LIMIT_SHARE:.0%} of the load, "
-              "measures oha, and counts for no server; ≥ marks a highest rate whose next rate oha limited.", ""]
+              f"while the server ran less than {SERVER_FULL_SHARE:.0%} of its core, measures oha; ≥ marks a highest "
+              "rate whose next rate oha limited.", ""]
     lines += ["| Server | " + " | ".join(protocols) + " |", "|---|" + "---|" * len(protocols)]
     servers = sorted({key[1] for key in runs})
     for server in servers:
@@ -594,7 +603,7 @@ def test_busy():
         # The server ran a quarter of the middle, oha's three threads 1.5 cores, the busiest 0.9 of
         # the middle; the 10 answers took 25 datagrams in and 30 out; the kernel dropped 3
         # datagrams, the median of 2 and 4.
-        # A busiest thread at 0.90 of the middle is at the share where oha sets the latency.
+        # A busiest thread at 0.90 of the middle is past the share where oha sets the latency.
         assert "| yes | 0.25 | 1.50 | 0.90 | 2.50 | 3.00 | 3 | yes |" in text, text
         assert "| Server busy | oha cores | oha's busiest thread | UDP in a request | UDP out a request | UDP drops | oha the limit |" in text, text
         assert "| b | 1000 |" in text and "| yes | — | — | — | — | — | — | — |" in text, text
@@ -603,28 +612,34 @@ def test_busy():
 def test_oha_limit():
     with tempfile.TemporaryDirectory() as scratch:
         pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
-        free, saturated = (1_000_000_000, 900_000_000), (1_900_000_000, 900_000_000)
-        # (server, rate, p99, oha's threads): a holds 1000 and 2000, but oha limited 2000, so a
-        # holds 1000 at least. b fails at 2000 itself, and oha limited 4000. c's one rate is oha's.
-        loads = (("a", 1000, 1, free), ("a", 2000, 1, saturated), ("b", 1000, 1, free), ("b", 2000, 50, free),
-                 ("b", 4000, 1, saturated), ("c", 1000, 1, saturated))
+        free, saturated = (1_000_000_000, 500_000_000), (1_600_000_000, 600_000_000)
+        idle, full = 400_000_000, 1_800_000_000
+        # (server, rate, p99, the server's thread, oha's threads). a holds 1000 and 2000, the second
+        # though oha limited it, and fails at 4000, which oha limited: a holds 2000 at least. b
+        # fails at 2000 itself, and oha limited 4000. c's one rate is oha's and fails. d fails at
+        # 2000 with its core full, so 2000 is d's own limit, however busy oha was.
+        loads = (("a", 1000, 1, idle, free), ("a", 2000, 1, idle, saturated), ("a", 4000, 50, idle, saturated),
+                 ("b", 1000, 1, idle, free), ("b", 2000, 50, idle, free), ("b", 4000, 50, idle, saturated),
+                 ("c", 1000, 50, idle, saturated), ("d", 1000, 1, idle, free), ("d", 2000, 50, full, saturated))
         for round_ in (0, 1, 2):
-            for server, rate, p99, oha_ran in loads:
+            for server, rate, p99, server_ran, oha_ran in loads:
                 write_run(scratch, round_, "h2", server, rate, rate, p99, {"200": 10})
-                write_busy(scratch, round_, "h2", server, rate, 400_000_000, oha_ran, 0)
+                write_busy(scratch, round_, "h2", server, rate, server_ran, oha_ran, 0)
         text = report(scratch, 10)
-        assert "| a | ≥ 1000 req/s |" in text and "| b | 1000 req/s |" in text and "| c | none |" in text, text
-        # oha's busiest thread ran 0.95 of the middle at a's 2000, and 0.50 at its 1000.
-        assert "| 0.20 | 1.40 | 0.95 | 0.00 | 0.00 | 0 | yes |" in text, text
-        assert "| a | 1000 |" in text and "| 0.20 | 0.95 | 0.50 | 0.00 | 0.00 | 0 | no |" in text, text
+        assert "| a | ≥ 2000 req/s |" in text and "| b | 1000 req/s |" in text and "| c | none |" in text, text
+        assert "| d | 1000 req/s |" in text, text
+        # oha's busiest thread ran 0.80 of the middle at a's 2000, and 0.50 at its 1000.
+        assert "| a | 2000 |" in text and "| 0.20 | 1.10 | 0.80 | 0.00 | 0.00 | 0 | yes |" in text, text
+        assert "| a | 1000 |" in text and "| 0.20 | 0.75 | 0.50 | 0.00 | 0.00 | 0 | no |" in text, text
+        assert "| d | 2000 |" in text and "| 0.90 | 1.10 | 0.80 | 0.00 | 0.00 | 0 | no |" in text, text
 
 
 def test_oha_cores():
     with tempfile.TemporaryDirectory() as scratch:
         pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
         # (server, oha's four threads, oha's cores): no thread runs half the middle, and the four
-        # run 1.80 or 1.78 cores together.
-        full, nearly = (900_000_000,) * 4, (890_000_000,) * 4
+        # run 1.60 or 1.58 cores together.
+        full, nearly = (800_000_000,) * 4, (790_000_000,) * 4
         loads = (("d", full, 2), ("e", nearly, 2), ("f", full, 4))
         for round_ in (0, 1, 2):
             for server, oha_ran, cores in loads:
@@ -632,13 +647,14 @@ def test_oha_cores():
                 write_busy(scratch, round_, "h2", server, 1000, 400_000_000, oha_ran, 0, load_cores=cores)
         text = report(scratch, 10)
         rows = {line.split(" | ")[0][2:]: line for line in text.splitlines() if line.startswith("| ") and " | 1000 | " in line}
-        # On two cores, 1.80 cores is 90% of them: oha is the limit, and d holds no rate oha did not limit.
-        assert rows["d"].endswith("| 0.20 | 1.80 | 0.45 | 0.00 | 0.00 | 0 | yes |"), rows["d"]
-        assert rows["e"].endswith("| 0.20 | 1.78 | 0.45 | 0.00 | 0.00 | 0 | no |"), rows["e"]
-        # On four cores 1.80 is 45% of them.
-        assert rows["f"].endswith("| 0.20 | 1.80 | 0.45 | 0.00 | 0.00 | 0 | no |"), rows["f"]
-        assert "| d | none |" in text and "| e | 1000 req/s |" in text and "| f | 1000 req/s |" in text, text
-        assert "A rate where oha's threads ran 90% of its cores or more, or its busiest thread 90% of the load" in text, text
+        # On two cores, 1.60 cores is 80% of them: oha is the limit, though d held the rate.
+        assert rows["d"].endswith("| 0.20 | 1.60 | 0.40 | 0.00 | 0.00 | 0 | yes |"), rows["d"]
+        assert rows["e"].endswith("| 0.20 | 1.58 | 0.40 | 0.00 | 0.00 | 0 | no |"), rows["e"]
+        # On four cores 1.60 is 40% of them.
+        assert rows["f"].endswith("| 0.20 | 1.60 | 0.40 | 0.00 | 0.00 | 0 | no |"), rows["f"]
+        assert "| d | 1000 req/s |" in text and "| e | 1000 req/s |" in text and "| f | 1000 req/s |" in text, text
+        assert ("A rate where oha's threads ran 80% of its cores or more, or its busiest thread 80% of the load, "
+                "while the server ran less than 90% of its core, measures oha") in text, text
         # A .busy that gives no count stops the report.
         write_busy(scratch, 1, "h2", "f", 1000, 400_000_000, full, 0, load_cores=None)
         try:
