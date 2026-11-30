@@ -231,6 +231,23 @@ test "decision 180: an entry lends each request's form during its call alone" {
     try testing.expectEqual(null, fixture.pool.entries[0].request_context.form_held.pointer);
 }
 
+test "decision 180: a head refused for its Content-Type ends the request, and opens no window" {
+    const Case = struct { content_type: []const u8, status: u16 };
+    // RFC 9110 §15.5.16, and RFC 7578 §4.1: a multipart body names its boundary.
+    for ([_]Case{ .{ .content_type = "text/plain", .status = 415 }, .{ .content_type = "multipart/form-data", .status = 400 } }) |case| {
+        var fixture: Fixture = .{};
+        section.init();
+        try section.append("content-type", case.content_type);
+        lines = section.slice();
+        var request = support.request_of(1, "POST", "/album", false);
+        request.headers = .init(&lines);
+        _ = fixture.pool.handle(&fixture.app, &fixture.recorder, &.{ .request = request });
+        try testing.expectEqual(case.status, fixture.status());
+        try testing.expect(fixture.recorder.ended);
+        try testing.expectEqual(null, fixture.recorder.expected_body);
+    }
+}
+
 test "decision 180: a route with .form opens the stream's window to the Content-Length alone" {
     var fixture: Fixture = .{};
     section.init();
