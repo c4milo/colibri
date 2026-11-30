@@ -12,6 +12,9 @@
 //!   `http.QueryParameters.read`, and answers with one line for each pair.
 //! - `GET /form` answers with a `multipart/form-data` body that `http.MultipartWriter` wrote,
 //!   and `GET /pairs` with pairs that `http.QueryParameters.write` wrote.
+//! - `POST /fields` and `POST /fields-upload` name `.form` (decision 180): the router fills their
+//!   fields by name, from pairs or parts. Each answers with the two fields, and the second, a
+//!   stream route, with a line for each file that `on_file` got too.
 //!
 //! A form that the reader refuses gets 400 (RFC 9110 §15.5.1).
 const std = @import("std");
@@ -172,6 +175,66 @@ fn write_pairs(_: *void, _: *server.RequestContext, _: *const server.Request, re
     try response.end();
 }
 
+/// The fields of `POST /fields` and `POST /fields-upload`, which the router fills by name
+/// (decision 180).
+const Fields = struct {
+    title: []const u8,
+    note: ?[]const u8,
+};
+
+/// The route of `POST /fields`: a function route with `.form`, which the router calls once the
+/// body ended. It reports each field.
+fn report_fields(_: *void, ctx: *server.RequestContext, _: *const server.Request, response: *server.Response) !void {
+    const fields = ctx.form(Fields);
+    try response.header("content-type", report_content_type);
+    try response.body().print("title={s}\nnote={s}\n", .{ fields.title, fields.note orelse "-" });
+    try response.end();
+}
+
+/// The route of `POST /fields-upload`: a stream route with `.form`. `on_file` reports each file's
+/// head, bytes and SHA-256 as its pieces arrive, and `on_form` the fields, then the files.
+const FieldsUpload = struct {
+    pub const State = struct {
+        in_file: bool = false,
+        hash: Sha256 = undefined,
+        content_len: u64 = 0,
+        report: [constants.forms_report_len_max]u8 = undefined,
+        report_len: usize = 0,
+    };
+
+    pub fn on_request(_: *void, _: *server.RequestContext, _: *State, _: *const server.Request, _: *server.Response) !void {}
+
+    pub fn on_file(_: *void, _: *server.RequestContext, state: *State, file: *const server.FormFile, _: *server.Response) !void {
+        if (!state.in_file) {
+            try report_file(state, "file name={s} filename={s} type={s} ", .{ file.name, file.filename, file.content_type orelse "-" });
+            state.in_file = true;
+            state.hash = Sha256.init(.{});
+            state.content_len = 0;
+        }
+        state.hash.update(file.bytes);
+        state.content_len += file.bytes.len;
+        if (!file.end) return;
+        var digest: [Sha256.digest_length]u8 = undefined;
+        state.hash.final(&digest);
+        try report_file(state, "bytes={d} sha256={s}\n", .{ state.content_len, &std.fmt.bytesToHex(digest, .lower) });
+        state.in_file = false;
+    }
+
+    pub fn on_form(_: *void, ctx: *server.RequestContext, state: *State, response: *server.Response) !void {
+        const fields = ctx.form(Fields);
+        try response.header("content-type", report_content_type);
+        try response.body().print("title={s}\nnote={s}\n", .{ fields.title, fields.note orelse "-" });
+        try response.body().writeAll(state.report[0..state.report_len]);
+        try response.end();
+    }
+};
+
+/// Adds text to the report of the files of one form.
+fn report_file(state: *FieldsUpload.State, comptime format: []const u8, arguments: anytype) !void {
+    const text = std.fmt.bufPrint(state.report[state.report_len..], format, arguments) catch return error.ReportTooLong;
+    state.report_len += text.len;
+}
+
 /// A form that is none, or that the reader refuses, is the client's error (RFC 9110 §15.5.1).
 /// The server's log names the refusal, for the script that reads it.
 fn on_error(_: *void, _: *server.RequestContext, _: *const server.Request, failure: anyerror, response: *server.Response) void {
@@ -185,6 +248,8 @@ pub const routes = .{
         .{ .post, "/form", Upload, .{ .request_body_max = constants.forms_upload_len_max } },
         .{ .post, "/small", Upload, .{ .request_body_max = constants.forms_small_len_max } },
         .{ .post, "/pairs", read_pairs },
+        .{ .post, "/fields", report_fields, .{ .form = Fields } },
+        .{ .post, "/fields-upload", FieldsUpload, .{ .form = Fields, .request_body_max = constants.forms_upload_len_max } },
         .{ .get, "/form", write_form },
         .{ .get, "/pairs", write_pairs },
     },

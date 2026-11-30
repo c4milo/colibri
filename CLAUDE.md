@@ -715,7 +715,11 @@ Everything below exists. Change this section when a step adds or renames a comma
   must read the form and the pairs that the server writes. Four bodies must get 400: a quote
   written as a backslash and a quote, a cut body, a coded part, and a body that is no form.
   `POST /small` takes 1,024 bytes (decision 178): a longer form must get 413 over h11 and h2.
-  Over h3 the UDP server runs `h3 routes=forms`, and aioquic's client,
+  `POST /fields` and `POST /fields-upload` name `.form` and report the fields the router filled
+  by name (design §8 step 85). curl posts pairs and parts to the first over h11 and h2, and it
+  must answer 400 to a file part and to a missing field, and 415 to a body that is no form.
+  curl and Go's `mime/multipart` post a form with a file to the second, which must report the
+  fields and the file's SHA-256. Over h3 the UDP server runs `h3 routes=forms`, and aioquic's client,
   `tools/quic_interop/form_upload.py`, posts the file: `/form` must report it and `/small` must
   answer 413. It needs curl with HTTP/2, `go` and `python3`, and `tools/ci.sh` runs it.
 - Large uploads: `tools/large_uploads.sh [<bytes>...]` posts a file of 1 GiB and then of 5 GiB as

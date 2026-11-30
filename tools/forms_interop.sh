@@ -20,6 +20,11 @@
 #   7. Over h3, the UDP server runs `h3 routes=forms`, the same routes. aioquic's client,
 #      tools/quic_interop/form_upload.py, posts the file as a form: `/form` must report it, and
 #      `/small` must answer 413.
+#   8. `POST /fields` and `POST /fields-upload` name `.form` (decision 180), and report the
+#      fields the router filled by name. curl posts pairs and parts to the first, over h11 and
+#      over h2, and two fields and the file to the second, which reports the file that its
+#      `on_file` got. Go's mime/multipart posts its form to the second. The first must answer a
+#      file part and a form with no title with 400, and a body that is no form with 415.
 # It needs curl with HTTP/2, go and python3, and the network once for aioquic, which
 # tools/python_venv.sh installs into a cached virtual environment. It is not part of
 # `zig build test`.
@@ -35,10 +40,11 @@ readonly upload_len=5000
 # Seconds one request may take, and the server has to say its port.
 readonly request_seconds=30
 readonly start_seconds=10
-# The status of a form that the server refuses (RFC 9110 §15.5.1), and of a body past the
-# route's `request_body_max` (RFC 9110 §15.5.14).
+# The status of a form that the server refuses (RFC 9110 §15.5.1), of a body past the route's
+# `request_body_max` (RFC 9110 §15.5.14), and of a body that is no form (RFC 9110 §15.5.16).
 readonly refused=400
 readonly too_large=413
+readonly unsupported=415
 # The test identity of the h3 server, the CA bundle aioquic judges it with, and aioquic's pin.
 readonly identity="src/testing/testdata/identity"
 readonly aioquic_version="1.3.0"
@@ -122,6 +128,18 @@ write("coded.body", head + b"\r\nContent-Transfer-Encoding: base64\r\n\r\ndg==\r
 write("accepted.body", head + b"\r\n\r\nv\r\n--b--\r\n")
 write("accepted.expected", line("a", "-", "-", b"v"))
 write("h3.expected", "status 200\n" + line("file", "upload.bin", "application/octet-stream", upload))
+
+
+def fields_report(field_title, field_note):
+    return f"title={field_title}\nnote={field_note}\n"
+
+
+write("fields_pairs.expected", fields_report("Holiday pictures & more", "1+1=2 at 100%"))
+write("fields_parts.expected", fields_report("Holiday pictures", note.decode()))
+file_line = "file " + line("picture", "beach %22day one%22.jpg", "image/jpeg", upload)
+write("fields_upload.expected", fields_report("Holiday pictures", note.decode()) + file_line)
+go_file_line = "file " + line("picture", "plain.jpg", "application/octet-stream", upload)
+write("go_fields_upload.expected", "status 200\n" + fields_report("Holiday pictures", note.decode()) + go_file_line)
 PYTHON
 
 "${server}" --port 0 --routes forms >"${scratch}/server.log" 2>&1 &
@@ -221,5 +239,37 @@ h3_post /small h3_small.actual
 [[ "$(head -n 1 "${scratch}/h3_small.actual")" == "status ${too_large}" ]] ||
   fail "h3: a form past the limit got $(head -n 1 "${scratch}/h3_small.actual"), not ${too_large}"
 echo "forms_interop.sh: h3: the server refused a form past a route's limit with ${too_large}"
+
+# fields <label> <curl argument...>: the routes with `.form` fill their fields by name from pairs
+# and from parts, report the file of a stream route, and refuse a body they do not take.
+fields() {
+  local label="$1" status
+  shift
+  curl -sS --fail --max-time "${request_seconds}" "$@" --data-urlencode "title=Holiday pictures & more" \
+    --data-urlencode "note=1+1=2 at 100%" "${origin}/fields" >"${scratch}/fields_pairs.actual" || fail "${label}: curl failed"
+  same "${label}: a route with .form filled its fields from curl's pairs" fields_pairs.expected fields_pairs.actual
+  curl -sS --fail --max-time "${request_seconds}" "$@" -F "title=Holiday pictures" -F "note=<${scratch}/note.txt" \
+    "${origin}/fields" >"${scratch}/fields_parts.actual" || fail "${label}: curl failed"
+  same "${label}: a route with .form filled its fields from curl's parts" fields_parts.expected fields_parts.actual
+  curl -sS --fail --max-time "${request_seconds}" "$@" -F "title=Holiday pictures" -F "note=<${scratch}/note.txt" \
+    -F "picture=@${scratch}/upload.bin;filename=beach \"day one\".jpg;type=image/jpeg" \
+    "${origin}/fields-upload" >"${scratch}/fields_upload.actual" || fail "${label}: curl failed"
+  same "${label}: a stream route with .form got the fields, and the file in on_file" fields_upload.expected fields_upload.actual
+  status="$(curl -sS --max-time "${request_seconds}" "$@" -o /dev/null -w '%{http_code}' \
+    -F "title=t" -F "picture=@${scratch}/upload.bin" "${origin}/fields")" || fail "${label}: curl failed"
+  [[ "${status}" == "${refused}" ]] || fail "${label}: a file part to a function route got ${status}, not ${refused}"
+  status="$(curl -sS --max-time "${request_seconds}" "$@" -o /dev/null -w '%{http_code}' \
+    --data-urlencode "note=x" "${origin}/fields")" || fail "${label}: curl failed"
+  [[ "${status}" == "${refused}" ]] || fail "${label}: a form with no title got ${status}, not ${refused}"
+  status="$(curl -sS --max-time "${request_seconds}" "$@" -o /dev/null -w '%{http_code}' \
+    -H "content-type: text/plain" --data-binary "title=t" "${origin}/fields")" || fail "${label}: curl failed"
+  [[ "${status}" == "${unsupported}" ]] || fail "${label}: a body that is no form got ${status}, not ${unsupported}"
+  echo "forms_interop.sh: ${label}: a route with .form refused a file part and a missing field with ${refused}, and a body that is no form with ${unsupported}"
+}
+fields h11 --http1.1
+fields h2 --http2-prior-knowledge
+"${go_forms}" post "${origin}/fields-upload" "${scratch}/upload.bin" plain.jpg >"${scratch}/go_fields_upload.actual" ||
+  fail "the Go peer's post to /fields-upload failed"
+same "a stream route with .form read the form of Go's mime/multipart" go_fields_upload.expected go_fields_upload.actual
 
 echo "forms_interop.sh: every form arrived as it was sent"
