@@ -102,6 +102,21 @@ test "RFC 9846 §6.2: a server that refuses the client's Finished sends the aler
     try expect_peer_alert(provider, server.alert());
 }
 
+test "chapulin's decision 247: a record opened before the handshake completes leaves its buffer as it was" {
+    try support.configure(support.web_pki, .{});
+    try start_and_hello();
+    try server_flight();
+    // The client's handshake holds its receive buffer until it completes. The server's flight
+    // waits in `to_client`, and its first record is the ServerHello.
+    const kept = support.scratch[0..client.receive_buffer.len];
+    const plaintext = support.scratch[kept.len..];
+    @memcpy(kept, &client.receive_buffer);
+    try testing.expectError(error.TlsFailed, client.provider().decrypt_record(to_client.held(), plaintext));
+    try testing.expectEqualSlices(u8, kept, &client.receive_buffer);
+    const finished = try client.handshake(to_client.held(), to_server.free());
+    try testing.expect(finished.complete);
+}
+
 test "a client reads nothing while its output cannot take a whole alert" {
     try support.configure(support.web_pki, .{});
     try start_and_hello();

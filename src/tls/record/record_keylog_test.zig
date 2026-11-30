@@ -131,19 +131,28 @@ fn connect() !void {
 }
 
 var sealed_storage: [support.wire_len]u8 = undefined;
+/// Room for one short record, which the answer's room takes part of.
+const room_len: usize = 100;
+/// Records the server sealed under its first write key before the peer's KeyUpdate.
+const records_before_update: u64 = 7;
 var output_storage: [support.wire_len]u8 = undefined;
 
 test "RFC 9846 §4.7.3: a KeyUpdate that asks is answered in front of the next record of data" {
     try connect();
     const receiver = support.server.provider();
+    const room = receiver.writable_len(room_len);
+    // Records sealed under the server's first write key, which its answer changes.
+    support.server.state.records_sealed = records_before_update;
     const update = try seal(Keys.init(logged.client), 0, content_handshake, &key_update_requested, &sealed_storage);
     const opened = try receiver.decrypt_record(update, &support.scratch);
     try testing.expectEqual(update.len, opened.consumed);
     try testing.expectEqual(tls_provider.Content.without_data, opened.content);
-    // chapulin sends the answer from `write`, so no handshake byte is owed.
+    // chapulin sends the answer from `seal`, so no handshake byte is owed.
     try testing.expectEqual(0, try receiver.handshake_write(&output_storage, 0));
-    // An output that holds the answer and no record of data takes nothing.
+    // Each seal keeps room for the answer until one writes it.
     const answer_len = chapulin.key_update_record_len;
+    try testing.expectEqual(room - answer_len, receiver.writable_len(room_len));
+    // An output that holds the answer and no record of data takes nothing.
     try testing.expectError(error.NoSpaceLeft, receiver.encrypt_record("after", output_storage[0..answer_len]));
     // Empty plaintext writes nothing, and the answer stays owed.
     const empty = try receiver.encrypt_record("", &output_storage);
@@ -157,6 +166,9 @@ test "RFC 9846 §4.7.3: a KeyUpdate that asks is answered in front of the next r
     try testing.expectEqualSlices(u8, &key_update_not_requested, answer.content);
     const after = open(Keys.init(next_secret(logged.server)), 0, output_storage[answer_len..sealed.written], &inner).?;
     try testing.expectEqualStrings("after", after.content);
+    // The answer went out, and the count starts again under the next key with the one record.
+    try testing.expectEqual(room, receiver.writable_len(room_len));
+    try testing.expectEqual(1, support.server.state.records_sealed);
     // The second seal writes no KeyUpdate.
     const again = try receiver.encrypt_record("again", &output_storage);
     const second = open(Keys.init(next_secret(logged.server)), 1, output_storage[0..again.written], &inner).?;

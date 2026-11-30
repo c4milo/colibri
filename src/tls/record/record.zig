@@ -6,7 +6,8 @@
 //! connection places a session, calls `start` with the connection's clock, passes what it reads
 //! to `handshake` until the handshake completes, and hands `provider()` to the connection's
 //! `attach_tls`. The caller places each session and does not move it after `start`: chapulin keeps
-//! pointers into it.
+//! pointers into it, and a connected session refuses every call at another address (chapulin's
+//! decision 251).
 const std = @import("std");
 const assert = std.debug.assert;
 const tls_provider = @import("tls_provider");
@@ -54,7 +55,11 @@ pub const Progress = struct {
 };
 
 pub const Client = struct {
-    session: chapulin.Client(constants.limits.receive_len, config_module.limits_of(chapulin)),
+    session: chapulin.Client(config_module.limits_of(chapulin)),
+    /// chapulin's handshake buffer, `cfg.buf`, while the handshake runs. The session wipes it and
+    /// gives it back when it connects, fails or closes (chapulin's decision 247). Then the
+    /// provider copies each record here and opens it in place (`record_provider.open`).
+    receive_buffer: [constants.limits.receive_len]u8,
     /// The ticket this connection offers, in chapulin's form; the session points at its PSK.
     offered: chapulin.Ticket,
     /// The instant `start` was given, which the session's clock answers (`config.clock_at`).
@@ -96,7 +101,7 @@ pub const Client = struct {
         }
         // RFC 9846 §4.7.1: chapulin refuses a ticket past its ticket_lifetime or seven days old,
         // and any configuration it cannot run.
-        client.session.init(config.crypto, &chosen) catch return error.Refused;
+        client.session.init(config.crypto, &chosen, &client.receive_buffer) catch return error.Refused;
     }
 
     /// Writes what the client owes into `output`, then passes what the caller read to chapulin and
@@ -193,7 +198,9 @@ pub const Client = struct {
 };
 
 pub const Server = struct {
-    session: chapulin.Server(constants.limits.receive_len, config_module.server_limits_of(chapulin)),
+    session: chapulin.Server(config_module.server_limits_of(chapulin)),
+    /// chapulin's handshake buffer, then the record the provider opens, as the client's is.
+    receive_buffer: [constants.limits.receive_len]u8,
     /// The server_name the client sent, which chapulin copies here (RFC 9846 §9.2).
     server_name: [constants.limits.server_name_len_max]u8,
     /// The instant `start` was given, which the session's clock answers (`config.clock_at`).
@@ -213,7 +220,7 @@ pub const Server = struct {
         chosen.clock = config_module.clock_at(chapulin, &server.instant);
         // RFC 9846 §9.2: chapulin refuses values it cannot serve from, such as a cookie key missing
         // for the cookie extension that section makes mandatory.
-        server.session.init(config.crypto, &chosen, &server.server_name) catch return error.Refused;
+        server.session.init(config.crypto, &chosen, &server.server_name, &server.receive_buffer) catch return error.Refused;
     }
 
     /// Runs the handshake over what the caller read, and writes the server's flight into
@@ -278,8 +285,8 @@ test "design §8 step 63: a server session takes the server's limits, and a clie
     // A server's limits hold no trust anchors, which only a client fills.
     const server_limits = comptime config_module.server_limits_of(chapulin);
     try std.testing.expectEqual(0, server_limits.anchors_max);
-    try std.testing.expect(@FieldType(Server, "session") == chapulin.Server(constants.limits.receive_len, server_limits));
-    try std.testing.expect(@FieldType(Client, "session") == chapulin.Client(constants.limits.receive_len, config_module.limits_of(chapulin)));
+    try std.testing.expect(@FieldType(Server, "session") == chapulin.Server(server_limits));
+    try std.testing.expect(@FieldType(Client, "session") == chapulin.Client(config_module.limits_of(chapulin)));
 }
 
 test "decision 115: a client's and a server's public calls are these" {
@@ -300,6 +307,7 @@ test {
     _ = @import("record_fail_test.zig");
     _ = @import("record_ticket_test.zig");
     _ = @import("record_parts_test.zig");
+    _ = @import("record_room_test.zig");
     // Sealing a peer's KeyUpdate needs the traffic secrets, which only a `KEYLOG=on` object logs.
     if (@hasDecl(chapulin.c, "ch_keylog")) _ = @import("record_keylog_test.zig");
 }

@@ -1,12 +1,18 @@
 //! A record-mode chapulin session behind colibri's `tls_provider.Provider` (decision 94): the calls
 //! h2 and h11 make on a connection's records, written once for both roles, because chapulin's
-//! client and server sessions answer the same record calls (`read`, `write`, `close`).
+//! client and server sessions answer the same record calls (`read`, `seal`, `end`).
+//!
+//! chapulin opens and seals a record where it lies (chapulin's decisions 247 and 248). The vtable
+//! keeps the caller's input as it was and takes plaintext apart from the output (decisions 8 and
+//! 139). So `open` copies each record into the session's receive buffer and opens it there, and
+//! `seal` copies the plaintext into the output, where its records go.
 //!
 //! chapulin's `read` opens one whole record. A KeyUpdate that asks for an answer leaves the answer
-//! owed in chapulin's session. chapulin's `write` sends it in front of the next record of data.
-//! RFC 9846 §4.7.3 requires the keys that the answer replaces to protect it. One answer serves
-//! every KeyUpdate that asked, read since the last answer (chapulin's decision 138). A NewSessionTicket and a KeyUpdate
-//! produce no plaintext, and RFC 9113 §9.2.3 permits both after the handshake.
+//! owed in chapulin's session. chapulin's `seal` writes it beside the next records of data, and
+//! `seal_in_place` moves it in front of them. RFC 9846 §4.7.3 requires the keys that the answer
+//! replaces to protect it. One answer serves every KeyUpdate that asked, read since the last
+//! answer (chapulin's decision 138). A NewSessionTicket and a KeyUpdate produce no plaintext, and
+//! RFC 9113 §9.2.3 permits both after the handshake.
 //!
 //! Each vtable member is a one-line call into a function below that takes the role's session
 //! as `anytype`: a `Client` or a `Server` of `record.zig`, each with `session` and `state`.
@@ -18,8 +24,8 @@ const chapulin = @import("stdx").crypto.tls;
 const c = chapulin.c;
 const provider_module = tls_provider.provider;
 
-/// Room for what a `read` sends: the alert a failed read raises (RFC 9846 §6). chapulin's `write`
-/// sends the answer to a KeyUpdate, so a `read` sends nothing else.
+/// Room for what a `read` sends: the alert a failed read raises (RFC 9846 §6). chapulin's `seal`
+/// writes the answer to a KeyUpdate, so a `read` sends nothing else.
 pub const owed_len_max = chapulin.alert_record_len;
 
 /// RFC 9846 §4.3.1: chapulin speaks TLS 1.3 and nothing else.
@@ -41,7 +47,25 @@ pub const State = struct {
     completed: bool = false,
     /// The bytes a failed `handshake` wrote at the front of its output (RFC 9846 §6.2).
     failure_written: usize = 0,
+    /// Whether chapulin may owe the peer a KeyUpdate, which its next `seal` writes (RFC 9846
+    /// §4.7.3). `open` sets it on a record that carries no data, as a KeyUpdate's is, and a seal
+    /// clears it. Every record after the handshake reaches `open` (chapulin's decision 247).
+    key_update_may_be_owed: bool = false,
+    /// Records sealed under the current write key. chapulin changes an AES-GCM key before a write
+    /// whose records would pass `REC_AES_GCM_RECORDS_MAX` (RFC 9846 §5.5).
+    records_sealed: u64 = 0,
 };
+
+/// Records sealed under one AES-GCM write key past which `writable` keeps room for the KeyUpdate
+/// of the key's change: half of chapulin's `REC_AES_GCM_RECORDS_MAX` (RFC 9846 §5.5). The other
+/// half holds the records of any one output, and the few that chapulin seals outside `seal`,
+/// such as a server's tickets.
+const records_before_key_change: u64 = aes_gcm_records_max >> 1;
+/// The records one AES-GCM write key seals at most (chapulin's `public_sizes.h`).
+const aes_gcm_records_max: u64 = c.REC_AES_GCM_RECORDS_MAX;
+/// The fewest bytes a sealed record takes: chapulin's overhead of a record, and one byte of
+/// plaintext.
+const record_len_min: usize = c.REC_OVERHEAD + 1;
 
 /// The vtable for a role's session type `Held`.
 pub fn Provider(comptime Held: type) type {
@@ -80,7 +104,7 @@ pub fn Provider(comptime Held: type) type {
         }
 
         fn writable_len(context: *const anyopaque, output_len: usize) usize {
-            return held_const(context).session.writable_len(output_len);
+            return writable(held_const(context), output_len);
         }
 
         fn encrypt_parts(context: *anyopaque, head: []const u8, data: []const u8, output: []u8) provider_module.SealError!usize {
@@ -124,7 +148,7 @@ fn handshake_read(context: *anyopaque, input: []const u8, now_ns: u64) provider_
     return 0;
 }
 
-/// chapulin has no call that starts a record-mode KeyUpdate. Its `write` answers the peer's.
+/// chapulin has no call that starts a record-mode KeyUpdate. Its `seal` answers the peer's.
 fn initiate_key_update(context: *anyopaque, request: provider_module.KeyUpdateRequest, output: []u8) provider_module.KeyUpdateError!usize {
     _ = .{ context, request, output };
     // RFC 9846 §4.7.3: a KeyUpdate this side starts, which chapulin's record mode sends none of.
@@ -141,29 +165,95 @@ fn hand_over(state: *State, output: []u8) provider_module.HandshakeWriteError!us
     return written;
 }
 
-/// Seals as much of `plaintext` as `output` holds (RFC 9846 §5.2). chapulin's `write` is all or
-/// nothing, so this asks it for what fits. What fits leaves room for the KeyUpdate that chapulin
-/// owes the peer, which `write` sends first (RFC 9846 §4.7.3). Empty plaintext writes nothing, and
-/// the answer stays owed.
-fn seal(role: anytype, plaintext: []const u8, output: []u8) provider_module.SealError!provider_module.Sealed {
-    if (plaintext.len == 0) return .{ .consumed = 0, .written = 0 };
-    const fits = @min(plaintext.len, role.session.writable_len(output.len));
-    // RFC 9846 §5.2: a record carries at least one byte of application data here.
-    if (fits == 0) return error.NoSpaceLeft;
-    // RFC 9846 §6.1: a session that closed or failed seals nothing more.
-    const written = role.session.write(plaintext[0..fits], output) catch return error.TlsFailed;
-    return .{ .consumed = fits, .written = written };
+/// The most plaintext `seal_in_place` seals into `output_len` bytes. chapulin's `writable_len`
+/// counts no KeyUpdate, which its `seal` writes beside the records (chapulin's decision 248), so
+/// the room for one comes off first when a seal may write one.
+fn writable(role: anytype, output_len: usize) usize {
+    // One output holds fewer records than a key has left once `records_before_key_change` passed.
+    assert(output_len / record_len_min < aes_gcm_records_max - records_before_key_change);
+    if (!key_update_possible(role)) return role.session.writable_len(output_len);
+    if (output_len <= chapulin.key_update_record_len) return 0;
+    return role.session.writable_len(output_len - chapulin.key_update_record_len);
 }
 
-/// Seals `head` and then `data` as one run of plaintext, whole or not at all, with chapulin's
-/// `write_parts` (chapulin's decision 167, decision 139): `write`'s records for the two joined, and
-/// no copy of them into one buffer.
+/// Whether the next seal may write a KeyUpdate: the answer to a request the peer may have sent
+/// (RFC 9846 §4.7.3), or the change of an AES-GCM write key near its limit (RFC 9846 §5.5).
+fn key_update_possible(role: anytype) bool {
+    if (role.state.key_update_may_be_owed) return true;
+    // ChaCha20-Poly1305's key has no such limit here (chapulin's `public_sizes.h`).
+    const suite = role.session.suite() orelse return false;
+    if (suite == .chacha20_poly1305_sha256) return false;
+    return role.state.records_sealed >= records_before_key_change;
+}
+
+/// Seals as much of `plaintext` as `output` holds (RFC 9846 §5.2). chapulin's `seal` is all or
+/// nothing, so this asks it for what fits, with room for the KeyUpdate it may owe the peer.
+/// Empty plaintext writes nothing, and the answer stays owed.
+fn seal(role: anytype, plaintext: []const u8, output: []u8) provider_module.SealError!provider_module.Sealed {
+    if (plaintext.len == 0) return .{ .consumed = 0, .written = 0 };
+    const fits = @min(plaintext.len, writable(role, output.len));
+    // RFC 9846 §5.2: a record carries at least one byte of application data here.
+    if (fits == 0) return error.NoSpaceLeft;
+    @memcpy(output[chapulin.plaintext_offset..][0..fits], plaintext[0..fits]);
+    return .{ .consumed = fits, .written = try seal_in_place(role, output, fits) };
+}
+
+/// Seals `head` and then `data` as one run of plaintext, whole or not at all (decision 139):
+/// `seal`'s records for the two joined. Each part is copied once, into the output where its
+/// records go, as chapulin's `seal` takes it (chapulin's decision 248).
 fn seal_parts(role: anytype, head: []const u8, data: []const u8, output: []u8) provider_module.SealError!usize {
     assert(head.len > 0);
     // RFC 9846 §5.2: what does not fit `output` is sealed whole by a later call.
-    if (head.len + data.len > role.session.writable_len(output.len)) return error.NoSpaceLeft;
+    if (head.len + data.len > writable(role, output.len)) return error.NoSpaceLeft;
+    const run = output[chapulin.plaintext_offset..];
+    @memcpy(run[0..head.len], head);
+    @memcpy(run[head.len..][0..data.len], data);
+    return seal_in_place(role, output, head.len + data.len);
+}
+
+/// Seals the `pt_len` bytes of plaintext at `output[plaintext_offset..]` where they lie, and
+/// returns the bytes written. A KeyUpdate that chapulin's `seal` writes beside the records goes
+/// in front of them: the answer a peer's request owes (RFC 9846 §4.7.3), or the change of an
+/// AES-GCM write key at its limit (RFC 9846 §5.5). `writable` left room for it.
+fn seal_in_place(role: anytype, output: []u8, pt_len: usize) provider_module.SealError!usize {
+    const key_update_len = chapulin.key_update_record_len;
+    assert(pt_len > 0 and pt_len <= writable(role, output.len));
+    var key_update: [key_update_len]u8 = undefined;
+    const room = if (key_update_possible(role)) output.len - key_update_len else output.len;
     // RFC 9846 §6.1: a session that closed or failed seals nothing more.
-    return role.session.write_parts(&.{ head, data }, output) catch return error.TlsFailed;
+    const sealed = role.session.seal(output[0..room], pt_len, &key_update) catch return error.TlsFailed;
+    assert(sealed.records.ptr == output.ptr and sealed.records.len > pt_len);
+    const state = &role.state;
+    // The seal wrote the answer a request owed, or the peer asked for none.
+    state.key_update_may_be_owed = false;
+    const records = record_count(sealed.records);
+    if (sealed.side.len == 0) {
+        state.records_sealed += records;
+        return sealed.records.len;
+    }
+    // The KeyUpdate changed the write key, and the records went out under the next one.
+    state.records_sealed = records;
+    // `writable` kept room for it, since `key_update_possible` answered true.
+    assert(sealed.side.len + sealed.records.len <= output.len);
+    @memmove(output[sealed.side.len..][0..sealed.records.len], sealed.records);
+    @memcpy(output[0..sealed.side.len], sealed.side);
+    return sealed.side.len + sealed.records.len;
+}
+
+/// The records that chapulin wrote one after another into `sealed`.
+fn record_count(sealed: []const u8) u64 {
+    var count: u64 = 0;
+    var offset: usize = 0;
+    // Bounded: each record holds its header and more.
+    for (0..sealed.len) |_| {
+        if (offset == sealed.len) break;
+        const record_len = c.ch_tcp_whole_len(sealed[offset..].ptr, sealed.len - offset);
+        assert(record_len > tls_provider.constants.protocol.record_header_len);
+        offset += record_len;
+        count += 1;
+    }
+    assert(offset == sealed.len and count > 0);
+    return count;
 }
 
 /// Opens the record at the front of `input` and says what it held.
@@ -175,9 +265,18 @@ fn open(role: anytype, input: []const u8, plaintext: []u8) provider_module.OpenE
     // that long holds all of it and chapulin keeps none back.
     if (plaintext.len < whole - tls_provider.constants.protocol.record_header_len) return error.NoSpaceLeft;
     const state = &role.state;
+    // RFC 9846 §4: until the handshake completes, the peer's records carry it, and `handshake`
+    // reads them. chapulin lends it the receive buffer until then (chapulin's decision 247).
+    if (!state.completed) return error.TlsFailed;
     // A failed read ends the session, and h2 and h11 read no record after one, so nothing is owed.
     assert(state.owed_len == 0);
-    const read = role.session.read(input, plaintext, &state.owed) catch |failure| {
+    // `ch_tcp_whole_len` answers at most a header and RFC 9846 §5.2's longest record.
+    assert(whole <= role.receive_buffer.len);
+    // chapulin opens a record where it lies, and `input` stays as the caller passed it, so the
+    // record is opened in the session's receive buffer.
+    const record = role.receive_buffer[0..whole];
+    @memcpy(record, input[0..whole]);
+    const read = role.session.read(record, &state.owed) catch |failure| {
         // The alert a failed read raised is owed to the peer (RFC 9846 §6).
         state.owed_len = role.session.reply_len();
         // RFC 9846 §4.7.3 sets no limit on a run of KeyUpdates. chapulin's decision 138 fails the
@@ -187,16 +286,23 @@ fn open(role: anytype, input: []const u8, plaintext: []u8) provider_module.OpenE
         return error.TlsFailed;
     };
     // chapulin's `read` sends nothing into `reply` when it succeeds: the answer to a KeyUpdate
-    // waits for `write`.
-    assert(read.reply_len == 0);
-    if (read.pt_len > 0) return .{ .consumed = read.consumed, .plaintext_len = read.pt_len, .content = .application_data };
-    // RFC 9846 §6.1: chapulin answers 0 for the peer's close_notify.
+    // waits for `seal`. It takes at most the one record it was given (chapulin's decision 250).
+    assert(read.reply_len == 0 and read.consumed <= whole);
+    // RFC 9846 §6.1: chapulin answers so for the peer's close_notify, which it takes, and for any
+    // record after it or after this side's own, which it does not take.
     if (read.peer_closed) {
         state.pending_alert = .{ .description = .close_notify, .origin = .peer };
         return .{ .consumed = read.consumed, .plaintext_len = 0, .content = .alert };
     }
+    // A record that carries data, or none, is taken whole.
+    assert(read.consumed == whole);
+    if (read.plaintext.len > 0) {
+        @memcpy(plaintext[0..read.plaintext.len], read.plaintext);
+        return .{ .consumed = read.consumed, .plaintext_len = read.plaintext.len, .content = .application_data };
+    }
     // RFC 9846 §4.7.1 and §4.7.3: a NewSessionTicket or a KeyUpdate, or an empty record of
-    // application data (§5.1).
+    // application data (§5.1). A KeyUpdate may ask for an answer, which the next seal writes.
+    state.key_update_may_be_owed = true;
     return .{ .consumed = read.consumed, .plaintext_len = 0, .content = .without_data };
 }
 
@@ -280,8 +386,6 @@ pub fn fail(role: anytype, description: tls_provider.Alert, output: []u8) FailEr
         error.Proto => error.NotConnected,
         // RFC 9846 §5.5: a key past its limit seals nothing more.
         error.Cap => error.KeyExhausted,
-        // The output holds a whole alert record, which the check above made sure of.
-        error.Io => unreachable,
     };
     assert(written > 0 and written <= chapulin.alert_record_len);
     return written;

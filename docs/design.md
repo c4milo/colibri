@@ -612,6 +612,7 @@ library.
 | <a id="step-84"></a>[84](design/steps/step-84.md) | Step 84 — h2's receive windows grow from a measured round trip, and open wider at the start, 2026-11-29 |
 | <a id="step-85"></a>[85](design/steps/step-85.md) | Step 85 — a form fills a struct by field name, 2026-11-30 |
 | <a id="step-86"></a>[86](design/steps/step-86.md) | Step 86 — each example is a Zig project that fetches colibri, 2026-11-30 |
+| <a id="step-87"></a>[87](design/steps/step-87.md) | Step 87 — chapulin v0.11.0's TCP sessions, through stdx, 2026-11-30 |
 
 ## 9. Test-only entry points
 
