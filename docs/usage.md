@@ -2055,9 +2055,146 @@ fn on_finished(ended: client.Finished) !void {
 | --- | --- | --- | --- |
 | Pairs, with no file | `application/x-www-form-urlencoded` | `http.QueryParameters.read` | `http.QueryParameters.write` |
 | Parts, with files | `multipart/form-data` (RFC 7578) | `http.MultipartReader` | `http.MultipartWriter` |
+| Either, by field name | Either | A route's `.form`, or `http.FormReader` | |
 
-[`examples/server_form.zig`](../examples/server_form.zig) reads one form of each kind, and
+[`examples/server_form.zig`](../examples/server_form.zig) reads one form of each kind by hand, and
 [`examples/server_form_peer.zig`](../examples/server_form_peer.zig) posts them.
+[`examples/server_form_fields.zig`](../examples/server_form_fields.zig) reads the same two forms
+by field name ([decision 180](decisions/0180-a-form-fills-a-struct-by.md)).
+
+### Read a form's fields by name
+
+A route names a struct as its `.form`. Each field is `[]const u8` or `?[]const u8`, with a
+default or none, as a `.query` struct's is:
+
+```zig
+const Album = struct {
+    name: []const u8,
+    public: []const u8 = "no",
+};
+```
+
+```zig
+const routes = .{
+    .error_handler = on_error,
+    .routes = .{
+        .{ .post, peer.album_path, create_album, .{ .form = Album } },
+        .{ .post, peer.path, Upload, .{ .form = Picture, .request_body_max = upload_len_max } },
+    },
+};
+```
+
+The router reads the body as it arrives, of urlencoded pairs or of `multipart/form-data` parts,
+and fills the struct by field name. A function route gets its call once the body ended, and
+`ctx.form` holds the fields:
+
+```zig
+fn create_album(app_state: *App, ctx: *server.RequestContext, _: *const server.Request, response: *server.Response) !void {
+    const album = ctx.form(Album);
+    app_state.albums += @intFromBool(std.mem.eql(u8, album.name, peer.album_name) and std.mem.eql(u8, album.public, peer.album_public));
+    try response.body().writeAll(peer.answer);
+}
+```
+
+A stream route takes a file too. `on_file` gets each piece of a file part as it arrives, and a
+last call with `end`. `on_form` runs once the body ended, with the fields:
+
+```zig
+    pub fn on_file(_: *App, _: *server.RequestContext, state: *State, file: *const server.FormFile, _: *server.Response) !void {
+        if (!std.mem.eql(u8, file.name, "picture")) return error.FileUnknown;
+        if (state.name_len == 0) state.name_len = (try http.multipart.unescape(file.filename, &state.name)).len;
+        if (file.bytes.len > peer.picture.len - state.received) return error.FileWrong;
+        if (!std.mem.eql(u8, file.bytes, peer.picture[state.received..][0..file.bytes.len])) return error.FileWrong;
+        state.received += file.bytes.len;
+        state.whole = file.end and state.received == peer.picture.len;
+    }
+```
+
+```zig
+    pub fn on_form(_: *App, ctx: *server.RequestContext, state: *State, response: *server.Response) !void {
+        const picture = ctx.form(Picture);
+        const fields_whole = std.mem.eql(u8, picture.title, peer.title) and std.mem.eql(u8, picture.note orelse "", peer.note);
+        const name_whole = std.mem.eql(u8, state.name[0..state.name_len], peer.picture_name);
+        if (!fields_whole or !name_whole or !state.whole) return error.FormWrong;
+        try response.body().writeAll(peer.answer);
+    }
+```
+
+- The first pair or part with a field's name fills it. The router drops a later one, and each
+  one that names no field.
+- A part with a `filename` is a file, never a field, even with an empty file name.
+- The values go into the router's `request_body_bytes`, which holds no raw byte of the body. A
+  file's bytes take none of it.
+- A field with a default takes it when no pair or part names it, and a `?[]const u8` field
+  takes null.
+- `.form = http.QueryParameters` keeps every pair, up to `query_parameters_max`, to read by name
+  with `get`.
+- A function route with `.form` needs `request_header_bytes`, and its `request.body` reads as
+  ended. A stream route with `.form` declares `on_file` and `on_form`, and no `on_data`. A route
+  with `.form` takes no middleware with `wrap_body`.
+
+The router answers, with no call of the route:
+
+| Status | The request |
+| --- | --- |
+| 415 | Its Content-Type names neither form body (RFC 9110 §15.5.16). |
+| 413 | Its values pass `request_body_bytes`, or its body passes `.request_body_max` (§15.5.14). |
+| 400 | Its form lacks a field with no default, the reader refuses its body, or a function route gets a file part (§15.5.1). |
+
+### A form with no router
+
+`http.FormReader(Fields)` is the reader that a route's `.form` uses. A program that reads a body
+some other way starts one with the request's Content-Type and the storage of its values, and
+passes it each piece. From [`examples/form_reader.zig`](../examples/form_reader.zig):
+
+```zig
+fn read_avatar() !void {
+    try avatar_reader.init(parts_type, &storage);
+    var rest: []const u8 = parts_body;
+    var file: File = .{};
+    // Bounded: each call reads bytes, or reports one of at most two events for each of them.
+    for (0..calls_per_byte * (parts_body.len + 1)) |_| {
+        if (rest.len == 0) break;
+        const step = try avatar_reader.next(rest[0..@min(piece_len, rest.len)]);
+        rest = rest[step.consumed..];
+        try file.take(step.event);
+    }
+    const avatar = try avatar_reader.finish();
+    if (!std.mem.eql(u8, avatar.caption, "At the lake")) return error.FieldWrong;
+    if (!file.ended or file.len != avatar_bytes.len) return error.FileWrong;
+}
+```
+
+Each event goes to the file it reads:
+
+```zig
+    fn take(file: *File, event: http.FormReader(Avatar).Event) !void {
+        switch (event) {
+            // The head's slices stay valid until the file's end.
+            .file => |head| if (!std.mem.eql(u8, head.filename.?, "ada.png")) return error.FileWrong,
+            .file_bytes => |bytes| {
+                if (bytes.len > avatar_bytes.len - file.len) return error.FileWrong;
+                if (!std.mem.eql(u8, bytes, avatar_bytes[file.len..][0..bytes.len])) return error.FileWrong;
+                file.len += bytes.len;
+            },
+            .file_end => file.ended = true,
+            .more, .end => {},
+        }
+    }
+```
+
+| Call | What it does |
+| --- | --- |
+| `init(content_type, storage)` | Starts the reader of the body's media type, or refuses with `MediaTypeUnsupported` or `BoundaryMalformed`. |
+| `next(input)` | Reads the front of `input`, and returns how many bytes it read and one event: `more`, `file`, `file_bytes`, `file_end` or `end`. |
+| `finish()` | Returns the fields once the body ended, or refuses with `BodyCut` or `FieldMissing`. |
+
+- A value past the storage is `NoSpaceLeft`, and the reader refuses a body as
+  `http.MultipartReader` does.
+- A `file` event's slices stay valid until the file's `file_end`. A `file_bytes` slice is valid
+  until the next call.
+- A reader holds an `http.MultipartReader`, about 4.2 KB, so a program places it in memory of its
+  own.
 
 ### A form with no file
 

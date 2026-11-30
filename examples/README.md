@@ -23,6 +23,8 @@ zig build example-server_exchange
 | [`server_exchange.zig`](server_exchange.zig) | One `server.Engine` over TCP and QUIC, with a `server.Router`: routes, path and query structs, middleware, `output_stream` and `sent_stream`, deadlines, `set_timeouts`, `h3_alternative` and `shutdown`. |
 | [`server_stream.zig`](server_stream.zig) | A stream route that answers a gRPC-shaped POST as its body arrives: `on_request`, `on_data`, `on_finished`, and `next`, `keep` and `ended` on the request body. |
 | [`server_form.zig`](server_form.zig) | Forms: a function route that reads a body of `name=value` pairs, and a stream route that reads an upload with `http.MultipartReader` and `keep`. |
+| [`server_form_fields.zig`](server_form_fields.zig) | The same two forms, read by field name with a route's `.form`: a function route, and a stream route whose `on_file` gets the file as it arrives (decision 180). |
+| [`form_reader.zig`](form_reader.zig) | `http.FormReader` with no router: a body of pairs and an upload, read into structs by field name. |
 | [`client_exchange.zig`](client_exchange.zig) | One `client.ConnectionPool` that opens QUIC first and falls back to TCP: `open`, `send`, `close`, tickets, a refused connect and `transport_closed`. |
 | [`client_pool.zig`](client_pool.zig) | A pool of four TCP connections over h11, and `set_destination` after a later DNS answer. |
 | [`client_stream.zig`](client_stream.zig) | Streamed bodies: `write_body`, `release_body`, and the request's and the response's trailers. |

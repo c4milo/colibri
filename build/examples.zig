@@ -24,6 +24,8 @@ const examples = [_]Example{
     .{ .name = "client_stream", .tls = true },
     .{ .name = "server_stream", .tls = true },
     .{ .name = "server_form", .tls = true },
+    .{ .name = "server_form_fields", .tls = true },
+    .{ .name = "form_reader" },
     .{ .name = "dnssec_check" },
     .{ .name = "colibri_server", .tls = true },
     .{ .name = "colibri_hosted", .tls = true },
