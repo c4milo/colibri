@@ -239,12 +239,13 @@ Linux 6.17.0-1022-azure. Every server reached a lower rate at 80,000 req/s on Li
 compare servers inside one run alone.
 
 Since design §8 step 13s, the report also gives three figures for each load, from 1 s after it
-starts to 1 s before it ends: the share of that time the server's threads ran, the cores oha's
-threads ran together, and the share its busiest thread ran. For the whole load it gives the UDP
+starts to 1 s before it ends: the share of that time the server's core was busy, the cores of
+oha that were busy, and the share its busiest thread ran. Since step 13f.8, a core's busy time
+holds its interrupts, which the threads' run time leaves out on the judge's kernel. For the whole load it gives the UDP
 datagrams the kernel took in and sent for each answered request, and those it dropped. Those count
 every socket, so the server's and oha's together, and a send of segments counts once. oha runs
-on two cores. So a server that ran a small share of its core while oha's threads
-ran near two cores, or one of them near the whole time, measures oha.
+on two cores. So a load where oha's two cores were near full, or one of its threads ran near the
+whole time, measures oha.
 
 This table gives each server's highest rate whose median p99 stays under 10 ms. At that rate,
 every request got 200, and every round reached 95% of the rate. Both jobs gave the same table.

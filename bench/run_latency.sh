@@ -288,8 +288,9 @@ stop_server() {
 
 # oha's load at <rate> for <protocol>, into <out.json>, as JSON. <out>.busy holds the length of
 # the middle of the load in nanoseconds, each thread of the server and of oha before and after it,
-# the count of oha's cores, and the UDP datagrams of every socket the kernel took in, sent and
-# dropped during the whole load. bench/report_latency.py reads it.
+# the ticks of the server's core and of oha's cores before and after it, the count of oha's cores,
+# and the UDP datagrams of every socket the kernel took in, sent and dropped during the whole load.
+# bench/report_latency.py reads it.
 load() {  # load <protocol> <rate> <out.json>
   local shape=(-c "$h11_connections")
   case "$1" in
@@ -305,14 +306,10 @@ load() {  # load <protocol> <rate> <out.json>
   oha_pid=$!
   sleep "$busy_delay_seconds"
   wall="$(date +%s%N)"
-  {
-    thread_nanoseconds "$server_pid" | sed 's/^/server_before /'
-    thread_nanoseconds "$oha_pid" | sed 's/^/oha_before /'
-  } >"$busy"
+  busy_counts before "$server_pid" "$oha_pid" "$server_core" "$load_cores" >"$busy"
   sleep "$((seconds - 2 * busy_delay_seconds))"
   {
-    thread_nanoseconds "$server_pid" | sed 's/^/server_after /'
-    thread_nanoseconds "$oha_pid" | sed 's/^/oha_after /'
+    busy_counts after "$server_pid" "$oha_pid" "$server_core" "$load_cores"
     echo "window $(($(date +%s%N) - wall))"
     echo "load_cores $(awk -F, '{ print NF }' <<<"$load_cores")"
   } >>"$busy"
@@ -341,7 +338,7 @@ machine() {
   echo "h3=$(awk '$0 == "name = \"h3\"" { getline; gsub(/version = |"/, ""); print; exit }' "$repository_root/bench/competitors/axum/Cargo.lock"), quinn $(awk '$0 == "name = \"quinn\"" { getline; gsub(/version = |"/, ""); print; exit }' "$repository_root/bench/competitors/axum/Cargo.lock")"
   echo "oha=${oha_version} ${oha_commit}, with h3"
   echo "rounds=$rounds seconds=$seconds p99_bound_ms=$p99_bound_ms"
-  echo "busy=the threads' run time from ${busy_delay_seconds} s after each load starts to ${busy_delay_seconds} s before it ends, with oha on cores ${load_cores}"
+  echo "busy=the cores' busy time, interrupts included, and the threads' run time, from ${busy_delay_seconds} s after each load starts to ${busy_delay_seconds} s before it ends, with the server on core ${server_core} and oha on cores ${load_cores}"
   if [ "$network" = false ]; then
     echo "load=h11 ${h11_connections} connections, h2 and h2-tls ${h2_connections} connections of ${h2_streams} streams, h3 ${h3_connections} connections of ${h3_streams} streams"
   fi
