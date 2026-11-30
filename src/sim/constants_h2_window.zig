@@ -53,9 +53,9 @@ pub const fixed_window_round_trips: u64 = body_len / initial_window_len + 1;
 pub const steps_max: u64 = 60_000;
 /// The round trips each run must end within. The body at the path's rate takes 5.4 of them, and
 /// the request and the answer one more. On 2026-11-29 the download took 7, the upload whose route
-/// opened the window 8, and the upload whose window grew 14. Without the client's start of 10 MiB
-/// the download takes 14, without the route's call the widened upload does too, and a window of
-/// 65,535 bytes that never grows takes 513.
+/// opened the window 8, and the upload whose window grew 14. Mutated, the download took 13 with a
+/// client that starts at 65,535 bytes, and the upload 514 with windows that never grow. Without
+/// the route's call the widened upload is the grown one.
 pub const download_round_trips_max: u64 = 9;
 pub const upload_widened_round_trips_max: u64 = 9;
 pub const upload_grown_round_trips_max: u64 = 18;

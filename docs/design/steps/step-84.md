@@ -126,12 +126,26 @@ The owner asked why the windows do not open at 10 MiB, and ruled for each role a
     until it reads the client's preface. With all three off each configuration reaches the states
     it reached before: `ServerDeadlines_colibri.cfg` 7,525,308.
   - `spec/tla/h2_flow_control` takes `ClientInit`, `ConnectionOpen` and `Widens` the same way.
+- **Mutations**, each measured against the narrowest step that compiles its file, on 2026-11-29.
+  Against `zig build test-h2`, each CAUGHT: a client that advertises the server's window, no
+  WINDOW_UPDATE that opens the connection, a connection window not opened, a stream that starts
+  at `window_initial`, a widen that grows nothing, one past `window_grown_max`, one that leaves the
+  window as it was, one after the peer ended, and one that owes no WINDOW_UPDATE. A widen with no
+  check of the reply queue's room was NOT CAUGHT, and a test now fills the queue: CAUGHT. Against
+  `zig build test-server`, each CAUGHT: an `expect_body` of the engine that does nothing or reports
+  no send, a router that opens no window, and one that ignores the Content-Length, the
+  `request_body_bytes` or the `.request_body_max`. A connection that left the WINDOW_UPDATE owed
+  was NOT CAUGHT: the engine's send writes it anyway, so the call that wrote it at once is gone.
+  Against `zig build test-sim-run`, each CAUGHT: a client that starts at 65,535 bytes, a widen that
+  grows nothing, and windows that never grow. In `spec/tla/h2_flow_control` a widen that does not
+  count its growth breaks `NoFlowError`.
 - **The checks of speed**, the owner's ruling of 2026-11-29. No earlier check measured how fast a
   body moves, so a window that stopped growing passed every one.
   - `src/sim/h2_window_check.zig`, in `zig build test`, moves 32 MiB between a colibri client and
     server over a simulated round trip of 50 ms at 1 Gbit/s, on its own clock. The download took 7
     round trips, the upload whose route opened the window 8, and the upload whose window grew 14.
-    Each must end within 9, 9 and 18. A window of 65,535 bytes that never grows takes 513.
+    Each must end within 9, 9 and 18. Mutated, the download took 13 with a client that starts at
+    65,535 bytes, and the grown upload 514 with windows that never grow.
   - `tools/h2_windows.sh`, which `tools/ci.sh` runs, sends real peers through a relay that holds
     each byte for 25 ms each way. On x86-64 Linux on 2026-11-29 curl posted 32 MiB as a form's file
     at 143.8 MiB/s, Go's net/http posted 32 MiB at 49.0 MiB/s, and the test-only client fetched 16

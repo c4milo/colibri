@@ -356,7 +356,8 @@ pub const State = struct {
         const slot = state.request_slot(id) catch return;
         if (!state.is_tcp(slot)) return;
         state.tcp[slot].expect_body(id.number, len);
-        // The WINDOW_UPDATE waits in the connection's output, which the engine reports as a send.
+        // h2 owes the WINDOW_UPDATE, so the engine reports the connection's send: the client may
+        // wait for this credit, and send nothing more until it comes.
         touch(state, slot);
     }
 

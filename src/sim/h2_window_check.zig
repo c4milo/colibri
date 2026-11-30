@@ -10,8 +10,8 @@
 //! - `upload_grown`: the same, with no call: the stream's window starts at 65,535 bytes and grows
 //!   from round trips.
 //!
-//! A window of 65,535 bytes that never grows moves 65,535 bytes a round trip, so each run would
-//! take 512 of them. No other check of `zig build test` measures how fast a body moves.
+//! A window of 65,535 bytes that never grows moves 65,535 bytes a round trip, so an upload then
+//! takes 514 of them. No other check of `zig build test` measures how fast a body moves.
 //!
 //! Each step of the run advances the clock by `step_ns`. In a step each direction of the path
 //! delivers what is due to its endpoint's input, then each endpoint reads every frame and writes
