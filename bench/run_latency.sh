@@ -70,9 +70,13 @@ port="$first_port"
 # before, and more connections cost a server more a request. So the load's window sets no rate before
 # a server's or oha's cores do (design §8 step 13f.8). On its one core colibri's server runs one
 # worker, which holds `connections_per_worker_max` connections, and the build names 160: the 128 of
-# the h11 load, and 32 for those the load before left open.
+# the h11 load, and 32 for those the load before left open. oha runs 4 threads on its 2 cores. It
+# runs one a physical core by default, and on arm64, whose /proc/cpuinfo names no core, one a core
+# it may use: there its 2 threads left 39% of its cores idle while requests waited (design §8 step
+# 13f.8).
 readonly server_core=1
 readonly load_cores=2,3
+readonly oha_threads=4
 readonly h11_connections=128
 readonly server_connections=160
 readonly h2_connections=8
@@ -288,9 +292,8 @@ stop_server() {
 
 # oha's load at <rate> for <protocol>, into <out.json>, as JSON. <out>.busy holds the length of
 # the middle of the load in nanoseconds, each thread of the server and of oha before and after it,
-# the ticks of the server's core and of oha's cores before and after it, the count of oha's cores,
-# and the UDP datagrams of every socket the kernel took in, sent and dropped during the whole load.
-# bench/report_latency.py reads it.
+# the count of oha's cores, and the UDP datagrams of every socket the kernel took in, sent and
+# dropped during the whole load. bench/report_latency.py reads it.
 load() {  # load <protocol> <rate> <out.json>
   local shape=(-c "$h11_connections")
   case "$1" in
@@ -302,14 +305,14 @@ load() {  # load <protocol> <rate> <out.json>
   local busy="${3%.json}.busy" udp oha_pid wall
   read -r -a udp <<<"$(udp_counts)"
   taskset -c "$load_cores" "$oha" --no-tui --urls-from-file "$scratch/urls.txt" -z "${seconds}s" \
-    -q "$2" --latency-correction "${shape[@]}" --output-format json >"$3" &
+    -q "$2" --latency-correction --worker-threads "$oha_threads" "${shape[@]}" --output-format json >"$3" &
   oha_pid=$!
   sleep "$busy_delay_seconds"
   wall="$(date +%s%N)"
-  busy_counts before "$server_pid" "$oha_pid" "$server_core" "$load_cores" >"$busy"
+  busy_counts before "$server_pid" "$oha_pid" >"$busy"
   sleep "$((seconds - 2 * busy_delay_seconds))"
   {
-    busy_counts after "$server_pid" "$oha_pid" "$server_core" "$load_cores"
+    busy_counts after "$server_pid" "$oha_pid"
     echo "window $(($(date +%s%N) - wall))"
     echo "load_cores $(awk -F, '{ print NF }' <<<"$load_cores")"
   } >>"$busy"
@@ -338,7 +341,7 @@ machine() {
   echo "h3=$(awk '$0 == "name = \"h3\"" { getline; gsub(/version = |"/, ""); print; exit }' "$repository_root/bench/competitors/axum/Cargo.lock"), quinn $(awk '$0 == "name = \"quinn\"" { getline; gsub(/version = |"/, ""); print; exit }' "$repository_root/bench/competitors/axum/Cargo.lock")"
   echo "oha=${oha_version} ${oha_commit}, with h3"
   echo "rounds=$rounds seconds=$seconds p99_bound_ms=$p99_bound_ms"
-  echo "busy=the cores' busy time, interrupts included, and the threads' run time, from ${busy_delay_seconds} s after each load starts to ${busy_delay_seconds} s before it ends, with the server on core ${server_core} and oha on cores ${load_cores}"
+  echo "busy=the threads' run time from ${busy_delay_seconds} s after each load starts to ${busy_delay_seconds} s before it ends, with oha's ${oha_threads} threads on cores ${load_cores}"
   if [ "$network" = false ]; then
     echo "load=h11 ${h11_connections} connections, h2 and h2-tls ${h2_connections} connections of ${h2_streams} streams, h3 ${h3_connections} connections of ${h3_streams} streams"
   fi

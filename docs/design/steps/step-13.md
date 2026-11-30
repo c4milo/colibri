@@ -271,27 +271,39 @@ The judge, the competitor matrix and the memory measurement, under §11's method
         - Over h3, colibri stopped at 75,014 to 79,327 req/s with its core 84% to 86% busy, and
           axum at 79,974 to 81,256 with its core 98% to 99% busy. oha's threads ran 1.43 to 1.52
           cores together.
-        - One ceiling for every server, with oha's threads at one share, is oha's. On loopback the
-          core that sends a packet also receives it, in a softirq. A kernel built with
-          `IRQ_TIME_ACCOUNTING` counts that time in no thread. So oha's cores can be full while
-          its threads run 61% each. The container's kernel holds no such option.
-      - So `bench/run_latency.sh` now reads the ticks of the server's core and of oha's cores from
-        `/proc/stat` at both ends of the middle of the load. A core is busy in every field but
-        idle and iowait, so its interrupts count. The report's columns `Server's core` and `oha's
-        cores` come from the ticks, in place of the threads' run time. oha is the limit where its
-        cores were busy 90% of the load, or its busiest thread ran 90% of it. The report refuses a
-        file with no ticks of a side, or with ticks that did not move.
-      - **Check:** on the container, `yes` on core 2 for 2 s counted 199 busy ticks of 199. The
-        script's `load` at 160,000 over h2 against colibri read oha's cores 1.60 busy and its
-        busiest thread 0.40. `python3 bench/report_latency.py --test` and `python3
-        bench/chart.py --test` pass. Fourteen mutations, each CAUGHT: oha's cores from its
-        threads; the server's core from its threads; the server's core from oha's ticks; oha's
-        share not multiplied by the count; the ticks before the middle ignored; the busy ticks
-        before ignored; the ticks' lines read as threads; before and after swapped; busy and all
-        swapped; no ticks of a side read as idle; ticks that did not move read as idle; oha's
-        cores left out of the rule; oha's cores not divided by their count; and the summary's
-        thread rule. The 46 earlier mutations whose code stays are CAUGHT; three of the fourteen
-        take the place of the other three.
+        - One ceiling for every server, with oha's threads at one share, is oha's.
+      - The first guess was the interrupts. On loopback the core that sends a packet receives it
+        in a softirq, and a kernel built with `IRQ_TIME_ACCOUNTING` counts that time in no
+        thread. `f1ac8986` read each core's ticks from `/proc/stat`, interrupts included. Run
+        [46484521721](https://github.com/c4milo/colibri/actions/runs/46484521721) counted one
+        round at that commit.
+        - Over h2 and h2-tls at 160,000 and 320,000, oha's cores were busy 1.21 to 1.23 of 2,
+          as long as its threads had run. So no interrupt filled them.
+        - A core that is busy in short bursts read low. colibri's core read 0.06 and 0.17 at
+          80,000 over h2, where its threads ran 0.18 in every earlier run. A kernel that stops
+          the tick on an idle core counts a burst only when a tick falls in it.
+        - So the report reads the threads' run time again, as at `39afb2ed`.
+      - oha runs one thread a physical core unless `--worker-threads` names a count. It counts
+        the cores that `/proc/cpuinfo` names. On arm64 that file names none, and oha counts the
+        cores it may use. So on the judge oha ran 2 threads on its 2 cores, and on the
+        container 4.
+      - The container then gave oha 2 threads, and its cores were left idle as on the judge. At
+        320,000 over h2, oha reached 207,014 req/s with its cores 80% busy. With 4 threads it
+        reached 232,468 with its cores 94% busy.
+      - 2 threads also raised the p99 below the ceiling. These are colibri's p99s on the
+        container, with 2 threads and then 4:
+        - 7.15 and 2.99 ms at 80,000 over h2;
+        - 10.74 and 4.90 ms at 160,000 over h2;
+        - 18.59 and 4.12 ms at 80,000 over h2-tls;
+        - 27.10 and 5.56 ms at 40,000 over h3.
+      - So the p99s that colibri and axum shared over h2-tls and h3 on the judge were oha's.
+        `bench/run_latency.sh` now runs oha with `--worker-threads 4`, twice its cores. 8 threads
+        gave no lower p99: 5.92 ms at 160,000 over h2. With 4 threads oha's cores fill before
+        its threads stall, and the report's rule reads full cores.
+      - **Check:** the container ran the script's `load` at 160,000 over h2. oha ran 5 threads,
+        its 4 workers and its main thread, and colibri's p99 was 5.44 ms. The report and its tests
+        are those of `39afb2ed`, and its 49 mutations stay CAUGHT. The 14 mutations of
+        `f1ac8986` went with its code.
 - **13h**, a profile of the server on the judge, which the owner ruled on 2026-10-27, to find
   where colibri spends its time. `bench/run.sh --profile` runs each input once after the
   warm-up, under `perf record` at 1,999 Hz with the call stacks, in place of `perf stat`. Each
