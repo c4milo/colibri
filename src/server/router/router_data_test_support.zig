@@ -303,7 +303,7 @@ pub const routes = .{
 pub const limited_len = 8;
 /// The most bytes of `/collect-wide`'s body: more than an h2 stream's initial window, so the router
 /// tells the engine of it (decision 179 as amended). Test-only.
-pub const wide_len = 1 << 20;
+pub const wide_len = 1_048_576;
 
 /// Bytes of each entry's response memory and body memory. Test-only.
 pub const response_buffer_bytes = 128;
