@@ -29,6 +29,9 @@ const files = struct {
     pub const multipart_reader = @import("multipart/multipart_reader.zig");
     pub const multipart_reader_head = @import("multipart/multipart_reader_head.zig");
     pub const multipart_writer = @import("multipart/multipart_writer.zig");
+    pub const form_reader = @import("form/form_reader.zig");
+    pub const form_fields = @import("form/form_fields.zig");
+    pub const form_pairs = @import("form/form_pairs.zig");
 };
 
 pub const FieldSection = files.field_section.FieldSection;
@@ -43,6 +46,9 @@ pub const QueryParameters = files.uri_query.QueryParameters;
 pub const MultipartReader = files.multipart_reader.MultipartReader;
 /// The writer of a `multipart/form-data` body, which copies no content (decision 177).
 pub const MultipartWriter = files.multipart_writer.MultipartWriter;
+/// Fills a struct by field name from a form's body, of urlencoded pairs or of
+/// `multipart/form-data` parts (decision 180).
+pub const FormReader = files.form_reader.FormReader;
 
 pub const field = struct {
     pub const is_tchar = files.field.is_tchar;
@@ -107,11 +113,18 @@ pub const content_coding = struct {
 
 test "decision 115: the root exports the names code outside the module uses" {
     try core.public_names.expect(@This(), &.{
-        "core",           "constants",           "FieldSection",    "Field",
-        "Status",         "QueryParameters",     "MultipartReader", "MultipartWriter",
-        "field",          "connection_specific", "method",          "content_length",
-        "message_lines",  "message_request",     "uri",             "multipart",
-        "content_coding",
+        "core",           "constants",       "FieldSection",        "Field",
+        "Status",         "QueryParameters", "MultipartReader",     "MultipartWriter",
+        "FormReader",     "field",           "connection_specific", "method",
+        "content_length", "message_lines",   "message_request",     "uri",
+        "multipart",      "content_coding",
+    });
+}
+
+test "decision 180: a form's reader has three calls and five types" {
+    const Album = struct { name: []const u8 };
+    try core.public_names.expect(FormReader(Album), &.{
+        "Event", "Step", "InitError", "ReadError", "FinishError", "init", "next", "finish",
     });
 }
 
