@@ -12,8 +12,8 @@ A chart records each value it draws for colibri in a file of values beside its S
 Two values of runs on different CPU models do not compare, so a chart whose machine differs from
 the previous one's marks nothing, and says so. Two values a chart measured under different methods
 do not compare either. The latency chart records its method beside each value: the rates oha
-offered and the count of jobs whose reports it read (design §8 step 13f.7). A chart whose method
-differs from the previous release's marks nothing, and says so. connect-zig's charts mark their
+offered, its load, and the count of jobs whose reports it read (design §8 steps 13f.7 and 13f.8). A
+chart whose method differs from the previous release's marks nothing, and says so. connect-zig's charts mark their
 changes the same way, with the same threshold and colors.
 """
 
@@ -138,8 +138,8 @@ class Change:
         value a mark compares, such as `colibri's value`, and `lines` says whether the chart draws
         the previous release's values as dashed lines."""
         if self.other_method():
-            return (f"{self.tag}'s chart offered other rates or read another count of jobs, so this "
-                    "chart marks no change since it.")
+            return (f"{self.tag}'s chart offered other rates or another load, or read another count of jobs, "
+                    "so this chart marks no change since it.")
         if self.previous is not None:
             dashed = f", and a dashed line {self.tag}'s value" if lines else ""
             return (f"▲ marks {what} {threshold * 100:.0f}% or more better than {self.tag}'s, ▼ one "

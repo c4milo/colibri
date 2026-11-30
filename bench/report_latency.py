@@ -6,6 +6,11 @@ requests per second oha reached, and the p50, p99 and p99.9 latency. A rate is s
 median p99 stays under the bound, every request was answered 200, and oha reached 95% of the rate
 in every round. The summary gives each server's highest sustained rate.
 
+A rate where oha's busiest thread ran OHA_LIMIT_SHARE of the middle of the load or more measures
+oha and not the server (design §8 step 13f.8). The table of each protocol says so in its column
+`oha the limit`, and the summary counts no such rate. A highest rate whose next rate oha limited
+is a floor, which the summary marks with ≥.
+
 Each run may have a <rate>.busy beside its JSON (design §8 step 13s): the threads of the server
 and of oha, each with the nanoseconds it had run at the start and at the end of the middle of the
 load, the length of that middle, and the UDP datagrams of every socket that the kernel took in,
@@ -46,6 +51,10 @@ import tempfile
 
 # The share of a rate that oha must reach for the rate to count as sustained.
 REACHED_SHARE = 0.95
+# The share of the middle of a load that oha's busiest thread runs, at or past which oha and not
+# the server sets the latency: the requests of that thread's connections wait for it (design §8
+# step 13f.8).
+OHA_LIMIT_SHARE = 0.9
 # Milliseconds in a second: oha reports seconds.
 MS = 1000.0
 PERCENTILES = ("p50", "p99", "p99.9")
@@ -115,6 +124,28 @@ def sustained(measurements, rate, bound_ms):
     return statistics.median(m["p99"] for m in measurements) <= bound_ms
 
 
+def oha_limited(measurements):
+    """Whether oha's busiest thread ran OHA_LIMIT_SHARE of the middle of the load or more, at the
+    median of the rounds that counted it."""
+    shares = [m["oha's busiest thread"] for m in measurements if "oha's busiest thread" in m]
+    return bool(shares) and statistics.median(shares) >= OHA_LIMIT_SHARE
+
+
+def highest_cell(runs, protocol, server, bound_ms):
+    """A server's highest sustained rate over a protocol among the rates oha did not limit, marked
+    ≥ when oha limited the next rate the server was offered."""
+    rates = sorted(rate for (p, s, rate) in runs if p == protocol and s == server)
+    if not rates:
+        return "—"
+    measured = [rate for rate in rates if not oha_limited(runs[(protocol, server, rate)])]
+    held = [rate for rate in measured if sustained(runs[(protocol, server, rate)], rate, bound_ms)]
+    if not held:
+        return "none"
+    above = [rate for rate in rates if rate > max(held)]
+    floor = bool(above) and above[0] not in measured
+    return f"{'≥ ' if floor else ''}{max(held)} req/s"
+
+
 def header(scratch, title):
     machine = pathlib.Path(scratch, "machine.txt").read_text()
     return [f"# {title}", "", "```text", machine.rstrip(), "```", ""]
@@ -126,15 +157,13 @@ def report(scratch, bound_ms):
     lines = header(scratch, "Latency at fixed rates (design §8 step 13f)")
     lines += ["## Highest sustained rate", "",
               f"The highest rate whose median p99 stays under {bound_ms} ms, with every request answered "
-              f"200 and {REACHED_SHARE:.0%} of the rate reached in every round.", ""]
+              f"200 and {REACHED_SHARE:.0%} of the rate reached in every round. A rate where oha's busiest thread "
+              f"ran {OHA_LIMIT_SHARE:.0%} of the load or more measures oha, and counts for no server; ≥ marks a "
+              "highest rate whose next rate oha limited.", ""]
     lines += ["| Server | " + " | ".join(protocols) + " |", "|---|" + "---|" * len(protocols)]
     servers = sorted({key[1] for key in runs})
     for server in servers:
-        cells = []
-        for protocol in protocols:
-            rates = sorted(rate for (p, s, rate) in runs if p == protocol and s == server)
-            held = [rate for rate in rates if sustained(runs[(protocol, server, rate)], rate, bound_ms)]
-            cells.append(f"{max(held)} req/s" if held else ("none" if rates else "—"))
+        cells = [highest_cell(runs, protocol, server, bound_ms) for protocol in protocols]
         lines.append(f"| {server} | " + " | ".join(cells) + " |")
     return "\n".join(lines + details(runs, protocols, servers)) + "\n"
 
@@ -144,7 +173,7 @@ def details(runs, protocols, servers):
     lines = []
     for protocol in protocols:
         columns = ["Server", "Rate", "Reached req/s", "p50", "p99", "p99.9", "All 200"] + [
-            name for name, _ in BUSY_FIGURES]
+            name for name, _ in BUSY_FIGURES] + ["oha the limit"]
         lines += ["", f"## {protocol}", "",
                   "Medians, with the lowest and the highest round in parentheses. Latency in milliseconds.", "",
                   "| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
@@ -155,6 +184,7 @@ def details(runs, protocols, servers):
                 cells += [spread([m[name] for m in measurements]) for name in PERCENTILES]
                 cells.append("yes" if all(m["ok"] for m in measurements) else "no")
                 cells += [busy_cell(measurements, name, form) for name, form in BUSY_FIGURES]
+                cells.append(limit_cell(measurements))
                 lines.append(f"| {server} | {rate} | " + " | ".join(cells) + " |")
     return lines
 
@@ -163,6 +193,13 @@ def busy_cell(measurements, name, form):
     """The median of a figure of BUSY_FIGURES over the rounds that counted it, or a dash."""
     values = [m[name] for m in measurements if name in m]
     return form.format(statistics.median(values)) if values else "—"
+
+
+def limit_cell(measurements):
+    """yes when oha limited the load, no when it did not, and a dash when no round counted it."""
+    if not any("oha's busiest thread" in m for m in measurements):
+        return "—"
+    return "yes" if oha_limited(measurements) else "no"
 
 
 def median_p99(runs, key):
@@ -535,13 +572,34 @@ def test_busy():
         # The server ran a quarter of the middle, oha's three threads 1.5 cores, the busiest 0.9 of
         # the middle; the 10 answers took 25 datagrams in and 30 out; the kernel dropped 3
         # datagrams, the median of 2 and 4.
-        assert "| yes | 0.25 | 1.50 | 0.90 | 2.50 | 3.00 | 3 |" in text, text
-        assert "| Server busy | oha cores | oha's busiest thread | UDP in a request | UDP out a request | UDP drops |" in text, text
-        assert "| b | 1000 |" in text and "| yes | — | — | — | — | — | — |" in text, text
+        # A busiest thread at 0.90 of the middle is at the share where oha sets the latency.
+        assert "| yes | 0.25 | 1.50 | 0.90 | 2.50 | 3.00 | 3 | yes |" in text, text
+        assert "| Server busy | oha cores | oha's busiest thread | UDP in a request | UDP out a request | UDP drops | oha the limit |" in text, text
+        assert "| b | 1000 |" in text and "| yes | — | — | — | — | — | — | — |" in text, text
+
+
+def test_oha_limit():
+    with tempfile.TemporaryDirectory() as scratch:
+        pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
+        free, saturated = (1_000_000_000, 900_000_000), (1_900_000_000, 900_000_000)
+        # (server, rate, p99, oha's threads): a holds 1000 and 2000, but oha limited 2000, so a
+        # holds 1000 at least. b fails at 2000 itself, and oha limited 4000. c's one rate is oha's.
+        loads = (("a", 1000, 1, free), ("a", 2000, 1, saturated), ("b", 1000, 1, free), ("b", 2000, 50, free),
+                 ("b", 4000, 1, saturated), ("c", 1000, 1, saturated))
+        for round_ in (0, 1, 2):
+            for server, rate, p99, oha_ran in loads:
+                write_run(scratch, round_, "h2", server, rate, rate, p99, {"200": 10})
+                write_busy(scratch, round_, "h2", server, rate, 400_000_000, oha_ran, 0)
+        text = report(scratch, 10)
+        assert "| a | ≥ 1000 req/s |" in text and "| b | 1000 req/s |" in text and "| c | none |" in text, text
+        # oha's busiest thread ran 0.95 of the middle at a's 2000, and 0.50 at its 1000.
+        assert "| 0.20 | 1.40 | 0.95 | 0.00 | 0.00 | 0 | yes |" in text, text
+        assert "| a | 1000 |" in text and "| 0.20 | 0.95 | 0.50 | 0.00 | 0.00 | 0 | no |" in text, text
 
 
 def test():
     test_busy()
+    test_oha_limit()
     with tempfile.TemporaryDirectory() as scratch:
         pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
         for round_ in (0, 1, 2):

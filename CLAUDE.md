@@ -564,7 +564,9 @@ Everything below exists. Change this section when a step adds or renames a comma
   to all but http.zig, and over h3 to the UDP server with `h3 routes=github`, chi and axum. The report gives p50, p99 and p99.9 at each
   rate and each server's highest rate whose p99 stays under 10 ms (design §8 step 13f). Each server
   gets 128 requests in flight, and the script builds colibri's server with `-Dserver-connections=160`,
-  the connections each worker holds, 32 by default (design §8 step 13f.8). For each
+  the connections each worker holds, 32 by default (design §8 step 13f.8). A rate where oha's busiest
+  thread ran 90% of the load or more measures oha: the report's column `oha the limit` says so, and
+  neither the summary nor the latency chart counts the rate. For each
   load it also gives the share of the server's core and the cores of oha's threads that ran, which
   say whether the server or oha was the limit, and the UDP datagrams taken in, sent and dropped
   (design §8 step 13s). It needs

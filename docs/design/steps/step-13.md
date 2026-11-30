@@ -200,6 +200,25 @@ The judge, the competitor matrix and the memory measurement, under §11's method
         three answers of 200 from the ReleaseSafe build with 160. The build with 32 answered 32 of
         them, so a build that ignores the option is CAUGHT. `zig build test-testing` passes with
         both counts.
+      - A load can still meet oha's cores. `bench/report_latency.py` gives each rate the column
+        `oha the limit`: yes where oha's busiest thread ran 90% of the middle of the load or more,
+        at the median of the rounds. That thread holds back the requests of its connections, so
+        the latency there is oha's. The summary counts no such rate for a server. It marks a
+        highest rate with ≥ when oha limited the server's next rate.
+      - `bench/chart.py latency` leaves out each such rate, says so under its title, and writes
+        "at least" before a floor. A rate that oha limited in one job is left out of the chart of
+        both. The chart's method holds the load too, so a release with another load compares
+        nothing (13u).
+      - **Check:** `python3 bench/report_latency.py --test` and `python3 bench/chart.py --test`, in
+        `tools/ci.sh`. Twenty mutations, each CAUGHT. Of the report: the share itself not taken
+        as oha's; oha never the limit; oha's rates counted for the server; no floor; a floor
+        below a rate the server failed itself; no dash where no round counted; and no column.
+        Of the chart: the column not read; oha's points drawn; oha's rate counted as held; a
+        floor below a rate the server failed; no floor; no line on the rates left out; that line
+        always; the axis and the scale set by oha's rates; and the load not in the method. Of the
+        jobs: oha's rate only where each job had it, and a missing point that drops oha's word.
+        Of the marks: the note on another method changed. Two were NOT CAUGHT at first, the line
+        always and the note changed, and the change adds the tests that catch them.
 - **13h**, a profile of the server on the judge, which the owner ruled on 2026-10-27, to find
   where colibri spends its time. `bench/run.sh --profile` runs each input once after the
   warm-up, under `perf record` at 1,999 Hz with the call stacks, in place of `perf stat`. Each
