@@ -64,19 +64,21 @@ if [ "$bulk" = true ]; then exec "$repository_root/bench/run_bulk.sh" --rounds "
 # refused it, as axum was on the judge.
 readonly first_port=18490
 port="$first_port"
-# Decision 33 as amended: the server and the load generator each run on cores of their own. Every
-# server gets 128 requests in flight, 128 h11 connections or 8 h2 or h3 connections of 16 streams,
-# so the load's window sets no rate before a server or oha's cores do (design §8 step 13f.8). On its
-# one core colibri's server runs one worker, which holds `connections_per_worker_max` connections,
-# and the build names 160: the 128 of the h11 load, and 32 for those the load before left open.
+# Decision 33 as amended: the server and the load generator each run on cores of their own. oha
+# keeps 512 requests in flight over h2, h2-tls and h3, 8 connections of 64 streams, under the 100
+# streams each server allows. Over h11 it keeps 128 connections, which each server's core fills
+# before, and more connections cost a server more a request. So the load's window sets no rate before
+# a server's or oha's cores do (design §8 step 13f.8). On its one core colibri's server runs one
+# worker, which holds `connections_per_worker_max` connections, and the build names 160: the 128 of
+# the h11 load, and 32 for those the load before left open.
 readonly server_core=1
 readonly load_cores=2,3
 readonly h11_connections=128
 readonly server_connections=160
 readonly h2_connections=8
-readonly h2_streams=16
+readonly h2_streams=64
 readonly h3_connections=8
-readonly h3_streams=16
+readonly h3_streams=64
 # The rates oha sends at, in requests per second, the seconds of each measurement, and the p99 in
 # milliseconds that a server holds at the rates the report counts as sustained. The first judge
 # run found colibri and axum sustained at 80,000, so the rates go past it. 60,000 sits between
@@ -116,9 +118,6 @@ profile_arguments() {  # profile_arguments <profile>
 readonly netem_limit=100000
 readonly netem_rate=10gbit
 readonly network_mtu=1500
-# With a round trip of 100 ms, 128 requests in flight cap a server at 1,280 req/s, so --network
-# keeps 512 in flight: 8 connections of 64 streams, under the 100 streams each server allows.
-readonly network_streams=64
 readonly network_rates=(1000 2000 4000)
 # At 1,000 req/s, 10 s gives p99.9 ten requests to stand on.
 readonly network_seconds=10
@@ -289,17 +288,15 @@ stop_server() {
 
 # oha's load at <rate> for <protocol>, into <out.json>, as JSON. <out>.busy holds the length of
 # the middle of the load in nanoseconds, each thread of the server and of oha before and after it,
-# and the UDP datagrams of every socket the kernel took in, sent and dropped during the whole load.
-# bench/report_latency.py reads it.
+# the count of oha's cores, and the UDP datagrams of every socket the kernel took in, sent and
+# dropped during the whole load. bench/report_latency.py reads it.
 load() {  # load <protocol> <rate> <out.json>
   local shape=(-c "$h11_connections")
-  local h2_parallel="$h2_streams" h3_parallel="$h3_streams"
-  if [ "$network" = true ]; then h2_parallel="$network_streams" h3_parallel="$network_streams"; fi
   case "$1" in
-    h2) shape=(--http2 -c "$h2_connections" -p "$h2_parallel") ;;
-    h2-tls) shape=(--http2 --insecure -c "$h2_connections" -p "$h2_parallel") ;;
+    h2) shape=(--http2 -c "$h2_connections" -p "$h2_streams") ;;
+    h2-tls) shape=(--http2 --insecure -c "$h2_connections" -p "$h2_streams") ;;
     # The servers present a test identity, which oha does not verify.
-    h3) shape=(--http-version 3 --insecure -c "$h3_connections" -p "$h3_parallel") ;;
+    h3) shape=(--http-version 3 --insecure -c "$h3_connections" -p "$h3_streams") ;;
   esac
   local busy="${3%.json}.busy" udp oha_pid wall
   read -r -a udp <<<"$(udp_counts)"
@@ -317,6 +314,7 @@ load() {  # load <protocol> <rate> <out.json>
     thread_nanoseconds "$server_pid" | sed 's/^/server_after /'
     thread_nanoseconds "$oha_pid" | sed 's/^/oha_after /'
     echo "window $(($(date +%s%N) - wall))"
+    echo "load_cores $(awk -F, '{ print NF }' <<<"$load_cores")"
   } >>"$busy"
   wait "$oha_pid"
   local after
@@ -348,7 +346,7 @@ machine() {
     echo "load=h11 ${h11_connections} connections, h2 and h2-tls ${h2_connections} connections of ${h2_streams} streams, h3 ${h3_connections} connections of ${h3_streams} streams"
   fi
   if [ "$network" = true ]; then
-    echo "load=h2-tls and h3 ${h2_connections} connections of ${network_streams} streams"
+    echo "load=h2-tls and h3 ${h2_connections} connections of ${h2_streams} streams"
     echo "path=loopback, 127.0.0.1, MTU ${network_mtu}, TSO, GSO and GRO off, no GSO in the h3 servers"
     for profile in "${profiles[@]}"; do
       echo "profile ${profile}=netem limit ${netem_limit} $(profile_arguments "$profile") rate ${netem_rate}"

@@ -219,6 +219,47 @@ The judge, the competitor matrix and the memory measurement, under §11's method
         jobs: oha's rate only where each job had it, and a missing point that drops oha's word.
         Of the marks: the note on another method changed. Two were NOT CAUGHT at first, the line
         always and the note changed, and the change adds the tests that catch them.
+      - Run [46441976742](https://github.com/c4milo/colibri/actions/runs/46441976742) of the
+        judge measured the load of 128 in flight at `bf98d16c`, in two jobs. The figures are
+        job 1's and then job 2's.
+        - colibri's h2 p99 at 80,000 req/s was 1.98 and 2.28 ms, down from 10.33 and 11.11 ms
+          at v0.23.0.
+        - Over h2-tls at 80,000, colibri's p99 was 9.46 and 11.27 ms, with its core 22% and 21%
+          busy.
+        - At 160,000 the load reached 122,051 to 135,787 req/s over h2 and h2-tls. colibri's core
+          was 28% to 32% busy, and oha's two cores 61% to 63%. No core was full, so the 128
+          requests in flight set the rate again.
+        - Over h3 at 80,000 and past, the load reached 67,971 to 78,823 req/s against colibri.
+          colibri's core was 81% to 87% busy, and oha's two cores 73% to 75%. axum's core was 98%
+          busy or more.
+        - oha's busiest thread ran 75% of the load at most, so no rate counted as oha's.
+        - Over h11 each server's core was 84% busy or more at 160,000. The servers set the rate,
+          as the window intends.
+      - The load over h2, h2-tls and h3 now keeps 512 requests in flight: 8 connections of 64
+        streams. colibri allows 128 streams on an h2 connection and 100 on an h3 connection, and
+        the other servers allow 100 or more. Over h11 the load keeps 128 connections.
+      - A container of 4 x86-64 cores on Linux 6.18 ordered the choices, with the server on core
+        1 and oha on cores 2 and 3. Its numbers order the choices and are published nowhere else.
+        - Over h2-tls at 80,000, 64 streams a connection took colibri's p99 from 21.61 to 4.51
+          ms.
+        - Over h3 at 160,000, they took the rate reached from 122,603 to 139,479 req/s.
+        - 32 connections of 16 streams raised the h3 p99 at 80,000 from 13.69 to 29.81 ms, so
+          the window grows in streams and not in connections.
+        - Over h11, 512 connections raised the p99 at 80,000 from 7.63 to 22.58 ms: each
+          connection carries fewer requests, and the server reads and writes more often.
+      - oha may run more threads than it has cores. In the container it ran four on its two. At
+        320,000 over h2 its cores were 92% busy, and its busiest thread ran 49% of the load.
+        So oha is now the limit where its threads together ran 90% of its cores, or its busiest
+        thread ran 90% of the load. On the judge oha runs two threads, and the two rules agree.
+      - `bench/run_latency.sh` writes the count of oha's cores into each `<rate>.busy`, and
+        `bench/report_latency.py` refuses a file that gives no count. The chart's note says the
+        new rule.
+      - **Check:** `python3 bench/report_latency.py --test` and `python3 bench/chart.py --test`.
+        Eight more mutations, each CAUGHT: the busiest thread alone; oha's cores not divided by
+        their count; the smaller share taken; the count read as 2; a file with no count read as
+        two cores; the share itself not oha's; the summary's old rule; and the chart's old note.
+        The 41 mutations before stay CAUGHT. A script that writes no count stops its report.
+        Only a run of the script shows that, and the next judge run is that run.
 - **13h**, a profile of the server on the judge, which the owner ruled on 2026-10-27, to find
   where colibri spends its time. `bench/run.sh --profile` runs each input once after the
   warm-up, under `perf record` at 1,999 Hz with the call stacks, in place of `perf stat`. Each

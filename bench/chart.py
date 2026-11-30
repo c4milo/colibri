@@ -470,7 +470,8 @@ def oha_note(left_out):
     """The subtitle's line on the rates the chart leaves out, when it leaves one out."""
     if not left_out:
         return []
-    return [f"A rate where oha's busiest thread ran {report_latency.OHA_LIMIT_SHARE:.0%} of the load or more measures oha, "
+    share = f"{report_latency.OHA_LIMIT_SHARE:.0%}"
+    return [f"A rate where oha ran {share} of its cores, or one thread {share} of the load, measures oha, "
             "and the chart leaves it out."]
 
 
@@ -675,7 +676,7 @@ def test_oha_limit(latency):
     limited = latency_chart(with_oha_limit(LATENCY_REPORT, {("colibri", 4000)}), "78")
     assert "h2: colibri sustains at least 2,000 req/s," in limited, limited
     assert latency.count("<circle") == limited.count("<circle") + 1, limited
-    assert "busiest thread ran 90% of the load or more measures oha, and the chart leaves it out." in limited, limited
+    assert "oha ran 90% of its cores, or one thread 90% of the load, measures oha, and the chart leaves it out." in limited, limited
     # With no rate of oha's, the column changes nothing, and no line speaks of oha.
     assert latency_chart(with_oha_limit(LATENCY_REPORT, set()), "78") == latency and "measures oha" not in latency
     # oha set colibri's 2,000, whose next rate it did not set: 1,000 is a floor, since 2,000 is next.

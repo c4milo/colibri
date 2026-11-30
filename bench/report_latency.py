@@ -6,15 +6,16 @@ requests per second oha reached, and the p50, p99 and p99.9 latency. A rate is s
 median p99 stays under the bound, every request was answered 200, and oha reached 95% of the rate
 in every round. The summary gives each server's highest sustained rate.
 
-A rate where oha's busiest thread ran OHA_LIMIT_SHARE of the middle of the load or more measures
-oha and not the server (design §8 step 13f.8). The table of each protocol says so in its column
-`oha the limit`, and the summary counts no such rate. A highest rate whose next rate oha limited
-is a floor, which the summary marks with ≥.
+A rate where oha's threads together ran OHA_LIMIT_SHARE of oha's cores or more, or its busiest
+thread ran that share of the middle of the load, measures oha and not the server (design §8 step
+13f.8). The table of each protocol says so in its column `oha the limit`, and the summary counts
+no such rate. A highest rate whose next rate oha limited is a floor, which the summary marks with
+≥.
 
 Each run may have a <rate>.busy beside its JSON (design §8 step 13s): the threads of the server
 and of oha, each with the nanoseconds it had run at the start and at the end of the middle of the
-load, the length of that middle, and the UDP datagrams of every socket that the kernel took in,
-sent and dropped during the load. The report then gives the median share of the middle that the
+load, the length of that middle, the count of oha's cores, and the UDP datagrams of every socket
+that the kernel took in, sent and dropped during the load. The report then gives the median share of the middle that the
 server's threads ran, the cores oha's threads ran together, the share its busiest thread ran, the
 datagrams taken in and sent for each answered request, both sides together, and the drops.
 
@@ -51,9 +52,10 @@ import tempfile
 
 # The share of a rate that oha must reach for the rate to count as sustained.
 REACHED_SHARE = 0.95
-# The share of the middle of a load that oha's busiest thread runs, at or past which oha and not
-# the server sets the latency: the requests of that thread's connections wait for it (design §8
-# step 13f.8).
+# The share of the middle of a load that oha's busiest thread runs, or of oha's cores that its
+# threads run together, at or past which oha and not the server sets the latency: requests wait
+# for oha's threads (design §8 step 13f.8). oha may run more threads than it has cores, and then
+# its cores are full while no thread runs that share.
 OHA_LIMIT_SHARE = 0.9
 # Milliseconds in a second: oha reports seconds.
 MS = 1000.0
@@ -88,16 +90,21 @@ def read_runs(scratch):
 # written.
 BUSY_FIGURES = (("Server busy", "{:.2f}"), ("oha cores", "{:.2f}"), ("oha's busiest thread", "{:.2f}"),
                 ("UDP in a request", "{:.2f}"), ("UDP out a request", "{:.2f}"), ("UDP drops", "{:.0f}"))
+# The count of the cores oha runs on, which a <rate>.busy gives and no column shows.
+LOAD_CORES = "load cores"
 
 
 def read_busy(text, answered):
     """The figures of BUSY_FIGURES from a <rate>.busy of bench/run_latency.sh, whose load got
     `answered` answers."""
     before, after, window, udp = {}, {}, None, {"udp_in": 0, "udp_out": 0, "udp_drops": 0}
+    load_cores = None
     for line in text.splitlines():
         words = line.split()
         if words[0] == "window":
             window = int(words[1])
+        elif words[0] == "load_cores":
+            load_cores = int(words[1])
         elif words[0] in udp:
             udp[words[0]] = int(words[1])
         else:
@@ -107,9 +114,14 @@ def read_busy(text, answered):
     ran = {side: [ns - before.get(side, {}).get(thread, 0) for thread, ns in threads.items()]
            for side, threads in after.items()}
     server, oha = ran.get("server", [0]), ran.get("oha", [0])
-    return {"Server busy": sum(server) / window, "oha cores": sum(oha) / window,
-            "oha's busiest thread": max(oha) / window, "UDP in a request": udp["udp_in"] / max(answered, 1),
-            "UDP out a request": udp["udp_out"] / max(answered, 1), "UDP drops": udp["udp_drops"]}
+    figures = {"Server busy": sum(server) / window, "oha cores": sum(oha) / window,
+               "oha's busiest thread": max(oha) / window, "UDP in a request": udp["udp_in"] / max(answered, 1),
+               "UDP out a request": udp["udp_out"] / max(answered, 1), "UDP drops": udp["udp_drops"]}
+    # Without the count, the report could not say where oha's cores were full.
+    if load_cores is None:
+        raise ValueError("a <rate>.busy gives no load_cores: bench/run_latency.sh writes the count of oha's cores")
+    figures[LOAD_CORES] = load_cores
+    return figures
 
 
 def spread(values):
@@ -124,10 +136,18 @@ def sustained(measurements, rate, bound_ms):
     return statistics.median(m["p99"] for m in measurements) <= bound_ms
 
 
+def oha_share(measurement):
+    """The share of the middle of the load that oha's busiest thread ran, or the share of oha's
+    cores that its threads ran together where that is more, or None where no .busy counted oha."""
+    if "oha's busiest thread" not in measurement:
+        return None
+    return max(measurement["oha's busiest thread"], measurement["oha cores"] / measurement[LOAD_CORES])
+
+
 def oha_limited(measurements):
-    """Whether oha's busiest thread ran OHA_LIMIT_SHARE of the middle of the load or more, at the
-    median of the rounds that counted it."""
-    shares = [m["oha's busiest thread"] for m in measurements if "oha's busiest thread" in m]
+    """Whether oha's share, as oha_share gives it, is OHA_LIMIT_SHARE or more, at the median of
+    the rounds that counted it."""
+    shares = [share for share in map(oha_share, measurements) if share is not None]
     return bool(shares) and statistics.median(shares) >= OHA_LIMIT_SHARE
 
 
@@ -157,9 +177,9 @@ def report(scratch, bound_ms):
     lines = header(scratch, "Latency at fixed rates (design §8 step 13f)")
     lines += ["## Highest sustained rate", "",
               f"The highest rate whose median p99 stays under {bound_ms} ms, with every request answered "
-              f"200 and {REACHED_SHARE:.0%} of the rate reached in every round. A rate where oha's busiest thread "
-              f"ran {OHA_LIMIT_SHARE:.0%} of the load or more measures oha, and counts for no server; ≥ marks a "
-              "highest rate whose next rate oha limited.", ""]
+              f"200 and {REACHED_SHARE:.0%} of the rate reached in every round. A rate where oha's threads ran "
+              f"{OHA_LIMIT_SHARE:.0%} of its cores or more, or its busiest thread {OHA_LIMIT_SHARE:.0%} of the load, "
+              "measures oha, and counts for no server; ≥ marks a highest rate whose next rate oha limited.", ""]
     lines += ["| Server | " + " | ".join(protocols) + " |", "|---|" + "---|" * len(protocols)]
     servers = sorted({key[1] for key in runs})
     for server in servers:
@@ -543,9 +563,10 @@ def write_run(scratch, round_, protocol, server, rate, rps, p99, codes):
     path.write_text(json.dumps(data))
 
 
-def write_busy(scratch, round_, protocol, server, rate, server_ran, oha_ran, drops, sent=(0, 0)):
+def write_busy(scratch, round_, protocol, server, rate, server_ran, oha_ran, drops, sent=(0, 0), load_cores=2):
     """A <rate>.busy whose middle lasts 2 s, in which the server's one thread ran server_ran
-    nanoseconds and oha's threads oha_ran; oha's last thread starts inside the middle."""
+    nanoseconds and oha's threads oha_ran; oha's last thread starts inside the middle. It names
+    load_cores as oha's cores, and no count when load_cores is None."""
     path = pathlib.Path(scratch, "runs", str(round_), protocol, server, f"{rate}.busy")
     start = 300_000_000
     lines = [f"server_before 7 {start}", f"server_after 7 {start + server_ran}"]
@@ -555,7 +576,8 @@ def write_busy(scratch, round_, protocol, server, rate, server_ran, oha_ran, dro
             lines.append(f"oha_before {thread} {began}")
         lines.append(f"oha_after {thread} {began + ran}")
     udp = [f"udp_in {sent[0]}", f"udp_out {sent[1]}", f"udp_drops {drops}"]
-    path.write_text("\n".join(lines + ["window 2000000000"] + udp) + "\n")
+    cores = [] if load_cores is None else [f"load_cores {load_cores}"]
+    path.write_text("\n".join(lines + ["window 2000000000"] + cores + udp) + "\n")
 
 
 def test_busy():
@@ -597,9 +619,40 @@ def test_oha_limit():
         assert "| a | 1000 |" in text and "| 0.20 | 0.95 | 0.50 | 0.00 | 0.00 | 0 | no |" in text, text
 
 
+def test_oha_cores():
+    with tempfile.TemporaryDirectory() as scratch:
+        pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
+        # (server, oha's four threads, oha's cores): no thread runs half the middle, and the four
+        # run 1.80 or 1.78 cores together.
+        full, nearly = (900_000_000,) * 4, (890_000_000,) * 4
+        loads = (("d", full, 2), ("e", nearly, 2), ("f", full, 4))
+        for round_ in (0, 1, 2):
+            for server, oha_ran, cores in loads:
+                write_run(scratch, round_, "h2", server, 1000, 1000, 1, {"200": 10})
+                write_busy(scratch, round_, "h2", server, 1000, 400_000_000, oha_ran, 0, load_cores=cores)
+        text = report(scratch, 10)
+        rows = {line.split(" | ")[0][2:]: line for line in text.splitlines() if line.startswith("| ") and " | 1000 | " in line}
+        # On two cores, 1.80 cores is 90% of them: oha is the limit, and d holds no rate oha did not limit.
+        assert rows["d"].endswith("| 0.20 | 1.80 | 0.45 | 0.00 | 0.00 | 0 | yes |"), rows["d"]
+        assert rows["e"].endswith("| 0.20 | 1.78 | 0.45 | 0.00 | 0.00 | 0 | no |"), rows["e"]
+        # On four cores 1.80 is 45% of them.
+        assert rows["f"].endswith("| 0.20 | 1.80 | 0.45 | 0.00 | 0.00 | 0 | no |"), rows["f"]
+        assert "| d | none |" in text and "| e | 1000 req/s |" in text and "| f | 1000 req/s |" in text, text
+        assert "A rate where oha's threads ran 90% of its cores or more, or its busiest thread 90% of the load" in text, text
+        # A .busy that gives no count stops the report.
+        write_busy(scratch, 1, "h2", "f", 1000, 400_000_000, full, 0, load_cores=None)
+        try:
+            report(scratch, 10)
+        except ValueError as error:
+            assert "gives no load_cores" in str(error), error
+        else:
+            raise AssertionError("a .busy with no load_cores made a report")
+
+
 def test():
     test_busy()
     test_oha_limit()
+    test_oha_cores()
     with tempfile.TemporaryDirectory() as scratch:
         pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
         for round_ in (0, 1, 2):
