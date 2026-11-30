@@ -184,6 +184,22 @@ The judge, the competitor matrix and the memory measurement, under §11's method
         compared; no note of another method; another method read as the same; and the method
         not kept. Two were NOT CAUGHT at first, the answers of any job and a note of one job,
         and the change adds the tests that catch them.
+    - 13f.8: a load whose window sets no rate, which the owner ruled on 2026-11-30: the chart
+      shows no limit of oha's. At 160,000 req/s offered in v0.23.0's run, oha reached 85,823 req/s
+      over h2 against colibri, with colibri's core 43% busy and oha's two cores 1.35 busy. The 32
+      requests in flight set that rate, and not either side's core (13f.7).
+      - Every server now gets 128 requests in flight: 128 h11 connections, or 8 h2 or h3
+        connections of 16 streams. Each server allows 100 streams or more on a connection.
+      - colibri's test-only server held 32 connections a worker, `connections_per_worker_max`.
+        The build option `-Dserver-connections` now sets the count, and `bench/run_latency.sh`
+        builds the server with 160: the 128 of the h11 load, and 32 for connections the load
+        before left open. A build that names no count keeps 32, since a Debug build stores the
+        slots in the program's file: 115 MB with 32, and five times that with 160.
+        `kernel_backlog` is twice the count.
+      - **Check:** on a laptop's container, on one core, 150 h11 connections at once each got
+        three answers of 200 from the ReleaseSafe build with 160. The build with 32 answered 32 of
+        them, so a build that ignores the option is CAUGHT. `zig build test-testing` passes with
+        both counts.
 - **13h**, a profile of the server on the judge, which the owner ruled on 2026-10-27, to find
   where colibri spends its time. `bench/run.sh --profile` runs each input once after the
   warm-up, under `perf record` at 1,999 Hz with the call stacks, in place of `perf stat`. Each

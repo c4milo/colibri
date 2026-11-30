@@ -20,6 +20,7 @@ pub fn add(
     optimize: std.builtin.OptimizeMode,
 ) *std.Build.Module {
     const testing_udp = create(b, "src/testing/quic_udp.zig", target, optimize);
+    testing_udp.addOptions("testing_options", graph.testing_options);
     // Design §8 step 13f: `routes=github` builds the route table of the TCP server's `--routes`.
     testing_udp.addAnonymousImport("github_routes", .{ .root_source_file = b.path("bench/router/competitors/github_routes.txt") });
     testing_udp.addAnonymousImport("kubernetes_sample_routes", .{ .root_source_file = b.path("bench/router/competitors/kubernetes_sample_routes.txt") });

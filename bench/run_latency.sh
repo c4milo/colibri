@@ -64,18 +64,19 @@ if [ "$bulk" = true ]; then exec "$repository_root/bench/run_bulk.sh" --rounds "
 # refused it, as axum was on the judge.
 readonly first_port=18490
 port="$first_port"
-# Decision 33 as amended: the server and the load generator each run on cores of their own. On
-# its one core colibri's server runs one worker, which holds 32 connections at once
-# (`connections_per_worker_max`), so every server gets 32 requests in flight: 32 h11 connections,
-# or 8 h2 connections of 4 streams each.
+# Decision 33 as amended: the server and the load generator each run on cores of their own. Every
+# server gets 128 requests in flight, 128 h11 connections or 8 h2 or h3 connections of 16 streams,
+# so the load's window sets no rate before a server or oha's cores do (design §8 step 13f.8). On its
+# one core colibri's server runs one worker, which holds `connections_per_worker_max` connections,
+# and the build names 160: the 128 of the h11 load, and 32 for those the load before left open.
 readonly server_core=1
 readonly load_cores=2,3
-readonly h11_connections=32
+readonly h11_connections=128
+readonly server_connections=160
 readonly h2_connections=8
-readonly h2_streams=4
-# h3 carries the same 32 requests as h2: 8 QUIC connections of 4 streams each.
+readonly h2_streams=16
 readonly h3_connections=8
-readonly h3_streams=4
+readonly h3_streams=16
 # The rates oha sends at, in requests per second, the seconds of each measurement, and the p99 in
 # milliseconds that a server holds at the rates the report counts as sustained. The first judge
 # run found colibri and axum sustained at 80,000, so the rates go past it. 60,000 sits between
@@ -115,7 +116,7 @@ profile_arguments() {  # profile_arguments <profile>
 readonly netem_limit=100000
 readonly netem_rate=10gbit
 readonly network_mtu=1500
-# With a round trip of 100 ms, 32 requests in flight cap a server at 320 req/s, so --network
+# With a round trip of 100 ms, 128 requests in flight cap a server at 1,280 req/s, so --network
 # keeps 512 in flight: 8 connections of 64 streams, under the 100 streams each server allows.
 readonly network_streams=64
 readonly network_rates=(1000 2000 4000)
@@ -183,7 +184,7 @@ build_oha() {
 
 build_servers() {
   echo "run_latency.sh: building the servers" >&2
-  (cd "$repository_root" && zig build install -Drelease --prefix "$scratch/colibri" >/dev/null)
+  (cd "$repository_root" && zig build install -Drelease -Dserver-connections="$server_connections" --prefix "$scratch/colibri" >/dev/null)
   (cd "$repository_root/bench/competitors/chi" && go build -o "$scratch/chi" .)
   (cd "$repository_root/bench/competitors/axum" &&
     cargo build --release --locked --quiet --target-dir "$scratch/axum-target")

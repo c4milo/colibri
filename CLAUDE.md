@@ -562,7 +562,9 @@ Everything below exists. Change this section when a step adds or renames a comma
   latency correction, over the GitHub API's routes to colibri's server with `--routes github` and
   to chi, axum, http.zig and Fastify from `bench/competitors/`, over h11 and h2, over h2 with TLS
   to all but http.zig, and over h3 to the UDP server with `h3 routes=github`, chi and axum. The report gives p50, p99 and p99.9 at each
-  rate and each server's highest rate whose p99 stays under 10 ms (design §8 step 13f). For each
+  rate and each server's highest rate whose p99 stays under 10 ms (design §8 step 13f). Each server
+  gets 128 requests in flight, and the script builds colibri's server with `-Dserver-connections=160`,
+  the connections each worker holds, 32 by default (design §8 step 13f.8). For each
   load it also gives the share of the server's core and the cores of oha's threads that ran, which
   say whether the server or oha was the limit, and the UDP datagrams taken in, sent and dropped
   (design §8 step 13s). It needs

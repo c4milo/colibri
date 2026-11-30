@@ -100,7 +100,21 @@ pub const Modules = struct {
     testing_quic: *std.Build.Module,
     /// Design §9's two QPACK command-line tools, rooted at `src/testing/qif.zig`.
     testing_qif: *std.Build.Module,
+    /// The build's options for `src/testing/constants.zig`, which every module of `src/testing/`
+    /// but `testing_qif` compiles: the connections each worker of the server holds (design §8
+    /// step 13f.8).
+    testing_options: *std.Build.Step.Options,
 };
+
+/// What `zig build --help` reads for `server-connections`.
+const server_connections_description = "Connections each worker of the test-only server holds, 32 when unnamed (design §8 step 13f.8)";
+
+/// The options `src/testing/constants.zig` reads as `testing_options`.
+fn add_testing_options(b: *std.Build) *std.Build.Step.Options {
+    const options = b.addOptions();
+    options.addOption(?u32, "connections_per_worker", b.option(u32, "server-connections", server_connections_description));
+    return options;
+}
 
 pub fn add(
     b: *std.Build,
@@ -305,7 +319,9 @@ pub fn add(
     // routes the router benchmark matches. The client's tests run the server, so it reads them too.
     const github_routes: std.Build.Module.CreateOptions = .{ .root_source_file = b.path("bench/router/competitors/github_routes.txt") };
     const kubernetes_sample_routes: std.Build.Module.CreateOptions = .{ .root_source_file = b.path("bench/router/competitors/kubernetes_sample_routes.txt") };
+    const testing_options = add_testing_options(b);
     const testing = create(b, "src/testing/testing.zig", target, optimize);
+    testing.addOptions("testing_options", testing_options);
     testing.addImport("core", core);
     testing.addImport("h2", h2);
     testing.addImport("h11", h11);
@@ -323,6 +339,7 @@ pub fn add(
     testing.link_libc = true;
 
     const testing_client = create(b, "src/testing/client.zig", target, optimize);
+    testing_client.addOptions("testing_options", testing_options);
     testing_client.addAnonymousImport("github_routes", github_routes);
     testing_client.addAnonymousImport("kubernetes_sample_routes", kubernetes_sample_routes);
     testing_client.addImport("core", core);
@@ -342,6 +359,7 @@ pub fn add(
     // a third root because an executable has one `main`, and the other two are the h2 server's
     // and the h2 client's.
     const testing_tls = create(b, "src/testing/tls_handshake.zig", target, optimize);
+    testing_tls.addOptions("testing_options", testing_options);
     testing_tls.addImport("core", core);
     //  sizes its buffers against h2's frame limits, and every root
     // that reads it needs the module those limits come from.
@@ -354,6 +372,7 @@ pub fn add(
     // The other half of step 5's check, and a fourth root for the same reason as the third: one
     // `main` per executable. This one accepts.
     const testing_tls_server = create(b, "src/testing/tls_accept.zig", target, optimize);
+    testing_tls_server.addOptions("testing_options", testing_options);
     testing_tls_server.addImport("core", core);
     testing_tls_server.addImport("h2", h2);
     testing_tls_server.addImport("tls_provider", tls_provider);
@@ -375,6 +394,7 @@ pub fn add(
     // `KEYLOG=on` imports `ch_keylog`, which the check defines, so a capture of a run can be
     // decrypted.
     const testing_quic = create(b, "src/testing/quic_loopback.zig", target, optimize);
+    testing_quic.addOptions("testing_options", testing_options);
     testing_quic.addImport("h2", h2);
     testing_quic.addImport("quic", keylog.quic);
     // Design §8 step 16b: its sessions are `tls`'s, over the `KEYLOG=on` objects, and its
@@ -414,6 +434,7 @@ pub fn add(
         .testing_tls_server = testing_tls_server,
         .testing_quic = testing_quic,
         .testing_qif = testing_qif,
+        .testing_options = testing_options,
     };
 }
 

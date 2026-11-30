@@ -4,6 +4,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const h2 = @import("h2");
 const h11 = @import("h11");
+const testing_options = @import("testing_options");
 
 /// Bytes the server reads from a socket at once: one whole h2 frame, header included, so a
 /// connection always makes progress on the largest frame colibri accepts (RFC 9113 §4.2).
@@ -74,11 +75,19 @@ pub const encoders_per_worker: usize = 4;
 /// land on one worker while another sits idle. So a worker holds far more connections than an even
 /// spread would need, and a peer that arrives when its worker is full waits in that listener's
 /// backlog. A slot costs one session and its buffers, which the operating system maps only when a
-/// connection touches it.
-pub const connections_per_worker_max: u32 = 32;
+/// connection touches it. The build option `-Dserver-connections` sets the count, and
+/// `connections_per_worker_default` holds it when the build names none. A build in Debug stores
+/// each slot in the program's file, so only the latency benchmark's ReleaseSafe build names one
+/// (design §8 step 13f.8).
+pub const connections_per_worker_max: u32 = testing_options.connections_per_worker orelse connections_per_worker_default;
 
-/// Connections the kernel holds for a worker before it refuses one, which is listen's backlog.
-pub const kernel_backlog: u31 = 64;
+/// The connections one worker serves at once when the build names no count.
+pub const connections_per_worker_default: u32 = 32;
+
+/// Connections the kernel holds for a worker before it refuses one, which is listen's backlog:
+/// twice the connections the worker serves, so a load that opens all of its connections at once
+/// waits in it for the worker to accept them.
+pub const kernel_backlog: u31 = 2 * connections_per_worker_max;
 
 /// The width of a cache line on the hosts colibri is measured on: 64 bytes on x86-64 and 128 on
 /// Apple silicon. A worker is padded to a multiple of it, so no two workers write one line
