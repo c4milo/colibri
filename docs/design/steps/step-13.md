@@ -335,6 +335,14 @@ The judge, the competitor matrix and the memory measurement, under §11's method
         limit; the summary without the server; a line on the jobs of one job; and no line on the
         jobs. Of the 49 before, 38 still apply and stay CAUGHT. The other 11 test the old rule,
         which the change replaces or reverses on purpose.
+      - Run [46512268344](https://github.com/c4milo/colibri/actions/runs/46512268344) measured
+        main at `1181b10c`, whose report applies the rule itself. It marks colibri's 160,000 and
+        320,000 over h2 and h2-tls as oha's, with colibri's core 28% to 33% busy and oha's cores
+        82% to 86%, and its 80,000 and past over h3, with colibri's core 80% to 84% busy. It marks
+        none of the h11 rates: there colibri's core was 93% busy or more at 160,000. colibri's h2
+        p99 at 160,000 was 12.70 ms in job 1 and 5.70 ms in job 2, under oha's limit in both. So
+        job 1 holds colibri's h2 at 80,000 at least and job 2 at 160,000 at least, and the chart
+        takes the worse.
 - **13h**, a profile of the server on the judge, which the owner ruled on 2026-10-27, to find
   where colibri spends its time. `bench/run.sh --profile` runs each input once after the
   warm-up, under `perf record` at 1,999 Hz with the call stacks, in place of `perf stat`. Each
