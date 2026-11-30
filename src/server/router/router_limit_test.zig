@@ -130,14 +130,19 @@ test "decision 178: a function route with request_body_max gets the smaller of i
     try testing.expectEqual(0, app.calls);
 }
 
-test "decision 179 as amended: the router tells the engine the bytes a stream route takes, at the head" {
-    // The route's limit, or the Content-Length when it states fewer.
+test "decision 179 as amended: the router tells the engine the most a stream route takes, at the head" {
+    // The route's limit, whatever the Content-Length states: the router reads no field for it,
+    // since h2 opens no more than the request states.
+    var wide: Fixture = .{};
+    wide.head(support.request_of(1, "POST", "/collect-wide", false));
+    try testing.expectEqual(data.wide_len, wide.recorder.expected_body.?);
+    var stating: Fixture = .{};
+    stating.head(try stated("/collect-wide", "5"));
+    try testing.expectEqual(data.wide_len, stating.recorder.expected_body.?);
+    // A route that takes no more than h2's initial window widens nothing, and gets no call.
     var limited: Fixture = .{};
     limited.head(support.request_of(1, "POST", "/collect-limited", false));
-    try testing.expectEqual(data.limited_len, limited.recorder.expected_body.?);
-    var fewer: Fixture = .{};
-    fewer.head(try stated("/collect-limited", "5"));
-    try testing.expectEqual(5, fewer.recorder.expected_body.?);
+    try testing.expectEqual(null, limited.recorder.expected_body);
     // A route with no limit takes any length, which the engine caps.
     var open: Fixture = .{};
     open.head(support.request_of(1, "POST", "/collect", false));
@@ -149,7 +154,7 @@ test "decision 179 as amended: no call for a request with no body, or for one re
     no_body.head(support.request_of(1, "POST", "/collect", true));
     try testing.expectEqual(null, no_body.recorder.expected_body);
     var refused: Fixture = .{};
-    refused.head(try stated("/collect-limited", "9"));
+    refused.head(try stated("/collect-wide", "1048577"));
     try testing.expectEqual(413, refused.status());
     try testing.expectEqual(null, refused.recorder.expected_body);
 }
@@ -165,7 +170,8 @@ fn whole_taken(target: []const u8) !?u64 {
     return recorder.expected_body;
 }
 
-test "decision 179 as amended: a function route takes the least of its limit and the entry's memory" {
-    try testing.expectEqual(whole.limited_len, (try whole_taken("/echo-limited")).?);
-    try testing.expectEqual(whole.request_body_bytes, (try whole_taken("/echo")).?);
+test "decision 179 as amended: a function route whose entry holds no more than h2's window gets no call" {
+    // The entry holds 16 bytes, and an h2 stream starts with 65,535 bytes of window.
+    try testing.expectEqual(null, try whole_taken("/echo-limited"));
+    try testing.expectEqual(null, try whole_taken("/echo"));
 }

@@ -83,6 +83,11 @@ SETTINGS, and lets each endpoint advertise more. The owner ruled for each role a
    the route's `.request_body_max` and, for a function route, the router's `request_body_bytes`,
    up to `window_grown_max`. A request that the router refuses gets no more than 65,535. h11 has
    no window, and an h3 stream's window grows on its own (decision 49).
+   - As amended on 2026-11-30, for the cost of each request: the router passes the least of the
+     two bounds a route names, and h2 limits the widen to the stream's content-length, which it
+     parsed at the head (RFC 9113 §8.1.1). So the router reads no field. A route whose bound is
+     65,535 or less widens nothing, and the router makes no call for it. The window each request
+     gets is as before.
 4. **`window_grown_max` rises to 64 MiB**, which a link of 5 Gbps fills at about 100 ms.
 
 Cost: colibri's preface carries one more frame of 13 bytes. A download that a client cancels may

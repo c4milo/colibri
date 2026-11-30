@@ -80,7 +80,10 @@ pub fn widen_stream(target: *Connection, stream_id: u32, len: u64) void {
     };
     // RFC 9113 §5.1: once the peer ended its side, no WINDOW_UPDATE may follow.
     if (!receives_data(record) or !has_stream_room(target)) return;
-    const growth = record.receive.widen(len);
+    // RFC 9113 §8.1.1: a message carries as many bytes of DATA as its content-length states, so a
+    // window wider than that is never used.
+    const wanted = if (record.content_length) |stated| @min(len, stated) else len;
+    const growth = record.receive.widen(wanted);
     if (growth > 0) push_update(target, record, growth);
 }
 

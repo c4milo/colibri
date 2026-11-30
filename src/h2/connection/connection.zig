@@ -364,9 +364,10 @@ pub const Connection = struct {
         connection_data_release.release_stream(connection, stream_id, len);
     }
 
-    /// Widens the receive window of `stream_id` to `len` bytes, up to `window_grown_max`, so the peer
-    /// sends that much of the stream at once (decision 179 as amended): see
-    /// `connection_data_release.zig`. It does nothing on a stream the peer can send no more on.
+    /// Widens the receive window of `stream_id` to `len` bytes, up to `window_grown_max` and to the
+    /// stream's content-length, so the peer sends that much of the stream at once (decision 179 as
+    /// amended): see `connection_data_release.zig`. It does nothing on a stream the peer can send no
+    /// more on.
     pub fn widen_stream_window(connection: *Connection, stream_id: u32, len: u64) void {
         connection_data_release.widen_stream(connection, stream_id, len);
     }

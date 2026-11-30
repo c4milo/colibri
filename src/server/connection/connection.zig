@@ -301,7 +301,8 @@ pub const Connection = struct {
     }
 
     /// Says the program takes `len` bytes of the body of request `id`: h2 widens the stream's
-    /// receive window to them (decision 179 as amended), and h11 has no window.
+    /// receive window to them, and to no more than the request's Content-Length (decision 179 as
+    /// amended), and h11 has no window.
     pub fn expect_body(connection: *Connection, id: Number, len: u64) void {
         if (connection.phase != .open) return;
         switch (connection.session) {

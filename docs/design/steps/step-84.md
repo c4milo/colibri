@@ -103,6 +103,18 @@ The owner asked why the windows do not open at 10 MiB, and ruled for each role a
     `request_body_bytes`. Over h2 the engine widens the stream's window to that, up to
     `window_grown_max`, and owes the growth in a WINDOW_UPDATE, which it writes at once.
   - `window_grown_max` is 64 MiB.
+  - The judge's run [46513177374](https://github.com/c4milo/colibri/actions/runs/46513177374) of
+    main against v0.23.0 found h2-routes-post-many 5.6% more instructions a request in both jobs.
+    Under callgrind on a container, a POST of 128 bytes cost 18,023 instructions a request at
+    v0.23.0 and 19,248 on main. The router looked up the Content-Length twice, about 900
+    instructions, and the call to the engine cost about 150, for a route whose 16 bytes of body
+    memory widen nothing.
+  - So the router now passes the least of the route's `.request_body_max` and
+    `request_body_bytes`, and h2 limits the widen to the stream's content-length, which it parsed
+    at the head (decision 179 as amended on 2026-11-30). A route whose bound is 65,535 or less
+    gets no call, which the compiler decides. The POST of 128 bytes costs 18,103 instructions a
+    request, 0.4% more than v0.23.0, the receive window's own work. A POST of 8 KiB costs 21,703,
+    against 22,361 at v0.23.0 and 22,876 before the change.
 - **What it costs.** colibri's preface carries one more frame of 13 bytes, which the cost checks
   of `src/sim/cost_check.zig` count: 71 bytes written for a request at a server, from 58, and 113
   at a client, from 100. No struct grows.

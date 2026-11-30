@@ -248,7 +248,7 @@ test "decision 180: a head refused for its Content-Type ends the request, and op
     }
 }
 
-test "decision 180: a route with .form opens the stream's window to the Content-Length alone" {
+test "decision 180: a route with .form names no bound, so h2 opens the stream's window to the Content-Length" {
     var fixture: Fixture = .{};
     section.init();
     try section.append("content-type", pairs_type);
@@ -257,6 +257,7 @@ test "decision 180: a route with .form opens the stream's window to the Content-
     var request = support.request_of(1, "POST", "/album", false);
     request.headers = .init(&lines);
     _ = fixture.pool.handle(&fixture.app, &fixture.recorder, &.{ .request = request });
-    // The route holds no raw byte of its body, so `request_body_bytes` bounds nothing here.
-    try testing.expectEqual(4096, fixture.recorder.expected_body.?);
+    // The route holds no raw byte of its body, so `request_body_bytes` bounds nothing here. h2
+    // opens no more than the Content-Length states (decision 179 as amended).
+    try testing.expectEqual(std.math.maxInt(u64), fixture.recorder.expected_body.?);
 }

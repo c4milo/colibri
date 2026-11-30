@@ -283,6 +283,7 @@ pub const routes = .{
     .routes = .{
         .{ .post, "/collect", Collect },
         .{ .post, "/collect-limited", Collect, .{ .request_body_max = limited_len } },
+        .{ .post, "/collect-wide", Collect, .{ .request_body_max = wide_len } },
         .{ .post, "/framed", Framed },
         .{ .post, "/framed-wrapped", Framed, .{ .middleware = .{Passing(large_buffer_len, 0, 1)} } },
         .{ .post, "/framed-kept-reader", Framed, .{ .middleware = .{Keeping} } },
@@ -300,6 +301,9 @@ pub const routes = .{
 
 /// The most bytes of a body that the routes with `request_body_max` take. Test-only.
 pub const limited_len = 8;
+/// The most bytes of `/collect-wide`'s body: more than an h2 stream's initial window, so the router
+/// tells the engine of it (decision 179 as amended). Test-only.
+pub const wide_len = 1 << 20;
 
 /// Bytes of each entry's response memory and body memory. Test-only.
 pub const response_buffer_bytes = 128;

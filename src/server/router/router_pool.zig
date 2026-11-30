@@ -259,9 +259,9 @@ fn start(comptime P: type, pool: *P, context: *P.Context, engine: anytype, reque
     }
 }
 
-/// Refuses a request that states more content than its route takes, and opens the stream's
-/// window to what the route takes, so the client may send that much with no wait (decision 179 as
-/// amended). Whether the route runs.
+/// Refuses a request that states more content than its route takes, and tells the engine the most
+/// the route takes, so an h2 client may send that much with no wait (decision 179 as amended).
+/// Whether the route runs.
 fn admit_body(comptime P: type, comptime tag: usize, comptime streamed: bool, entry: *P.Entry, context: *P.Context, engine: anytype, request: *const event.Request) bool {
     const body_max = comptime route_options(P.table.routes[tag]).request_body_max;
     // RFC 9110 §15.5.14: a request that states more content than the route takes gets 413 at its
@@ -271,8 +271,10 @@ fn admit_body(comptime P: type, comptime tag: usize, comptime streamed: bool, en
         return false;
     }
     // A route with `.form` holds no raw byte of its body (decision 180).
-    const held_max: ?u64 = if (streamed or router_pool_form.Fields(P.table.routes[tag]) != void) null else P.options.request_body_bytes;
-    if (!request.end) engine.expect_body(request.id, router_pool_body.taken(request, body_max, held_max));
+    const held_max: ?u64 = comptime if (streamed or router_pool_form.Fields(P.table.routes[tag]) != void) null else P.options.request_body_bytes;
+    const most = comptime router_pool_body.bound(body_max, held_max);
+    if (comptime !router_pool_body.widens(most)) return true;
+    if (!request.end) engine.expect_body(request.id, most orelse std.math.maxInt(u64));
     return true;
 }
 

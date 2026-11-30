@@ -200,6 +200,21 @@ test "decision 179 as amended: widen_stream_window opens a stream's window and o
     try testing.expect(!test_connection.has_pending());
 }
 
+test "decision 179 as amended: widen_stream_window opens no more than the request's content-length" {
+    try support.start_server();
+    _ = try support.feed_request(1, "/", false);
+    const record = test_connection.streams.lookup(1).live;
+    // RFC 9113 §8.1.1: the stream carries as many bytes of DATA as its content-length states.
+    record.content_length = constants.policy.window_initial + 100;
+    test_connection.widen_stream_window(1, route_takes);
+    try testing.expectEqual(100, (try increment_on(write_queued(), 1)).?);
+    // A content-length the window already holds widens nothing.
+    _ = try support.feed_request(3, "/", false);
+    test_connection.streams.lookup(3).live.content_length = constants.policy.window_initial;
+    test_connection.widen_stream_window(3, route_takes);
+    try testing.expect(!test_connection.has_pending());
+}
+
 test "decision 179 as amended: widen_stream_window stops at window_grown_max" {
     try support.start_server();
     _ = try support.feed_request(1, "/", false);

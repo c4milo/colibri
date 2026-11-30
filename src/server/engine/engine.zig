@@ -235,8 +235,9 @@ pub fn Engine(comptime capacity: Capacity) type {
         }
 
         /// Says the program takes `len` bytes of the body of request `id`. Over h2 the engine
-        /// widens the stream's receive window to them, up to `h2.constants.policy.window_grown_max`,
-        /// so the client sends them with no wait for credit (decision 179 as amended). h11 has no
+        /// widens the stream's receive window to them, up to `h2.constants.policy.window_grown_max`
+        /// and to the request's Content-Length, so the client sends them with no wait for credit
+        /// (decision 179 as amended). h11 has no
         /// window, and an h3 stream's window grows on its own (decision 49). An id that names no
         /// open request is ignored. `server.Router` calls it once it accepts a request.
         pub fn expect_body(engine: *Self, id: RequestId, len: u64) void {
