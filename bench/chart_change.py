@@ -10,8 +10,11 @@ A chart records each value it draws for colibri in a file of values beside its S
   each panel's name, and draws no line.
 
 Two values of runs on different CPU models do not compare, so a chart whose machine differs from
-the previous one's marks nothing, and says so. connect-zig's charts mark their changes the same
-way, with the same threshold and colors.
+the previous one's marks nothing, and says so. Two values a chart measured under different methods
+do not compare either. The latency chart records its method beside each value: the rates oha
+offered and the count of jobs whose reports it read (design §8 step 13f.7). A chart whose method
+differs from the previous release's marks nothing, and says so. connect-zig's charts mark their
+changes the same way, with the same threshold and colors.
 """
 
 import json
@@ -80,16 +83,30 @@ class Change:
         self.previous = self.given if same_machine else None
         self.other_machine = self.given is not None and not same_machine
 
-    def record(self, key, label, value, higher_is_better):
-        """Keeps a value the chart draws, under a key that names it in every release's file."""
+    def record(self, key, label, value, higher_is_better, method=None):
+        """Keeps a value the chart draws, under a key that names it in every release's file, with
+        the method it was measured under when the chart names one."""
         self.records[key] = {"label": label, "value": value, "higher_is_better": higher_is_better}
+        if method is not None:
+            self.records[key]["method"] = method
 
     def was(self, key):
-        """The previous release's value of `key`, or None."""
+        """The previous release's value of `key`, or None, also where it was measured under
+        another method than this chart's value."""
         if self.previous is None:
             return None
         record = self.previous["values"].get(key)
-        return None if record is None else record["value"]
+        if record is None or record.get("method") != self.records.get(key, {}).get("method"):
+            return None
+        return record["value"]
+
+    def other_method(self):
+        """Whether the previous release measured a value this chart records under another method."""
+        if self.previous is None:
+            return False
+        values = self.previous["values"]
+        return any(key in values and values[key].get("method") != record.get("method")
+                   for key, record in self.records.items())
 
     def share(self, key):
         """How much better the value of `key` is than the previous release's, as a share of it:
@@ -120,6 +137,9 @@ class Change:
         """The line that explains the marks, or None when the chart draws none. `what` names the
         value a mark compares, such as `colibri's value`, and `lines` says whether the chart draws
         the previous release's values as dashed lines."""
+        if self.other_method():
+            return (f"{self.tag}'s chart offered other rates or read another count of jobs, so this "
+                    "chart marks no change since it.")
         if self.previous is not None:
             dashed = f", and a dashed line {self.tag}'s value" if lines else ""
             return (f"▲ marks {what} {threshold * 100:.0f}% or more better than {self.tag}'s, ▼ one "

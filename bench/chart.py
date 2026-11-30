@@ -11,7 +11,9 @@ the server's core was not full, so the load tool was the limit. Longer is better
 `latency` reads the report of `bench/run.sh --latency`, and draws each server's p99 at each rate
 oha offered. A filled point is a rate the server sustained: every request answered 200, 95% of
 the rate reached in every round, and p99 under the bound. A hollow point is a rate it did not
-sustain.
+sustain. It takes the reports of each job of one run, joined by commas, and then counts a rate as
+sustained only where every job sustained it, and draws the worse job's point (bench/chart_jobs.py,
+design §8 step 13f.7).
 
 Each bar chart gives every other server's value as a multiple of colibri's, each panel on its own
 scale. Its title says where colibri is best, where another server ties it, and where another
@@ -28,7 +30,7 @@ design §8 step 13u).
 
     python3 bench/chart.py cpu <report.md> <run> [out.svg] [--release <tag>] [--previous <file>]
     python3 bench/chart.py throughput <report.md> <run> [out.svg] [--release <tag>] [--previous <file>]
-    python3 bench/chart.py latency <report.md> <run> [out.svg] [--release <tag>] [--previous <file>]
+    python3 bench/chart.py latency <report.md>[,<report.md>...] <run> [out.svg] [--release <tag>] [--previous <file>]
     python3 bench/chart.py --test
 """
 
@@ -42,6 +44,7 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 
 import chart_change
+import chart_jobs
 
 # The loads of many requests the CPU chart draws, and each panel's title.
 CPU_INPUTS = (
@@ -392,29 +395,32 @@ def throughput_chart(text, run, change=None):
                       f"{title}. " + described(values, CPU_INPUTS, requests_a_second), at_least, change)
 
 
-def latency_chart(text, run, change=None):
+def latency_chart(texts, run, change=None):
+    """The latency chart of one report, or of the reports of each job of one run."""
+    texts = [texts] if isinstance(texts, str) else texts
     change = change or chart_change.Change()
-    bound, machine, commit, runs = read_latency(text)
+    bound, machine, commit, runs = chart_jobs.combine([read_latency(text) for text in texts])
     require_colibri(runs)
     change.read(machine, commit)
     panels = [(key, label) for key, label in LATENCY_PROTOCOLS if key in runs]
+    rates = sorted({point[0] for key, _ in panels for points in runs[key].values() for point in points})
     for key, label in panels:
-        # colibri's highest sustained rate, which a panel's name marks against the previous release.
+        # colibri's highest sustained rate, which a panel's name marks against the previous release
+        # where it offered the same rates and read as many jobs.
         held = [point[0] for point in runs[key].get("colibri", []) if point[5]]
         if held:
-            change.record(key, label, max(held), True)
+            change.record(key, label, max(held), True, {"rates": rates, "jobs": len(texts)})
     servers = [name for name in SLOTS if any(name in runs[key] for key, _ in panels)]
     title = f"p99 latency at each rate oha offers, with the bound of {bound:g} ms"
     head, top = heading(title, [
         "oha sends GET requests over the GitHub API's routes at fixed rates, with its latency correction. A filled point is a rate",
         f"the server sustained: every answer 200, 95% of the rate reached, and p99 under {bound:g} ms. chi is a router on Go's",
         f"net/http, and over h3 runs on quic-go, and axum on quinn. Each server runs on a core of its own. One run of bench.yml",
-        f"measured all: run {run}, commit {commit}, {machine}."])
+        f"measured all: run {run}, commit {commit}, {machine}." + jobs_note(len(texts))])
     plot_h, columns, panel_w, gap_x = 150, 2, 372, 48
     legend_y, top = top + 4, top + 40
     height = top + math.ceil(len(panels) / columns) * (plot_h + 72) + 8
     height += change.note_height(LATENCY_MARKED, False)
-    rates = sorted({point[0] for key, _ in panels for points in runs[key].values() for point in points})
     p99s = [point[3] for key, _ in panels for points in runs[key].values() for point in points]
     y_range = (10 ** math.floor(math.log10(min(p99s))), 10 ** math.ceil(math.log10(max(max(p99s), bound * 10))))
     description = "; ".join(f"{label}: " + ", ".join(
@@ -434,6 +440,13 @@ def latency_chart(text, run, change=None):
     change.draw_note(parts, LATENCY_MARKED, False, PAD, height)
     parts.append('</svg>')
     return "\n".join(parts) + "\n"
+
+
+def jobs_note(count):
+    """What the subtitle adds when the chart combines the reports of more than one job."""
+    if count == 1:
+        return ""
+    return f" Each point is the worse of its {count} jobs, and holds only where each job held it."
 
 
 def sustained(points):
@@ -591,18 +604,30 @@ def test_latency():
     # whose p99 passed the bound.
     assert latency.count('fill="var(--surface)" stroke') == 4 and "net/http + chi sustains no rate" in latency, latency
     assert ">10 ms<" in latency and "stroke-dasharray" in latency and "commit 0123abcd," in latency, latency
-    assert "Neoverse-N2, Linux 7.0." in latency, latency
+    assert "Neoverse-N2, Linux 7.0." in latency and "jobs" not in latency, latency
+    # Two jobs: the second's colibri held 2,000 req/s at a p99 past the bound, so the chart holds
+    # 1,000 alone, and says it combined both jobs.
+    second = LATENCY_REPORT.replace("| 0.40 (0.40–0.40) | 0.50 (0.50–0.50) | yes |", "| 12.00 (11.00–13.00) | 14.00 (14.00–14.00) | yes |")
+    assert second != LATENCY_REPORT, second
+    both = latency_chart([LATENCY_REPORT, second], "78")
+    assert "h2: colibri sustains 1,000 req/s," in both and "the worse of its 2 jobs" in both, both
+    assert latency_chart([LATENCY_REPORT, LATENCY_REPORT], "78") != latency
+    chart_jobs.test()
 
 
 def drawn_with(kind, report, previous_report, release="v0.1.0"):
     """Draws `previous_report` through main into a scratch folder, so that it writes its file of
-    values, and then `report` against that file. Gives the SVG and the second file of values."""
+    values, and then `report`, or the reports of each job, against that file. Gives the SVG and the
+    second file of values."""
     with tempfile.TemporaryDirectory() as scratch:
         folder = pathlib.Path(scratch)
-        for name, text in (("previous", previous_report), ("current", report)):
-            (folder / f"{name}.md").write_text(text)
+        (folder / "previous.md").write_text(previous_report)
+        reports = [report] if isinstance(report, str) else report
+        for index, text in enumerate(reports):
+            (folder / f"current-{index}.md").write_text(text)
+        current = ",".join(str(folder / f"current-{index}.md") for index in range(len(reports)))
         main(["chart.py", kind, str(folder / "previous.md"), "1", str(folder / "previous.svg"), "--release", release])
-        main(["chart.py", kind, str(folder / "current.md"), "2", str(folder / "current.svg"),
+        main(["chart.py", kind, current, "2", str(folder / "current.svg"),
               "--previous", str(folder / "previous.json"), "--release", "v0.2.0"])
         return (folder / "current.svg").read_text(), json.loads((folder / "current.json").read_text())
 
@@ -639,6 +664,21 @@ def test_change():
     assert '>h2 <tspan class="worse">▼50%</tspan><' in latency and 'class="was"' not in latency, latency
     assert "▲ marks colibri's highest sustained rate 5% or more better than v0.1.0's, ▼ one that much worse." in latency
     assert values["values"]["h2"]["value"] == 1000 and values["values"]["h3"]["value"] == 1000, values
+    assert values["values"]["h2"]["method"] == {"rates": [1000, 2000, 4000], "jobs": 1}, values
+    # A release that offered other rates, or read another count of jobs, does not compare.
+    fewer = "\n".join(line for line in slower.splitlines() if "| 4000 |" not in line)
+    for report in ([slower, slower], fewer):
+        other = drawn_with("latency", report, LATENCY_REPORT)[0]
+        assert "<tspan class=" not in other and "▲ marks" not in other, other
+        assert "v0.1.0's chart offered other rates or read another count of jobs, so this chart marks" in other, other
+    assert "the worse of its 2 jobs" in drawn_with("latency", [LATENCY_REPORT, slower], LATENCY_REPORT)[0]
+    # A chart other than the latency chart reads one report, and refuses two before it reads either.
+    try:
+        main(["chart.py", "cpu", "no-such-a.md,no-such-b.md", "1"])
+    except SystemExit as error:
+        assert "cpu reads one report" in str(error), error
+    else:
+        raise AssertionError("the cpu chart took two reports")
     # No previous file draws no mark and no note; a file of another version counts as none.
     assert "▲ marks" not in cpu_chart(CPU_REPORT, "77") and chart_change.Change(None).note("x", True) is None
     with tempfile.TemporaryDirectory() as scratch:
@@ -679,10 +719,13 @@ def main(argv):
         sys.exit(__doc__)
     if previous is not None and not pathlib.Path(previous).exists():
         sys.exit(f"chart.py: {previous} does not exist")
-    kind, report, run = argv[1:4]
+    kind, reports, run = argv[1:4]
+    if "," in reports and kind != "latency":
+        sys.exit(f"chart.py: {kind} reads one report")
+    texts = [pathlib.Path(report).read_text() for report in reports.split(",")]
     out = argv[4] if len(argv) == 5 else f"docs/images/{kind}.svg"
     change = chart_change.Change(chart_change.load(previous))
-    pathlib.Path(out).write_text(CHARTS[kind](pathlib.Path(report).read_text(), run, change))
+    pathlib.Path(out).write_text(CHARTS[kind](texts if kind == "latency" else texts[0], run, change))
     change.write(out, kind, run, release)
 
 

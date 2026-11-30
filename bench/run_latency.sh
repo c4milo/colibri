@@ -78,8 +78,10 @@ readonly h3_connections=8
 readonly h3_streams=4
 # The rates oha sends at, in requests per second, the seconds of each measurement, and the p99 in
 # milliseconds that a server holds at the rates the report counts as sustained. The first judge
-# run found colibri and axum sustained at 80,000, so the rates go past it.
-rates=(2000 5000 10000 20000 40000 80000 160000 320000)
+# run found colibri and axum sustained at 80,000, so the rates go past it. 60,000 sits between
+# 40,000 and 80,000, where colibri's h2 p99 was 8 to 11 ms from run to run, so a rate near the
+# bound costs one step and not half the rate (design §8 step 13f.7).
+rates=(2000 5000 10000 20000 40000 60000 80000 160000 320000)
 seconds=5
 readonly p99_bound_ms=10
 # The requests the script sends, 0.1 s apart, before it gives up on a server that has not started.

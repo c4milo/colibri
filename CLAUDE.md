@@ -616,7 +616,9 @@ Everything below exists. Change this section when a step adds or renames a comma
   the requests a second each server reached from a report of `--throughput`, and `latency` each
   server's p99 at each rate from a report of `--latency` (design §8 steps 13m and 13q). The README
   shows each SVG of `docs/images/`,
-  drawn from the first job of one named run. Each chart writes colibri's values beside its SVG as
+  drawn from the first job of one named run. `latency` takes the reports of each job of that run,
+  joined by commas, and draws the worse job's point (`bench/chart_jobs.py`, design §8 step 13f.7).
+  Each chart writes colibri's values beside its SVG as
   `<chart>.json`, under the release `--release` names. With `--previous`, the previous release's
   file, it marks each value of colibri that moved 5% or more with ▲ or ▼ (design §8 step 13u).
   `python3 bench/chart.py --test` checks the three charts, and `tools/ci.sh` runs it.
