@@ -47,6 +47,7 @@ const files = struct {
     pub const response = @import("response/response.zig");
     pub const request_context = @import("request_context.zig");
     pub const request_body_stream = @import("request_body_stream.zig");
+    pub const form_file = @import("form_file.zig");
 };
 
 /// What a program configures a server with, once: the engine copies it at `init` (decisions 119
@@ -107,6 +108,8 @@ pub const Response = files.response.Response;
 pub const RequestContext = files.request_context.RequestContext;
 /// The stream of a request's body, which a stream route's `on_data` reads (decision 163 ruling 6).
 pub const RequestBodyStream = files.request_body_stream.RequestBodyStream;
+/// The piece of a form's file part that a stream route's `on_file` gets (decision 180).
+pub const FormFile = files.form_file.FormFile;
 pub const ReceiveResult = files.event.ReceiveResult;
 pub const Alternative = files.alt_svc.Alternative;
 /// A response's status code, which `ResponseHeader.status` and `Response.status` take (decision
@@ -166,21 +169,22 @@ test "design §8 step 17f: the root exports its constants and the types a progra
     // adds `Instant`, and 45i `Status`. v0.16.0 renames `Instant` to `Timestamp`
     // (https://github.com/c4milo/colibri/issues/131). 50c adds `RequestContext` (decision 163),
     // and 50d renames `Response` to `ResponseHeader` and `ResponseWriter` to `Response` (decision
-    // 163 ruling 7). 50f adds `RequestBodyStream` (decision 163 ruling 6).
+    // 163 ruling 7). 50f adds `RequestBodyStream` (decision 163 ruling 6), and 85 `FormFile`
+    // (decision 180).
     const public_names = @import("core").public_names;
     try public_names.expect(@This(), &.{
-        "constants",          "Config",            "Protocols",          "Limits",         "Timeout",
-        "Timeouts",           "CloseReason",       "Limit",              "Engine",         "Capacity",
-        "Timestamp",          "Input",             "Datagram",           "StreamBytes",    "LogProvider",
-        "ResumeProvider",     "ResumeState",       "ResumeBounds",       "Sent",           "Address",
-        "Ecn",                "StartError",        "SendError",          "Header",         "RequestId",
-        "ConnectionHandle",   "Version",           "Headers",            "Event",          "Request",
-        "RequestBody",        "Trailers",          "CancelReason",       "Finished",       "Result",
-        "Writable",           "Ended",             "ResponseHeader",     "ResponseBody",   "Response",
-        "RequestContext",     "RequestBodyStream", "ReceiveResult",      "Alternative",    "Status",
-        "Coding",             "EncoderPool",       "EncoderPoolOptions", "Encoders",       "DecoderPool",
-        "DecoderPoolOptions", "Decoders",          "CpuFeatures",        "PathParameters", "Handled",
-        "Router",             "RouterOptions",     "middleware",
+        "constants",        "Config",             "Protocols",      "Limits",             "Timeout",
+        "Timeouts",         "CloseReason",        "Limit",          "Engine",             "Capacity",
+        "Timestamp",        "Input",              "Datagram",       "StreamBytes",        "LogProvider",
+        "ResumeProvider",   "ResumeState",        "ResumeBounds",   "Sent",               "Address",
+        "Ecn",              "StartError",         "SendError",      "Header",             "RequestId",
+        "ConnectionHandle", "Version",            "Headers",        "Event",              "Request",
+        "RequestBody",      "Trailers",           "CancelReason",   "Finished",           "Result",
+        "Writable",         "Ended",              "ResponseHeader", "ResponseBody",       "Response",
+        "RequestContext",   "RequestBodyStream",  "FormFile",       "ReceiveResult",      "Alternative",
+        "Status",           "Coding",             "EncoderPool",    "EncoderPoolOptions", "Encoders",
+        "DecoderPool",      "DecoderPoolOptions", "Decoders",       "CpuFeatures",        "PathParameters",
+        "Handled",          "Router",             "RouterOptions",  "middleware",
     });
 }
 

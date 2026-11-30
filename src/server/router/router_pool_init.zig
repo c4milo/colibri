@@ -14,7 +14,7 @@ const router_fields = [_][]const u8{ "entries", "answers", "parameters", "query"
 const router_nested = [_][]const u8{ "parameters", "query" };
 /// The fields of an entry, in order. A field that `init` does not know fails the compile.
 const entry_fields = [_][]const u8{
-    "used", "route",       "response",  "request_context",   "values", "memory", "state",
+    "used", "route",       "response",  "request_context",   "values", "memory", "state", "form",
     "body", "body_stream", "chain_ran", "middleware_states", "held",   "header",
 };
 /// The fields of an entry that `init` writes one field down: each holds a buffer it leaves alone.

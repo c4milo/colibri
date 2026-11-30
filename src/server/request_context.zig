@@ -13,6 +13,8 @@ pub const RequestContext = struct {
     /// The route's path and query, during the route's `on_request` alone.
     path_held: Held = .{},
     query_held: Held = .{},
+    /// The form's fields of a route with `.form`, during its call at the body's end alone.
+    form_held: Held = .{},
 
     /// A context for request `id` that lends `values`, and no path and no query. A test of a
     /// program's code calls it to pass that code a context with no router (the owner's ruling of
@@ -43,6 +45,12 @@ pub const RequestContext = struct {
     pub fn query(ctx: *const RequestContext, comptime Q: type) *const Q {
         return held_as(Q, ctx.query_held, "query");
     }
+
+    /// The form's fields, of the type the route names as `.form`, during a function route's call
+    /// and a stream route's `on_form` alone (decision 180).
+    pub fn form(ctx: *const RequestContext, comptime F: type) *const F {
+        return held_as(F, ctx.form_held, "form");
+    }
 };
 
 /// A pointer the router lends the context, and the name of the type it points to. One that lends
@@ -61,9 +69,9 @@ pub const Held = struct {
 
 comptime {
     // A `Held` is a pointer and a name's address. Where an address is 8 bytes, the context is
-    // its id and its three `Held`, with no padding.
+    // its id and its four `Held`, with no padding.
     assert(@sizeOf(Held) == @sizeOf(?*anyopaque) + @sizeOf(?[*:0]const u8));
-    if (@sizeOf(usize) == @sizeOf(u64)) assert(@sizeOf(RequestContext) == @sizeOf(event.RequestId) + @sizeOf([3]Held));
+    if (@sizeOf(usize) == @sizeOf(u64)) assert(@sizeOf(RequestContext) == @sizeOf(event.RequestId) + @sizeOf([4]Held));
 }
 
 /// `held`'s pointer as a `*T`. Decision 163 ruling 3: a call with a type other than the one the
@@ -90,8 +98,9 @@ const testing = std.testing;
 const public_names = @import("core").public_names;
 
 test "decision 115: a RequestContext's calls" {
-    // The owner's ruling of 2026-11-13 adds `init`, for a test of a program's code.
-    try public_names.expect(RequestContext, &.{ "init", "id", "values", "path", "query" });
+    // The owner's ruling of 2026-11-13 adds `init`, for a test of a program's code. Step 85 adds
+    // `form` (decision 180).
+    try public_names.expect(RequestContext, &.{ "init", "id", "values", "path", "query", "form" });
 }
 
 test "design §8 step 50c: a context that lends nothing is zero bits past its id" {

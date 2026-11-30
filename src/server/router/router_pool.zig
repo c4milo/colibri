@@ -30,6 +30,7 @@ const router_body = @import("router_body.zig");
 const router_copy = @import("router_copy.zig");
 const router_pool_whole = @import("router_pool_whole.zig");
 const router_pool_body = @import("router_pool_body.zig");
+const router_pool_form = @import("router_pool_form.zig");
 const router_pool_stream = @import("router_pool_stream.zig");
 const router_pool_answer = @import("router_pool_answer.zig");
 const router_pool_init = @import("router_pool_init.zig");
@@ -90,6 +91,7 @@ const service_unavailable: http.Status = .service_unavailable;
 pub fn Pool(comptime ContextOf: type, comptime table_of: anytype, comptime RouteOf: type, comptime TableOf: type, comptime options_of: Options) type {
     comptime assert(options_of.requests > 0);
     const state_layout = state_layout_of(table_of.routes);
+    const form_layout = router_pool_form.layout_of(table_of.routes);
     const wrap_layout = router_wrap.layout_of(table_of);
     const ValuesOf = router_call.Values(table_of);
     const streams_of = router_call.has_stream(table_of.routes);
@@ -104,6 +106,8 @@ pub fn Pool(comptime ContextOf: type, comptime table_of: anytype, comptime Route
         values: ValuesOf = undefined,
         memory: [options_of.response_buffer_bytes]u8 = undefined,
         state: [state_layout.size]u8 align(state_layout.alignment) = undefined,
+        /// The reader of the form of a route with `.form` (decision 180).
+        form: [form_layout.size]u8 align(form_layout.alignment) = undefined,
         body: router_body.Body(options_of.request_body_bytes) = .{},
         /// The stream of a stream route's request body, in a table that has a stream route.
         body_stream: StreamField(streams_of) = undefined,
@@ -247,6 +251,7 @@ fn start(comptime P: type, pool: *P, context: *P.Context, engine: anytype, reque
             const state = state_of(P, handler, entry);
             if (comptime router_call.State(handler) != void) router_call.reset_to_defaults(router_call.State(handler), state);
             if (!run_chain(P, pool, @intFromEnum(tag), entry, context, engine, request)) return;
+            if (!router_pool_form.start(P, @intFromEnum(tag), entry, context, engine, request)) return;
             if (!admit_body(P, @intFromEnum(tag), router_call.is_struct(handler), entry, context, engine, request)) return;
             if (comptime !router_call.is_struct(handler)) return router_pool_whole.start(P, pool, @intFromEnum(tag), entry, context, engine, request);
             router_pool_stream.start(P, pool, @intFromEnum(tag), entry, context, engine, request);
@@ -265,7 +270,8 @@ fn admit_body(comptime P: type, comptime tag: usize, comptime streamed: bool, en
         refuse(P, entry, context, engine, content_too_large);
         return false;
     }
-    const held_max: ?u64 = if (streamed) null else P.options.request_body_bytes;
+    // A route with `.form` holds no raw byte of its body (decision 180).
+    const held_max: ?u64 = if (streamed or router_pool_form.Fields(P.table.routes[tag]) != void) null else P.options.request_body_bytes;
     if (!request.end) engine.expect_body(request.id, router_pool_body.taken(request, body_max, held_max));
     return true;
 }

@@ -226,7 +226,7 @@ const cases = [_]Case{
     .{
         .name = "option_unknown",
         .message = "server.Router: route 1, \"/a\": option_unknown: " ++
-            "a route's options are path, query and middleware",
+            "a route's options are path, query, form, request_body_max and middleware",
     },
     .{
         .name = "handler_type_not_struct",
@@ -266,12 +266,52 @@ const cases = [_]Case{
     .{
         .name = "option_not_struct",
         .message = "server.Router: route 1, \"/a\": option_unknown: " ++
-            "a route's options are path, query and middleware",
+            "a route's options are path, query, form, request_body_max and middleware",
     },
     .{
         .name = "whole_body_gone",
         .message = "server.Router: route 1, \"/a\": option_unknown: " ++
-            "a route's options are path, query and middleware",
+            "a route's options are path, query, form, request_body_max and middleware",
+    },
+    .{
+        .name = "form_parameter",
+        .message = "server.Router: route 1, \"/a\": form_parameter: " ++
+            "a route's .form is void, http.QueryParameters, or a struct of []const u8 and ?[]const u8 fields (decision 180)",
+    },
+    .{
+        .name = "form_not_type",
+        .message = "server.Router: route 1, \"/a\": form_parameter: " ++
+            "a route's .form is void, http.QueryParameters, or a struct of []const u8 and ?[]const u8 fields (decision 180)",
+    },
+    .{
+        .name = "form_on_data",
+        .message = "server.Router: route 1, \"/a\": form_on_data: " ++
+            "a stream route with .form declares on_file and on_form, and no on_data, since the router reads its body (decision 180)",
+    },
+    .{
+        .name = "form_callbacks",
+        .message = "server.Router: route 1, \"/a\": form_callbacks: " ++
+            "on_file and on_form are callbacks of a stream route with .form (decision 180)",
+    },
+    .{
+        .name = "on_file_parameters",
+        .message = "server.Router: route 1, \"/a\": on_file_parameters: " ++
+            "on_file takes the context, *server.RequestContext, *State, *const server.FormFile and *server.Response",
+    },
+    .{
+        .name = "on_form_parameters",
+        .message = "server.Router: route 1, \"/a\": on_form_parameters: " ++
+            "on_form takes the context, *server.RequestContext, *State and *server.Response",
+    },
+    .{
+        .name = "form_header",
+        .message = "server.Router: route 1, \"/a\": form_header: " ++
+            "a function route with .form needs the router's request_header_bytes, since its call comes at the body's end (decision 180)",
+    },
+    .{
+        .name = "form_wrap_body",
+        .message = "server.Router: route 1, \"/a\": form_wrap_body: " ++
+            "a route with .form takes no middleware with wrap_body, since the router reads the body's bytes as they arrive (decision 180)",
     },
     .{
         .name = "middleware_type",

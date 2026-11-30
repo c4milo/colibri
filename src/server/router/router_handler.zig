@@ -8,6 +8,7 @@ const event = @import("../event.zig");
 const Response = @import("../response/response.zig").Response;
 const RequestBodyStream = @import("../request_body_stream.zig").RequestBodyStream;
 const RequestContext = @import("../request_context.zig").RequestContext;
+const FormFile = @import("../form_file.zig").FormFile;
 const router_pattern = @import("router_pattern.zig");
 const router_call = @import("router_call.zig");
 const middleware = @import("../middleware.zig");
@@ -26,11 +27,16 @@ pub const Reason = enum {
     path_parameter,
     path_fields_differ,
     query_parameter,
+    form_parameter,
+    form_on_data,
+    form_callbacks,
     response_parameter,
     return_type,
     on_data_parameters,
     next_parameters,
     on_finished_parameters,
+    on_file_parameters,
+    on_form_parameters,
     state_defaults,
     option_unknown,
     middleware_type,
@@ -56,13 +62,18 @@ pub const Reason = enum {
             .path_parameter => "a route's .path is void, or a struct of []const u8 fields (decision 163)",
             .path_fields_differ => "the .path struct has one field for each parameter of the pattern, and rest for its \"*\"",
             .query_parameter => "a route's .query is void, http.QueryParameters, or a struct of []const u8 and ?[]const u8 fields (decision 163)",
+            .form_parameter => "a route's .form is void, http.QueryParameters, or a struct of []const u8 and ?[]const u8 fields (decision 180)",
+            .form_on_data => "a stream route with .form declares on_file and on_form, and no on_data, since the router reads its body (decision 180)",
+            .form_callbacks => "on_file and on_form are callbacks of a stream route with .form (decision 180)",
             .response_parameter => "the last parameter is *server.Response, in a function and in each callback of a struct route",
             .return_type => "a route's function returns void or an error union of void",
             .on_data_parameters => "on_data takes the context, *server.RequestContext, *State, *server.RequestBodyStream and *server.Response",
             .next_parameters => "next takes the context, *server.RequestContext, *State and *server.Response",
             .on_finished_parameters => "finished takes the context, *server.RequestContext, *State and server.Result, and returns void",
+            .on_file_parameters => "on_file takes the context, *server.RequestContext, *State, *const server.FormFile and *server.Response",
+            .on_form_parameters => "on_form takes the context, *server.RequestContext, *State and *server.Response",
             .state_defaults => "each field of State has a default value, which each request starts from",
-            .option_unknown => "a route's options are path, query and middleware",
+            .option_unknown => "a route's options are path, query, form, request_body_max and middleware",
             .middleware_type => "middleware is a tuple of structs (decision 127 ruling 5)",
             .middleware_hooks => "a middleware declares one or more of on_request, on_finished, wrap_body and wrap_response (decision 127 ruling 5)",
             .middleware_on_finished => "a middleware's on_finished takes the context, *server.RequestContext and server.Result, and returns void",
@@ -106,7 +117,15 @@ pub fn refusal_of(comptime Context: type, comptime entry: anytype) ?Reason {
     const State = router_call.State(handler);
     if (state_refusal(State)) |reason| return reason;
     if (function_refusal(Context, State, @TypeOf(handler.on_request))) |reason| return reason;
-    return calls_refusal(Context, State, handler);
+    if (calls_refusal(Context, State, handler)) |reason| return reason;
+    return form_refusal(Context, State, handler, has_form(entry));
+}
+
+/// Whether a route entry names a `.form` of fields (decision 180). Comptime-only.
+fn has_form(comptime entry: anytype) bool {
+    if (entry.len <= router_call.options_part) return false;
+    const Options = @TypeOf(entry[router_call.options_part]);
+    return @hasField(Options, "form") and entry[router_call.options_part].form != void;
 }
 
 fn options_refusal(comptime Context: type, comptime entry: anytype) ?Reason {
@@ -135,6 +154,23 @@ fn types_refusal(comptime Options: type, comptime entry: anytype) ?Reason {
         const query = entry[router_call.options_part].query;
         if (@TypeOf(query) != type or !is_query(query)) return .query_parameter;
     }
+    if (@hasField(Options, "form")) {
+        const form = entry[router_call.options_part].form;
+        // A form's fields follow a query's rules (decision 180 ruling 3).
+        if (@TypeOf(form) != type or !is_query(form)) return .form_parameter;
+    }
+    return null;
+}
+
+/// The first refusal of a stream route's callbacks of a form, or null (decision 180).
+fn form_refusal(comptime Context: type, comptime State: type, comptime handler: type, comptime named: bool) ?Reason {
+    const Stated = if (State == void) *void else *State;
+    const file = @hasDecl(handler, "on_file");
+    const form = @hasDecl(handler, "on_form");
+    if (!named) return if (file or form) .form_callbacks else null;
+    if (@hasDecl(handler, "on_data")) return .form_on_data;
+    if (file and !takes(handler.on_file, &.{ *Context, *RequestContext, Stated, *const FormFile, *Response })) return .on_file_parameters;
+    if (form and !takes(handler.on_form, &.{ *Context, *RequestContext, Stated, *Response })) return .on_form_parameters;
     return null;
 }
 

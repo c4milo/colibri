@@ -18,6 +18,7 @@ const constants = @import("../constants.zig");
 const router_call = @import("router_call.zig");
 const router_copy = @import("router_copy.zig");
 const router_pool = @import("router_pool.zig");
+const router_pool_form = @import("router_pool_form.zig");
 const router_wrap = @import("router_wrap.zig");
 
 const Parts = router_pool.Parts;
@@ -63,7 +64,9 @@ pub fn on_body(comptime P: type, pool: *P, comptime index: usize, entry: *Parts(
         // drops each body event before this call.
         unreachable;
     }
-    entry.body.append(bytes) catch return router_pool.refuse(P, entry, context, engine, router_pool.content_too_large);
+    if (comptime router_pool_form.Fields(Parts(P).table.routes[index]) != void) {
+        if (!router_pool_form.take_whole(P, index, entry, context, engine, bytes)) return;
+    } else entry.body.append(bytes) catch return router_pool.refuse(P, entry, context, engine, router_pool.content_too_large);
     if (!end) return;
     // The reader reads the held bytes, and then ends.
     _ = entry.body.reader_over(&.{});
@@ -87,6 +90,16 @@ fn match_again(comptime P: type, pool: *P, entry: *const Parts(P).Entry) void {
 inline fn call(comptime P: type, pool: *P, comptime index: usize, entry: *Parts(P).Entry, context: *Parts(P).Context, engine: anytype, request: *const event.Request) void {
     const handler = Parts(P).table.routes[index][router_call.handler_part];
     const options = comptime router_pool.route_options(Parts(P).table.routes[index]);
+    // Decision 180: the fields of a route with `.form`, which the route reads during its call.
+    var fields = if (comptime options.form != void) (router_pool_form.finish(P, index, entry, context, engine) orelse return) else {};
+    if (comptime options.form != void) {
+        // The context lends a form during this call alone, so it lends none before.
+        assert(entry.request_context.form_held.pointer == null);
+        entry.request_context.form_held = .init(options.form, &fields);
+    }
+    defer if (comptime options.form != void) {
+        entry.request_context.form_held = .{};
+    };
     // No later body event calls the route again.
     assert(!entry.body.delivered);
     entry.body.delivered = true;

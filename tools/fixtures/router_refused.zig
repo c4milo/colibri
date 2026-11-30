@@ -28,6 +28,8 @@ const tables = struct {
         .{ .get, "/static/*", route },
         .{ .get, "/users/:id", route, .{ .path = handlers.Id, .query = http.QueryParameters } },
         .{ .post, "/streams", handlers.Stream },
+        // Decision 180: a stream route with `.form` and both of its callbacks.
+        .{ .post, "/uploads", handlers.Upload, .{ .form = handlers.Caption } },
     };
     pub const pattern_not_absolute = .{ valid, .{ .get, "users", route } };
     pub const segment_empty = .{ valid, .{ .get, "/a//b", route } };
@@ -92,6 +94,15 @@ const tables = struct {
     pub const option_not_struct = .{ valid, .{ .get, "/a", route, 7 } };
     // Decision 163 ruling 4: the option `whole_body` went. A function route gets the whole body.
     pub const whole_body_gone = .{ valid, .{ .post, "/a", route, .{ .whole_body = true } } };
+    // Decision 180: a route's `.form`, and the callbacks of a stream route with one.
+    pub const form_parameter = .{ valid, .{ .post, "/a", route, .{ .form = handlers.Count } } };
+    pub const form_not_type = .{ valid, .{ .post, "/a", route, .{ .form = "caption" } } };
+    pub const form_on_data = .{ valid, .{ .post, "/a", handlers.Stream, .{ .form = handlers.Caption } } };
+    pub const form_callbacks = .{ valid, .{ .post, "/a", handlers.Upload } };
+    pub const on_file_parameters = .{ valid, .{ .post, "/a", handlers.FileBytes, .{ .form = handlers.Caption } } };
+    pub const on_form_parameters = .{ valid, .{ .post, "/a", handlers.FormRequest, .{ .form = handlers.Caption } } };
+    pub const form_header = .{ valid, .{ .post, "/a", route, .{ .form = handlers.Caption } } };
+    pub const form_wrap_body = .{ valid, .{ .post, "/a", handlers.Upload, .{ .form = handlers.Caption, .middleware = .{handlers.Unwrapped} } } };
     pub const middleware_type = .{ valid, .{ .get, "/a", route, .{ .middleware = .{42} } } };
     pub const middleware_on_request = .{ valid, .{ .get, "/a", route, .{ .middleware = .{handlers.NoNext} } } };
     // The refusals of a route table as a whole: each case holds a whole route table.
@@ -129,6 +140,8 @@ const handlers = struct {
     const IdNamed = struct { id: []const u8, name: []const u8 };
     /// A `.query` whose field is not a `[]const u8` or a `?[]const u8`.
     const Count = struct { count: u32 };
+    /// The `.form` of the cases of decision 180.
+    const Caption = struct { caption: []const u8 };
     /// A `Values` whose field has no default.
     const NoDefault = struct { count: u8 };
     fn three(_: *void, _: *RequestContext, _: *const Request) !void {}
@@ -154,6 +167,28 @@ const handlers = struct {
             try written.end();
         }
         pub fn on_finished(_: *void, _: *RequestContext, _: *State, _: server.Result) void {}
+    };
+    /// A stream route with `.form` and both of its callbacks, which the control holds.
+    const Upload = struct {
+        pub const on_request = handlers.plain_on_request;
+        pub fn on_file(_: *void, _: *RequestContext, _: *void, _: *const server.FormFile, _: *Response) !void {}
+        pub fn on_form(_: *void, _: *RequestContext, _: *void, _: *Response) !void {}
+    };
+    /// An `on_file` that takes the file's bytes in place of the file.
+    const FileBytes = struct {
+        pub const on_request = handlers.plain_on_request;
+        pub fn on_file(_: *void, _: *RequestContext, _: *void, _: []const u8, _: *Response) !void {}
+    };
+    /// An `on_form` that takes the request.
+    const FormRequest = struct {
+        pub const on_request = handlers.plain_on_request;
+        pub fn on_form(_: *void, _: *RequestContext, _: *void, _: *const Request, _: *Response) !void {}
+    };
+    /// A middleware whose `wrap_body` is valid and wraps nothing.
+    const Unwrapped = struct {
+        pub fn wrap_body(_: *void, _: *RequestContext, _: *void, _: *const Request, _: *std.Io.Reader) ?*std.Io.Reader {
+            return null;
+        }
     };
     const Data = struct {
         pub const on_request = handlers.plain_on_request;

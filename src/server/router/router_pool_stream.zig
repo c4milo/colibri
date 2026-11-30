@@ -18,6 +18,7 @@ const response_internal = @import("../response/response_internal.zig");
 const router_body = @import("router_body.zig");
 const router_call = @import("router_call.zig");
 const router_pool = @import("router_pool.zig");
+const router_pool_form = @import("router_pool_form.zig");
 const router_wrap = @import("router_wrap.zig");
 
 const Parts = router_pool.Parts;
@@ -56,6 +57,7 @@ fn route_ended(response: *const Response) bool {
 /// of a route that ended its response.
 pub fn on_body(comptime P: type, pool: *P, comptime index: usize, entry: *Parts(P).Entry, context: *Parts(P).Context, engine: anytype, bytes: []const u8, end: bool) void {
     const handler = Parts(P).table.routes[index][router_call.handler_part];
+    if (comptime router_pool_form.Fields(Parts(P).table.routes[index]) != void) return on_form_body(P, pool, index, entry, context, engine, bytes, end);
     if (comptime !router_call.has(handler, "on_data")) return body_ended(P, pool, index, entry, context, engine, end);
     // Decision 163 ruling 6: no `on_data` after the response ended, as a refusal at the head.
     if (route_ended(&entry.response)) {
@@ -65,6 +67,19 @@ pub fn on_body(comptime P: type, pool: *P, comptime index: usize, entry: *Parts(
     const outcome = read(P, index, entry, context, bytes, end) catch
         return router_pool.refuse(P, entry, context, engine, router_pool.content_too_large);
     if (!router_pool.after(P, pool, entry, context, engine, null, outcome)) return;
+    body_ended(P, pool, index, entry, context, engine, end);
+}
+
+/// Passes a body event of a route with `.form` to its reader, and calls `on_form` at the body's
+/// end (decision 180).
+fn on_form_body(comptime P: type, pool: *P, comptime index: usize, entry: *Parts(P).Entry, context: *Parts(P).Context, engine: anytype, bytes: []const u8, end: bool) void {
+    if (route_ended(&entry.response)) {
+        entry.body.delivered = true;
+        return;
+    }
+    if (!router_pool_form.take_streamed(P, pool, index, entry, context, engine, bytes)) return;
+    if (!end) return;
+    if (!router_pool_form.end_streamed(P, pool, index, entry, context, engine)) return;
     body_ended(P, pool, index, entry, context, engine, end);
 }
 

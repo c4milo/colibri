@@ -9,6 +9,7 @@ const event = @import("../event.zig");
 const PathParameters = @import("../path_parameters.zig").PathParameters;
 const Response = @import("../response/response.zig").Response;
 const RequestBodyStream = @import("../request_body_stream.zig").RequestBodyStream;
+const FormFile = @import("../form_file.zig").FormFile;
 const request_context = @import("../request_context.zig");
 const RequestContext = request_context.RequestContext;
 const router_wrap = @import("router_wrap.zig");
@@ -117,6 +118,9 @@ pub const RouteOptions = struct {
     path: type = void,
     /// The type of the query's pairs, which the router reads before the call.
     query: type = void,
+    /// The type of the form's fields, which the router reads from the request's body before the
+    /// call (decision 180).
+    form: type = void,
     /// The most bytes of the request's body that the route takes, or null for no limit of its
     /// own (decision 178). A request whose Content-Length states more gets 413 at its head, with
     /// no call of the route, and so does a body once more bytes of it arrived (RFC 9110
@@ -294,6 +298,16 @@ pub fn call_on_request(
 /// Calls a struct route's `on_data` with the stream of the request's body.
 pub fn call_data(comptime handler: anytype, context: anytype, ctx: *RequestContext, state: *State(handler), stream: *RequestBodyStream, response: *Response) Outcome {
     return outcome_of(.waits, handler.on_data(context, ctx, state, stream, response));
+}
+
+/// Calls a stream route's `on_file` with a piece of a form's file part (decision 180).
+pub fn call_file(comptime handler: anytype, context: anytype, ctx: *RequestContext, state: *State(handler), file: *const FormFile, response: *Response) Outcome {
+    return outcome_of(.fails, handler.on_file(context, ctx, state, file, response));
+}
+
+/// Calls a stream route's `on_form` once its form's body ended (decision 180).
+pub fn call_form(comptime handler: anytype, context: anytype, ctx: *RequestContext, state: *State(handler), response: *Response) Outcome {
+    return outcome_of(.fails, handler.on_form(context, ctx, state, response));
 }
 
 /// Calls a struct route's `next`.

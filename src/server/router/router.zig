@@ -13,6 +13,7 @@ const router_trie = @import("router_trie.zig");
 const router_pool = @import("router_pool.zig");
 const router_call = @import("router_call.zig");
 const router_handler = @import("router_handler.zig");
+const router_pool_form = @import("router_pool_form.zig");
 
 /// Builds a route table at compile time. `table` is a struct with these fields:
 ///
@@ -79,6 +80,7 @@ pub fn Router(comptime Context: type, comptime table: anytype, comptime options:
     const RouteTag = route_enum(table.routes);
     const Table = @TypeOf(router_table.table_of(RouteTag, values_of(RouteTag, table.routes)));
     router_handler.check(Context, table);
+    router_pool_form.check_table(table, options.request_header_bytes);
     return router_pool.Pool(Context, table, RouteTag, Table, options);
 }
 
@@ -172,6 +174,7 @@ test {
     _ = @import("router_struct_test.zig");
     _ = @import("router_data_test.zig");
     _ = @import("router_limit_test.zig");
+    _ = @import("router_form_test.zig");
     _ = @import("router_data_engine_test.zig");
     _ = @import("router_middleware_test.zig");
     _ = @import("router_context_test.zig");
