@@ -139,6 +139,20 @@ The owner asked why the windows do not open at 10 MiB, and ruled for each role a
   Against `zig build test-sim-run`, each CAUGHT: a client that starts at 65,535 bytes, a widen that
   grows nothing, and windows that never grow. In `spec/tla/h2_flow_control` a widen that does not
   count its growth breaks `NoFlowError`.
+- **The other checks of the amendment**, on x86-64 Linux on 2026-11-29 and 2026-11-30.
+  - `zig build test` passed on a clean cache.
+  - `zig build tla`: every configuration of both models gives the verdict its header names.
+    `ServerDeadlines_colibri_grow.cfg` holds in 46,366 states and `H2FlowControl_grow.cfg` in
+    115,430.
+  - `tools/deadline_trace.sh` 32 of 32, `tools/h2_trace.sh` 64 of 64, `tools/tcp_trace.sh` 64 of
+    64, `tools/client_trace.sh` 72 of 72 and `tools/pool_trace.sh` 64 of 64 traces are behaviors
+    of their models.
+  - `tools/h2spec.sh --tls`, h2spec 2.6.0: 143 of 146 cases in cleartext and 144 over TLS, each
+    other case one the script skips by name.
+  - `tools/h2_interop.sh --tls` against Go, nghttpd, h2o and Caddy, and
+    `tools/h2_server_interop.sh --tls` against curl, nghttp and Go, passed in cleartext and over
+    TLS. So did `tools/large_transfers.sh`, `tools/forms_interop.sh` and `tools/large_uploads.sh`,
+    whose 5 GiB form was read whole over h11, h2 and h3.
 - **The checks of speed**, the owner's ruling of 2026-11-29. No earlier check measured how fast a
   body moves, so a window that stopped growing passed every one.
   - `src/sim/h2_window_check.zig`, in `zig build test`, moves 32 MiB between a colibri client and
