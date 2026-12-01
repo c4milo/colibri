@@ -151,8 +151,13 @@ test "decision 61: a pool with no block free refuses the write" {
     try testing.expectEqual(1, incoming.contiguous_end(storage, stream_a, 0));
 }
 
-/// A block the tests mark before a reset, which the reset must leave as it is. Test-only.
-const marked: stream_incoming.Block = .{ .stream_id = 99, .number = 7, .next = 3, .present = .initFull() };
+/// A stream that no test opens. Test-only.
+const marked_stream: u64 = 99;
+/// A block number that no test writes. Test-only.
+const marked_number: u64 = 7;
+/// A block the tests mark before a reset, which the reset must leave as it is. Its link names
+/// block 0, which no reset that links the blocks writes. Test-only.
+const marked: stream_incoming.Block = .{ .stream_id = marked_stream, .number = marked_number, .next = 0, .present = .initFull() };
 
 test "https://github.com/c4milo/colibri/issues/171: a reset writes no block" {
     const storage = test_pool.storage();
