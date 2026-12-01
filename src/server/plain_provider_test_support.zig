@@ -34,6 +34,9 @@ const owed_len_max: usize = header_len + unexpected_message.len;
 /// one byte of data or more ends a run.
 pub const key_update_run_max: u32 = 16;
 
+/// The calls of `writable_len` on every provider of the tests, which a test resets. Test-only.
+pub var writable_calls: u32 = 0;
+
 pub const PlainProvider = struct {
     /// The protocol the handshake selected (RFC 7301 §3.2).
     alpn: []const u8,
@@ -108,6 +111,7 @@ pub const PlainProvider = struct {
 
     /// The plaintext of one record after the answer the provider owes: the parts go out in one.
     fn writable_len(context: *const anyopaque, output_len: usize) usize {
+        writable_calls += 1;
         const answer_len: usize = if (held_const(context).answer_owed) header_len + key_update_not_requested.len else 0;
         return @min(output_len -| (answer_len + header_len), tls_provider.constants.protocol.record_plaintext_len_max);
     }

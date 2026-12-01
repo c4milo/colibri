@@ -328,3 +328,21 @@ test "decision 182: a KeyUpdate read after the protocol's bytes filled the room 
     try testing.expectEqual(plain_support.content_application_data, data.content_type);
     try testing.expectEqual(room.len, data.content.len);
 }
+
+/// The bytes of records a send has not taken, in the test of the room's end. Test-only.
+const records_in_flight: usize = 100;
+
+test "decision 182: over TLS the room asks the provider once for each length of the records" {
+    try attach_plain();
+    plain_support.writable_calls = 0;
+    const first = internal.room(connection).len;
+    try testing.expect(first > 0);
+    try testing.expectEqual(first, internal.room(connection).len);
+    try testing.expectEqual(1, plain_support.writable_calls);
+    // Records that a send has not taken move the room's end, and the provider answers again.
+    connection.records_len = records_in_flight;
+    connection.output_len = records_in_flight;
+    _ = internal.room(connection);
+    _ = internal.room(connection);
+    try testing.expectEqual(2, plain_support.writable_calls);
+}
