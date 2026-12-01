@@ -9,11 +9,13 @@
 //!
 //! The run goes in this order:
 //! 1. The program binds a listener on `::` and port 0, which takes IPv4 and IPv6, before the
-//!    server's `init`. The server serves h11 in cleartext.
+//!    server's `init`. On a host with no IPv6 it binds `0.0.0.0`. The server serves h11 in
+//!    cleartext.
 //! 2. The client sends a GET to 127.0.0.1. The server's idle deadline is short, so the server
 //!    closes the connection soon after its response.
 //! 3. Once that connection closed, the program arms its timer. When the timer fires, it calls
-//!    `set_destination` with ::1 and sends a second GET. That connection goes to ::1.
+//!    `set_destination` with ::1 and sends a second GET. That connection goes to ::1, or to
+//!    127.0.0.2 on a host with no IPv6.
 //! 4. The program calls `shutdown` on each object, turns each until `stopped()`, calls each
 //!    `deinit`, and closes its listener.
 //!
@@ -63,8 +65,13 @@ const idle_ns = 20 * std.time.ns_per_ms;
 
 const ipv4_loopback = [_]u8{ 127, 0, 0, 1 };
 const ipv6_loopback = [_]u8{0} ** 15 ++ [_]u8{1};
+/// The second destination on a host with no IPv6: another address of the loopback network
+/// 127.0.0.0/8, which Linux answers on its loopback device (RFC 1122 §3.2.1.3).
+const ipv4_loopback_second = [_]u8{ 127, 0, 0, 2 };
 var ipv4_addresses: [1]client.Address align(@alignOf(client.Address)) = undefined;
-var ipv6_addresses: [1]client.Address align(@alignOf(client.Address)) = undefined;
+/// The destination the timer moves the client to: ::1, or 127.0.0.2 on a host with no IPv6.
+var second_addresses: [1]client.Address align(@alignOf(client.Address)) = undefined;
+var second_loopback: []const u8 = &ipv6_loopback;
 /// The port the system chose for the listener: the origin's port, which stays the same.
 var server_port: u16 = 0;
 
@@ -97,7 +104,7 @@ fn Adapter(comptime Object: type, comptime owner: Owner) type {
         cancelable: [Object.sockets_max]?colibri.OperationId = @splat(null),
         handles: [Object.sockets_max]rotor.Handle = @splat(rotor.Handle.none),
         /// The length of each address that a connect named: 4 for IPv4, 16 for IPv6.
-        connects: [2]u8 = @splat(0),
+        connects: [2]server.Address = undefined,
         connects_len: u32 = 0,
 
         pub const turn = adapter_turn;
@@ -165,7 +172,7 @@ fn submit_one(self: anytype, operation: rotor.Operation, cancelable: ?u16, id: c
 /// Opens a TCP socket of the address's family, sets TCP_NODELAY, and connects it.
 fn connect(self: anytype, id: colibri.OperationId, socket: colibri.SocketId, address: server.Address) void {
     const index = @intFromEnum(socket);
-    self.connects[self.connects_len] = address.len;
+    self.connects[self.connects_len] = address;
     self.connects_len += 1;
     self.addresses[index] = if (address.len == 4) rotor.Address.ipv4(address.octets[0..4].*, address.port) else rotor.Address.ipv6(address.octets, address.port, address.scope_id);
     const opened = rotor.sync.open_socket(self.addresses[index].family) catch {
@@ -245,20 +252,14 @@ pub fn main(init: std.process.Init) !void {
     try loop.init(&loop_memory, &loop_options);
     defer loop.deinit();
     _ = try loop.tick(&events, 0);
-    // The host opens the listener before `init` (decision 159, answer 2). `::` takes IPv4 too.
-    const listener = rotor.sync.listen(&rotor.Address.ipv6(@splat(0), 0, 0), .{ .backlog = 16, .reuse_port = false }) catch |failure| {
-        // A host with no IPv6 refuses the socket itself, and the second GET goes to ::1, so the
-        // example cannot run there (https://github.com/c4milo/colibri/issues/168).
-        if (failure != error.AddressFamilyUnsupported) return failure;
-        std.debug.print("colibri_shared_rotor: skipped: this host has no IPv6, and the second GET goes to ::1\n", .{});
-        return;
-    };
+    // The host opens the listener before `init` (decision 159, answer 2).
+    const listener = try listen();
     defer rotor.sync.close_now(listener);
     server_adapter.descriptors[@intFromEnum(Server.listener)] = listener;
     server_port = (try rotor.sync.local_address(listener)).port;
     const port = server_port;
     ipv4_addresses = .{.init(&ipv4_loopback, 0)};
-    ipv6_addresses = .{.init(&ipv6_loopback, 0)};
+    second_addresses = .{.init(second_loopback, 0)};
 
     // The random source of a hosted server's context: the operating system's entropy.
     var secure: SecureRandom = .{ .io = init.io };
@@ -285,14 +286,32 @@ pub fn main(init: std.process.Init) !void {
     hosted_client.deinit();
     hosted_server.deinit();
 
-    // The first connection went to 127.0.0.1 and the second, after the timer, to ::1.
+    // The first connection went to 127.0.0.1 and the second, after the timer, to the second
+    // destination.
     if (client_adapter.connects_len != 2) return error.ConnectsWrong;
-    if (client_adapter.connects[0] != 4 or client_adapter.connects[1] != 16) return error.DestinationWrong;
+    if (!went_to(client_adapter.connects[0], &ipv4_loopback) or !went_to(client_adapter.connects[1], second_loopback)) return error.DestinationWrong;
     for (&exchanges.responses) |*response| {
         if (response.result != .response or response.status != ok) return error.ResponseWrong;
         if (!std.mem.eql(u8, greeting, response.body_received())) return error.ResponseWrong;
     }
-    std.debug.print("colibri_shared_rotor: one GET to 127.0.0.1, then one to ::1, on port {d}\n", .{port});
+    std.debug.print("colibri_shared_rotor: one GET to 127.0.0.1, then one to {s}, on port {d}\n", .{ if (second_loopback.len == ipv6_loopback.len) "::1" else "127.0.0.2", port });
+}
+
+/// Binds the listener on `::`, which takes IPv4 and IPv6. A host with no IPv6 refuses that socket
+/// itself, so the listener binds `0.0.0.0`, and the second GET goes to 127.0.0.2 in place of ::1
+/// (https://github.com/c4milo/colibri/issues/168).
+fn listen() !rotor.Descriptor {
+    const options: rotor.sync.ListenOptions = .{ .backlog = 16, .reuse_port = false };
+    if (rotor.sync.listen(&rotor.Address.ipv6(@splat(0), 0, 0), options)) |listener| return listener else |failure| {
+        if (failure != error.AddressFamilyUnsupported) return failure;
+    }
+    second_loopback = &ipv4_loopback_second;
+    return rotor.sync.listen(&rotor.Address.ipv4(@splat(0), 0), options);
+}
+
+/// Whether the client connected to `octets`.
+fn went_to(address: server.Address, octets: []const u8) bool {
+    return std.mem.eql(u8, address.octets[0..address.len], octets);
 }
 
 /// A random source over the operating system's entropy, which every TLS session of the program
@@ -358,11 +377,11 @@ fn pass() !void {
     }
 }
 
-/// The program's timer fired: the client's next connection goes to ::1. The open connection, if
-/// any, would keep its exchanges (decision 125).
+/// The program's timer fired: the client's next connection goes to the second destination. The
+/// open connection, if any, would keep its exchanges (decision 125).
 fn on_timer() void {
     timer = .fired;
-    hosted_client.set_destination(&.{ .addresses = &ipv6_addresses, .port = server_port });
+    hosted_client.set_destination(&.{ .addresses = &second_addresses, .port = server_port });
     request(1) catch |failure| std.debug.panic("request failed: {t}", .{failure});
 }
 
