@@ -141,7 +141,7 @@ throughput() {
   # Decision 83: the server runs on Rotor, whose backend on Linux is io_uring or, where the kernel
   # refuses it, epoll. The report names which one this number came from.
   local backend
-  backend="$(grep -o "rotor backend [a-z]*" "${scratch}/http-server.log" || echo "rotor backend unknown")"
+  backend="$(grep -o "rotor backend [a-z_]*" "${scratch}/http-server.log" || echo "rotor backend unknown")"
   h2load_once >/dev/null # Warmup, discarded (decision 33).
   for _ in $(seq "${h2load_runs}"); do h2load_once; done | sort -n >"${scratch}/rates"
   kill "${server_pid}" 2>/dev/null

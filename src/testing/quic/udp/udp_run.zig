@@ -99,9 +99,9 @@ pub fn main(init: std.process.Init.Minimal) !void {
     switch (arguments) {
         // A script starts its client once this line is out. The line names rotor's backend, so a
         // log says whether a number came from io_uring or epoll.
-        .server => std.debug.print("quic-udp: listening on port {d}, rotor backend {s}\n", .{
+        .server => std.debug.print("quic-udp: listening on port {d}, rotor backend {t}\n", .{
             (try socket.local_address()).port,
-            udp.backend_name(),
+            udp.backend(),
         }),
         .client => |asked| udp_run_client.connect(&connections[0], asked, started_ns),
     }
