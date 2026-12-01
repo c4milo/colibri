@@ -106,7 +106,7 @@ Run it with `zig build example-colibri_server`. [colibri.Server](#colibriserver)
 ## Adding colibri
 
 ```sh
-zig fetch --save git+https://github.com/c4milo/colibri#v0.24.0
+zig fetch --save git+https://github.com/c4milo/colibri#v0.25.0
 zig fetch --save=stdx git+https://github.com/c4milo/stdx#v0.4.0
 ```
 
