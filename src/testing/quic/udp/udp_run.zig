@@ -97,8 +97,12 @@ pub fn main(init: std.process.Init.Minimal) !void {
     _ = try socket.tick(&events, 0);
     started_ns = socket.now_ns();
     switch (arguments) {
-        // A script starts its client once this line is out.
-        .server => std.debug.print("quic-udp: listening on port {d}\n", .{(try socket.local_address()).port}),
+        // A script starts its client once this line is out. The line names rotor's backend, as the
+        // TCP server's does, so a log says whether a number came from io_uring or epoll.
+        .server => std.debug.print("quic-udp: listening on port {d}, rotor backend {t}\n", .{
+            (try socket.local_address()).port,
+            udp.backend(),
+        }),
         .client => |asked| udp_run_client.connect(&connections[0], asked, started_ns),
     }
     // Design §8 step 17b: the `h3` mode serves every connection through `server`.

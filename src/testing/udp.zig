@@ -23,6 +23,9 @@ pub const Received = rotor.datagram.Received;
 pub const Delivery = rotor.Delivery;
 /// A datagram's ECN codepoint, as rotor reads and sets it in the IP header.
 pub const Ecn = rotor.datagram.Ecn;
+/// The backend rotor runs this process on: on Linux io_uring, or epoll where the kernel refuses a
+/// ring, and on macOS kqueue (Rotor's decision 20).
+pub const backend = rotor.backend;
 
 /// The loop's options. One multishot receive and the sends in flight.
 const loop_options: rotor.Loop.Options = .{ .operations = constants.udp_operations_max };
