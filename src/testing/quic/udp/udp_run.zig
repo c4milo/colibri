@@ -97,11 +97,11 @@ pub fn main(init: std.process.Init.Minimal) !void {
     _ = try socket.tick(&events, 0);
     started_ns = socket.now_ns();
     switch (arguments) {
-        // A script starts its client once this line is out. The line names rotor's backend, as the
-        // TCP server's does, so a log says whether a number came from io_uring or epoll.
-        .server => std.debug.print("quic-udp: listening on port {d}, rotor backend {t}\n", .{
+        // A script starts its client once this line is out. The line names rotor's backend, so a
+        // log says whether a number came from io_uring or epoll.
+        .server => std.debug.print("quic-udp: listening on port {d}, rotor backend {s}\n", .{
             (try socket.local_address()).port,
-            udp.backend(),
+            udp.backend_name(),
         }),
         .client => |asked| udp_run_client.connect(&connections[0], asked, started_ns),
     }
