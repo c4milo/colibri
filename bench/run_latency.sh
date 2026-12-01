@@ -70,14 +70,13 @@ port="$first_port"
 # before, and more connections cost a server more a request. So the load's window sets no rate before
 # a server's or oha's cores do (design §8 step 13f.8). On its one core colibri's server runs one
 # worker, which holds `connections_per_worker_max` connections, and the build names 160: the 128 of
-# the h11 load, and 32 for those the load before left open. oha runs 2 threads on each of its cores.
-# It runs one a physical core by default, and on arm64, whose /proc/cpuinfo names no core, one a core
-# it may use: there its 2 threads left 39% of its 2 cores idle while requests waited (design §8 step
-# 13f.8). On 2 cores oha was the limit from 160,000 req/s over h2 and h2-tls, with colibri's core
-# 30% busy, so oha also takes core 0, which the system shares.
+# the h11 load, and 32 for those the load before left open. oha runs 4 threads on its 2 cores. It
+# runs one a physical core by default, and on arm64, whose /proc/cpuinfo names no core, one a core
+# it may use: there its 2 threads left 39% of its cores idle while requests waited (design §8 step
+# 13f.8).
 readonly server_core=1
-readonly load_cores=0,2,3
-readonly oha_threads=6
+readonly load_cores=2,3
+readonly oha_threads=4
 readonly h11_connections=128
 readonly server_connections=160
 readonly h2_connections=8
