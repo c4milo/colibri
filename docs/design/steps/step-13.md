@@ -343,6 +343,22 @@ The judge, the competitor matrix and the memory measurement, under §11's method
         p99 at 160,000 was 12.70 ms in job 1 and 5.70 ms in job 2, under oha's limit in both. So
         job 1 holds colibri's h2 at 80,000 at least and job 2 at 160,000 at least, and the chart
         takes the worse.
+      - A round counts as all 200 when every status oha counted is 200 and oha's success rate is 1.
+        The run of v0.24.0, [46547882873](https://github.com/c4milo/colibri/actions/runs/46547882873),
+        held one round of colibri over h3 at 40,000 that was not, and the report could not say why:
+        it kept neither oha's statuses nor its errors
+        (https://github.com/c4milo/colibri/issues/172). Each rate that was not all 200 was over h3,
+        for each server, chi's 5,000 among them.
+      - So `bench/report_latency.py` now ends with the table "Requests that did not get 200". It
+        names each status other than 200 and each of oha's `errorDistribution`, with its count,
+        for each counted round, and gives oha's success rate where a round names neither. It
+        escapes a pipe and joins the lines of an error, so the table renders on GitHub. The chart
+        reads only the sections of a protocol, and leaves the table alone.
+      - **Check:** `python3 bench/report_latency.py --test` and `python3 bench/chart.py --test`. Ten
+        mutations, each CAUGHT: status 200 named; oha's errors left out; a pipe not escaped; a line
+        end kept; no row for a round with nothing named; a row for every round with nothing named;
+        the table always printed; the table left out of the report; the rounds in the order read,
+        where round 10 sorts before round 2; and the round's number read as 0.
 - **13h**, a profile of the server on the judge, which the owner ruled on 2026-10-27, to find
   where colibri spends its time. `bench/run.sh --profile` runs each input once after the
   warm-up, under `perf record` at 1,999 Hz with the call stacks, in place of `perf stat`. Each

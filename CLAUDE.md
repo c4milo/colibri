@@ -571,7 +571,8 @@ Everything below exists. Change this section when a step adds or renames a comma
   still counts as held. For each
   load it also gives the share of the server's core and the cores of oha's threads that ran, which
   say whether the server or oha was the limit, and the UDP datagrams taken in, sent and dropped
-  (design §8 step 13s). It needs
+  (design §8 step 13s). For each round that is not all 200 it names each status other than 200 and
+  each of oha's errors, with its count (https://github.com/c4milo/colibri/issues/172). It needs
   Go, cargo, Node and BENCH_ZIG_HTTPZ, and the workflow's `latency` input runs it on the judge.
   `python3 bench/report_latency.py --test` checks its report, and `tools/ci.sh` runs it.
   `bench/run.sh --latency --network [--rounds <n>] [report.md]` measures colibri, chi and axum

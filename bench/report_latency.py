@@ -20,6 +20,10 @@ that the kernel took in, sent and dropped during the load. The report then gives
 server's threads ran, the cores oha's threads ran together, the share its busiest thread ran, the
 datagrams taken in and sent for each answered request, both sides together, and the drops.
 
+When a round of a load held a status other than 200, or a request oha counted as failed, the
+report ends with a table of each such status and each of oha's errors, with its count, for each
+counted round (https://github.com/c4milo/colibri/issues/172).
+
 With --network the runs are named <protocol>@<profile>, one for each network profile of step 13i.
 The report then gives no sustained rate, since a round trip of 100 ms passes any bound a clean
 path sets. In its place it gives, for each profile, server and rate, the median p99 over h3
@@ -81,6 +85,9 @@ def read_runs(scratch):
         measurement = {
             "rps": data["summary"]["requestsPerSec"],
             "ok": answered > 0 and codes.get("200", 0) == answered and data["summary"]["successRate"] == 1.0,
+            "round": int(round_),
+            "refusals": refusals(data),
+            "success rate": data["summary"]["successRate"],
         }
         for name in PERCENTILES:
             measurement[name] = data["latencyPercentiles"][name] * MS
@@ -89,6 +96,20 @@ def read_runs(scratch):
             measurement.update(read_busy(busy.read_text(), answered))
         runs.setdefault((protocol, server, rate), []).append(measurement)
     return runs
+
+
+# The heading of the table of the requests that did not get 200
+# (https://github.com/c4milo/colibri/issues/172).
+REFUSALS_HEADING = "## Requests that did not get 200"
+
+
+def refusals(data):
+    """Each status other than 200 that oha counted in a load, and each error it gave a request,
+    with its count, as (what, count) pairs: the statuses first, then the errors."""
+    codes = data.get("statusCodeDistribution") or {}
+    errors = data.get("errorDistribution") or {}
+    named = [(f"status {code}", count) for code, count in sorted(codes.items()) if code != "200"]
+    return named + sorted(errors.items())
 
 
 # The figures of a <rate>.busy that the report gives, each by its column's name, and how each is
@@ -194,7 +215,7 @@ def report(scratch, bound_ms):
     for server in servers:
         cells = [highest_cell(runs, protocol, server, bound_ms) for protocol in protocols]
         lines.append(f"| {server} | " + " | ".join(cells) + " |")
-    return "\n".join(lines + details(runs, protocols, servers)) + "\n"
+    return "\n".join(lines + details(runs, protocols, servers) + refusals_section(runs)) + "\n"
 
 
 def details(runs, protocols, servers):
@@ -216,6 +237,32 @@ def details(runs, protocols, servers):
                 cells.append(limit_cell(measurements))
                 lines.append(f"| {server} | {rate} | " + " | ".join(cells) + " |")
     return lines
+
+
+def refusals_section(runs):
+    """The table of each status other than 200 and each of oha's errors, in each counted round of
+    each load, or nothing when every request got 200. A round that is not all 200 with nothing
+    named gives oha's success rate."""
+    rows = []
+    for (protocol, server, rate), measurements in sorted(runs.items()):
+        for measurement in sorted(measurements, key=lambda m: m["round"]):
+            named = measurement["refusals"]
+            if not measurement["ok"] and not named:
+                named = [(f"none named, with a success rate of {measurement['success rate']}", "—")]
+            rows += [refusal_row(protocol, server, rate, measurement["round"], what, count) for what, count in named]
+    if not rows:
+        return []
+    return ["", REFUSALS_HEADING, "",
+            "Each status other than 200 that oha counted, and each error it gave a request, in each counted "
+            "round (https://github.com/c4milo/colibri/issues/172).", "",
+            "| Protocol | Server | Rate | Round | Status or error | Requests |", "|---|---|---|---|---|---|"] + rows
+
+
+def refusal_row(protocol, server, rate, round_, what, count):
+    """One row of the table of refusals. A pipe would end a cell of GitHub's table and a line end
+    would end its row, so the text escapes the one and joins the lines."""
+    cell = " ".join(str(what).split()).replace("|", "\\|")
+    return f"| {protocol} | {server} | {rate} | {round_} | {cell} | {count} |"
 
 
 def busy_cell(measurements, name, form):
@@ -563,11 +610,16 @@ def waits_report(scratch):
     return "\n".join(lines + details(runs, protocols, servers)) + "\n"
 
 
-def write_run(scratch, round_, protocol, server, rate, rps, p99, codes):
+def write_run(scratch, round_, protocol, server, rate, rps, p99, codes, errors=None, success_rate=None):
+    """oha's JSON of one load. Its success rate counts `errors` as failed requests, unless
+    `success_rate` names one."""
     path = pathlib.Path(scratch, "runs", str(round_), protocol, server, f"{rate}.json")
     path.parent.mkdir(parents=True, exist_ok=True)
     percentiles = {"p50": p99 / 4, "p99": p99, "p99.9": p99 * 2}
-    data = {"summary": {"requestsPerSec": rps, "successRate": 1.0}, "statusCodeDistribution": codes,
+    answered, failed = sum(codes.values()), sum((errors or {}).values())
+    rate_of_success = success_rate if success_rate is not None else answered / (answered + failed)
+    data = {"summary": {"requestsPerSec": rps, "successRate": rate_of_success}, "statusCodeDistribution": codes,
+            "errorDistribution": errors or {},
             "latencyPercentiles": {name: value / MS for name, value in percentiles.items()}}
     path.write_text(json.dumps(data))
 
@@ -665,7 +717,36 @@ def test_oha_cores():
             raise AssertionError("a .busy with no load_cores made a report")
 
 
+def test_refusals():
+    with tempfile.TemporaryDirectory() as scratch:
+        pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
+        for round_ in (0, 1, 2):
+            write_run(scratch, round_, "h2", "a", 1000, 1000, 1, {"200": 10})
+        # Every request got 200: no table.
+        assert REFUSALS_HEADING not in report(scratch, 10)
+        # Round 2 has a 503 and an error whose text holds a pipe and a line end; round 1 a 503
+        # alone. The warm-up's errors are not counted.
+        for round_ in (0, 1, 2):
+            errors = {"connection closed | before\nthe answer": 2} if round_ != 1 else {}
+            write_run(scratch, round_, "h3", "b", 2000, 2000, 1, {"200": 7, "503": 1}, errors)
+        # A round whose success rate is under 1 with nothing named.
+        write_run(scratch, 1, "h3", "c", 1000, 1000, 1, {"200": 10}, success_rate=0.9)
+        write_run(scratch, 2, "h3", "c", 1000, 1000, 1, {"200": 10})
+        # Rounds 2 and 10, whose folders sort the other way as text.
+        for round_ in (2, 10):
+            write_run(scratch, round_, "h3", "d", 1000, 1000, 1, {"200": 9, "500": 1})
+        text = report(scratch, 10)
+        rows = [line for line in text.split(REFUSALS_HEADING)[1].splitlines() if line.startswith("| h")]
+        assert rows == ["| h3 | b | 2000 | 1 | status 503 | 1 |",
+                        "| h3 | b | 2000 | 2 | status 503 | 1 |",
+                        "| h3 | b | 2000 | 2 | connection closed \\| before the answer | 2 |",
+                        "| h3 | c | 1000 | 1 | none named, with a success rate of 0.9 | — |",
+                        "| h3 | d | 1000 | 2 | status 500 | 1 |",
+                        "| h3 | d | 1000 | 10 | status 500 | 1 |"], rows
+
+
 def test():
+    test_refusals()
     test_busy()
     test_oha_limit()
     test_oha_cores()
