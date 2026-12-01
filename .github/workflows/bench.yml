@@ -298,18 +298,29 @@ jobs:
           # The tags, which name the previous release.
           fetch-depth: 0
       # Each report goes to `reports/bench-report-<chart>-<job>`, as a tag's run names its artifacts.
+      # GitHub's artifact storage answered 503 once, so each download tries four times.
       - name: Take the reports
         run: |
-          mkdir -p reports
+          download() {
+            for attempt in 1 2 3 4; do
+              if gh run download "$1" --pattern "$2" --dir "$3-try-${attempt}"; then
+                mv "$3-try-${attempt}" "$3"
+                return 0
+              fi
+              sleep $((attempt * 30))
+            done
+            return 1
+          }
           if [ -z "${REPORTS}" ]; then
-            gh run download "${GITHUB_RUN_ID}" --pattern 'bench-report-*-*' --dir reports
+            download "${GITHUB_RUN_ID}" 'bench-report-*-*' reports
             echo "RUNS=${GITHUB_RUN_ID}" >>"${GITHUB_ENV}"
             exit 0
           fi
+          mkdir -p reports
           IFS=, read -r cpu throughput latency <<<"${REPORTS}"
           for pair in "cpu ${cpu}" "throughput ${throughput}" "latency ${latency}"; do
             read -r chart run <<<"${pair}"
-            gh run download "${run}" --pattern 'bench-report-*' --dir "taken-${chart}"
+            download "${run}" 'bench-report-*' "taken-${chart}"
             for folder in "taken-${chart}"/bench-report-*; do
               mv "${folder}" "reports/bench-report-${chart}-${folder##*-}"
             done
