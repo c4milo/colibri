@@ -17,7 +17,6 @@ const support = @import("test_support.zig");
 const server_support = @import("server_test_support.zig");
 const fixture = @import("client_test_support.zig");
 
-
 /// The rounds a test runs at most, and the room each turn writes into.
 const rounds_max = 512;
 const operations_len = 32;
