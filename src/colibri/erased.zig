@@ -71,18 +71,21 @@ pub fn Handler(comptime Client: type) type {
             return .{ .handler = @ptrCast(handler), .finished_fn = Calls.finished, .connected_fn = connected_fn };
         }
 
-        /// Hands the program an exchange that ended. A client with no handler drops it.
-        pub fn on_finished(self: Self, running: *Client, ended: client.Finished) void {
-            const call = self.finished_fn orelse return;
+        /// Hands the program an exchange that ended. A client with no handler drops it. Returns
+        /// whether the program's function ran.
+        pub fn on_finished(self: Self, running: *Client, ended: client.Finished) bool {
+            const call = self.finished_fn orelse return false;
             call(self.handler.?, running, ended);
+            return true;
         }
 
         /// Hands the program the connection that takes the exchanges, when its struct declares
-        /// `on_connected`.
-        pub fn on_connected(self: Self, running: *Client, taken: client.Connected) void {
-            const call = self.connected_fn orelse return;
+        /// `on_connected`. Returns whether the program's function ran.
+        pub fn on_connected(self: Self, running: *Client, taken: client.Connected) bool {
+            const call = self.connected_fn orelse return false;
             assert(self.finished_fn != null);
             call(self.handler.?, running, taken);
+            return true;
         }
     };
 }

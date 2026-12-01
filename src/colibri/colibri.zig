@@ -127,6 +127,8 @@ test "decision 115: the root exports the names design §8 steps 37, 42, 44 and 7
     const client_names = &.{ "InitError", "RunError", "FetchOptions", "FetchResult", "FetchError", "operations_max", "sockets_max", "datagram_ipv4", "datagram_ipv6", "init", "deinit", "request", "fetch", "cancel", "set_destination", "run", "turn", "complete", "shutdown", "stopped" };
     try public_names.expect(Client(.{}, .private), client_names);
     try public_names.expect(Client(.{}, .hosted), client_names);
+    // Step 90 adds `timeout_ns`, which a host's loop calls before it waits (decision 183).
+    try public_names.expect(Wait, &.{"timeout_ns"});
 }
 
 test {

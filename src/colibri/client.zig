@@ -132,6 +132,9 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         stopping: std.atomic.Value(bool),
         shut_down: bool,
         closed: bool,
+        /// The turn called the program's `on_finished` or `on_connected`, so it returns `.now`
+        /// (decision 183).
+        handler_ran: bool,
         /// `run` was called since `init`.
         ran: bool,
         /// The loop of `.private` is made: a `fetch` or a `run` made it, and no `run` or `deinit`

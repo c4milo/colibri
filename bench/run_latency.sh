@@ -99,6 +99,8 @@ readonly ready_tries=100
 readonly busy_delay_seconds=1
 # shellcheck source-path=SCRIPTDIR source=run_latency_busy.sh
 source "$repository_root/bench/run_latency_busy.sh"
+# shellcheck source-path=SCRIPTDIR source=run_backend.sh
+source "$repository_root/bench/run_backend.sh"
 # oha's release, and the commit its tag names, which cargo builds with its Cargo.lock.
 readonly oha_version=v1.16.0
 readonly oha_commit=c156bf3d442f5150fb1ad73e8c5144bd882ac4cd
@@ -470,7 +472,7 @@ measure_round() {  # measure_round <round> <label suffix>
     for ((place = 0; place < ${#serving[@]}; place++)); do
       server="${serving[(round + place) % ${#serving[@]}]}"
       echo "run_latency.sh: round $round, $protocol$suffix, $server" >&2
-      start_server "$server" "$protocol"
+      start_server "$server" "$protocol" && note_backend "$server" "$scratch/server.log"
       mkdir -p "$scratch/runs/$round/$protocol$suffix/$server"
       for rate in "${rates[@]}"; do
         local out="$scratch/runs/$round/$protocol$suffix/$server/$rate"

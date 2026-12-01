@@ -294,6 +294,7 @@ start_server() {  # start_server <variant> <input> <log>
   [ -n "$ready" ] || fail "$1 answered no request for $2 in $ready_tries tries" "$3"
   warms "$1" "$2" || fail "the warm-up of $1 for $2 did not succeed in full" "$3"
   codes "$1" "$2" || fail "$1 did not code its answer for $2" "$3"
+  note_backend "$1" "$3"
 }
 
 stop_server() {
@@ -408,6 +409,8 @@ if [ -z "$base_server" ] && [ -n "$base" ]; then
 fi
 # shellcheck source-path=SCRIPTDIR source=run_competitors.sh
 source "$repository_root/bench/run_competitors.sh"
+# shellcheck source-path=SCRIPTDIR source=run_backend.sh
+source "$repository_root/bench/run_backend.sh"
 # shellcheck source-path=SCRIPTDIR source=run_throughput.sh
 if [ -n "$throughput" ]; then source "$repository_root/bench/run_throughput.sh"; fi
 

@@ -177,16 +177,28 @@ const record_header_len = tls_provider.constants.protocol.record_header_len;
 
 /// The room left in `output` for the protocol's bytes. Over TLS a send seals them where they lie,
 /// after the records the output holds (decision 182). So the room is the plaintext whose records
-/// still fit, with a KeyUpdate's record kept free: a record the peer sends before the seal may
-/// make the provider owe one (RFC 9846 §4.7.3).
+/// still fit, with a KeyUpdate's record kept free (`room_end`).
 pub fn room(connection: *Connection) []u8 {
-    const provider = record_provider(connection) orelse return connection.output[connection.output_len..];
+    // Cleartext, and TLS before a protocol takes the connection, write after the output's bytes.
+    if (connection.tls_session == null or connection.session == .none) return connection.output[connection.output_len..];
     const start = run_end(connection);
+    const end = room_end(connection);
+    if (end <= start) return connection.output[connection.output_len..connection.output_len];
+    return connection.output[start..end];
+}
+
+/// Where the room over TLS ends: the most plaintext whose records fit after the records the
+/// output holds, with a KeyUpdate's record kept free. The provider's answer moves as the records
+/// do, so the connection asks it once for each length of them. The KeyUpdate's room covers the
+/// one change a record read before the seal can make (RFC 9846 §4.7.3).
+fn room_end(connection: *Connection) usize {
+    if (connection.room_end_records_len == connection.records_len) return connection.room_end;
     const free = connection.output.len - connection.records_len;
     const kept = tls_provider.constants.protocol.key_update_record_len;
-    if (free <= kept + record_header_len) return connection.output[connection.output_len..connection.output_len];
-    const end = connection.records_len + record_header_len + provider.writable_len(free - kept);
-    return connection.output[start..@max(start, end)];
+    const writable = if (free <= kept + record_header_len) 0 else record_provider(connection).?.writable_len(free - kept);
+    connection.room_end = connection.records_len + record_header_len + writable;
+    connection.room_end_records_len = connection.records_len;
+    return connection.room_end;
 }
 
 /// Adds the `written` bytes that the protocol wrote at the front of `room` to the output. Over
@@ -199,7 +211,7 @@ pub fn wrote(connection: *Connection, written: usize) void {
 /// Where the next byte the protocol writes goes: after the output's bytes, and over TLS a
 /// record's header past the records when no run of plaintext follows them.
 fn run_end(connection: *const Connection) usize {
-    if (record_provider(connection) == null or connection.output_len > connection.records_len) return connection.output_len;
+    if (connection.tls_session == null or connection.output_len > connection.records_len) return connection.output_len;
     return connection.records_len + record_header_len;
 }
 
