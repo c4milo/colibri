@@ -93,6 +93,11 @@ const internal_server_error: server.Status = .internal_server_error;
 
 /// The turns of the run, at most, and the room of each turn.
 const rounds_max = 4096;
+/// The longest the program waits on the loop, in nanoseconds: 100 ms. In memory each byte arrives
+/// within a round, so a turn that names a later instant waits for a deadline and for no byte, and
+/// the run stalled. The program then fails with `error.Stalled`, and does not ask Rotor for a wait
+/// longer than one tick takes (https://github.com/c4milo/colibri/issues/158).
+const wait_ns_max: u64 = 100_000_000;
 const operations_len = Server.operations_max + Server.sockets_max + Client.operations_max + Client.sockets_max;
 
 pub fn main(init: std.process.Init) !void {
@@ -179,11 +184,15 @@ fn server_stopped() bool {
     return hosted_server.stopped();
 }
 
-/// Turns both objects until `ended()` holds.
+/// Turns both objects until `ended()` holds. A round's turns can make it hold with no completion
+/// left to come, so the program checks it again before it waits on the loop
+/// (https://github.com/c4milo/colibri/issues/158).
 fn run_until(comptime ended: fn () bool) !void {
     for (0..rounds_max) |_| {
         if (ended()) return;
-        try hosted.round();
+        const waits = try hosted.round() orelse continue;
+        if (ended()) return;
+        try hosted.wait(&waits);
     }
     return error.RoundsExhausted;
 }
@@ -204,9 +213,9 @@ const Host = struct {
     completed: bool = false,
 
     /// One round: a turn of each object that has not stopped, each operation that the turn
-    /// wrote, then the bytes on the link. When no completion came, the program waits on the
-    /// loop until the earliest instant that a turn named.
-    fn round(self: *Host) !void {
+    /// wrote, then the bytes on the link. Returns what each turn waits for, or null when a
+    /// completion came or bytes wait on the link, so the next round starts at once.
+    fn round(self: *Host) !?[sides]colibri.Wait {
         var operations: [operations_len]colibri.Operation = undefined;
         var waits: [sides]colibri.Wait = @splat(.none);
         self.completed = false;
@@ -221,8 +230,8 @@ const Host = struct {
             waits[@intFromEnum(Side.client)] = turned.wait;
         }
         for (std.enums.values(Side)) |side| try self.deliver(side);
-        if (self.completed or link.pending()) return;
-        try self.wait(&waits);
+        if (self.completed or link.pending()) return null;
+        return waits;
     }
 
     /// Gives `side` one completion at the instant of its loop.
@@ -335,8 +344,11 @@ const Host = struct {
                 .at_ns => |at_ns| wait_ns = @min(wait_ns orelse std.math.maxInt(u64), at_ns -| link.now_ns(side)),
             }
         }
-        // Each object waits for a completion that only the other object can cause.
-        try link.wait(.server, wait_ns orelse return error.Stalled);
+        // Each object waits for a completion that only the other object can cause. A wait past
+        // `wait_ns_max` waits for a deadline alone.
+        const soonest_ns = wait_ns orelse return error.Stalled;
+        if (soonest_ns > wait_ns_max) return error.Stalled;
+        try link.wait(.server, soonest_ns);
     }
 };
 
