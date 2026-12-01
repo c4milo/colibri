@@ -130,23 +130,61 @@ test "decision 178: a function route with request_body_max gets the smaller of i
     try testing.expectEqual(0, app.calls);
 }
 
-test "decision 179 as amended: the router tells the engine the most a stream route takes, at the head" {
+test "decision 184: at its head, a stream route gets no more than the router holds" {
+    // The entry holds 16 bytes, less than h2's initial window, so no stream route widens there.
+    var wide: Fixture = .{};
+    wide.head(support.request_of(1, "POST", "/collect-wide", false));
+    try testing.expectEqual(null, wide.recorder.expected_body);
+    var open: Fixture = .{};
+    open.head(support.request_of(1, "POST", "/collect", false));
+    try testing.expectEqual(null, open.recorder.expected_body);
+    // A body that ends in its first piece needs no more.
+    open.body("01", true);
+    try testing.expectEqual(null, open.recorder.expected_body);
+    // A stream route with no `on_data` holds none of its body, which the router drops, so its
+    // window opens at the head as before.
+    var dropping: Fixture = .{};
+    dropping.head(support.request_of(1, "POST", "/head-only", false));
+    try testing.expectEqual(std.math.maxInt(u64), dropping.recorder.expected_body.?);
+}
+
+test "decision 184: once on_data reads a byte, the engine gets the route's whole bound" {
     // The route's limit, whatever the Content-Length states: the router reads no field for it,
     // since h2 opens no more than the request states.
     var wide: Fixture = .{};
-    wide.head(support.request_of(1, "POST", "/collect-wide", false));
+    wide.head(try stated("/collect-wide", "5"));
+    wide.body("01", false);
     try testing.expectEqual(data.wide_len, wide.recorder.expected_body.?);
-    var stating: Fixture = .{};
-    stating.head(try stated("/collect-wide", "5"));
-    try testing.expectEqual(data.wide_len, stating.recorder.expected_body.?);
-    // A route that takes no more than h2's initial window widens nothing, and gets no call.
-    var limited: Fixture = .{};
-    limited.head(support.request_of(1, "POST", "/collect-limited", false));
-    try testing.expectEqual(null, limited.recorder.expected_body);
     // A route with no limit takes any length, which the engine caps.
     var open: Fixture = .{};
     open.head(support.request_of(1, "POST", "/collect", false));
+    open.body("01", false);
     try testing.expectEqual(std.math.maxInt(u64), open.recorder.expected_body.?);
+    // The window opens once: a later read asks for nothing more.
+    open.body("23", false);
+    try testing.expectEqual(1, open.recorder.expect_calls);
+    // A route that takes no more than h2's initial window widens nothing.
+    var limited: Fixture = .{};
+    limited.head(support.request_of(1, "POST", "/collect-limited", false));
+    limited.body("01", false);
+    try testing.expectEqual(null, limited.recorder.expected_body);
+}
+
+test "decision 184: a stream route that keeps every byte gets no more until it reads one" {
+    var keeping: Fixture = .{ .app = .{ .keep_len = std.math.maxInt(usize) } };
+    keeping.head(support.request_of(1, "POST", "/collect", false));
+    keeping.body("0123", false);
+    keeping.body("4567", false);
+    try testing.expectEqual(null, keeping.recorder.expected_body);
+    // Through a wrapper, the kept bytes sit at the end of the stream's storage.
+    var wrapped: Fixture = .{ .app = .{ .keep_len = std.math.maxInt(usize) } };
+    wrapped.head(support.request_of(1, "POST", "/collect-wrapped", false));
+    wrapped.body("0123", false);
+    try testing.expectEqual(null, wrapped.recorder.expected_body);
+    // The first byte it reads opens the window.
+    keeping.app.keep_len = 0;
+    keeping.body("89", false);
+    try testing.expectEqual(std.math.maxInt(u64), keeping.recorder.expected_body.?);
 }
 
 test "decision 179 as amended: no call for a request with no body, or for one refused at its head" {

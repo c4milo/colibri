@@ -828,7 +828,9 @@ length or the most it reads.
 - Over h11 and h3 the call does nothing, and a window that is already as wide stays as it is.
 - The router calls it for each route that takes a body, with the least of the request's
   Content-Length, the route's `.request_body_max` and, for a function route, the router's
-  `request_body_bytes`.
+  `request_body_bytes`. A stream route with `on_data` gets `request_body_bytes` at its head, and
+  its whole bound once `on_data` reads a byte
+  ([decision 184](decisions/0184-a-stream-routes-window-opens-once-it-reads.md)).
 
 The server of the streaming client example reads its call's body itself:
 
@@ -1214,6 +1216,9 @@ The rules:
 - A route never relies on `ended()` at its last piece: over h11 and h3 the end comes later.
 - At the end, a `next` after a `keep` gives the kept bytes once more as the last piece.
 - Kept bytes and the next event's bytes share `request_body_bytes`; past it, 413.
+- Over h2 the stream's window holds `request_body_bytes` until `on_data` reads a byte, and then
+  opens to the route's bound. A route that keeps every byte until the end never gets more, so a
+  client sends little past the 413.
 - A wrapper of a middleware with no buffer cannot serve a stream route, and the router asserts so.
 - A read of `request.body` in `on_request` fails with `error.ReadFailed`.
 - A route ends its own response; with no `next`, the router ends it after the last `on_data`.

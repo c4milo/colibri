@@ -18,6 +18,7 @@ const response_internal = @import("../response/response_internal.zig");
 const router_body = @import("router_body.zig");
 const router_call = @import("router_call.zig");
 const router_pool = @import("router_pool.zig");
+const router_pool_body = @import("router_pool_body.zig");
 const router_pool_form = @import("router_pool_form.zig");
 const router_wrap = @import("router_wrap.zig");
 
@@ -64,10 +65,31 @@ pub fn on_body(comptime P: type, pool: *P, comptime index: usize, entry: *Parts(
         entry.body.delivered = true;
         return;
     }
+    const available = kept_len(entry) + bytes.len;
     const outcome = read(P, index, entry, context, bytes, end) catch
         return router_pool.refuse(P, entry, context, engine, router_pool.content_too_large);
+    open_once_read(P, index, entry, engine, available, end);
     if (!router_pool.after(P, pool, entry, context, engine, null, outcome)) return;
     body_ended(P, pool, index, entry, context, engine, end);
+}
+
+/// The bytes of the body that the route kept and has not read: those the router holds, and those
+/// a wrapper's stream stored at the end of the same memory.
+fn kept_len(entry: anytype) usize {
+    return entry.body.held_len + router_body.stored_len(&entry.body_stream);
+}
+
+/// Opens the stream's window to the route's whole bound once `on_data` read a byte of the
+/// `available` ones it was given: it held fewer after the call (decision 184). A route that kept
+/// every byte keeps the window of `admit_body`, and a body that ended needs no more.
+fn open_once_read(comptime P: type, comptime index: usize, entry: *Parts(P).Entry, engine: anytype, available: usize, end: bool) void {
+    if (!entry.body.opens_on_read or end) return;
+    if (kept_len(entry) >= available) return;
+    entry.body.opens_on_read = false;
+    // The route's own limit, or none (decision 178).
+    const most = comptime router_pool.route_options(Parts(P).table.routes[index]).request_body_max;
+    if (comptime !router_pool_body.widens(most)) return;
+    engine.expect_body(entry.request_context.request_id, most orelse std.math.maxInt(u64));
 }
 
 /// Passes a body event of a route with `.form` to its reader, and calls `on_form` at the body's

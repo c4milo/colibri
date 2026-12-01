@@ -28,6 +28,9 @@ pub fn Body(comptime request_body_bytes: usize) type {
         /// Whether the route got the last byte, or the router dropped the body, so no body event
         /// calls the route again.
         delivered: bool = false,
+        /// Whether the stream's window opens to the route's whole bound once `on_data` reads a
+        /// byte. Until then it holds what the router holds (decision 184).
+        opens_on_read: bool = false,
         cursor: Cursor = .{},
 
         const Self = @This();
