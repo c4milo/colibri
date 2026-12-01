@@ -224,12 +224,12 @@ report gives the requests a second each load tool counted, the median of the cou
 the share of the load's time the server's threads ran. A server whose core ran under 0.95 of the
 time waited for requests: the load tool was the limit, and the server serves at least that rate.
 The latency run's oha costs more a request than h2load and wrk, and limits every fast server near
-80,000 requests a second, so it does not measure throughput.
+175,000 requests a second over h2, so it does not measure throughput.
 
 ### Latency at fixed rates
 
 `bench/run.sh --latency` measures servers that route, under oha at fixed rates (design §8 step
-13f). The README's latency chart comes from the later run of v0.23.0, which
+13f). The README's latency chart comes from the run of v0.24.0, which
 [The charts of the README](#the-charts-of-the-readme) describes. The table below is the earlier
 baseline of design §8 step 13f, kept for the comparison it records. Run [42532331627](https://github.com/c4milo/colibri/actions/runs/42532331627) is the
 baseline. It measured main at `29c407a4` on the judge, `ubuntu-24.04-arm` with Linux
@@ -289,14 +289,15 @@ p99 at one rate inside one job (§11.4). Each pair gives job 1, then job 2:
 The README shows three charts and one reading of each. This section holds the whole reading, and
 the version of each server.
 
-Three charts, each from one named run of `bench.yml` on the v0.23.0 tag, commit `f69a4f6f`, on
-GitHub's `ubuntu-24.04-arm` runner, an Arm Neoverse-N2. Each chart gives the first of its run's two
-jobs. Each server runs on a core of its own, and the load generator runs on two other cores.
-colibri's numbers come from its test-only servers ([design §9](design.md)), which serve
-through the `server` module on Rotor's loop. The sections above say how each number is measured
-and what limits it. Each bar chart draws a dashed line at colibri's value at v0.22.0. Each chart
-marks a value of colibri that moved 5% or more since then, ▲ when it is better and ▼ when it is
-worse. The latency chart marks the highest rate colibri sustains in each panel (design §8 step
+Three charts, each from one named run of `bench.yml` on the v0.24.0 tag, commit `012a59c3`, on
+GitHub's `ubuntu-24.04-arm` runner, an Arm Neoverse-N2. Each bar chart gives the first of its run's
+two jobs, and the latency chart the worse of both. Each server runs on a core of its own, and the
+load generator runs on two other cores. colibri's numbers come from its test-only servers
+([design §9](design.md)), which serve through the `server` module on Rotor's loop. The sections
+above say how each number is measured and what limits it. Each bar chart draws a dashed line at
+colibri's value at v0.23.0. Each chart marks a value of colibri that moved 5% or more since then,
+▲ when it is better and ▼ when it is worse. The latency chart marks the highest rate colibri
+sustains in each panel, and compares nothing with a release measured another way (design §8 step
 13u).
 
 Each other server is at its latest release, or at its latest commit where the project has no
@@ -349,46 +350,30 @@ gave 64 KiB, and a connection's start resets the whole pool
 ![Bars of the requests a second each server serves on one Neoverse-N2 core, by protocol: over h2 colibri serves 1,103,740, hyper 237,670 and h2o 190,740; over h3 colibri serves 286,315, axum on quinn 134,300 and quic-go 29,820; over h11 colibri serves 156,836 and nginx 139,809](images/throughput.svg)
 
 **Latency.** oha sends GET requests over the GitHub API's routes at fixed rates, from 2,000 to
-320,000 a second, with its latency correction. The chart gives each server's p99 at each rate.
-Over h2 at 40,000 requests a second, colibri's p99 is 1.23 ms, axum's 1.95 ms, and that of
-net/http with chi 1,003 ms. Over h3 at 20,000, colibri's is 3.07 ms, axum's 4.98 ms and that of
-quic-go with chi 21.26 ms. Over h11 at 80,000, colibri's is 7.04 ms and axum's 9.23 ms
-([run 46260604544](https://github.com/c4milo/colibri/actions/runs/46260604544)).
+320,000 a second, with its latency correction. It runs 4 threads on its 2 cores, and keeps 512
+requests in flight over h2, h2 with TLS and h3, and 128 connections over h11. The chart gives each
+server's p99 at each rate, the worse of the run's two jobs. It leaves out each rate where oha and
+not the server was the limit: oha's cores busy 80% of the time or more, with the server's core
+under 90% (design §8 step 13f.8)
+([run 46547882873](https://github.com/c4milo/colibri/actions/runs/46547882873)).
 
-Over h2, colibri's highest sustained rate is 40,000, where v0.22.0's was 80,000, so the chart
-marks the panel with ▼. Its p99 at 80,000 is 10.33 ms, past the bound of 10 ms. This run's rounds
-measured 8.29 to 13.70 ms. The run's second job measured 8.98 to 23.50 ms, with a median of
-11.11 ms. That p99 sat near the bound before:
+- **h2.** At 80,000 requests a second colibri's p99 is 2.17 ms, and axum's 4.20 ms. At 160,000
+  colibri held the rate with 6.28 ms and 7.12 ms, its core 29% to 31% busy. oha's cores were busy
+  85% of the time, so the chart leaves the rate out, and colibri sustains 160,000 at least.
+- **h2 with TLS.** At 80,000 colibri's p99 is 4.12 ms in both jobs, and axum's 5.48 ms. At
+  160,000 colibri held the rate with 8.92 ms and 7.77 ms under oha's limit: 160,000 at least.
+- **h11.** colibri holds 80,000 with 3.31 ms, and axum with 4.76 ms. At 160,000 each server's core
+  was full: colibri reached 124,014 and 119,726 requests a second, and axum 109,308 and 107,103.
+- **h3.** At 20,000 colibri's p99 is 1.52 ms, and axum's 2.18 ms. At 40,000 colibri's was 6.92 ms
+  and 6.28 ms, but one round of the second job got an answer other than 200, so the chart holds
+  20,000. The report does not say which answer. axum holds 40,000 with 7.96 ms.
 
-- v0.22.0's rounds measured 6.60 to 9.11 ms
-  ([run 45898063826](https://github.com/c4milo/colibri/actions/runs/45898063826)).
-- v0.21.0's measured 7.41 to 10.12 ms
-  ([run 45726735781](https://github.com/c4milo/colibri/actions/runs/45726735781)).
-- Four jobs of two runs on v0.20.0 measured 7.65 to 11.51 ms
-  ([run 45630168558](https://github.com/c4milo/colibri/actions/runs/45630168558) and
-  [run 45658737912](https://github.com/c4milo/colibri/actions/runs/45658737912)).
+The chart marks no change since v0.23.0, since that run offered other rates under another load.
+Its limits over h2 and h2 with TLS were oha's: two threads that left oha's cores idle, and 32
+requests in flight (design §8 step 13f.8). At v0.23.0 the chart gave colibri 40,000 over h2 and
+h2 with TLS, and this one at least 160,000.
 
-Two readings of this run stand beside the mark, and one run does not tell them apart:
-
-- The run was slower for another server too. At 80,000 over h2, axum reached 75,369 requests a
-  second with a p99 of 286 ms, and the second job agrees. In v0.22.0's run it reached the rate
-  with 12.81 ms. Its version is the same.
-- colibri's core was busier over h2 than in v0.22.0's run, and axum's was not. At 40,000,
-  colibri's core was busy 19% of the time against 17%, and at 80,000 40% against 32%. axum's was
-  busy 34% against 33% at 40,000. Over h11 at 80,000 both grew alike: colibri's 71% against 66%,
-  and axum's 80% against 71%.
-
-The judge's runs of `bench/run.sh --latency --waits` on v0.22.0, v0.23.0 and main told the two
-apart (design §8 step 13f.7). Over h2 at 80,000, colibri's instructions a request fell 1.4% from
-v0.22.0 to v0.23.0, and its system calls a request about 3%. The share of its core was 0.44 to
-0.48 on each commit. So the mark shows this run's runner, and not colibri. From the next release
-the chart reads both jobs of its run, and oha also offers 60,000 requests a second.
-
-At 80,000 over h2, oha's threads ran on 1.24 cores. Past 80,000, the load and not the server is
-the limit: over h2, oha reaches 85,823 requests a second against colibri, which serves 1,106,600
-under h2load.
-
-![Lines of each server's p99 latency against the rate offered, on log scales, one panel for each of h11, h2, h2 over TLS and h3, with the bound of 10 ms: colibri stays under it up to 80,000 requests a second over h11, 40,000 over h2 and h2 over TLS and 20,000 over h3; axum stays under it up to 80,000 over h11, 40,000 over h2 and h2 over TLS and 20,000 over h3](images/latency.svg)
+![Lines of each server's p99 latency against the rate offered, on log scales, one panel for each of h11, h2, h2 over TLS and h3, with the bound of 10 ms: colibri stays under it up to 80,000 requests a second over h11, at least 160,000 over h2 and h2 over TLS, and 20,000 over h3; axum stays under it up to 80,000 over h11, at least 80,000 over h2, 80,000 over h2 over TLS and 40,000 over h3](images/latency.svg)
 
 ## Memory per connection
 

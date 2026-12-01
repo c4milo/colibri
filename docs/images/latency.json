@@ -2,29 +2,89 @@
  "version": 1,
  "chart": "latency",
  "machine": "Neoverse-N2",
- "run": "305",
- "commit": "f69a4f6f",
- "release": "v0.23.0",
+ "run": "318",
+ "commit": "012a59c3",
+ "release": "v0.24.0",
  "values": {
   "h11": {
    "label": "h11",
    "value": 80000,
-   "higher_is_better": true
+   "higher_is_better": true,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000
+    ],
+    "jobs": 2,
+    "load": "h11 128 connections, h2 and h2-tls 8 connections of 64 streams, h3 8 connections of 64 streams"
+   }
   },
   "h2": {
    "label": "h2",
-   "value": 40000,
-   "higher_is_better": true
+   "value": 160000,
+   "higher_is_better": true,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000
+    ],
+    "jobs": 2,
+    "load": "h11 128 connections, h2 and h2-tls 8 connections of 64 streams, h3 8 connections of 64 streams"
+   }
   },
   "h2-tls": {
    "label": "h2 over TLS",
-   "value": 40000,
-   "higher_is_better": true
+   "value": 160000,
+   "higher_is_better": true,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000
+    ],
+    "jobs": 2,
+    "load": "h11 128 connections, h2 and h2-tls 8 connections of 64 streams, h3 8 connections of 64 streams"
+   }
   },
   "h3": {
    "label": "h3",
    "value": 20000,
-   "higher_is_better": true
+   "higher_is_better": true,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000
+    ],
+    "jobs": 2,
+    "load": "h11 128 connections, h2 and h2-tls 8 connections of 64 streams, h3 8 connections of 64 streams"
+   }
   }
  }
 }
