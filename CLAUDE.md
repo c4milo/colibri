@@ -400,8 +400,9 @@ Everything below exists. Change this section when a step adds or renames a comma
   Linux and skips it on another host. On each push to main whose checks pass, the job
   `line coverage badge (x86-64 Linux)` writes the total to `.github/badges/coverage.json` on the
   orphan branch `badges`, which the README's badge reads
-  (https://github.com/c4milo/colibri/issues/167). It runs no check and is the one job that may
-  write to the repository.
+  (https://github.com/c4milo/colibri/issues/167). It runs no check. It and `Bench`'s job
+  `bench/chart_release.py (x86-64 Linux, release)` are the two jobs that may write to the
+  repository (decision 185).
 - Golden corpus: `zig build golden-check` checks the embedded corpus against the constructors;
   `zig build golden` regenerates `src/golden/` and refuses a directory carrying a `FROZEN` marker.
 - Route tables: `zig build router-check` compiles `tools/fixtures/router_refused.zig` once for each
@@ -541,7 +542,8 @@ Everything below exists. Change this section when a step adds or renames a comma
   `--base` it
   builds a second tree, measures the two in turns, and fails when an input loses past the noise.
   `.github/workflows/bench.yml` runs it on the `ubuntu-24.04-arm` runner, the judge, in two jobs
-  when a person starts it (decision 33 as amended). `--competitors` measures nginx, h2o, hyper,
+  when a person starts it (decision 33 as amended), and the three runs of the README's charts on
+  each release tag (decision 185). `--competitors` measures nginx, h2o, hyper,
   http.zig, Go's net/http, fasthttp and Fastify in turns with it, from `bench/competitors/` (design
   §8 steps 13c, 13g, 13o and 13p). It needs nginx and h2o on the PATH, cargo to build hyper, Go to
   build net/http's and fasthttp's servers, Node and npm for Fastify, and `BENCH_ZIG_HTTPZ` naming the Zig 0.17.1 that builds http.zig;
@@ -621,14 +623,22 @@ Everything below exists. Change this section when a step adds or renames a comma
   [--previous <file>]` draws the CPU time a request of each server from a judge's report of
   `--competitors --h11 --h3`. `throughput` draws
   the requests a second each server reached from a report of `--throughput`, and `latency` each
-  server's p99 at each rate from a report of `--latency` (design §8 steps 13m and 13q). The README
-  shows each SVG of `docs/images/`,
-  drawn from the first job of one named run. `latency` takes the reports of each job of that run,
+  server's p99 at each rate from a report of `--latency` (design §8 steps 13m and 13q). Each bar
+  chart reads the first job of its run. `latency` takes the reports of each job of that run,
   joined by commas, and draws the worse job's point (`bench/chart_jobs.py`, design §8 step 13f.7).
   Each chart writes colibri's values beside its SVG as
   `<chart>.json`, under the release `--release` names. With `--previous`, the previous release's
   file, it marks each value of colibri that moved 5% or more with ▲ or ▼ (design §8 step 13u).
   `python3 bench/chart.py --test` checks the three charts, and `tools/ci.sh` runs it.
+- Release charts: each `v*` tag runs `bench.yml`'s three runs of the charts, each on two runners,
+  and its job `charts` runs `python3 bench/chart_release.py <reports> <tag> <runs> --publish`
+  (decision 185, design §8 step 94). It draws each chart against the previous release's file of
+  values, attaches the charts and the files to the tag's release, puts a section "Charts" with
+  what moved 5% or more in its notes, and writes them as the one commit of the branch `charts`,
+  which the README shows them from. The README and docs/performance.md quote no number of a chart.
+  The workflow's `release` input runs the same for a tag a person names, and `reports` names its
+  three runs, cpu, throughput and latency, to draw their reports with no job measuring. `python3
+  bench/chart_release.py --test` checks it, and `tools/ci.sh` runs it.
 - Router probes: `bench/router/compile_time.sh [--tree <tree>] [table...]` compiles each route
   table of `bench/router/build.zig` twice and prints the wall time of each compile.
   `bench/router/run_time.sh [--tree <tree>] [count]` counts the instructions of one `match` under

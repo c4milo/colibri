@@ -286,19 +286,25 @@ p99 at one rate inside one job (§11.4). Each pair gives job 1, then job 2:
 
 ## The charts of the README
 
-The README shows three charts and one reading of each. This section holds the whole reading, and
-the version of each server.
+The README shows three charts of the latest release. This section says how each is measured and
+how to read it, and gives the version of each server. It quotes no number of a chart, so a new
+release's charts leave no text here stale (decision 185).
 
-Three charts, each from one named run of `bench.yml` on the v0.24.0 tag, commit `012a59c3`, on
-GitHub's `ubuntu-24.04-arm` runner, an Arm Neoverse-N2. Each bar chart gives the first of its run's
-two jobs, and the latency chart the worse of both. Each server runs on a core of its own, and the
-load generator runs on two other cores. colibri's numbers come from its test-only servers
-([design §9](design.md)), which serve through the `server` module on Rotor's loop. The sections
-above say how each number is measured and what limits it. Each bar chart draws a dashed line at
-colibri's value at v0.23.0. Each chart marks a value of colibri that moved 5% or more since then,
-▲ when it is better and ▼ when it is worse. The latency chart marks the highest rate colibri
-sustains in each panel, and compares nothing with a release measured another way (design §8 step
-13u).
+Each release tag runs the three runs of `bench.yml` that draw the charts, on GitHub's
+`ubuntu-24.04-arm` runner, an Arm Neoverse-N2, each on two runners. The job `charts` draws them with
+`bench/chart_release.py` (design §8 step 94). It attaches each chart and its file of values to the
+tag's GitHub release, and writes them to the branch `charts`, which the README shows them from. The
+release's notes name each run, and say which values of colibri moved 5% or more since the previous
+release.
+
+Each bar chart gives the first of its run's two jobs, and the latency chart the worse of both. Each
+server runs on a core of its own, and the load generator runs on two other cores. colibri's numbers
+come from its test-only servers ([design §9](design.md)), which serve through the `server` module
+on Rotor's loop. The sections above say how each number is measured and what limits it. Each bar
+chart draws a dashed line at colibri's value in the previous release. Each chart marks a value of
+colibri that moved 5% or more since then, ▲ when it is better and ▼ when it is worse. The latency
+chart marks the highest rate colibri sustains in each panel. A chart compares nothing with a
+release that ran on another CPU model or was measured another way (design §8 step 13u).
 
 Each other server is at its latest release, or at its latest commit where the project has no
 recent release:
@@ -313,69 +319,28 @@ recent release:
 - quic-go's h3 server, from its QUIC Interop Runner image.
 
 **CPU time a request.** The time the server's threads ran, in user space and in the kernel, for
-each request of a load of many requests. colibri takes the least time in each load. Over h2,
-hyper takes 3.2 times colibri's time, and over h2 with TLS 2.5 times. Over h3, axum on quinn
-takes 2.8 times, and quic-go 11.1 times. Over h11, nginx takes 1.24 times and hyper 1.25 times.
-Over h11 with TLS, fasthttp takes 1.07 times and hyper 1.08 times. Over h11, colibri runs more
-instructions a request than nginx, hyper and fasthttp. But it makes 0.07 system calls a request
-against their two or three
-([run 46547862694](https://github.com/c4milo/colibri/actions/runs/46547862694)).
+each request of a load of many requests: `bench/run.sh --competitors --h11 --h3`. Shorter is
+better. Each panel gives each other server's time as a multiple of colibri's, and its title says
+where colibri is best, where another server ties it, and where another server is better. Two
+servers tie when their times differ by no more than the larger of their two spreads. The report
+beside the chart also gives the instructions and the system calls of each request.
 
-The chart marks h2 with TLS with ▲: colibri's time fell 8.3% since v0.23.0, from 2.23 µs to
-2.05 µs. The run's second job measured 2.26 µs. The judge's
-[run 46531926214](https://github.com/c4milo/colibri/actions/runs/46531926214) measured this code
-against v0.23.0 in turns on one machine, and h2 with TLS stayed within the noise. So the mark
-shows the first job's runner. Each other value of colibri moved 2.4% or less.
+**Throughput.** `bench/run.sh --throughput --competitors --h11 --h3`: h2load, or wrk for h11,
+loads each server at full speed for 10 s, with 32 connections and 100 streams on each h2 or h3
+connection. The chart gives the requests a second the load tool counted. Longer is better. A bar
+marked ≥ is one where the server's core was not full, so the load tool and not the server was the
+limit, and the server serves at least that rate.
 
-![Bars of the CPU time a request of each server on one Neoverse-N2 core, by protocol: colibri takes 6.5 µs over h11, 8.0 µs over h11 with TLS, 1.5 µs over h2, 2.0 µs over h2 with TLS and 3.9 µs over h3; hyper takes 4.9 µs over h2; axum on quinn takes 11.0 µs over h3 and quic-go 43.0 µs](images/cpu.svg)
-
-**Throughput.** h2load, or wrk for h11, loads each server at full speed for 10 s, with 32
-connections and 100 streams on each h2 or h3 connection. The chart gives the requests a second the
-load tool counted. In each load the server's core was busy 98% of the time or more, so each number
-is the limit of that server on one core. Over h2, colibri serves 1,103,740 requests a second, 4.6
-times hyper's. Over h2 with TLS it serves 4.1 times hyper's. Over h3 it serves 2.1 times axum's on
-quinn, and 9.6 times quic-go's. Over h11 with TLS it serves 1.09 times fasthttp's. Over h11,
-colibri serves 1.12 times nginx's, past nginx's spread of 7.2%
-([run 46547872820](https://github.com/c4milo/colibri/actions/runs/46547872820)).
-
-No value of colibri moved 5% since v0.23.0, so the chart marks none. This run's runner was
-slower for each server, with no change of its version: over h3, axum served 4.5% less than in
-v0.23.0's run, quic-go 9.7% less and colibri 3.8% less; over h2, hyper 2.3% less and colibri
-0.3% less. The h3 test server now gives each connection a receive pool of 1 MiB, where v0.23.0's
-gave 64 KiB, and a connection's start resets the whole pool
-(https://github.com/c4milo/colibri/issues/171). The judge's
-[run 46531926214](https://github.com/c4milo/colibri/actions/runs/46531926214) counts 0.9% to
-1.7% more instructions over h3 for it.
-
-![Bars of the requests a second each server serves on one Neoverse-N2 core, by protocol: over h2 colibri serves 1,103,740, hyper 237,670 and h2o 190,740; over h3 colibri serves 286,315, axum on quinn 134,300 and quic-go 29,820; over h11 colibri serves 156,836 and nginx 139,809](images/throughput.svg)
-
-**Latency.** oha sends GET requests over the GitHub API's routes at fixed rates, from 2,000 to
-320,000 a second, with its latency correction. It runs 4 threads on its 2 cores, and keeps 512
-requests in flight over h2, h2 with TLS and h3, and 128 connections over h11. The chart gives each
-server's p99 at each rate, the worse of the run's two jobs. It leaves out each rate where oha and
-not the server was the limit: oha's cores busy 80% of the time or more, with the server's core
-under 90% (design §8 step 13f.8)
-([run 46547882873](https://github.com/c4milo/colibri/actions/runs/46547882873)).
-
-- **h2.** At 80,000 requests a second colibri's p99 is 2.17 ms, and axum's 4.20 ms. At 160,000
-  colibri held the rate with 6.28 ms and 7.12 ms, its core 29% to 31% busy. oha's cores were busy
-  85% of the time, so the chart leaves the rate out, and colibri sustains 160,000 at least.
-- **h2 with TLS.** At 80,000 colibri's p99 is 4.12 ms in both jobs, and axum's 5.48 ms. At
-  160,000 colibri held the rate with 8.92 ms and 7.77 ms under oha's limit: 160,000 at least.
-- **h11.** colibri holds 80,000 with 3.31 ms, and axum with 4.76 ms. At 160,000 each server's core
-  was full: colibri reached 124,014 and 119,726 requests a second, and axum 109,308 and 107,103.
-- **h3.** At 20,000 colibri's p99 is 1.52 ms, and axum's 2.18 ms. At 40,000 colibri's was 6.92 ms
-  and 6.28 ms. But one round of the second job had a request that did not count as 200: a status
-  other than 200, or a request oha counted as failed
-  (https://github.com/c4milo/colibri/issues/172). So the chart holds 20,000. axum holds 40,000
-  with 7.96 ms.
-
-The chart marks no change since v0.23.0, since that run offered other rates under another load.
-Its limits over h2 and h2 with TLS were oha's: two threads that left oha's cores idle, and 32
-requests in flight (design §8 step 13f.8). At v0.23.0 the chart gave colibri 40,000 over h2 and
-h2 with TLS, and this one at least 160,000.
-
-![Lines of each server's p99 latency against the rate offered, on log scales, one panel for each of h11, h2, h2 over TLS and h3, with the bound of 10 ms: colibri stays under it up to 80,000 requests a second over h11, at least 160,000 over h2 and h2 over TLS, and 20,000 over h3; axum stays under it up to 80,000 over h11, at least 80,000 over h2, 80,000 over h2 over TLS and 40,000 over h3](images/latency.svg)
+**Latency.** `bench/run.sh --latency`: oha sends GET requests over the GitHub API's routes at fixed
+rates, from 2,000 to 320,000 a second, with its latency correction. It runs 4 threads on its 2
+cores, and keeps 512 requests in flight over h2, h2 with TLS and h3, and 128 connections over h11.
+The chart gives each server's p99 at each rate, the worse of the run's two jobs. A filled point is a
+rate the server sustained: every request answered 200, 95% of the rate reached in every round, and
+p99 under 10 ms. A hollow point is a rate it did not sustain. The chart leaves out each rate where
+oha and not the server was the limit: oha's cores busy 80% of the time or more, with the server's
+core under 90% (design §8 step 13f.8). A rate it leaves out that the server held still counts as
+held. The report names each status other than 200 and each of oha's errors of a round that was not
+all 200 (https://github.com/c4milo/colibri/issues/172).
 
 ## Memory per connection
 
