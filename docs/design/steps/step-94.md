@@ -96,3 +96,17 @@ CAUGHT:
 - the release drawing each bar chart from the first job alone;
 - a file an earlier run left kept as the previous release's;
 - the notes naming no rates.
+
+## `docs/images/` removed, 2026-12-01
+
+v0.25.0's release holds its charts and their files of values, so the next release compares with
+those. Nothing read `docs/images/` but the fallback for a release with no files, and the README
+shows no image from it. The owner ruled to remove the folder, and the fallback went with it:
+
+- `bench/chart_release.py` takes the previous release's files from its assets alone. A chart whose
+  file the release lacks compares with nothing.
+- `bench/chart.py` writes `<chart>.svg` in the current folder when the command names no output.
+- The two mutations of the fallback above went with its code. Three mutations of
+  `previous_values`, each against `python3 bench/chart_release.py --test`, each CAUGHT: a chart
+  whose file the release lacks still found; a file an earlier run left kept; and no file of the
+  release found.
