@@ -28,6 +28,21 @@ should, as connect-zig does:
 4. **The README and docs/performance.md quote no number of a chart.** They say how each chart is
    measured and how to read it. The release's notes carry what moved, so a new release's charts
    leave no text stale.
+5. **A mark compares every job, and only what the server set.** The first draft of v0.25.0's notes
+   marked h2 over TLS ▼7% in CPU time, and h2 and h2 over TLS ▼50% and h3 ▲100% in latency. The
+   judge's A/B in turns of v0.25.0 against v0.24.0 found no input that lost. The two jobs of
+   v0.24.0's CPU run gave h2 over TLS 2,049 and 2,258 ns, and v0.25.0's gave 2,186 and 2,392 ns.
+   At 160,000 req/s oha was the limit in both releases: the server ran 29% to 33% of its core. The
+   owner ruled:
+   - a bar chart's file keeps colibri's value in each job, and a value gets a mark only when every
+     job moved 5% or more against every job of the previous release, in one direction;
+   - a throughput bar marked ≥, the load tool's value, gets no mark;
+   - the latency chart's file keeps the rates where oha set colibri's latency, and a change across
+     such a rate, in either release, gets no mark. The notes name both rates of a change.
+
+   v0.24.0's files in `docs/images/` take each job's value and oha's rates from its runs 316, 317
+   and 318, so that v0.25.0 compares under the rule. v0.25.0's notes mark h3 ▲100%, 20,000 to 40,000
+   req/s: in v0.24.0's second job, a request at 40,000 req/s did not get 200.
 
 A person names a tag in the workflow's input `release` to run the same for that tag, and names its
 three runs in `reports`, in the order cpu, throughput and latency, to draw their reports with no
@@ -46,3 +61,7 @@ job measuring. v0.25.0's charts came from three runs a person started, through t
   where every change is reviewed. The branch `charts` holds the files alone.
 - **The charts as the release's files alone.** GitHub serves them as downloads, and the README
   could not show them.
+- **A mark from the first job of each release, as before.** It compares two runners, and marked
+  noise four times in v0.25.0's first draft.
+- **A mark past the spread of each value's rounds.** The rounds of one job ran on one runner, and
+  their spread was 1% where the two jobs differed by 9%.

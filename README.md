@@ -324,8 +324,9 @@ module on Rotor's loop.
 - Each release tag runs the benchmarks and draws the charts again (decision 185). Its release
   attaches them, and its notes name each run and what moved.
 - Each bar chart draws a dashed line at colibri's value in the previous release.
-- ▲ or ▼ marks a value of colibri that moved 5% or more since the previous release. In the latency
-  chart, the value is the highest rate at which colibri's p99 stays under 10 ms.
+- ▲ or ▼ marks a value of colibri that moved 5% or more since the previous release in every job
+  of both runs. In the latency chart, the value is the highest rate at which colibri's p99 stays
+  under 10 ms. A value that the load tool and not the server set gets no mark.
 
 [`docs/performance.md`](docs/performance.md#the-charts-of-the-readme) names each other server's
 version, says how to read each chart, and says how each number is measured and what limits it.

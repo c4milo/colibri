@@ -88,8 +88,10 @@ def release_download(tag, folder):
 
 def previous_values(previous, folder, tree=".", download=release_download):
     """Puts the previous release's file of values of each chart in `folder`, from its release's
-    assets, or else from the charts drawn by hand when they name that release. Gives the files."""
-    folder.mkdir(parents=True, exist_ok=True)
+    assets, or else from the charts drawn by hand when they name that release. Gives the files.
+    It empties `folder` first, so that a file an earlier run left there does not stand in."""
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
     if previous is None:
         return {}
     download(previous, folder)
@@ -107,12 +109,12 @@ def previous_values(previous, folder, tree=".", download=release_download):
 
 
 def draw(reports, tag, runs, previous, out):
-    """Draws each chart into `out` with bench/chart.py, against the previous file of values."""
+    """Draws each chart into `out` with bench/chart.py, against the previous file of values. Each
+    chart reads every job: the latency chart draws the worse job's point, and each bar chart draws
+    the first job and compares every job with the previous release's."""
     out.mkdir(parents=True, exist_ok=True)
     for kind, _ in CHARTS:
-        paths = report_paths(reports, kind)
-        # The latency chart takes the worse job's point; each bar chart reads the first job.
-        given = ",".join(str(path) for path in paths) if kind == "latency" else str(paths[0])
+        given = ",".join(str(path) for path in report_paths(reports, kind))
         arguments = ["chart.py", kind, given, runs[kind], str(out / f"{kind}.svg"), "--release", tag]
         if kind in previous:
             arguments += ["--previous", str(previous[kind])]
@@ -136,7 +138,9 @@ def changes(kind, out, previous):
         share = change.share(key)
         if chart_change.moved(share):
             arrow = "▲" if share > 0 else "▼"
-            moved.append(f"{record['label']} {arrow}{abs(share) * 100:.0f}%")
+            # The latency chart's value is a rate of the ladder oha offers: the notes name both.
+            rates = f" ({change.was(key):,} to {record['value']:,} req/s)" if kind == "latency" else ""
+            moved.append(f"{record['label']} {arrow}{abs(share) * 100:.0f}%{rates}")
     if not moved:
         return f"No value of colibri moved 5% or more since {change.tag}."
     return f"Since {change.tag}: " + ", ".join(moved) + "."
@@ -146,7 +150,8 @@ def notes(out, previous, runs):
     """The notes' section: each chart, the run it came from, and what moved since the previous
     release."""
     lines = [SECTION, "", "The charts of the README, drawn from the runs of `bench.yml` on this tag. ▲ marks "
-             "colibri's value 5% or more better than the previous release's, and ▼ one that much worse.", ""]
+             "colibri's value 5% or more better than the previous release's in every job, and ▼ one that much "
+             "worse. A value that the load tool and not the server set is not marked.", ""]
     for kind, title in CHARTS:
         link = f"https://github.com/{REPOSITORY}/actions/runs/{runs[kind]}"
         lines.append(f"- **{title}** ([run {runs[kind]}]({link})): {changes(kind, out, previous)}")
@@ -263,8 +268,11 @@ def test_drawn():
         for kind, _ in CHARTS:
             values = json.loads((out / f"{kind}.json").read_text())
             assert values["release"] == "v0.2.0" and values["run"] == runs[kind], values
-        # The latency chart read both jobs, and each bar chart the first.
+        # Every chart read both jobs.
         assert "the worse of its 2 jobs" in (out / "latency.svg").read_text()
+        for kind in ("cpu", "throughput"):
+            values = json.loads((out / f"{kind}.json").read_text())["values"]
+            assert all(len(record["jobs"]) == 2 for record in values.values()), values
         first = notes(out, {}, runs)
         assert "([run 42](https://github.com/c4milo/colibri/actions/runs/42))" in first, first
         assert first.count("No earlier release's values compare with it.") == 3, first
@@ -294,8 +302,20 @@ def test_moved():
         previous = out / "previous.json"
         previous.write_text(json.dumps({**record, "release": "v0.1.0", "values": was}))
         assert changes("cpu", out, {"cpu": previous}) == "Since v0.1.0: h2 ▲10%, h3 ▼6%.", changes("cpu", out, {"cpu": previous})
+        # The previous release's second job overlaps this one's: nothing moved.
+        was["h2"]["jobs"], was["h3"]["jobs"] = [100.0, 88.0], [100.0, 107.0]
+        previous.write_text(json.dumps({**record, "release": "v0.1.0", "values": was}))
+        assert changes("cpu", out, {"cpu": previous}) == "No value of colibri moved 5% or more since v0.1.0."
         previous.write_text(json.dumps({**record, "release": "v0.1.0", "machine": "Neoverse-V2", "values": was}))
         assert changes("cpu", out, {"cpu": previous}) == "v0.1.0 ran on another CPU model, so it marks no change."
+        # A latency value is a rate of oha's ladder, and the notes name both rates.
+        method = {"rates": [20000, 40000, 80000], "jobs": 2, "load": None}
+        latency = {"h3": {"label": "h3", "value": 40000, "higher_is_better": True, "method": method, "limited": [80000]}}
+        (out / "latency.json").write_text(json.dumps({**record, "chart": "latency", "values": latency}))
+        earlier = out / "previous-latency.json"
+        earlier.write_text(json.dumps({**record, "chart": "latency", "release": "v0.1.0",
+                                       "values": {"h3": {**latency["h3"], "value": 20000}}}))
+        assert changes("latency", out, {"latency": earlier}) == "Since v0.1.0: h3 ▲100% (20,000 to 40,000 req/s)."
 
 
 def test_previous():
@@ -310,6 +330,11 @@ def test_previous():
         found = previous_values("v0.1.0", pathlib.Path(scratch, "previous"), tree, nothing)
         assert sorted(found) == ["cpu", "latency", "throughput"], found
         assert previous_values("v0.0.9", pathlib.Path(scratch, "older"), tree, nothing) == {}
+        # A file an earlier run left in the folder does not stand in for the release's.
+        left = pathlib.Path(scratch, "left")
+        left.mkdir()
+        (left / "cpu.json").write_text(json.dumps({"version": 1, "release": "v0.0.9", "values": {}}))
+        assert previous_values("v0.0.9", left, tree, nothing) == {} and not (left / "cpu.json").exists()
         assert previous_values(None, pathlib.Path(scratch, "none"), tree, nothing) == {}
 
         # A release's own file comes first.

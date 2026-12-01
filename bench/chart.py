@@ -25,13 +25,16 @@ spreads, the noise bench/report.py judges a change by.
 <run> is the number of the run of bench.yml that wrote the report. The subtitle names it with the
 commit and the machine the report names, as docs/performance.md asks of a published number.
 
+Each bar chart takes the reports of each job of one run too, joined by commas. It draws the first
+job's report, and its file of values keeps colibri's value of each job.
+
 Each chart writes colibri's values beside its SVG, as `<chart>.json`, under the release that
 `--release` names. With `--previous`, the same chart's file of the previous release, each chart
-marks colibri's values that moved 5% or more since then with ▲ or ▼ (bench/chart_change.py,
-design §8 step 13u).
+marks colibri's values that moved 5% or more since then with ▲ or ▼, in every job, where the server
+and not the load tool set them (bench/chart_change.py, design §8 steps 13u and 94).
 
-    python3 bench/chart.py cpu <report.md> <run> [out.svg] [--release <tag>] [--previous <file>]
-    python3 bench/chart.py throughput <report.md> <run> [out.svg] [--release <tag>] [--previous <file>]
+    python3 bench/chart.py cpu <report.md>[,<report.md>...] <run> [out.svg] [--release <tag>] [--previous <file>]
+    python3 bench/chart.py throughput <report.md>[,<report.md>...] <run> [out.svg] [--release <tag>] [--previous <file>]
     python3 bench/chart.py latency <report.md>[,<report.md>...] <run> [out.svg] [--release <tag>] [--previous <file>]
     python3 bench/chart.py --test
 """
@@ -99,7 +102,7 @@ text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fil
 ''' + chart_change.STYLE + '''
 </style>'''
 # What a bar chart's marks compare, as its note at the foot names it.
-BARS_MARKED = "colibri's value"
+BARS_MARKED = "colibri's value in every job"
 # What the latency chart's marks compare.
 LATENCY_MARKED = "colibri's highest sustained rate"
 
@@ -191,10 +194,11 @@ def verdict_title(values, labels, lower_wins, what):
     return title
 
 
-def bars_chart(values, labels, lower_wins, title, lines, unit, axis, description, at_least=None, change=None):
+def bars_chart(values, labels, lower_wins, title, lines, unit, axis, description, at_least=None, change=None, facts=None):
     """Panels of bars, two to a row: one panel for each label, colibri first and in blue, the other
     servers in gray, best first, each with its value as a multiple of colibri's. `change` records
-    colibri's values and marks each one that moved since the previous release."""
+    colibri's values and marks each one that moved since the previous release, and `facts` holds
+    what it records beside each panel's value: chart_change.Change.record's `jobs` and `floor`."""
     change = change or chart_change.Change()
     panels = [(key, label) for key, label in labels if key in values]
     head, top = heading(title, lines)
@@ -209,13 +213,13 @@ def bars_chart(values, labels, lower_wins, title, lines, unit, axis, description
         left = PAD + (index % columns) * (panel_w + gap_x)
         marked = (at_least or {}).get(key, ())
         place = (left, rows_y[index // columns], panel_w)
-        parts += bars_panel(values[key], (key, label), place, lower_wins, (unit, axis), marked, change)
+        parts += bars_panel(values[key], (key, label), place, lower_wins, (unit, axis), marked, change, (facts or {}).get(key, {}))
     change.draw_note(parts, BARS_MARKED, True, PAD, height)
     parts.append('</svg>')
     return "\n".join(parts) + "\n"
 
 
-def bars_panel(servers, panel, place, lower_wins, units, at_least, change):
+def bars_panel(servers, panel, place, lower_wins, units, at_least, change, facts):
     """One panel of bars. `panel` is its key and its title, `place` its left, its top and its width,
     and `units` the value's unit and the axis's name."""
     (key, label), (left, y0, panel_w), (unit, axis) = panel, place, units
@@ -225,7 +229,7 @@ def bars_panel(servers, panel, place, lower_wins, units, at_least, change):
     # The room right of the longest bar holds its label.
     bar_room = panel_w - label_w - 120
     colibri = servers["colibri"][0]
-    change.record(key, label, colibri, not lower_wins)
+    change.record(key, label, colibri, not lower_wins, **facts)
     was = change.was(key)
     # The scale holds the previous release's value too, so that its line stays inside the panel.
     high = max([value for value, _ in servers.values()] + ([was] if was else []))
@@ -295,10 +299,28 @@ def h3_stacks(values):
     return ["Over h3, axum serves through quinn and the h3 crate."] if "axum" in values.get("h3-many", {}) else []
 
 
-def cpu_chart(text, run, change=None):
+def jobs(readings):
+    """The readings of each job of one run, which must name one commit, and colibri's value of
+    each panel in each job: {panel: [value]}. A reading's values are its first item."""
+    commits = {reading[-1] for reading in readings}
+    if len(commits) != 1:
+        sys.exit(f"chart.py: the reports name different commits: {sorted(commits)}")
+    each = {}
+    for reading in readings:
+        for panel, servers in reading[0].items():
+            if "colibri" in servers:
+                each.setdefault(panel, []).append(servers["colibri"][0])
+    return each
+
+
+def cpu_chart(texts, run, change=None):
+    """The CPU chart of the first job's report, which records colibri's value in each job."""
+    texts = [texts] if isinstance(texts, str) else texts
     change = change or chart_change.Change()
-    values, machine, commit = read_cpu(text)
+    readings = [read_cpu(text) for text in texts]
+    values, machine, commit = readings[0]
     require_colibri(values)
+    facts = {panel: {"jobs": each} for panel, each in jobs(readings).items()}
     change.read(machine, commit)
     title = verdict_title(values, CPU_INPUTS, True, "takes the least CPU time a request")
     lines = ["The time the server's threads ran, in user space and in the kernel, over the requests of the load. Shorter is better.",
@@ -306,7 +328,7 @@ def cpu_chart(text, run, change=None):
              *h3_stacks(values),
              f"One run of bench.yml measured all: run {run}, commit {commit}, {machine}."]
     return bars_chart(values, CPU_INPUTS, True, title, lines, microseconds, "µs a request",
-                      f"{title}. " + described(values, CPU_INPUTS, microseconds), change=change)
+                      f"{title}. " + described(values, CPU_INPUTS, microseconds), change=change, facts=facts)
 
 
 def require_colibri(values):
@@ -387,13 +409,19 @@ def read_throughput(text):
     return values, at_least, machine, header.get("change", "unknown")
 
 
-def throughput_chart(text, run, change=None):
+def throughput_chart(texts, run, change=None):
+    """The throughput chart of the first job's report, which records colibri's value in each job,
+    and whether the load tool held colibri back in a job."""
+    texts = [texts] if isinstance(texts, str) else texts
     change = change or chart_change.Change()
-    values, at_least, machine, commit = read_throughput(text)
+    readings = [read_throughput(text) for text in texts]
+    values, at_least, machine, commit = readings[0]
     require_colibri(values)
+    facts = {panel: {"jobs": each, "floor": any("colibri" in reading[1].get(panel, ()) for reading in readings)}
+             for panel, each in jobs(readings).items()}
     change.read(machine, commit)
     title = verdict_title(values, CPU_INPUTS, False, "serves the most requests a second on one core")
-    load = re.search(r"^throughput=(\d+) s a load, (\d+) connections, (\d+) streams", text, re.M)
+    load = re.search(r"^throughput=(\d+) s a load, (\d+) connections, (\d+) streams", texts[0], re.M)
     if not load:
         sys.exit("chart.py: the report names no load of --throughput")
     seconds, connections, streams = load.groups()
@@ -403,7 +431,7 @@ def throughput_chart(text, run, change=None):
              *h3_stacks(values),
              f"One run of bench.yml measured all: run {run}, commit {commit}, {machine}."]
     return bars_chart(values, CPU_INPUTS, False, title, lines, requests_a_second, "requests a second",
-                      f"{title}. " + described(values, CPU_INPUTS, requests_a_second), at_least, change)
+                      f"{title}. " + described(values, CPU_INPUTS, requests_a_second), at_least, change, facts)
 
 
 def latency_chart(texts, run, change=None):
@@ -422,7 +450,8 @@ def latency_chart(texts, run, change=None):
         # where it offered the same rates and load and read as many jobs.
         rate, _ = highest(runs[key].get("colibri", []))
         if rate:
-            change.record(key, label, rate, True, method)
+            limited = [point[0] for point in runs[key]["colibri"] if point[6]]
+            change.record(key, label, rate, True, method, limited=limited)
     # The points oha did not limit, the ones the chart draws.
     drawn = {key: {server: [point for point in points if not point[6]] for server, points in runs[key].items()}
              for key, _ in panels}
@@ -726,9 +755,9 @@ def test_change():
     assert '2.1 µs <tspan class="worse">▼5%</tspan>' in cpu[cpu.index(">h2<"):], cpu
     # Only colibri's bars carry a mark, and the note names the previous release.
     assert cpu.count('class="was"') == 2 and cpu.count("<tspan class=") == 2, cpu
-    assert "▲ marks colibri's value 5% or more better than v0.1.0's, ▼ one that much worse, and a dashed line" in cpu, cpu
+    assert "▲ marks colibri's value in every job 5% or more better than v0.1.0's, ▼ one that much worse, and a dashed line" in cpu, cpu
     assert values["version"] == 1 and values["chart"] == "cpu" and values["release"] == "v0.2.0", values
-    assert values["values"]["h11-many"] == {"label": "h11", "value": 5400.0, "higher_is_better": False}, values
+    assert values["values"]["h11-many"] == {"label": "h11", "value": 5400.0, "higher_is_better": False, "jobs": [5400.0]}, values
     # A change under 5% draws the line and no mark.
     near = CPU_REPORT.replace("| change | 5 | 1 | 1 | 1 | 1 | 6,000.0", "| change | 5 | 1 | 1 | 1 | 1 | 5,710.0")
     assert "<tspan class=" not in drawn_with("cpu", near, CPU_REPORT)[0]
@@ -738,9 +767,17 @@ def test_change():
     other = drawn_with("cpu", faster.replace("Neoverse-N2", "Neoverse-V2"), CPU_REPORT)[0]
     assert "<tspan class=" not in other and 'class="was"' not in other, other
     assert "v0.1.0 ran on another CPU model, so this chart marks no change since it." in other, other
-    # A rate that rises is better: colibri's h2 rate goes from 400,000 to 440,000.
-    throughput = drawn_with("throughput", THROUGHPUT_REPORT.replace("400,000.0", "440,000.0"), THROUGHPUT_REPORT)[0]
-    assert '≥ 440,000 req/s <tspan class="better">▲10%</tspan>' in throughput, throughput
+    # A rate that rises is better: colibri's h11 rate goes from 150,000 to 165,000.
+    throughput, values = drawn_with("throughput", THROUGHPUT_REPORT.replace("150,000.0", "165,000.0"), THROUGHPUT_REPORT)
+    assert '>165,000 req/s <tspan class="better">▲10%</tspan>' in throughput, throughput
+    # colibri's h2 rate is the load tool's, a floor, so no rise of it is marked.
+    assert values["values"]["h2-many"]["floor"] is True and "floor" not in values["values"]["h11-many"], values
+    floor = drawn_with("throughput", THROUGHPUT_REPORT.replace("400,000.0", "440,000.0"), THROUGHPUT_REPORT)[0]
+    assert ">≥ 440,000 req/s<" in floor and "<tspan class=" not in floor, floor
+    # A floor in the second job alone is a floor too.
+    second_floor = THROUGHPUT_REPORT.replace("150,000.0 (2.00%) | 0.97 | server", "150,000.0 (2.00%) | 0.97 | load")
+    raised = THROUGHPUT_REPORT.replace("150,000.0", "165,000.0")
+    assert "<tspan class=" not in drawn_with("throughput", [raised, second_floor.replace("150,000.0", "165,000.0")], THROUGHPUT_REPORT)[0]
     # The latency chart marks colibri's highest sustained rate after each panel's name.
     slower = LATENCY_REPORT.replace("| colibri | 2000 | 2000.00 (1999.00–2000.00) | 0.10 (0.10–0.10) | 0.40",
                                     "| colibri | 2000 | 2000.00 (1999.00–2000.00) | 0.10 (0.10–0.10) | 40.00")
@@ -760,13 +797,8 @@ def test_change():
                 "marks no change since it.") in other, other
     assert "▼50%" in drawn_with("latency", loaded, LATENCY_REPORT.replace("kernel=Linux 7.0", "kernel=Linux 7.0\nload=h11 128 connections"))[0]
     assert "the worse of its 2 jobs" in drawn_with("latency", [LATENCY_REPORT, slower], LATENCY_REPORT)[0]
-    # A chart other than the latency chart reads one report, and refuses two before it reads either.
-    try:
-        main(["chart.py", "cpu", "no-such-a.md,no-such-b.md", "1"])
-    except SystemExit as error:
-        assert "cpu reads one report" in str(error), error
-    else:
-        raise AssertionError("the cpu chart took two reports")
+    test_jobs(faster)
+    test_oha_change()
     # No previous file draws no mark and no note; a file of another version counts as none.
     assert "▲ marks" not in cpu_chart(CPU_REPORT, "77") and chart_change.Change(None).note("x", True) is None
     with tempfile.TemporaryDirectory() as scratch:
@@ -775,10 +807,45 @@ def test_change():
         assert chart_change.load(stale) is None and chart_change.moved(0.05) and not chart_change.moved(0.0499)
 
 
+def test_jobs(faster):
+    # A bar chart draws the first job and keeps each job's value. colibri's h11 time is 10% shorter
+    # in the first job alone, so no job-to-job comparison agrees, and nothing is marked.
+    cpu, values = drawn_with("cpu", [faster, CPU_REPORT], CPU_REPORT)
+    assert values["values"]["h11-many"]["jobs"] == [5400.0, 6000.0] and ">5.4 µs<" in cpu, values
+    assert "<tspan class=" not in cpu and 'class="was"' in cpu, cpu
+    # Where both jobs moved, the mark gives the lesser change.
+    further = faster.replace("5,400.0", "5,100.0")
+    assert '5.4 µs <tspan class="better">▲10%</tspan>' in drawn_with("cpu", [faster, further], CPU_REPORT)[0]
+    # The jobs of one run name one commit.
+    try:
+        drawn_with("cpu", [faster, faster.replace("0123abcd", "4567cdef")], CPU_REPORT)
+    except SystemExit as error:
+        assert "different commits" in str(error), error
+    else:
+        raise AssertionError("a chart took the reports of two commits")
+
+
+def test_oha_change():
+    # The previous release held 4,000 req/s over h2 while oha set its latency there, and this one
+    # does not hold it: the rate measures oha, so the fall to 2,000 is not marked.
+    held = LATENCY_REPORT.replace("| 20.00 (19.00–21.00) | 30.00", "| 0.50 (0.50–0.50) | 30.00")
+    assert held != LATENCY_REPORT, held
+    previous = with_oha_limit(held, {("colibri", 4000)})
+    latency, values = drawn_with("latency", with_oha_limit(LATENCY_REPORT, {("colibri", 4000)}), previous)
+    assert values["values"]["h2"]["limited"] == [4000] and "limited" not in values["values"]["h3"], values
+    assert ">h2<" in latency and "<tspan class=" not in latency, latency
+    # oha set the latency of the previous release alone: still not marked.
+    assert "<tspan class=" not in drawn_with("latency", with_oha_limit(LATENCY_REPORT, set()), previous)[0]
+    # Where oha set no rate in either release, the same fall is marked.
+    unlimited = drawn_with("latency", with_oha_limit(LATENCY_REPORT, set()), with_oha_limit(held, set()))[0]
+    assert '>h2 <tspan class="worse">▼50%</tspan><' in unlimited, unlimited
+
+
 def test():
     test_cpu()
     test_latency()
     test_change()
+    chart_change.test()
     with tempfile.TemporaryDirectory() as scratch:
         for kind, report in (("cpu", CPU_REPORT), ("throughput", THROUGHPUT_REPORT), ("latency", LATENCY_REPORT)):
             alone = "\n".join(line for line in report.splitlines() if "chi" not in line and "nginx" not in line
@@ -808,12 +875,10 @@ def main(argv):
     if previous is not None and not pathlib.Path(previous).exists():
         sys.exit(f"chart.py: {previous} does not exist")
     kind, reports, run = argv[1:4]
-    if "," in reports and kind != "latency":
-        sys.exit(f"chart.py: {kind} reads one report")
     texts = [pathlib.Path(report).read_text() for report in reports.split(",")]
     out = argv[4] if len(argv) == 5 else f"docs/images/{kind}.svg"
     change = chart_change.Change(chart_change.load(previous))
-    pathlib.Path(out).write_text(CHARTS[kind](texts if kind == "latency" else texts[0], run, change))
+    pathlib.Path(out).write_text(CHARTS[kind](texts, run, change))
     change.write(out, kind, run, release)
 
 
