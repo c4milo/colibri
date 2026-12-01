@@ -246,7 +246,13 @@ pub fn main(init: std.process.Init) !void {
     defer loop.deinit();
     _ = try loop.tick(&events, 0);
     // The host opens the listener before `init` (decision 159, answer 2). `::` takes IPv4 too.
-    const listener = try rotor.sync.listen(&rotor.Address.ipv6(@splat(0), 0, 0), .{ .backlog = 16, .reuse_port = false });
+    const listener = rotor.sync.listen(&rotor.Address.ipv6(@splat(0), 0, 0), .{ .backlog = 16, .reuse_port = false }) catch |failure| {
+        // A host with no IPv6 refuses the socket itself, and the second GET goes to ::1, so the
+        // example cannot run there (https://github.com/c4milo/colibri/issues/168).
+        if (failure != error.AddressFamilyUnsupported) return failure;
+        std.debug.print("colibri_shared_rotor: skipped: this host has no IPv6, and the second GET goes to ::1\n", .{});
+        return;
+    };
     defer rotor.sync.close_now(listener);
     server_adapter.descriptors[@intFromEnum(Server.listener)] = listener;
     server_port = (try rotor.sync.local_address(listener)).port;
