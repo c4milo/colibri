@@ -7,7 +7,7 @@
         // `zig fetch --save git+https://github.com/c4milo/colibri` writes this, as it does for any
         // project. Inside colibri's tree, `zig build examples` builds the tree in its place.
         .colibri = .{
-            .url = "git+https://github.com/c4milo/colibri#9d2a2eca6b905db397fe82d6aba92d453a204970",
+            .url = "git+https://github.com/c4milo/colibri#d2dc9f0ba603fe29c3b349363ba8707f3afcd327",
             .hash = "colibri-0.24.0-Wo-Avjr2vAQwdjZeTxdvlGqHSo3AD0_Wdb2sd1AviXdq",
         },
         // The stdx colibri pins, so Zig gives both requests one package.
