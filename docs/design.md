@@ -614,6 +614,7 @@ library.
 | <a id="step-86"></a>[86](design/steps/step-86.md) | Step 86 — each example is a Zig project that fetches colibri, 2026-11-30 |
 | <a id="step-87"></a>[87](design/steps/step-87.md) | Step 87 — chapulin v0.11.0's TCP sessions, through stdx, 2026-11-30 |
 | <a id="step-88"></a>[88](design/steps/step-88.md) | Step 88 — a receive pool's reset writes no block, 2026-12-01 |
+| <a id="step-89"></a>[89](design/steps/step-89.md) | Step 89 — records open and seal in the caller's storage, 2026-12-01 |
 
 ## 9. Test-only entry points
 

@@ -290,6 +290,33 @@ test "RFC 9846 §6.1: the server's close_notify ends the exchange awaiting its r
     try testing.expect(support.find(.closed) != null);
 }
 
+/// RFC 9112 §6.3 rule 8: a response with neither Content-Length nor chunked runs until the close.
+const until_close = "HTTP/1.1 200 OK\r\n\r\nhello";
+
+/// Runs `exchange` over TLS in h11, its response running until the close, with the server's
+/// close_notify before the close when `notified`.
+fn close_delimited(exchange: *Exchange, notified: bool) !void {
+    try start_tls(&support.protocols_h11, &support.protocols_h11, "localhost", false);
+    _ = try connection.request(&exchange.request, &exchange.response);
+    support.client_send();
+    try server_seal(until_close);
+    if (notified) support.to_client_len += try server.provider().send_close_notify(support.to_client[support.to_client_len..]);
+    try support.client_receive();
+    connection.transport_closed();
+    try support.client_receive();
+}
+
+test "RFC 9112 §9.8: over TLS a response that runs until the close is whole only after close_notify" {
+    var whole: Exchange = .{ .request = .{ .method = "GET", .path = "/" }, .response = .{ .body = &bodies[0] } };
+    try close_delimited(&whole, true);
+    try testing.expectEqual(.response, whole.response.result);
+    try testing.expectEqualStrings("hello", whole.response.body_received());
+    // RFC 9846 §6.1: with no close_notify, somebody may have cut the connection.
+    var cut: Exchange = .{ .request = .{ .method = "GET", .path = "/" }, .response = .{ .body = &bodies[1] } };
+    try close_delimited(&cut, false);
+    try testing.expectEqual(.closed, cut.response.result);
+}
+
 test "RFC 9846 §4.2.2: the ClientHello goes out on the first send, before any receive" {
     try client_config.init(.{
         .trust = .{ .web_pki = .{ .anchors = &support.anchors, .server_name = "localhost" } },
