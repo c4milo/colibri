@@ -180,24 +180,29 @@ fn discard(storage: stream_incoming.Storage, side: *Side, draw: *Draw) void {
 /// Free blocks on the index's side, and on the list's.
 const FreeCounts = struct { index: usize = 0, list: usize = 0 };
 fn free_counts(storage: stream_incoming.Storage) FreeCounts {
-    var counts: FreeCounts = .{};
-    var index = storage.header.free_head;
-    while (index != no_block) : (counts.index += 1) index = storage.blocks[index].next;
-    index = list_free;
-    while (index != no_block) : (counts.list += 1) index = list_blocks[index].next;
-    return counts;
+    const not_handed_out = storage.blocks.len - storage.header.handed_out;
+    return .{
+        .index = not_handed_out + chain_len(storage.blocks, storage.header.free_head),
+        .list = chain_len(&list_blocks, list_free),
+    };
 }
 
 /// The most blocks one bucket's chain holds.
 fn longest_chain(storage: stream_incoming.Storage) usize {
     var longest: usize = 0;
-    for (storage.buckets) |head| {
-        var len: usize = 0;
-        var index = head;
-        while (index != no_block) : (len += 1) index = storage.blocks[index].next;
-        longest = @max(longest, len);
-    }
+    for (storage.buckets) |head| longest = @max(longest, chain_len(storage.blocks, head));
     return longest;
+}
+
+/// The blocks of the chain that starts at `head`. A chain longer than the pool holds a cycle, so
+/// the walk stops one block past the pool, and the test that reads the count fails at once.
+fn chain_len(blocks: anytype, head: u16) usize {
+    var index = head;
+    for (0..blocks.len + 1) |len| {
+        if (index == no_block) return len;
+        index = blocks[index].next;
+    }
+    return blocks.len + 1;
 }
 
 /// Runs one seed's operations, comparing the two after each.

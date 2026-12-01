@@ -39,11 +39,17 @@ fn fresh() stream_incoming.Storage {
     return storage;
 }
 
-/// Blocks on the free list. Test-only.
+/// Free blocks: those on the free list, and those the pool has not handed out since its reset.
+/// Test-only.
 fn free_blocks(storage: stream_incoming.Storage) usize {
-    var count: usize = 0;
+    var count: usize = storage.blocks.len - storage.header.handed_out;
     var index = storage.header.free_head;
-    while (index != std.math.maxInt(u16)) : (count += 1) index = storage.blocks[index].next;
+    // A free list longer than the pool holds a cycle: the count passes the pool, and the test fails.
+    for (0..storage.blocks.len + 1) |_| {
+        if (index == std.math.maxInt(u16)) return count;
+        index = storage.blocks[index].next;
+        count += 1;
+    }
     return count;
 }
 
@@ -143,6 +149,40 @@ test "decision 61: a pool with no block free refuses the write" {
     const past = all * block_len;
     try testing.expectError(error.PoolExhausted, incoming.write(storage, stream_a, 0, past, frame(past, past + 1)));
     try testing.expectEqual(1, incoming.contiguous_end(storage, stream_a, 0));
+}
+
+/// A block the tests mark before a reset, which the reset must leave as it is. Test-only.
+const marked: stream_incoming.Block = .{ .stream_id = 99, .number = 7, .next = 3, .present = .initFull() };
+
+test "https://github.com/c4milo/colibri/issues/171: a reset writes no block" {
+    const storage = test_pool.storage();
+    @memset(storage.blocks, marked);
+    storage.reset();
+    for (storage.blocks) |block| {
+        try testing.expectEqual(marked.stream_id, block.stream_id);
+        try testing.expectEqual(marked.next, block.next);
+    }
+    try testing.expectEqual(storage.blocks.len, free_blocks(storage));
+}
+
+test "https://github.com/c4milo/colibri/issues/171: a reset after use hands out each block again" {
+    const storage = fresh();
+    const all = free_blocks(storage);
+    // Stream a takes every block, gives them back, and takes two again, so the free list holds
+    // blocks that the reset must forget.
+    var first: Incoming = .{};
+    for (0..all) |number| try first.write(storage, stream_a, 0, number * block_len, frame(number * block_len, number * block_len + 1));
+    first.release(storage, stream_a, 0);
+    try first.write(storage, stream_a, 0, 0, frame(0, 1));
+    try first.write(storage, stream_a, 0, block_len, frame(block_len, block_len + 1));
+    storage.reset();
+    // Nothing of stream a is found, and stream b takes every block once before the pool refuses.
+    try testing.expectEqual(0, (Incoming{}).contiguous_end(storage, stream_a, 0));
+    var second: Incoming = .{};
+    for (0..all) |number| try second.write(storage, stream_b, 0, number * block_len, frame(number * block_len, number * block_len + 1));
+    const past = all * block_len;
+    try testing.expectError(error.PoolExhausted, second.write(storage, stream_b, 0, past, frame(past, past + 1)));
+    try testing.expectEqual(all, second.held);
 }
 
 test "decision 61: two blocks per stream beyond the capacity" {

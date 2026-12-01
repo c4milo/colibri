@@ -341,12 +341,18 @@ fn exchange() !void {
     return error.TestExchangeNotQuiet;
 }
 
-/// Blocks on the pool's free list. Test-only.
+/// The pool's free blocks: those on its free list, and those it has not handed out since its
+/// reset. Test-only.
 fn free_blocks() usize {
     const storage = server.receive_storage.?;
-    var count: usize = 0;
+    var count: usize = storage.blocks.len - storage.header.handed_out;
     var index = storage.header.free_head;
-    while (index != std.math.maxInt(u16)) : (count += 1) index = storage.blocks[index].next;
+    // A free list longer than the pool holds a cycle: the count passes the pool, and the test fails.
+    for (0..storage.blocks.len + 1) |_| {
+        if (index == std.math.maxInt(u16)) return count;
+        index = storage.blocks[index].next;
+        count += 1;
+    }
     return count;
 }
 

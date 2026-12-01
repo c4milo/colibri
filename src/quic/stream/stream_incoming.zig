@@ -15,6 +15,12 @@
 //! walked from the stream's first block took one for each block of the stream: up to 1,026 for a
 //! window of 1 MiB, which a peer reaches with frames of one byte (RFC 9000 §21.7).
 //!
+//! **How a block is taken.** A block given back goes on a free list, and the next block taken
+//! comes from it first. Past that, the pool takes the blocks it has not handed out since its reset,
+//! in order, and counts them in `handed_out`. So a reset writes the header and the buckets alone,
+//! whatever the pool's size: a connection that starts walks none of its blocks
+//! (https://github.com/c4milo/colibri/issues/171).
+//!
 //! **Why one pool is enough.** RFC 9000 §4.1's connection limit bounds the sum of every stream's
 //! highest offset, and what the application read comes off the same sum, so the bytes between
 //! each stream's read offset and its highest offset never pass the connection window. Decision 61
@@ -60,7 +66,11 @@ pub const Block = struct {
 
 /// What the pool keeps beside its blocks.
 pub const Header = struct {
+    /// The block given back last, or `no_block` when none waits.
     free_head: Index,
+    /// How many blocks the pool has handed out since its reset. Each block from here on is free,
+    /// and nothing links it.
+    handed_out: Index,
 };
 
 /// The sizes of a `Pool` (decision 158 ruling 3). Each field has a default.
@@ -99,16 +109,14 @@ pub const Storage = struct {
     octets: [][block_len]u8,
     capacity: u64,
 
-    /// Every block free and every bucket empty, which is how a connection starts.
+    /// Every block free and every bucket empty, which is how a connection starts. It writes no
+    /// block: none is handed out, so each is free with no link. The caller may place the pool
+    /// with undefined bytes, so each bucket is written.
     pub fn reset(storage: Storage) void {
         assert(storage.blocks.len == storage.octets.len and storage.blocks.len == storage.buckets.len);
-        // Bounded by the pool's blocks.
-        for (storage.blocks, 0..) |*block, index| {
-            const following = index + 1;
-            block.next = if (following < storage.blocks.len) @intCast(following) else no_block;
-        }
+        assert(storage.blocks.len < no_block);
         @memset(storage.buckets, no_block);
-        storage.header.free_head = 0;
+        storage.header.* = .{ .free_head = no_block, .handed_out = 0 };
     }
 
     /// The bucket of the block `number` of `stream_id`. Consecutive numbers of one stream fall in
@@ -133,13 +141,26 @@ pub const Storage = struct {
     /// Takes a free block for `number` of `stream_id`, with none of its bytes arrived, and puts it
     /// first in its bucket's chain.
     fn add(storage: Storage, stream_id: u64, number: u64) Error!Index {
-        const index = storage.header.free_head;
-        if (index == no_block) return Error.PoolExhausted;
-        storage.header.free_head = storage.blocks[index].next;
+        const index = storage.take() orelse return Error.PoolExhausted;
         const bucket = &storage.buckets[storage.bucket_of(stream_id, number)];
         storage.blocks[index] = .{ .stream_id = stream_id, .number = number, .next = bucket.*, .present = .initEmpty() };
         bucket.* = index;
         return index;
+    }
+
+    /// A free block: the one given back last, or else the first the pool has not handed out since
+    /// its reset. Null when every block is held.
+    fn take(storage: Storage) ?Index {
+        const given_back = storage.header.free_head;
+        if (given_back != no_block) {
+            storage.header.free_head = storage.blocks[given_back].next;
+            return given_back;
+        }
+        const first = storage.header.handed_out;
+        assert(first <= storage.blocks.len);
+        if (first == storage.blocks.len) return null;
+        storage.header.handed_out = first + 1;
+        return first;
     }
 
     /// Takes block `index` out of its bucket's chain and gives it back to the pool.
