@@ -1,8 +1,8 @@
-//! The TLS state of one TCP connection over TLS (decision 167): chapulin's session, the bytes
-//! it opened that the protocol has not read, and the records it sealed that the socket has not
-//! sent (decision 176). A connection over TLS holds a pointer to one, which the engine takes from
-//! the buffer the program passes in `Config.tls_buffer`. A cleartext connection holds none, so
-//! its slot holds no TLS state.
+//! The TLS state of one TCP connection over TLS (decision 167): chapulin's session, and the bytes
+//! it opened that the protocol has not read. The records it seals stay in the connection's output,
+//! where the protocol wrote their plaintext and the socket sends them (decision 182). A connection
+//! over TLS holds a pointer to one, which the engine takes from the buffer the program passes in
+//! `Config.tls_buffer`. A cleartext connection holds none, so its slot holds no TLS state.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -14,11 +14,6 @@ pub const TlsSession = struct {
     /// The protocol's bytes opened from records and not yet read. Its first `plain_in_read`
     /// bytes are what the last event pointed into, dropped at the next call.
     plain_in: [constants.limits.plaintext_in_len]u8,
-    /// The records an `output_stream` sealed, which its socket sends from here (decision 176).
-    /// The first `sealed_len` bytes wait for the socket, and a `sent_stream` drops what its send
-    /// took from the front.
-    sealed: [constants.limits.output_len]u8,
-    sealed_len: usize,
 };
 
 /// The bytes a buffer takes to hold `connections` sessions at any address: each session's,

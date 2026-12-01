@@ -235,10 +235,10 @@ pub const World = struct {
     fn server_send(world: *World) void {
         const connection = world.server_connection();
         _ = world.endpoint.send_stream(world.accepted, &.{}, world.now_ns);
-        const staged = connection.output[connection.records_len..connection.output_len];
+        const staged = direction_module.plaintext_held(connection);
         world.to_client.stage(staged);
         const written = world.endpoint.send_stream(world.accepted, world.to_client.room(), world.now_ns);
-        world.to_client.note_send(world.tls, staged.len, written, connection.output[connection.records_len..connection.output_len]);
+        world.to_client.note_send(world.tls, staged.len, written, direction_module.plaintext_held(connection));
     }
 
     fn request(world: *World, plan: *const Plan) void {

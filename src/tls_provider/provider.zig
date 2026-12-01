@@ -39,9 +39,9 @@ pub const HandshakeWriteError = error{
 /// Why a provider did not protect a record.
 pub const SealError = error{
     TlsFailed,
-    /// The output cannot hold the KeyUpdate the provider owes, if any, and then a header, one
-    /// byte of plaintext and the tag (RFC 9846 §5.2). Nothing was written, and the answer stays
-    /// owed.
+    /// The plaintext is longer than `writable_len(output.len)`: the output cannot hold its records
+    /// and the KeyUpdate the provider owes, if any (RFC 9846 §5.2). Nothing was written, and the
+    /// answer stays owed.
     NoSpaceLeft,
     /// There are no application traffic keys yet: RFC 9846 §7.1 derives them from the transcript
     /// through the Finished. colibri asserts `handshake_complete` before it calls, so a provider
@@ -102,7 +102,7 @@ pub const ExportError = error{
     OutputTooLong,
 };
 
-/// What `encrypt_record` protected and wrote.
+/// What a seal of bytes the caller holds took and wrote, as the client's `seal_content` reports it.
 pub const Sealed = struct {
     /// Bytes of the plaintext that went into records, at most
     /// `constants.protocol.record_plaintext_len_max` per record (RFC 9846 §5.1).
@@ -184,18 +184,22 @@ pub const VTable = struct {
     /// `encrypt_record` writes the answer to a peer's KeyUpdate (§4.7.3).
     handshake_write: *const fn (context: *anyopaque, output: []u8, now_ns: u64) HandshakeWriteError!usize,
 
-    /// Protects the plaintext as one or more records (RFC 9846 §5.2). Returning what it consumed
-    /// as well as what it wrote lets colibri hand over a whole pass of output at once, which is
-    /// one crossing of the boundary per pass rather than one per record.
+    /// Protects the `plaintext_len` bytes the caller wrote at
+    /// `output[constants.protocol.record_header_len..]` where they lie, as one or more records
+    /// from `output[0]` (RFC 9846 §5.2, decision 182). It seals all of them or none: the caller
+    /// sizes them by `writable_len(output.len)` first. It returns the bytes written, so a whole
+    /// pass of output crosses the boundary once rather than once per record.
     ///
     /// When the peer asked for a KeyUpdate, the output starts with this side's KeyUpdate,
-    /// `update_not_requested`, under the keys it replaces (RFC 9846 §4.7.3). The records after it
-    /// use the new keys. One KeyUpdate answers every request read since this side's last one, and
-    /// `Sealed.written` counts it. Empty plaintext writes nothing, and the answer stays owed.
-    encrypt_record: *const fn (context: *anyopaque, plaintext: []const u8, output: []u8) SealError!Sealed,
+    /// `update_not_requested`, under the keys it replaces (RFC 9846 §4.7.3), and the records move
+    /// after it. They use the new keys. One KeyUpdate answers every request read since this side's
+    /// last one, and the bytes written count it. Empty plaintext writes nothing, and the answer
+    /// stays owed.
+    encrypt_record: *const fn (context: *anyopaque, output: []u8, plaintext_len: usize) SealError!usize,
 
-    /// The most plaintext one `encrypt_parts` seals into `output_len` bytes: the records' headers
-    /// and tags, and a KeyUpdate the provider owes (RFC 9846 §4.7.3), take the rest.
+    /// The most plaintext one `encrypt_record` or `encrypt_parts` seals into `output_len` bytes:
+    /// the records' headers and tags, and a KeyUpdate the provider owes (RFC 9846 §4.7.3), take
+    /// the rest.
     writable_len: *const fn (context: *const anyopaque, output_len: usize) usize,
 
     /// Protects `head` and then `data` as one run of plaintext, in the records `encrypt_record`
@@ -283,8 +287,8 @@ pub const Provider = struct {
         return provider.vtable.handshake_write(provider.context, output, now_ns);
     }
 
-    pub fn encrypt_record(provider: Provider, plaintext: []const u8, output: []u8) SealError!Sealed {
-        return provider.vtable.encrypt_record(provider.context, plaintext, output);
+    pub fn encrypt_record(provider: Provider, output: []u8, plaintext_len: usize) SealError!usize {
+        return provider.vtable.encrypt_record(provider.context, output, plaintext_len);
     }
 
     pub fn writable_len(provider: Provider, output_len: usize) usize {

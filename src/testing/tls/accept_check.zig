@@ -186,11 +186,11 @@ fn echo_once(socket: std.c.fd_t) !void {
         std.process.exit(exit_failed);
     }
     input.take(opened.consumed);
-    const sealed = try held.encrypt_record(
-        plaintext_storage[0..opened.plaintext_len],
-        &output_storage,
-    );
-    try check_socket.write_all(socket, output_storage[0..sealed.written]);
+    // The provider seals the answer where it lies, after a record's header (decision 182).
+    const answer = plaintext_storage[0..opened.plaintext_len];
+    @memcpy(output_storage[tls_provider.constants.protocol.record_header_len..][0..answer.len], answer);
+    const written = try held.encrypt_record(&output_storage, answer.len);
+    try check_socket.write_all(socket, output_storage[0..written]);
 }
 
 /// Reads what the peer sends next and requires it to be the `close_notify` RFC 9846 §6.1 makes

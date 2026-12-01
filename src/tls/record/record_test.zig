@@ -44,7 +44,7 @@ test "RFC 9846 §9.1: each suite the object holds, named alone in a server's ord
             try testing.expectEqual(suite, provider.negotiated_parameters().?.cipher_suite);
         }
         const sender = client.provider();
-        const sealed = try sender.encrypt_record("suite", to_server.free());
+        const sealed = try support.seal(sender, "suite", to_server.free());
         to_server.len += sealed.written;
         try testing.expectEqualStrings("suite", scratch[0..try support.open_all(server.provider(), to_server, scratch)]);
     }
@@ -74,23 +74,23 @@ test "RFC 9846 §5.2: records carry data each way, and a seal takes only what fi
     try support.handshake_both(null);
     const sender = client.provider();
     const receiver = server.provider();
-    const sealed = try sender.encrypt_record("hello", to_server.free());
+    const sealed = try support.seal(sender, "hello", to_server.free());
     try testing.expectEqual(5, sealed.consumed);
     to_server.len += sealed.written;
     try testing.expectEqualStrings("hello", scratch[0..try support.open_all(receiver, to_server, scratch)]);
     // Three records' worth goes out whole into an output that holds them.
     const long: [40_000]u8 = @splat('x');
-    const whole = try receiver.encrypt_record(&long, to_client.free());
+    const whole = try support.seal(receiver, &long, to_client.free());
     try testing.expectEqual(long.len, whole.consumed);
     to_client.len += whole.written;
     try testing.expectEqual(long.len, try support.open_all(sender, to_client, scratch));
     // An output short of the whole takes what fits, and one that holds no sealed byte takes none.
     var small: [64]u8 = undefined;
-    const part = try sender.encrypt_record(&long, &small);
+    const part = try support.seal(sender, &long, &small);
     try testing.expect(part.consumed > 0 and part.consumed < long.len and part.written <= small.len);
-    try testing.expectError(error.NoSpaceLeft, sender.encrypt_record(&long, small[0..20]));
+    try testing.expectError(error.NoSpaceLeft, support.seal(sender, &long, small[0..20]));
     // No plaintext seals nothing, whatever room there is.
-    const nothing = try sender.encrypt_record("", &small);
+    const nothing = try support.seal(sender, "", &small);
     try testing.expectEqual(0, nothing.consumed + nothing.written);
 }
 
@@ -117,7 +117,7 @@ test "RFC 9846 §5.1: a record not yet whole is incomplete, and a short plaintex
     try support.handshake_both(null);
     const sender = client.provider();
     const receiver = server.provider();
-    const sealed = try sender.encrypt_record("abcdef", to_server.free());
+    const sealed = try support.seal(sender, "abcdef", to_server.free());
     const opened = try receiver.decrypt_record(to_server.octets[0 .. sealed.written - 1], scratch);
     try testing.expectEqual(tls_provider.Content.incomplete, opened.content);
     try testing.expectEqual(0, opened.consumed);
@@ -131,7 +131,7 @@ test "RFC 9846 §6: a record that does not authenticate fails, and its alert is 
     const receiver = server.provider();
     // A live session has raised nothing, and asking does not use up what a failure leaves.
     try testing.expectEqual(null, receiver.take_alert());
-    const sealed = try sender.encrypt_record("tampered", to_server.free());
+    const sealed = try support.seal(sender, "tampered", to_server.free());
     to_server.octets[sealed.written - 1] ^= 1;
     try testing.expectError(error.TlsFailed, receiver.decrypt_record(to_server.octets[0..sealed.written], scratch));
     const local = receiver.take_alert().?;
@@ -173,7 +173,7 @@ test "RFC 9846 §6.1: close_notify goes out once, reaches the peer, and the peer
     try testing.expectEqual(tls_provider.Alert.close_notify, report.description);
     try testing.expectEqual(tls_provider.AlertReport.Origin.peer, report.origin);
     try testing.expectEqual(null, peer.take_alert());
-    const sealed = try peer.encrypt_record("after", to_client.free());
+    const sealed = try support.seal(peer, "after", to_client.free());
     try testing.expectEqual(5, sealed.consumed);
 }
 

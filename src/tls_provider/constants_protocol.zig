@@ -16,6 +16,24 @@ pub const record_ciphertext_len_max: u32 = (1 << 14) + 256;
 /// The smallest output buffer a provider never answers with `error.NoSpaceLeft`: one whole record.
 pub const record_write_len_min: u32 = record_header_len + record_ciphertext_len_max;
 
+/// RFC 9846 §4: a handshake message's header, its type and its 24-bit length.
+pub const handshake_header_len: u32 = 4;
+
+/// RFC 9846 §4.7.3: a KeyUpdate's body, its one `request_update` byte.
+pub const key_update_body_len: u32 = 1;
+
+/// RFC 9846 §5.2: TLSInnerPlaintext's content type, the one byte after the content.
+pub const inner_content_type_len: u32 = 1;
+
+/// RFC 9846 §5.2 and RFC 5116 §5.1: the tag of each AEAD that colibri admits, 16 bytes
+/// (decision 45).
+pub const aead_tag_len: u32 = 16;
+
+/// The bytes of a record that carries a KeyUpdate (RFC 9846 §4.7.3): its header, the message, the
+/// content type and the tag. A provider writes one in front of its records when it owes one.
+pub const key_update_record_len: u32 = record_header_len + handshake_header_len + key_update_body_len +
+    inner_content_type_len + aead_tag_len;
+
 /// RFC 9846 Appendix B.1: the ProtocolVersion codepoint of TLS 1.2.
 pub const version_tls_1_2: u16 = 0x0303;
 

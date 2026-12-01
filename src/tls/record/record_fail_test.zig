@@ -24,7 +24,7 @@ fn expect_alert(provider: tls_provider.Provider, description: tls_provider.Alert
 
 /// Seals `greeting` through `from` into `wire` and opens it through `to`.
 fn expect_data_moves(from: tls_provider.Provider, to: tls_provider.Provider, wire: *support.Wire) !void {
-    const sealed = try from.encrypt_record(greeting, wire.free());
+    const sealed = try support.seal(from, greeting, wire.free());
     try testing.expectEqual(greeting.len, sealed.consumed);
     wire.len += sealed.written;
     try testing.expectEqualStrings(greeting, support.scratch[0..try support.open_all(to, wire, &support.scratch)]);
@@ -44,7 +44,7 @@ test "RFC 9846 §6.2: a client's fail sends the alert it names, and the server r
     // The client failed: it reports the alert it sent, seals nothing, and sends no second alert.
     const sealer = client.provider();
     try expect_alert(sealer, .record_overflow, .local);
-    try testing.expectError(error.TlsFailed, sealer.encrypt_record(greeting, to_server.free()));
+    try testing.expectError(error.TlsFailed, support.seal(sealer, greeting, to_server.free()));
     try testing.expectError(error.NotConnected, client.fail(.internal_error, to_server.free()));
 }
 

@@ -117,48 +117,54 @@ fn open_records(connection: *Connection, input: []u8, now_ns: u64) Error!usize {
     unreachable; // Each record takes at least its header, so the input ends first.
 }
 
-/// Writes the flight's records, then seals the protocol's bytes, then the `close_notify` once
-/// the connection has finished. Returns the bytes written into `output`.
-pub fn send(connection: *Connection, output: []u8, now_ns: u64) usize {
-    const copied = @min(output.len, connection.records_len);
-    @memcpy(output[0..copied], connection.output[0..copied]);
-    internal.take_output(connection, copied);
-    // Records the call leaves filled `output`, so nothing is sealed after them, and nothing is
-    // sealed before the protocol opens or after the connection closed.
-    if (connection.phase != .open) return copied;
-    var written = copied + seal(connection, output[copied..], now_ns);
-    if (connection.close_sent or connection.output_len > 0 or !connection_close.finished(connection)) return written;
+/// Seals the protocol's bytes where they lie, after the records the output holds, then the
+/// `close_notify` once the connection has finished (decision 182). The records join the others
+/// at the front of the output, where the socket sends them. Nothing is sealed before the protocol
+/// opens or after the connection closed.
+pub fn seal_owed(connection: *Connection, now_ns: u64) void {
+    if (connection.phase != .open) return;
+    seal_run(connection, now_ns);
+    if (connection.close_sent or connection.output_len > connection.records_len or !connection_close.finished(connection)) return;
     // RFC 9846 §6.1: "Each party MUST send a "close_notify" alert before closing its write side of
     // the connection".
-    written += close_notify(connection, output[written..]) catch return written;
+    const written = close_notify(connection, connection.output[connection.records_len..]) catch return;
+    connection.records_len += written;
+    connection.output_len = connection.records_len;
     connection.close_sent = true;
-    return written;
 }
 
-/// Seals as much of the protocol's bytes as `output` holds. A provider that owes the answer to a
-/// KeyUpdate writes it in front of the first record. After a failure, it writes only its alert.
-fn seal(connection: *Connection, output: []u8, now_ns: u64) usize {
-    var written: usize = 0;
-    // Bounded: a pass seals a record at least, or ends the loop.
-    for (0..constants.limits.seals_per_send_max) |_| {
-        const plaintext = connection.output[0..connection.output_len];
-        const sealed = encrypt(connection, plaintext, output[written..], now_ns) catch |failure| switch (failure) {
-            // The output holds no whole record: the rest waits for the next call.
-            error.NoSpaceLeft => return written,
+/// The passes `seal_run` makes at most: the run's, and after a failure the alert's.
+const seal_passes_max: usize = 2;
+
+/// Seals the run of the protocol's bytes after the records. A provider that owes the answer to a
+/// KeyUpdate writes it in front of them. After a failure, it writes only its alert.
+fn seal_run(connection: *Connection, now_ns: u64) void {
+    // Bounded: a pass seals the run, or fails it and the next pass writes the alert.
+    for (0..seal_passes_max) |_| {
+        const start = connection.records_len;
+        const plaintext_len = internal.run_len(connection);
+        const written = encrypt(connection, connection.output[start..], plaintext_len, now_ns) catch |failure| switch (failure) {
+            error.NoSpaceLeft => {
+                // `room` kept the room of the run's records, so only the alert the provider owes
+                // after a failure waits for the next call.
+                assert(plaintext_len == 0);
+                return;
+            },
             // RFC 9846 §6: no data goes out after a failure, and the next pass writes the alert
             // the provider owes.
             error.TlsFailed => {
-                connection.output_len = 0;
+                connection.output_len = start;
                 connection.stopped = true;
                 continue;
             },
             error.ConnectionFailed, error.HandshakeIncomplete, error.NoProvider => unreachable,
         };
-        written += sealed.written;
-        internal.take_output(connection, sealed.consumed);
-        if (sealed.consumed == 0) return written;
+        connection.records_len += written;
+        connection.output_len = connection.records_len;
+        // Decision 110 as amended: a WINDOW_UPDATE the run held is out once its records are.
+        if (connection.update_held_len > start) connection.update_held_len = connection.records_len;
+        return;
     }
-    return written;
 }
 
 /// What one opened record gave, in either protocol.
@@ -185,10 +191,10 @@ fn opened(decrypted: anytype) Opened {
     };
 }
 
-fn encrypt(connection: *Connection, plaintext: []const u8, output: []u8, now_ns: u64) RecordError!tls_provider.provider.Sealed {
+fn encrypt(connection: *Connection, output: []u8, plaintext_len: usize, now_ns: u64) RecordError!usize {
     return switch (connection.session) {
-        .h2 => |*session| h2.Connection.encrypt(session, plaintext, output, now_ns),
-        .h11 => |*session| h11.Connection.encrypt(session, plaintext, output, now_ns),
+        .h2 => |*session| h2.Connection.encrypt(session, output, plaintext_len, now_ns),
+        .h11 => |*session| h11.Connection.encrypt(session, output, plaintext_len, now_ns),
         .none => unreachable,
     };
 }

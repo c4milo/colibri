@@ -29,17 +29,16 @@
 //! A socket has one send in flight at most. One that holds bytes in flight, in a send or before
 //! it, begins no other until `sent` hands back what the send took, and its entry stays owing.
 //! After `output_stream` the engine may report a `send` at once, for bytes that the call had no
-//! room for, such as records that the TLS session's buffer did not hold. A second call would
+//! room for, such as a coded response's bytes that the output did not hold. A second call would
 //! return no more of them before the send ends, and the engine would report its `send` again.
 //!
 //! Over TLS `output_stream` seals what the output holds into records, and the engine may hold
 //! requests of a record after it consumed the record's bytes, which it reports with its events.
 //! So a step begins no send over TLS. The driver calls `begin_send_sealed` when it arms the
 //! socket, once every entry of the turn was stepped, and the responses to the requests one read
-//! carried leave in one record and one send (decision 119 as amended). The call also frees the
-//! output's room, and the engine then reports what the room brings, such as a `writable`. A
-//! call inside a step would let the steps of other entries read those events in the same turn,
-//! before the socket sends (design §8 step 80). A read of the turn that finds a response not
+//! carried leave in one record and one send (decision 119 as amended). The records stay where
+//! the protocol wrote their plaintext, so the call frees no room: the room comes once the send
+//! took them, as in cleartext (decision 182). A read of the turn that finds a response not
 //! in flight yet pauses an h2 stream's send meter, and the send that begins at the same instant
 //! takes the meter's window back (decision 110 as amended on 2026-11-27). The `close` that such
 //! a send brings is read in the entry's next step.

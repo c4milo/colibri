@@ -3,8 +3,8 @@
 //! client and server sessions answer the same record calls (`read`, `seal`, `end`).
 //!
 //! chapulin opens and seals a record where it lies (chapulin's decisions 247 and 248). `open`
-//! opens a record in the caller's input and copies its plaintext out (decision 182). `seal` copies
-//! the plaintext into the output, where its records go.
+//! opens a record in the caller's input and copies its plaintext out, and `seal` seals the
+//! plaintext where the caller wrote it in the output (decision 182).
 //!
 //! chapulin's `read` opens one whole record. A KeyUpdate that asks for an answer leaves the answer
 //! owed in chapulin's session. chapulin's `seal` writes it beside the next records of data, and
@@ -66,6 +66,13 @@ const aes_gcm_records_max: u64 = c.REC_AES_GCM_RECORDS_MAX;
 /// plaintext.
 const record_len_min: usize = c.REC_OVERHEAD + 1;
 
+comptime {
+    // Decision 182: the caller writes the plaintext after a record's header, where chapulin seals it.
+    assert(chapulin.plaintext_offset == tls_provider.constants.protocol.record_header_len);
+    // RFC 9846 §4.7.3: the KeyUpdate chapulin writes is the record colibri keeps room for.
+    assert(chapulin.key_update_record_len == tls_provider.constants.protocol.key_update_record_len);
+}
+
 /// The vtable for a role's session type `Held`.
 pub fn Provider(comptime Held: type) type {
     return struct {
@@ -98,8 +105,8 @@ pub fn Provider(comptime Held: type) type {
             return hand_over(&held(context).state, output);
         }
 
-        fn encrypt_record(context: *anyopaque, plaintext: []const u8, output: []u8) provider_module.SealError!provider_module.Sealed {
-            return seal(held(context), plaintext, output);
+        fn encrypt_record(context: *anyopaque, output: []u8, plaintext_len: usize) provider_module.SealError!usize {
+            return seal(held(context), output, plaintext_len);
         }
 
         fn writable_len(context: *const anyopaque, output_len: usize) usize {
@@ -185,16 +192,14 @@ fn key_update_possible(role: anytype) bool {
     return role.state.records_sealed >= records_before_key_change;
 }
 
-/// Seals as much of `plaintext` as `output` holds (RFC 9846 §5.2). chapulin's `seal` is all or
-/// nothing, so this asks it for what fits, with room for the KeyUpdate it may owe the peer.
-/// Empty plaintext writes nothing, and the answer stays owed.
-fn seal(role: anytype, plaintext: []const u8, output: []u8) provider_module.SealError!provider_module.Sealed {
-    if (plaintext.len == 0) return .{ .consumed = 0, .written = 0 };
-    const fits = @min(plaintext.len, writable(role, output.len));
-    // RFC 9846 §5.2: a record carries at least one byte of application data here.
-    if (fits == 0) return error.NoSpaceLeft;
-    @memcpy(output[chapulin.plaintext_offset..][0..fits], plaintext[0..fits]);
-    return .{ .consumed = fits, .written = try seal_in_place(role, output, fits) };
+/// Seals the `pt_len` bytes the caller wrote at `output[plaintext_offset..]`, all or none (RFC 9846
+/// §5.2). `writable` sized them with room for the KeyUpdate chapulin may owe the peer. Empty
+/// plaintext writes nothing, and the answer stays owed.
+fn seal(role: anytype, output: []u8, pt_len: usize) provider_module.SealError!usize {
+    if (pt_len == 0) return 0;
+    // RFC 9846 §5.2: the records do not fit, and a later call seals them whole.
+    if (pt_len > writable(role, output.len)) return error.NoSpaceLeft;
+    return seal_in_place(role, output, pt_len);
 }
 
 /// Seals `head` and then `data` as one run of plaintext, whole or not at all (decision 139):

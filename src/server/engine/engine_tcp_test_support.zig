@@ -6,6 +6,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const tls = @import("tls");
+const tls_provider = @import("tls_provider");
 const event = @import("../event.zig");
 const engine_module = @import("engine.zig");
 const protocols_module = @import("../protocols.zig");
@@ -309,9 +310,13 @@ pub fn give_sealed(handle: ConnectionHandle, plaintext: []const u8) !usize {
     // Bounded: each record takes at least one byte of plaintext.
     for (0..plaintext.len) |_| {
         if (taken == plaintext.len) break;
-        const sealed = try provider.encrypt_record(plaintext[taken..], records[sealed_len..]);
-        taken += sealed.consumed;
-        sealed_len += sealed.written;
+        // The provider seals the plaintext where it lies, after a record's header (decision 182).
+        const room = records[sealed_len..];
+        const chunk = @min(plaintext.len - taken, provider.writable_len(room.len));
+        if (chunk == 0) return error.NoSpaceLeft;
+        @memcpy(room[tls_provider.constants.protocol.record_header_len..][0..chunk], plaintext[taken..][0..chunk]);
+        sealed_len += try provider.encrypt_record(room, chunk);
+        taken += chunk;
     }
     return give(handle, records[0..sealed_len]);
 }

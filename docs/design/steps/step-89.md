@@ -45,3 +45,42 @@ Each commit records here what it ran, on what, and what it printed.
   - Mutations, each `CAUGHT`: `open` copying no plaintext out; checking no room for it; reading
     one byte short of the record; reading a copy of the record; the run hashing no send; the run
     hashing the bytes the server read.
+- **Commit 3.** `encrypt_record` seals the plaintext where the caller wrote it, all of it or none.
+  `zig build test` passed on x86-64 Linux, Zig 0.16.0, with the step of the QPACK vectors left
+  out.
+  - The server's h2 and h11 write into `Connection.output` a record's header past its records.
+    `internal.room` gives them the plaintext whose records fit with a KeyUpdate's record free,
+    and `internal.wrote` counts what they wrote. `output_stream` and `send_stream` seal that run
+    where it lies, and the records go out from the output as cleartext bytes do. A
+    `send_stream` with no room seals nothing, as before.
+  - `TlsSession` drops `sealed`, so `server.Config.tls_buffer_len(1)` is 69,103 bytes where it
+    was 118,271.
+  - A send that takes every record frees their room, as a cleartext send does, and the engine
+    polls the connection after it. Four tests of the engine held the old behaviour, a send that
+    freed no room, and now hold this one.
+  - The TCP trace run's census is unchanged, `0x17d28c52`. The endpoint check's census moves to
+    `0x2709b090`, and its wire to `0xf19c1d0e`, the same in Debug and ReleaseSafe. Four seeds
+    differ, each with a TLS peer. In seed 11 a response of 72,012 bytes went out as 49,161, 75,
+    22,220 and 556; it now goes out as 49,121, 22,313 and 556, one record fewer. The old seal
+    left the tail that the session's buffer did not hold for a record of its own.
+  - The client copies its plaintext into the socket's output at `record_header_len` and seals
+    it there. `encrypt_parts` copies a frame's head and data there, as before.
+  - Mutations, each `CAUGHT`: `room` keeping no KeyUpdate's record free; `wrote` leaving no
+    header before a run; a run starting at the records' end; `room` giving the whole rest of
+    the output; a failed seal that does not stop the connection; a sealed run leaving the held
+    WINDOW_UPDATE where it was; no close_notify after the last record; a send with no room
+    sealing; a copy send sealing nothing; records in flight counted as owed; a whole send over TLS
+    freeing no room; the provider sealing past `writable_len`; the null provider moving its first
+    record first; the client copying its plaintext over the record's header; h2 sealing no
+    plaintext. Two were `NOT CAUGHT` at first, the held WINDOW_UPDATE and the null provider's
+    order. So the test of the KeyUpdate's room now checks the first, and `null_provider_test.zig`
+    seals three records in one call.
+  - These passed: `tools/tls_accept.sh`, `tools/tls_handshake.sh`, `tools/tls_openssl.sh` with
+    OpenSSL 3.5.4, `tools/h2spec.sh --tls`, `tools/h2_server_interop.sh --tls curl nghttp go`,
+    `tools/h11_server_interop.sh --tls curl go`, `tools/h2_interop.sh --tls go`,
+    `tools/h11_interop.sh --tls go`, `tools/large_transfers.sh`, `tools/h2_windows.sh` and
+    `tools/deadlines.sh`.
+  - `zig build examples`: 12 of 13. `colibri_shared_rotor` binds `::`, and the container has no
+    IPv6, as step 87 found.
+  - The server's `seals_per_send_max` limit has no reader now. Removing a limit is the owner's
+    ruling, so it stays until then.

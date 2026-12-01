@@ -16,6 +16,15 @@ const close_notify = connection_tls.close_notify;
 
 const testing = std.testing;
 
+/// Where a record's plaintext starts in the output it is sealed in (decision 182).
+const record_header_len = tls_provider.constants.protocol.record_header_len;
+
+/// Writes `text` where a record's plaintext goes in `output`, and seals it through `encrypt`.
+fn encrypt_text(target: *connection.Connection, text: []const u8, output: []u8) connection.Connection.RecordError!usize {
+    @memcpy(output[record_header_len..][0..text.len], text);
+    return encrypt(target, output, text.len, 0);
+}
+
 /// The bytes of a record, which the fake provider reads none of. A provider opens a record where
 /// it lies (decision 182), so they are mutable.
 const record_text = "record";
@@ -83,14 +92,16 @@ const Fake = struct {
         return .{ .consumed = input.len, .plaintext_len = self.body.len, .content = self.content };
     }
 
-    fn seal(context: *anyopaque, plaintext: []const u8, output: []u8) tls_provider.provider.SealError!tls_provider.provider.Sealed {
+    /// Protects nothing: the record is the plaintext the caller wrote after a record's header,
+    /// moved to the front of `output`.
+    fn seal(context: *anyopaque, output: []u8, plaintext_len: usize) tls_provider.provider.SealError!usize {
         const self: *Fake = @ptrCast(@alignCast(context));
         self.seals += 1;
         // RFC 9846 §6: a session that failed seals nothing more.
         if (self.refuse_seal) return error.TlsFailed;
-        if (output.len < plaintext.len) return error.NoSpaceLeft;
-        @memcpy(output[0..plaintext.len], plaintext);
-        return .{ .consumed = plaintext.len, .written = plaintext.len };
+        if (output.len < record_header_len + plaintext_len) return error.NoSpaceLeft;
+        @memmove(output[0..plaintext_len], output[record_header_len..][0..plaintext_len]);
+        return plaintext_len;
     }
 
     fn write_owed(context: *anyopaque, output: []u8, now_ns: u64) tls_provider.provider.HandshakeWriteError!usize {
@@ -224,8 +235,8 @@ test "encrypt asks the provider for owed octets only after a failure" {
     support.test_connection.init(.{ .role = .server });
     try attach(&support.test_connection, state.provider());
     var output: [16]u8 = undefined;
-    const sealed = try encrypt(&support.test_connection, "data", &output, 0);
-    try testing.expectEqualStrings("data", output[0..sealed.written]);
+    const sealed = try encrypt_text(&support.test_connection, "data", &output);
+    try testing.expectEqualStrings("data", output[0..sealed]);
     try testing.expectEqualStrings("stray", state.owed);
 }
 
@@ -263,8 +274,8 @@ test "application data reaches the caller's buffer, and a cleartext connection h
     const opened = try decrypt(&support.test_connection, &record_octets, &plaintext, 0);
     try testing.expectEqualStrings("frame octets", plaintext[0..opened.plaintext_len]);
     var output: [32]u8 = undefined;
-    const sealed = try encrypt(&support.test_connection, "reply", &output, 0);
-    try testing.expectEqual(5, sealed.written);
+    const sealed = try encrypt_text(&support.test_connection, "reply", &output);
+    try testing.expectEqual(5, sealed);
     try testing.expectEqual(1, try close_notify(&support.test_connection, &output));
 
     // RFC 9113 §3.3: a prior-knowledge cleartext connection has no records at all.
@@ -273,7 +284,7 @@ test "application data reaches the caller's buffer, and a cleartext connection h
         error.NoProvider,
         decrypt(&support.test_connection, &record_octets, &plaintext, 0),
     );
-    try testing.expectEqual(error.NoProvider, encrypt(&support.test_connection, "reply", &output, 0));
+    try testing.expectEqual(error.NoProvider, encrypt_text(&support.test_connection, "reply", &output));
     try testing.expectEqual(error.NoProvider, close_notify(&support.test_connection, &output));
 }
 
@@ -399,13 +410,12 @@ fn expect_ended(state: *Fake, alert: []const u8) !void {
     state.* = .{ .body = "late", .owed = state.owed, .seals = state.seals, .closes = state.closes };
     var plaintext: [ended_plaintext_len]u8 = undefined;
     try testing.expectEqual(error.TlsFailed, decrypt(target, &record_octets, &plaintext, 0));
-    const first = try encrypt(target, "data", &output, 0);
-    try testing.expectEqual(0, first.consumed);
-    try testing.expectEqualStrings(alert, output[0..first.written]);
+    const first = try encrypt_text(target, "data", &output);
+    try testing.expectEqualStrings(alert, output[0..first]);
     // Once the alert is out, the connection does not ask the provider again, whatever it owes.
     state.owed = "stray";
-    const second = try encrypt(target, "data", &output, 0);
-    try testing.expectEqual(0, second.consumed + second.written);
+    const second = try encrypt_text(target, "data", &output);
+    try testing.expectEqual(0, second);
     try testing.expectEqual(0, try close_notify(target, &output));
     try testing.expectEqual(0, state.closes);
 }
@@ -451,7 +461,7 @@ test "RFC 9846 §6: a record the provider will not seal ends the connection too"
     support.test_connection.init(.{ .role = .client });
     try attach(&support.test_connection, state.provider());
     var output: [64]u8 = undefined;
-    try testing.expectEqual(error.TlsFailed, encrypt(&support.test_connection, "data", &output, 0));
+    try testing.expectEqual(error.TlsFailed, encrypt_text(&support.test_connection, "data", &output));
     try expect_ended(&state, "");
     try testing.expectEqual(1, state.seals);
 }

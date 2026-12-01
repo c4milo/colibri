@@ -11,6 +11,7 @@ const support = @import("connection_test_support.zig");
 const plain_support = @import("../plain_provider_test_support.zig");
 const connection_tls = @import("connection_tls.zig");
 const connection_owed = @import("connection_owed.zig");
+const internal = @import("connection_internal.zig");
 const constants = @import("../constants.zig");
 
 const testing = std.testing;
@@ -294,4 +295,36 @@ test "decision 169: an h11 request's decoder runs on the configuration's CPU fea
         try testing.expectEqualStrings("hello", body.event.?.body.bytes);
         try testing.expectEqual(expected, decoder.crc32_path);
     }
+}
+
+/// The bytes the output leaves free past records a send has not taken, in the test of a KeyUpdate
+/// read after the protocol's bytes filled the room. Test-only.
+const nearly_full_free: usize = 64;
+
+test "decision 182: a KeyUpdate read after the protocol's bytes filled the room still lets them seal, its answer first" {
+    try attach_plain();
+    // Records a send has not taken fill the output but for a few bytes, as when the socket is slow.
+    const records_len = connection.output.len - nearly_full_free;
+    connection.records_len = records_len;
+    connection.output_len = records_len;
+    // The protocol's bytes fill the room that `room` gives.
+    const room = internal.room(connection);
+    try testing.expect(room.len > 0);
+    @memset(room, 'x');
+    internal.wrote(connection, room.len);
+    // h2 notes a WINDOW_UPDATE it wrote at the end of the run, as `take_owed` does.
+    connection.update_held_len = connection.output_len;
+    // RFC 9846 §4.7.3: a KeyUpdate that asks for an answer arrives before the seal, and the
+    // provider writes the answer in front of the records.
+    plain.answer_owed = true;
+    connection_tls.seal_owed(connection, support.now_ns);
+    try testing.expectEqual(connection.records_len, connection.output_len);
+    // Decision 110 as amended: the WINDOW_UPDATE is out once every record of the run is.
+    try testing.expectEqual(connection.records_len, connection.update_held_len);
+    const sealed = connection.output[records_len..connection.records_len];
+    const update = plain_support.open(sealed).?;
+    try testing.expectEqualSlices(u8, &plain_support.key_update_not_requested, update.content);
+    const data = plain_support.open(sealed[header_len + update.content.len ..]).?;
+    try testing.expectEqual(plain_support.content_application_data, data.content_type);
+    try testing.expectEqual(room.len, data.content.len);
 }

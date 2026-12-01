@@ -84,22 +84,27 @@ pub const PlainProvider = struct {
         return @ptrCast(@alignCast(context));
     }
 
-    fn encrypt_record(context: *anyopaque, plaintext: []const u8, output: []u8) provider_module.SealError!provider_module.Sealed {
+    /// Seals the plaintext the caller wrote at `output[header_len..]` as one record where it lies,
+    /// after the answer the provider owes, which moves the record (decision 182). Whole or nothing.
+    fn encrypt_record(context: *anyopaque, output: []u8, plaintext_len: usize) provider_module.SealError!usize {
         const plain = held(context);
         // RFC 9846 §6: a provider that failed protects no more records.
         if (plain.refuse_seal) return error.TlsFailed;
         // RFC 9846 §4.7.3: the answer is owed before the next record of data, so empty plaintext
         // writes nothing.
-        if (plaintext.len == 0) return .{ .consumed = 0, .written = 0 };
+        if (plaintext_len == 0) return 0;
+        // RFC 9846 §5.2: the output holds the answer and the record, or nothing moves.
+        if (plaintext_len > writable_len(context, output.len)) return error.NoSpaceLeft;
         const answer_len: usize = if (plain.answer_owed) header_len + key_update_not_requested.len else 0;
-        // RFC 9846 §5.2: the output holds the answer and a record of one byte, or nothing moves.
-        if (output.len <= answer_len + header_len) return error.NoSpaceLeft;
+        @memmove(output[answer_len + header_len ..][0..plaintext_len], output[header_len..][0..plaintext_len]);
         // RFC 9846 §4.7.3: the provider writes the answer first, under the keys it replaces.
         if (plain.answer_owed) _ = seal(content_handshake, &key_update_not_requested, output) catch unreachable;
         plain.answer_owed = false;
-        const taken = @min(plaintext.len, output.len - answer_len - header_len, tls_provider.constants.protocol.record_plaintext_len_max);
-        const written = seal(content_application_data, plaintext[0..taken], output[answer_len..]) catch unreachable;
-        return .{ .consumed = taken, .written = answer_len + written.len };
+        var writer = core.Writer.init(output[answer_len..][0..header_len]);
+        writer.write_byte(content_application_data) catch unreachable;
+        writer.write_int_big(u16, legacy_record_version) catch unreachable;
+        writer.write_int_big(u16, @intCast(plaintext_len)) catch unreachable;
+        return answer_len + header_len + plaintext_len;
     }
 
     /// The plaintext of one record after the answer the provider owes: the parts go out in one.

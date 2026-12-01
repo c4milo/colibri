@@ -3,6 +3,7 @@
 const connection_module = @import("connection.zig");
 const connection_h11 = @import("connection_h11.zig");
 const connection_h2 = @import("connection_h2.zig");
+const internal = @import("connection_internal.zig");
 
 const Connection = connection_module.Connection;
 const Number = connection_module.Number;
@@ -32,7 +33,7 @@ fn write_owed_continue(connection: *Connection, id: Number) bool {
         connection.continue_owed = null;
         return true;
     };
-    connection.output_len += written;
+    internal.wrote(connection, written);
     connection.continue_owed = null;
     return true;
 }

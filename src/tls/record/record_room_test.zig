@@ -29,7 +29,7 @@ test "an output that holds one record takes it whole while no KeyUpdate may be o
     const sender = client.provider();
     try testing.expectEqual(room_len - overhead_len, sender.writable_len(room_len));
     const plaintext: [room_len - overhead_len]u8 = @splat('x');
-    const sealed = try sender.encrypt_record(&plaintext, to_server.free()[0..room_len]);
+    const sealed = try support.seal(sender, &plaintext, to_server.free()[0..room_len]);
     try testing.expectEqual(plaintext.len, sealed.consumed);
     try testing.expectEqual(room_len, sealed.written);
 }
@@ -40,10 +40,10 @@ test "RFC 9846 §5.5: the records sealed under a key are counted, and past half 
         try support.configure(support.web_pki, .{ .suites = support.order_of(&order) });
         try support.handshake_both(null);
         const sender = client.provider();
-        _ = try sender.encrypt_record("hello", to_server.free());
+        _ = try support.seal(sender, "hello", to_server.free());
         try testing.expectEqual(1, client.state.records_sealed);
         const long: [three_records_len]u8 = @splat('x');
-        const whole = try sender.encrypt_record(&long, to_server.free());
+        const whole = try support.seal(sender, &long, to_server.free());
         try testing.expectEqual(long.len, whole.consumed);
         try testing.expectEqual(1 + records_of_three, client.state.records_sealed);
         // One record short of half the limit, no seal changes the key yet.
@@ -55,4 +55,22 @@ test "RFC 9846 §5.5: the records sealed under a key are counted, and past half 
         const kept: usize = if (suite == support.chacha) 0 else chapulin.key_update_record_len;
         try testing.expectEqual(room_len - overhead_len - kept, sender.writable_len(room_len));
     }
+}
+
+test "decision 182: a seal of more plaintext than writable_len counts changes nothing, and the most it counts goes out whole" {
+    try support.configure(support.web_pki, .{});
+    try support.handshake_both(null);
+    const sender = client.provider();
+    var output: [room_len]u8 = @splat('x');
+    const most = sender.writable_len(output.len);
+    try testing.expectError(error.NoSpaceLeft, sender.encrypt_record(&output, most + 1));
+    const kept: [room_len]u8 = @splat('x');
+    try testing.expectEqualSlices(u8, &kept, &output);
+    // The records are sealed where the plaintext lies, from the output's first byte.
+    try testing.expectEqual(output.len, try sender.encrypt_record(&output, most));
+    to_server.* = .{};
+    @memcpy(to_server.free()[0..output.len], &output);
+    to_server.len = output.len;
+    const opened = try support.open_all(support.server.provider(), to_server, &support.scratch);
+    try testing.expectEqualSlices(u8, kept[0..most], support.scratch[0..opened]);
 }

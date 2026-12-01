@@ -138,7 +138,7 @@ test "decision 182: a record opens where it lies, and one not yet whole or too l
     try support.configure(support.web_pki, .{});
     try support.handshake_both(null);
     _ = try support.open_all(client.provider(), to_client, &support.scratch);
-    const sealed = try server.provider().encrypt_record("hello", to_client.free());
+    const sealed = try support.seal(server.provider(), "hello", to_client.free());
     to_client.len += sealed.written;
     const record_octets = to_client.held();
     var kept: [support.wire_len]u8 = undefined;

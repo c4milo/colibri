@@ -270,18 +270,21 @@ test "decision 101: a coded h2 response past the output owes a send once a send 
     try testing.expect(support.nth(.done, 0) != null);
 }
 
-test "design §8 step 80: over TLS output_stream seals the output, which frees its room" {
+test "decision 182: over TLS h11 content past the output is writable once a send took the records" {
     const handle = try start_tls(get_kept);
     const id = support.id_of(handle, support.nth(.request, 0).?.number);
     try engine.respond(id, .{ .status = ok, .end = false });
     const taken = try engine.write_body(id, .{ .bytes = &long_content, .end = true });
     try testing.expect(taken < long_content.len);
+    // `output_stream` seals the output where it lies, so the records take the room the plaintext
+    // took, and the response gets room once a send took them, as in cleartext.
+    const to_send = engine.output_stream(handle, support.now_ns);
     support.collect();
     try testing.expectEqual(null, support.nth(.writable, 0));
-    // The records hold the output's bytes, so the response can write more while they are sent.
-    try testing.expect(engine.output_stream(handle, support.now_ns).len > 0);
+    engine.sent_stream(handle, to_send.len, support.now_ns);
     support.collect();
     try testing.expect(support.nth(.writable, 0) != null);
+    try testing.expect(try engine.write_body(id, .{ .bytes = long_content[taken..], .end = true }) > 0);
 }
 
 test "design §8 step 80: the poll that ends a closed connection with no request left asks it nothing" {

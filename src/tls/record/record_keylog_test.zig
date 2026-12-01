@@ -153,12 +153,12 @@ test "RFC 9846 §4.7.3: a KeyUpdate that asks is answered in front of the next r
     const answer_len = chapulin.key_update_record_len;
     try testing.expectEqual(room - answer_len, receiver.writable_len(room_len));
     // An output that holds the answer and no record of data takes nothing.
-    try testing.expectError(error.NoSpaceLeft, receiver.encrypt_record("after", output_storage[0..answer_len]));
+    try testing.expectError(error.NoSpaceLeft, support.seal(receiver, "after", output_storage[0..answer_len]));
     // Empty plaintext writes nothing, and the answer stays owed.
-    const empty = try receiver.encrypt_record("", &output_storage);
+    const empty = try support.seal(receiver, "", &output_storage);
     try testing.expectEqual(0, empty.consumed + empty.written);
     // The answer is written first, under the keys it replaces, and the data under the next ones.
-    const sealed = try receiver.encrypt_record("after", &output_storage);
+    const sealed = try support.seal(receiver, "after", &output_storage);
     try testing.expectEqual(5, sealed.consumed);
     var inner: [content_len_max]u8 = undefined;
     const answer = open(Keys.init(logged.server), 0, output_storage[0..answer_len], &inner).?;
@@ -170,7 +170,7 @@ test "RFC 9846 §4.7.3: a KeyUpdate that asks is answered in front of the next r
     try testing.expectEqual(room, receiver.writable_len(room_len));
     try testing.expectEqual(1, support.server.state.records_sealed);
     // The second seal writes no KeyUpdate.
-    const again = try receiver.encrypt_record("again", &output_storage);
+    const again = try support.seal(receiver, "again", &output_storage);
     const second = open(Keys.init(next_secret(logged.server)), 1, output_storage[0..again.written], &inner).?;
     try testing.expectEqualStrings("again", second.content);
     // What the server opens next is under the client's next secret.
@@ -189,7 +189,7 @@ test "RFC 9846 §4.7.3: two KeyUpdates in a row that ask get one answer" {
         secret = next_secret(secret);
     }
     // One KeyUpdate under the server's first keys, and the data one generation on.
-    const sealed = try receiver.encrypt_record("after", &output_storage);
+    const sealed = try support.seal(receiver, "after", &output_storage);
     const answer_len = chapulin.key_update_record_len;
     var inner: [content_len_max]u8 = undefined;
     const answer = open(Keys.init(logged.server), 0, output_storage[0..answer_len], &inner).?;

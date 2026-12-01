@@ -275,9 +275,8 @@ pub fn output_stream(state: *State, handle: ConnectionHandle, now_ns: u64) []con
     return owed;
 }
 
-/// Whether a poll of the cleartext connection in `slot` can report an event once a send freed
-/// room in its output: a `receive` with no bytes reads again, as h2's does, or a response waits
-/// to write.
+/// Whether a poll of the connection in `slot` can report an event once a send freed room in its
+/// output: a `receive` with no bytes reads again, as h2's does, or a response waits to write.
 fn room_brings_event(state: *State, slot: u32, connection: *const Connection) bool {
     return connection_owed.reads_with_no_input(connection) or table_of(state, slot).waiting > 0;
 }
@@ -299,11 +298,8 @@ pub fn sent_stream(state: *State, handle: ConnectionHandle, sent: usize, now_ns:
         connection_output.end_send_whole(connection);
         // INV-31: a send that empties the output stops the send meter.
         engine_state.changed(state, slot);
-        // Over TLS the send took records of the session's buffer, and the output holds what it
-        // held. So no room came, and no read of the connection finds more than the poll that
-        // `output_stream` asked for, which also reports the `send` of bytes left in the output.
-        if (connection.tls_session != null) return;
-        // What the send took frees room in the output for a response that waits.
+        // What the send took frees room in the output for a response that waits: the protocol's
+        // bytes in cleartext, and over TLS the records sealed where they lay (decision 182).
         state.room[slot] +%= 1;
         if (room_brings_event(state, slot, connection)) engine_state.touch(state, slot);
         return;

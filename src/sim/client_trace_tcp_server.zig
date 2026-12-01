@@ -251,9 +251,12 @@ pub const TcpServer = struct {
         // Bounded: each pass seals at least one record's plaintext.
         for (0..reads_max) |_| {
             if (taken == server.out_used) break;
-            const sealed = try provider.encrypt_record(server.out[taken..server.out_used], &server.sealed);
-            taken += sealed.consumed;
-            try to_client.push(server.sealed[0..sealed.written], now_ns + limits.tcp_delay_ns);
+            // The provider seals the plaintext where it lies, after a record's header (decision 182).
+            const chunk = @min(server.out_used - taken, provider.writable_len(server.sealed.len));
+            @memcpy(server.sealed[tls_provider.constants.protocol.record_header_len..][0..chunk], server.out[taken..][0..chunk]);
+            const written = try provider.encrypt_record(&server.sealed, chunk);
+            taken += chunk;
+            try to_client.push(server.sealed[0..written], now_ns + limits.tcp_delay_ns);
         }
         assert(taken == server.out_used);
         server.out_used = 0;

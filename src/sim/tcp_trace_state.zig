@@ -158,7 +158,7 @@ fn last_of(last_id: ?u32, no_goaway: u32) u32 {
 /// The protocol's bytes a connection wrote that its caller has not handed out: what `output`
 /// holds after the records of the handshake.
 fn pending(connection: anytype) []const u8 {
-    return connection.output[connection.records_len..connection.output_len];
+    return direction_module.plaintext_held(connection);
 }
 
 /// The protocol's bytes the reader of `direction` has read: what it opened, less the `unread`

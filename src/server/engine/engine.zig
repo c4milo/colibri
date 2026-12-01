@@ -272,16 +272,17 @@ pub fn Engine(comptime capacity: Capacity) type {
         /// `send` for bytes no call returned yet.
         ///
         /// A program calls this once for each send. After a call the engine may report a `send`
-        /// at once, for bytes that the call had no room for, such as records past the TLS
-        /// session's buffer. A second call before the send ended would return no more of them,
-        /// and the engine would report the `send` again.
+        /// at once, for bytes that the call had no room for, such as a coded response's bytes
+        /// that the output did not hold. A second call before the send ended would return no more
+        /// of them, and the engine would report the `send` again.
         ///
         /// The engine counts the bytes that a call returned as sent, as it counts the bytes that
         /// `send_stream` copied (decision 176 as amended). So it may report the connection's
         /// `half_close` or `close` while the socket still sends them. A program that calls this
         /// straight after its writes, before its next `receive`, reads that event before it
-        /// starts the socket's next receive. Over TLS a call seals the output into records,
-        /// which frees the output's room, so a program calls it last in its turn (docs/usage.md).
+        /// starts the socket's next receive. Over TLS a call seals the output into records where
+        /// the protocol wrote it (decision 182), so a program calls it last in its turn, and the
+        /// turn's responses leave in one record (docs/usage.md).
         pub fn output_stream(engine: *Self, connection: ConnectionHandle, now_ns: u64) []const u8 {
             return engine.state.output_stream(connection, now_ns);
         }

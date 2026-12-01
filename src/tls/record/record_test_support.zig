@@ -259,6 +259,18 @@ pub fn handshake_at(seconds: u64, resumption: ?values.Resumption) !void {
     return error.TestUnexpectedResult;
 }
 
+/// Seals as much of `plaintext` as one seal fits into `output`: it writes the plaintext where a
+/// record's plaintext goes, and the provider seals it there (decision 182). Empty plaintext seals
+/// nothing, and an output that holds no sealed byte is `error.NoSpaceLeft`.
+pub fn seal(provider: tls_provider.Provider, plaintext: []const u8, output: []u8) tls_provider.provider.SealError!tls_provider.provider.Sealed {
+    if (plaintext.len == 0) return .{ .consumed = 0, .written = try provider.encrypt_record(output, 0) };
+    const taken = @min(plaintext.len, provider.writable_len(output.len));
+    // RFC 9846 §5.2: a record carries one byte of plaintext at least here.
+    if (taken == 0) return error.NoSpaceLeft;
+    @memcpy(output[tls_provider.constants.protocol.record_header_len..][0..taken], plaintext[0..taken]);
+    return .{ .consumed = taken, .written = try provider.encrypt_record(output, taken) };
+}
+
 /// Opens every whole record `wire` holds through `provider`, gathering the plaintext.
 pub fn open_all(provider: tls_provider.Provider, wire: *Wire, plaintext: []u8) !usize {
     var gathered: usize = 0;

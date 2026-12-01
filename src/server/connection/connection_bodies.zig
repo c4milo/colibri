@@ -258,7 +258,7 @@ fn write_timeout(connection: *Connection, stream_id: u32) bool {
     const written = connection.session.h2.write_response(internal.room(connection), stream_id, request_timeout, &.{}, true) catch {
         return false;
     };
-    connection.output_len += written;
+    internal.wrote(connection, written);
     return true;
 }
 

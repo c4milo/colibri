@@ -108,13 +108,13 @@ pub const NullProvider = struct {
         return written;
     }
 
-    fn encrypt_record(context: *anyopaque, plaintext: []const u8, output: []u8) tls_provider.provider.SealError!tls_provider.provider.Sealed {
+    /// Cuts the plaintext the caller wrote at `output[header_len..]` into records where it lies,
+    /// all of them or none (decision 182).
+    fn encrypt_record(context: *anyopaque, output: []u8, plaintext_len: usize) tls_provider.provider.SealError!usize {
         _ = context;
-        // RFC 9846 §5.1: one record carries at most 2^14 bytes of plaintext.
-        const body_len = @min(plaintext.len, tls_provider.constants.protocol.record_plaintext_len_max);
-        const written = write_record(output, .application_data, plaintext[0..body_len]) catch
-            return error.NoSpaceLeft;
-        return .{ .consumed = body_len, .written = written };
+        if (plaintext_len == 0) return 0;
+        if (plaintext_len > plaintext_fitting(output.len)) return error.NoSpaceLeft;
+        return seal_in_place(output, plaintext_len);
     }
 
     fn writable_len(context: *const anyopaque, output_len: usize) usize {
@@ -259,17 +259,41 @@ fn read_record(input: []const u8) ?Record {
 
 /// Writes one record: the header RFC 9846 §5.1 sizes, the body, and the tag an AEAD would add.
 fn write_record(output: []u8, content: ContentType, body: []const u8) error{NoSpaceLeft}!usize {
-    const declared = body.len + constants.record_tag_len;
+    const total = header_len + body.len + constants.record_tag_len;
+    if (output.len < total or total - header_len > tls_provider.constants.protocol.record_ciphertext_len_max) return error.NoSpaceLeft;
+    @memcpy(output[header_len .. header_len + body.len], body);
+    return frame(output, content, body.len);
+}
+
+/// Moves each record's body to its place among the records, the last record first, so no body is
+/// written over before it moves. Each record but the last carries the most plaintext.
+fn seal_in_place(output: []u8, plaintext_len: usize) usize {
+    const limit = tls_provider.constants.protocol.record_plaintext_len_max;
+    const stride = header_len + limit + constants.record_tag_len;
+    const count = (plaintext_len - 1) / limit + 1;
+    var written: usize = 0;
+    // Bounded: one pass for each record.
+    for (0..count) |back| {
+        const index = count - 1 - back;
+        const body_len = if (back == 0) plaintext_len - index * limit else limit;
+        const record = output[index * stride ..];
+        @memmove(record[header_len..][0..body_len], output[header_len + index * limit ..][0..body_len]);
+        written += frame(record, .application_data, body_len);
+    }
+    return written;
+}
+
+/// Writes the header and the tag of a record whose body lies at `output[header_len..]`.
+fn frame(output: []u8, content: ContentType, body_len: usize) usize {
+    const declared = body_len + constants.record_tag_len;
     const total = header_len + declared;
-    if (output.len < total or declared > tls_provider.constants.protocol.record_ciphertext_len_max) return error.NoSpaceLeft;
     output[constants.record_content_type_offset] = @intFromEnum(content);
     // RFC 9846 §5.1: legacy_record_version is 0x0303 on every record after the first flight.
     output[constants.record_version_offset] = constants.record_legacy_version_octet;
     output[constants.record_version_offset + 1] = constants.record_legacy_version_octet;
     output[constants.record_length_offset] = @intCast(declared >> @bitSizeOf(u8));
     output[constants.record_length_offset + 1] = @truncate(declared);
-    @memcpy(output[header_len .. header_len + body.len], body);
-    @memset(output[header_len + body.len .. total], 0);
+    @memset(output[header_len + body_len .. total], 0);
     return total;
 }
 
@@ -283,15 +307,11 @@ fn plaintext_fitting(output_len: usize) usize {
 
 /// Writes one application-data record whose body is `first` and then `second`.
 fn write_record_parts(output: []u8, first: []const u8, second: []const u8) error{NoSpaceLeft}!usize {
-    const written = try write_record(output, .application_data, first);
-    if (second.len == 0) return written;
-    const declared = first.len + second.len + constants.record_tag_len;
-    if (output.len < header_len + declared) return error.NoSpaceLeft;
-    output[constants.record_length_offset] = @intCast(declared >> @bitSizeOf(u8));
-    output[constants.record_length_offset + 1] = @truncate(declared);
+    const body_len = first.len + second.len;
+    if (output.len < header_len + body_len + constants.record_tag_len) return error.NoSpaceLeft;
+    @memcpy(output[header_len..][0..first.len], first);
     @memcpy(output[header_len + first.len ..][0..second.len], second);
-    @memset(output[header_len + first.len + second.len ..][0..constants.record_tag_len], 0);
-    return header_len + declared;
+    return frame(output, .application_data, body_len);
 }
 
 /// Writes one application-data record around `body`, for a check that builds a stream by hand.
@@ -326,13 +346,13 @@ test "a record carries the sizes RFC 9846 §5.1 gives it, and round-trips its bo
     NullProvider.install();
     var endpoint: NullProvider = .{};
     var output: [64]u8 = undefined;
-    const sealed = try NullProvider.encrypt_record(@ptrCast(&endpoint), "hello", &output);
-    try testing.expectEqual(5, sealed.consumed);
+    @memcpy(output[header_len..][0..5], "hello");
+    const written = try NullProvider.encrypt_record(@ptrCast(&endpoint), &output, 5);
     // Five bytes of header, five of body, sixteen of tag.
-    try testing.expectEqual(header_len + 5 + constants.record_tag_len, sealed.written);
+    try testing.expectEqual(header_len + 5 + constants.record_tag_len, written);
     var plaintext: [64]u8 = undefined;
-    const opened = try NullProvider.decrypt_record(@ptrCast(&endpoint), output[0..sealed.written], &plaintext);
-    try testing.expectEqual(sealed.written, opened.consumed);
+    const opened = try NullProvider.decrypt_record(@ptrCast(&endpoint), output[0..written], &plaintext);
+    try testing.expectEqual(written, opened.consumed);
     try testing.expectEqualStrings("hello", plaintext[0..opened.plaintext_len]);
     try testing.expectEqual(tls_provider.Content.application_data, opened.content);
 }
@@ -353,9 +373,9 @@ test "a record that is not whole yet is incomplete, not an error" {
     NullProvider.install();
     var endpoint: NullProvider = .{};
     var output: [64]u8 = undefined;
-    const sealed = try NullProvider.encrypt_record(@ptrCast(&endpoint), "hello", &output);
+    const written = try write_application_record(&output, "hello");
     var plaintext: [64]u8 = undefined;
-    for (0..sealed.written) |cut| {
+    for (0..written) |cut| {
         const opened = try NullProvider.decrypt_record(@ptrCast(&endpoint), output[0..cut], &plaintext);
         try testing.expectEqual(tls_provider.Content.incomplete, opened.content);
         try testing.expectEqual(0, opened.consumed);
@@ -442,8 +462,8 @@ test "§4.7.3: the last key update is written, and the one past the cap is refus
     );
     // The refusal leaves the count and the connection as they were: records still go out.
     try testing.expectEqual(tls_provider.constants.protocol.key_updates_max, endpoint.key_updates_sent);
-    const sealed = try view.encrypt_record("after", &output);
-    try testing.expectEqual("after".len, sealed.consumed);
+    @memcpy(output[header_len..][0.."after".len], "after");
+    try testing.expect(try view.encrypt_record(&output, "after".len) > "after".len);
 }
 
 test "§4.7.3: a key update that does not fit counts nothing" {

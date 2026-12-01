@@ -4,6 +4,7 @@
 //! flight are the ones of `connection_test_support.zig`. Test-only.
 const std = @import("std");
 const tls = @import("tls");
+const tls_provider = @import("tls_provider");
 const support = @import("connection_test_support.zig");
 
 /// The server, its configuration and the client's, outside any stack frame.
@@ -110,13 +111,22 @@ pub fn server_open() !void {
     }
 }
 
+/// Seals as much of `plaintext` as one seal fits into `output`: the plaintext goes where a
+/// record's plaintext goes, and the provider seals it there (decision 182).
+pub fn seal_some(provider: tls_provider.Provider, plaintext: []const u8, output: []u8) !tls_provider.provider.Sealed {
+    const taken = @min(plaintext.len, provider.writable_len(output.len));
+    if (taken == 0) return error.NoSpaceLeft;
+    @memcpy(output[tls_provider.constants.protocol.record_header_len..][0..taken], plaintext[0..taken]);
+    return .{ .consumed = taken, .written = try provider.encrypt_record(output, taken) };
+}
+
 /// The server seals `plaintext` into records for the client.
 pub fn server_seal(plaintext: []const u8) !void {
     const provider = server.provider();
     var taken: usize = 0;
     for (0..plaintext.len) |_| {
         if (taken == plaintext.len) return;
-        const sealed = try provider.encrypt_record(plaintext[taken..], support.to_client[support.to_client_len..]);
+        const sealed = try seal_some(provider, plaintext[taken..], support.to_client[support.to_client_len..]);
         taken += sealed.consumed;
         support.to_client_len += sealed.written;
     }

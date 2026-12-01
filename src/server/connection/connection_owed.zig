@@ -21,10 +21,9 @@ const Number = event.Number;
 /// Whether `send` would write a byte now: what `send` writes, asked without writing it, in the
 /// order `send` writes it.
 pub fn should_send(connection: *Connection) bool {
-    // Decision 176: records that `begin_send` sealed, and a send left, go out first.
-    if (connection_output.sealed_queued(connection)) return true;
-    // The TLS flight's records go out first, whatever else holds.
-    if (connection.records_len > 0) return true;
+    // The TLS flight's records, and those that `begin_send` sealed and a send left, go out first,
+    // whatever else holds (decisions 176 and 182).
+    if (connection.records_len > connection.in_flight_len) return true;
     // Before a protocol serves the connection, and after it closed, `send` writes the flight alone.
     if (connection.phase != .open) return false;
     // RFC 9846 §6: after the record layer failed, the alert the provider owes is all that goes out.

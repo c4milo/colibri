@@ -107,6 +107,14 @@ pub const Direction = struct {
 
 const testing = std.testing;
 
+/// The protocol's bytes a server connection holds that no send took. Over TLS they follow the
+/// records in its output by a record's header, where a send seals them (decision 182).
+pub fn plaintext_held(connection: anytype) []const u8 {
+    const start = connection.records_len;
+    if (connection.tls_session == null or connection.output_len == start) return connection.output[start..connection.output_len];
+    return connection.output[start + sim.tls_provider.constants.protocol.record_header_len .. connection.output_len];
+}
+
 /// The h2 connection a session holds, or null while none serves it: before its TLS handshake
 /// completes.
 pub fn h2_of(session: anytype) ?*h2.Connection {

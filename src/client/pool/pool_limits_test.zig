@@ -103,7 +103,7 @@ fn peer_write_content(out: []u8) !usize {
 fn seal_largest_first(plaintext: []const u8) !usize {
     const largest = tls_provider.constants.protocol.record_plaintext_len_max;
     const provider = tls_support.server.provider();
-    const first = try provider.encrypt_record(plaintext[0..largest], support.to_client[support.to_client_len..]);
+    const first = try tls_support.seal_some(provider, plaintext[0..largest], support.to_client[support.to_client_len..]);
     try testing.expectEqual(largest, first.consumed);
     support.to_client_len += first.written;
     try tls_support.server_seal(plaintext[largest..]);

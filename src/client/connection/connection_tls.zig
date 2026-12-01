@@ -25,6 +25,9 @@ const Protocol = event.Protocol;
 /// Why a record did not open or go out, in either protocol. Both name the same five.
 const RecordError = h2.Connection.RecordError || h11.Connection.RecordError;
 
+/// Where a record's plaintext starts in the output that the provider seals it in (decision 182).
+const record_header_len = tls_provider.constants.protocol.record_header_len;
+
 /// Runs the handshake over what the transport read, and returns the bytes taken. Once it
 /// completes, the protocol ALPN selected takes the session, and the rest of `input` is read as its
 /// records.
@@ -208,10 +211,8 @@ fn seal(connection: *Connection, output: []u8, now_ns: u64) usize {
     var written: usize = 0;
     // Bounded: a pass seals a record at least, or ends the loop.
     for (0..constants.limits.seals_per_send_max) |_| {
-        const plaintext = connection.output[0..connection.output_len];
-        const sealed = encrypt(connection, plaintext, output[written..], now_ns) catch |failure| switch (failure) {
-            // The provider refused `output` as shorter than a record it may write
-            // (`tls_provider.constants.protocol.record_write_len_min`): the rest waits for the next call.
+        const sealed = seal_pass(connection, connection.output[0..connection.output_len], output[written..], now_ns) catch |failure| switch (failure) {
+            // The output cannot hold the alert the provider owes: it waits for the next call.
             error.NoSpaceLeft => return written,
             // RFC 9846 §6: no data goes out after a failure, and the next pass writes the alert
             // the provider owes.
@@ -237,8 +238,8 @@ pub fn seal_content(connection: *Connection, content: []const u8, output: []u8, 
     var taken: tls_provider.provider.Sealed = .{ .consumed = 0, .written = 0 };
     // Bounded: a pass seals a record at least, or ends the loop.
     for (0..constants.limits.seals_per_send_max) |_| {
-        const sealed = encrypt(connection, content[taken.consumed..], output[taken.written..], now_ns) catch |failure| switch (failure) {
-            // The rest waits for the next call, as in `seal`.
+        const sealed = seal_pass(connection, content[taken.consumed..], output[taken.written..], now_ns) catch |failure| switch (failure) {
+            // The output cannot hold the alert the provider owes: it waits for the next call.
             error.NoSpaceLeft => return taken,
             // RFC 9846 §6: no data goes out after a failure, and `seal` writes the alert.
             error.TlsFailed => {
@@ -252,6 +253,26 @@ pub fn seal_content(connection: *Connection, content: []const u8, output: []u8, 
         if (sealed.consumed == 0) return taken;
     }
     return taken;
+}
+
+/// Copies as much of `plaintext` as one seal takes into `output` after a record's header, where
+/// the provider seals it (decision 182). Nothing is copied while the output holds no record, and
+/// after a failure the provider writes only its alert.
+fn seal_pass(connection: *Connection, plaintext: []const u8, output: []u8, now_ns: u64) RecordError!tls_provider.provider.Sealed {
+    const taken = @min(plaintext.len, writable_len(connection, output.len));
+    if (taken > 0) @memcpy(output[record_header_len..][0..taken], plaintext[0..taken]);
+    return .{ .consumed = taken, .written = try encrypt(connection, output, taken, now_ns) };
+}
+
+/// The most plaintext one seal writes into `output_len` bytes, which the provider the protocol
+/// holds says.
+fn writable_len(connection: *const Connection, output_len: usize) usize {
+    const provider = switch (connection.session) {
+        .h2 => |*session| session.provider,
+        .h11 => |*session| session.provider,
+        .none => unreachable,
+    };
+    return provider.?.writable_len(output_len);
 }
 
 /// Seals an h2 DATA frame's `head` and the caller's `data` as one run of plaintext, with no copy
@@ -295,10 +316,10 @@ fn opened(decrypted: anytype) Opened {
     };
 }
 
-fn encrypt(connection: *Connection, plaintext: []const u8, output: []u8, now_ns: u64) RecordError!tls_provider.provider.Sealed {
+fn encrypt(connection: *Connection, output: []u8, plaintext_len: usize, now_ns: u64) RecordError!usize {
     return switch (connection.session) {
-        .h2 => |*session| h2.Connection.encrypt(session, plaintext, output, now_ns),
-        .h11 => |*session| h11.Connection.encrypt(session, plaintext, output, now_ns),
+        .h2 => |*session| h2.Connection.encrypt(session, output, plaintext_len, now_ns),
+        .h11 => |*session| h11.Connection.encrypt(session, output, plaintext_len, now_ns),
         .none => unreachable,
     };
 }

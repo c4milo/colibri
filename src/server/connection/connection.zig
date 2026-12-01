@@ -117,15 +117,15 @@ pub const Connection = struct {
     tls_session: ?*TlsSession,
     plain_in_len: usize,
     plain_in_read: usize,
-    /// What the connection wrote that `send` has not taken: the TLS flight's records first,
-    /// `records_len` bytes of them, then the protocol's bytes, which `send` seals over TLS.
+    /// What the connection wrote that `send` has not taken. Over TLS, records first, `records_len`
+    /// bytes of them: the flight's, then those a send sealed. The protocol's bytes follow, and over
+    /// TLS they start a record's header past the records, where a send seals them (decision 182).
     output: [constants.limits.output_len]u8,
     output_len: usize,
     records_len: usize,
     /// The bytes in flight: those the last `output_stream` returned for the socket to send,
     /// which stay in place until its `sent_stream` (decision 176). They are the first ones of
-    /// `output` in cleartext, and of the TLS session's `sealed` over TLS. 0 while the socket
-    /// holds none.
+    /// `output`, records over TLS. 0 while the socket holds none.
     in_flight_len: usize,
     /// h2: the bytes at the front of `output` that go out before the last WINDOW_UPDATE written
     /// into it has gone. While any remain, a body's rate deadline waits (decision 110 as amended).
@@ -197,7 +197,6 @@ pub const Connection = struct {
         connection.output_len = 0;
         connection.records_len = 0;
         connection.in_flight_len = 0;
-        if (session) |held| held.sealed_len = 0;
         connection.update_held_len = 0;
         connection.peer_closed = false;
         connection.close_sent = false;
@@ -362,7 +361,9 @@ pub const Connection = struct {
         connection_coding.drain(connection);
         // Decision 176: a socket sends from the output in place or from a copy, never from both.
         assert(connection.in_flight_len == 0);
-        if (connection.config.tls != null) return connection_output.copy_sealed(connection, output, now_ns);
+        // Over TLS the protocol's bytes are sealed where they lie, and the records go out as
+        // cleartext bytes do (decision 182). A call with no room takes nothing, so it seals nothing.
+        if (connection.config.tls != null and output.len > 0) connection_tls.seal_owed(connection, now_ns);
         const written = @min(output.len, connection.output_len);
         @memcpy(output[0..written], connection.output[0..written]);
         internal.take_output(connection, written);

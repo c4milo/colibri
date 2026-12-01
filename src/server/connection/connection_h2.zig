@@ -127,7 +127,7 @@ pub fn respond(connection: *Connection, id: Number, status: u16, fields: []const
     const written = connection.session.h2.write_response(internal.room(connection), stream_id, status, fields, end and !interim) catch |failure| {
         return send_error(connection, failure);
     };
-    connection.output_len += written;
+    internal.wrote(connection, written);
     // RFC 9113 §8.1: a final response's END_STREAM ends it.
     if (end and !interim) connection.done_owed.push(id);
 }
@@ -140,7 +140,7 @@ fn advertise(connection: *Connection, stream_id: u32) SendError!void {
     const written = connection.session.h2.write_alt_svc(internal.room(connection), stream_id, value) catch |failure| {
         return send_error(connection, failure);
     };
-    connection.output_len += written;
+    internal.wrote(connection, written);
     connection.advert.sent = true;
 }
 
@@ -157,7 +157,7 @@ pub fn write_body(connection: *Connection, id: Number, octets: []const u8, end: 
             assert(written == 0);
             return send_error(connection, failure);
         };
-        connection.output_len += sent.written;
+        internal.wrote(connection, sent.written);
         connection_sends.on_write(connection, id, octets.len - consumed, sent);
         consumed += sent.consumed;
         written += sent.written;
@@ -179,7 +179,7 @@ pub fn write_trailers(connection: *Connection, id: Number, fields: []const Field
     const written = connection.session.h2.write_trailers(internal.room(connection), stream_id, fields) catch |failure| {
         return send_error(connection, failure);
     };
-    connection.output_len += written;
+    internal.wrote(connection, written);
     // RFC 9113 §8.1: a trailer section ends the stream.
     connection.done_owed.push(id);
     connection_sends.remove(connection, id);

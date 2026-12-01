@@ -12,6 +12,7 @@ const connection_bodies = @import("connection_bodies.zig");
 const connection_config = @import("connection_config.zig");
 const connection_coding = @import("connection_coding.zig");
 const h2 = @import("h2");
+const tls_provider = @import("tls_provider");
 const constants = @import("../constants.zig");
 
 const Connection = connection_module.Connection;
@@ -32,8 +33,8 @@ pub fn close_transport(connection: *Connection) void {
     connection.update_held_len = 0;
     connection_coding.forget_all(connection);
     // chapulin's close wipes every secret, and is safe on a session that closed or failed. A send
-    // may still read the sealed records in flight: nothing writes them again, and the engine
-    // frees the session only after that send's `sent_stream` (decision 176).
+    // may still read the records in flight in the output: nothing writes them again, and the
+    // engine frees the slot only after that send's `sent_stream` (decision 176).
     if (connection.tls_session) |session| session.server.close();
 }
 
@@ -138,7 +139,7 @@ pub fn read_protocol(connection: *Connection, plaintext: []const u8, now_ns: u64
 /// Adds `written` bytes the protocol owed to the output. When a WINDOW_UPDATE was owed, it is
 /// among them.
 pub fn take_owed(connection: *Connection, written: usize, update_owed: bool) void {
-    connection.output_len += written;
+    wrote(connection, written);
     // Decision 110 as amended: a WINDOW_UPDATE written now is out once these bytes are.
     if (update_owed and written > 0) connection.update_held_len = connection.output_len;
 }
@@ -170,9 +171,53 @@ pub fn drop_read_plaintext(connection: *Connection) void {
     connection.plain_in_read = 0;
 }
 
-/// The room left in `output`.
+/// Where a record's plaintext starts after the record's header (RFC 9846 §5.1), which the seal
+/// writes in front of it.
+const record_header_len = tls_provider.constants.protocol.record_header_len;
+
+/// The room left in `output` for the protocol's bytes. Over TLS a send seals them where they lie,
+/// after the records the output holds (decision 182). So the room is the plaintext whose records
+/// still fit, with a KeyUpdate's record kept free: a record the peer sends before the seal may
+/// make the provider owe one (RFC 9846 §4.7.3).
 pub fn room(connection: *Connection) []u8 {
-    return connection.output[connection.output_len..];
+    const provider = record_provider(connection) orelse return connection.output[connection.output_len..];
+    const start = run_end(connection);
+    const free = connection.output.len - connection.records_len;
+    const kept = tls_provider.constants.protocol.key_update_record_len;
+    if (free <= kept + record_header_len) return connection.output[connection.output_len..connection.output_len];
+    const end = connection.records_len + record_header_len + provider.writable_len(free - kept);
+    return connection.output[start..@max(start, end)];
+}
+
+/// Adds the `written` bytes that the protocol wrote at the front of `room` to the output. Over
+/// TLS the first bytes of a run follow a record's header, which the seal writes (decision 182).
+pub fn wrote(connection: *Connection, written: usize) void {
+    if (written == 0) return;
+    connection.output_len = run_end(connection) + written;
+}
+
+/// Where the next byte the protocol writes goes: after the output's bytes, and over TLS a
+/// record's header past the records when no run of plaintext follows them.
+fn run_end(connection: *const Connection) usize {
+    if (record_provider(connection) == null or connection.output_len > connection.records_len) return connection.output_len;
+    return connection.records_len + record_header_len;
+}
+
+/// The bytes of plaintext that follow the records over TLS, which a send seals.
+pub fn run_len(connection: *const Connection) usize {
+    if (connection.output_len == connection.records_len) return 0;
+    assert(connection.output_len > connection.records_len + record_header_len);
+    return connection.output_len - connection.records_len - record_header_len;
+}
+
+/// The provider whose records carry the protocol's bytes, or null in cleartext and before a
+/// protocol takes the connection.
+fn record_provider(connection: *const Connection) ?tls_provider.Provider {
+    return switch (connection.session) {
+        .h2 => |*session| session.provider,
+        .h11 => |*session| session.provider,
+        .none => null,
+    };
 }
 
 /// Writes what the protocol owes on its own, such as its preface, the acknowledgments and a

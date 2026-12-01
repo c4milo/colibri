@@ -156,10 +156,10 @@ pub fn respond(connection: *Connection, id: Number, status: u16, fields: []const
     const written = session.write_response(room[0 .. room.len - reserve], status, reason.of(status), framed) catch |failure| {
         return send_error(connection, failure);
     };
-    connection.output_len += written;
+    internal.wrote(connection, written);
     // An interim response leaves no body open, and neither does one without content.
     if (!end or !session.writer.open()) return;
-    connection.output_len += session.write_end(internal.room(connection), &.{}) catch |failure| return send_error(connection, failure);
+    internal.wrote(connection, session.write_end(internal.room(connection), &.{}) catch |failure| return send_error(connection, failure));
 }
 
 /// The array `respond` gives `complete`, with its bytes left as they are. ReleaseSafe would
@@ -239,9 +239,9 @@ pub fn write_body(connection: *Connection, id: Number, octets: []const u8, end: 
     const taken = @min(octets.len, room.len - framing_len - reserve);
     var written: usize = 0;
     if (taken > 0) written = session.write_body(room, octets[0..taken]) catch |failure| return send_error(connection, failure);
-    connection.output_len += written;
+    internal.wrote(connection, written);
     if (end and taken == octets.len) {
-        connection.output_len += session.write_end(internal.room(connection), &.{}) catch |failure| return send_error(connection, failure);
+        internal.wrote(connection, session.write_end(internal.room(connection), &.{}) catch |failure| return send_error(connection, failure));
     }
     return taken;
 }
@@ -251,7 +251,7 @@ pub fn write_trailers(connection: *Connection, id: Number, fields: []const Field
     defer note_done(connection, id);
     // RFC 9110 §6.5: a trailer section follows the content, after a final response. h11 refuses
     // one anywhere else with `NoBody`.
-    connection.output_len += connection.session.h11.write_end(internal.room(connection), fields) catch |failure| return send_error(connection, failure);
+    internal.wrote(connection, connection.session.h11.write_end(internal.room(connection), fields) catch |failure| return send_error(connection, failure));
 }
 
 /// h11 cannot end one request and keep the connection (RFC 9112 §9.6), so a cancel ends both.

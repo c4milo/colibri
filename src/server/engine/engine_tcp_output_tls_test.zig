@@ -1,7 +1,8 @@
 //! The tests of a send that took every record in flight over TLS (decision 176 as amended,
-//! design §8 step 80). The send takes records of the TLS session's buffer, and the connection's
-//! output holds what it held. So the send frees no room, and the engine asks for no poll after
-//! it. Split off `engine_tcp_output_test.zig` for length.
+//! design §8 step 80). The records lie at the front of the connection's output, where the
+//! protocol wrote their plaintext (decision 182). A send that took them all is out, as a copy's
+//! bytes were, so the engine asks for no poll after it. Split off `engine_tcp_output_test.zig`
+//! for length.
 const std = @import("std");
 const http = @import("http");
 const event = @import("../event.zig");
@@ -57,12 +58,12 @@ test "design §8 step 80: over TLS a send that took every byte in flight drops i
     // engine's deadline follows at once.
     support.check_deadline();
     send_whole(handle, to_send);
-    try testing.expectEqual(0, engine.tcp[handle.slot].tls_session.?.sealed_len);
+    try testing.expectEqual(0, engine.tcp[handle.slot].output_len);
     try testing.expectEqual(0, engine.output_stream(handle, support.now_ns).len);
     try testing.expect(std.mem.startsWith(u8, try support.open_sent(handle.slot), "HTTP/1.1 200"));
 }
 
-test "design §8 step 80: over TLS a send that took every byte in flight frees no room, and asks for no poll" {
+test "decision 182: over TLS a send that took every record in flight frees their room, and its poll reports nothing new" {
     const handle = try start_tls();
     const id = support.id_of(handle, support.nth(.request, 0).?.number);
     try engine.respond(id, .{ .status = ok, .end = false });
@@ -73,49 +74,40 @@ test "design §8 step 80: over TLS a send that took every byte in flight frees n
     try testing.expect(support.nth(.done, 0) != null);
     const reported = support.seen_len;
     const room = engine.state.room[handle.slot];
-    try testing.expectEqual(@as(?u64, support.instant_ns), engine.state.empty_read_ns[handle.slot]);
     send_whole(handle, to_send);
-    // The send took records, and the output holds what it held. No response gets room from
-    // it, and a `receive` with no bytes would read what the poll above read.
-    try testing.expectEqual(0, engine.state.ready.len);
-    try testing.expectEqual(room, engine.state.room[handle.slot]);
-    try testing.expectEqual(@as(?u64, support.instant_ns), engine.state.empty_read_ns[handle.slot]);
+    // The records lay in the output, so the send freed their room, as a cleartext send does. A TLS
+    // connection reads again with no bytes, so the engine polls it, and the poll finds nothing.
+    try testing.expectEqual(room +% 1, engine.state.room[handle.slot]);
     support.collect();
     try testing.expectEqual(reported, support.seen_len);
-    // INV-31: the send emptied the session's buffer, and the engine's deadline follows.
+    // INV-31: the send emptied the output, and the engine's deadline follows.
     support.check_deadline();
 }
 
-test "design §8 step 80: over TLS the send of bytes past the session's buffer comes when a send begins" {
+test "decision 182: over TLS output_stream seals a full output whole, where its plaintext lay" {
     const handle = try start_tls();
     const id = support.id_of(handle, support.nth(.request, 0).?.number);
     try engine.respond(id, .{ .status = ok, .end = false });
     const taken = try engine.write_body(id, .{ .bytes = &long_content, .end = true });
     try testing.expect(taken < long_content.len);
-    support.collect();
-    const before = sends();
-    // The records of a full output are longer than the session's buffer, so `output_stream`
-    // leaves bytes in the output. The engine reports their `send`, and the `writable` of the
-    // room that the call freed, before the socket's send ends.
+    const connection = &engine.tcp[handle.slot];
     const to_send = engine.output_stream(handle, support.now_ns);
-    try testing.expect(engine.tcp[handle.slot].output_len > 0);
-    support.collect();
-    try testing.expectEqual(before + 1, sends());
-    try testing.expect(support.nth(.writable, 0) != null);
-    const reported = support.seen_len;
-    // The send's end brings no event more, and the next `output_stream` seals the bytes left.
+    // The output's room held only the plaintext whose records fit, so they all went out sealed,
+    // at the front of the output.
+    try testing.expectEqual(@intFromPtr(&connection.output), @intFromPtr(to_send.ptr));
+    try testing.expectEqual(connection.output_len, to_send.len);
+    try testing.expectEqual(connection.records_len, to_send.len);
     send_whole(handle, to_send);
-    try testing.expectEqual(0, engine.state.ready.len);
-    support.collect();
-    try testing.expectEqual(reported, support.seen_len);
-    try testing.expect(engine.output_stream(handle, support.now_ns).len > 0);
-    try testing.expectEqual(0, engine.tcp[handle.slot].output_len);
+    const opened = try support.open_sent(handle.slot);
+    try testing.expect(std.mem.startsWith(u8, opened, "HTTP/1.1 200"));
+    try testing.expect(opened.len > taken);
+    try testing.expectEqual(0, engine.output_stream(handle, support.now_ns).len);
 }
 
 /// The sends a test's response takes at most.
 const sends_max = 8;
 
-test "decision 101: over TLS a coded response past the output leaves in sends that no send's end asks for" {
+test "decision 101: over TLS a coded response past the output leaves in sends, each one reported first" {
     try support.start(support.identity(), .{ .h2 = false });
     tcp_support.fill_incompressible();
     tcp_support.pool.init();
@@ -140,14 +132,10 @@ test "decision 101: over TLS a coded response past the output leaves in sends th
     for (0..sends_max) |_| {
         if (to_send.len == 0) break;
         begun += 1;
-        // The engine reports the `send` of the queued bytes, before the send ends.
+        send_whole(handle, to_send);
+        // The send freed the output, so the ring's next bytes owe their `send`.
         support.collect();
         const told = sends() > sends_before;
-        const reported = support.seen_len;
-        send_whole(handle, to_send);
-        try testing.expectEqual(0, engine.state.ready.len);
-        support.collect();
-        try testing.expectEqual(reported, support.seen_len);
         // A program begins a send again only for a `send` that it read. So the engine told it
         // of every byte that the next `output_stream` returns.
         sends_before = sends();

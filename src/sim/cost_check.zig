@@ -17,6 +17,7 @@ const assert = std.debug.assert;
 const h2 = @import("h2");
 const sim = @import("sim");
 const constants = sim.constants;
+const tls_provider = sim.tls_provider;
 
 const h2_constants = h2.constants;
 
@@ -204,8 +205,10 @@ pub fn measure_server_tls(storage: *Storage) !Cost {
     const written = try storage.connection.write_response(&storage.output, 1, 200, &.{}, true);
     cost.write_calls += 1;
     cost.octets_out += @intCast(written);
-    // The response leaves as one record, which is one more crossing of the vtable.
-    _ = try h2.Connection.encrypt(&storage.connection, storage.output[0..written], &record, 0);
+    // The response leaves as one record, which is one more crossing of the vtable. The provider
+    // seals it where it lies, after the record's header (decision 182).
+    @memcpy(record[tls_provider.constants.protocol.record_header_len..][0..written], storage.output[0..written]);
+    _ = try h2.Connection.encrypt(&storage.connection, &record, written, 0);
     cost.provider_calls += 1;
     return cost;
 }

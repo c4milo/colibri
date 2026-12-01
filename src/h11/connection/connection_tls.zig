@@ -207,23 +207,27 @@ fn on_alert(target: *Connection, provider: tls_provider.Provider, consumed: usiz
 /// writes the answer to a peer's KeyUpdate in front of the records, under the keys the answer
 /// replaces. `now_ns` is the instant that `handshake_write` takes.
 ///
+/// The caller wrote the `plaintext_len` bytes at `output[record_header_len..]`, and sized them by
+/// the provider's `writable_len(output.len)`: the provider seals them there (decision 182), and
+/// the call returns the bytes written from `output[0]`.
+///
 /// After the record layer failed, it writes only the alert the provider owes, and a caller with
 /// no plaintext calls it too (RFC 9846 §6). When the output cannot hold the alert, nothing is
 /// written.
-pub fn encrypt(target: *Connection, plaintext: []const u8, output: []u8, now_ns: u64) RecordError!tls_provider.provider.Sealed {
+pub fn encrypt(target: *Connection, output: []u8, plaintext_len: usize, now_ns: u64) RecordError!usize {
     // RFC 9112 §9.7: a cleartext connection writes its bytes straight to the transport.
     const provider = target.provider orelse return error.NoProvider;
-    assert(plaintext.len == 0 or plaintext.ptr != output.ptr);
+    assert(plaintext_len <= output.len);
     // RFC 9846 §6: after the record layer failed, the alert the provider owes is the last thing the
     // connection writes, and the connection seals no data.
-    if (target.tls_failed) return .{ .consumed = 0, .written = try write_owed(target, provider, output, now_ns) };
+    if (target.tls_failed) return write_owed(target, provider, output, now_ns);
     // Only `end_tls` makes the provider owe handshake bytes: the alert of the failure.
     assert(!target.handshake_owed);
-    if (plaintext.len == 0) return .{ .consumed = 0, .written = 0 };
-    const sealed = provider.encrypt_record(plaintext, output) catch |failure|
+    if (plaintext_len == 0) return 0;
+    const written = provider.encrypt_record(output, plaintext_len) catch |failure|
         return seal_refused(target, failure);
-    assert(sealed.consumed <= plaintext.len and sealed.written <= output.len);
-    return sealed;
+    assert(written <= output.len);
+    return written;
 }
 
 /// Ends the connection at the record layer (RFC 9846 §6), with `failure` as the reason. The
@@ -239,7 +243,7 @@ fn end_tls(target: *Connection, failure: error{ TlsFailed, KeyUpdates }) void {
 
 /// What a seal the provider refused leaves. A refusal ends the connection (RFC 9846 §6), and a
 /// short output leaves the plaintext for the next call.
-fn seal_refused(target: *Connection, failure: tls_provider.provider.SealError) RecordError!tls_provider.provider.Sealed {
+fn seal_refused(target: *Connection, failure: tls_provider.provider.SealError) RecordError {
     // RFC 9846 §6: a record the provider will not seal ends the connection too.
     if (failure == error.TlsFailed or failure == error.KeyExhausted) end_tls(target, error.TlsFailed);
     return switch (failure) {

@@ -91,7 +91,7 @@ test "decision 175: every feature set a test may run under carries records each 
         const crypto = support.context_of(cpu_features);
         try support.configure(web_pki_under(crypto), .{ .crypto = crypto });
         try support.handshake_both(null);
-        const sealed = try client.provider().encrypt_record("probe", support.to_server.free());
+        const sealed = try support.seal(client.provider(), "probe", support.to_server.free());
         support.to_server.len += sealed.written;
         try testing.expectEqualStrings("probe", support.scratch[0..try support.open_all(server.provider(), &support.to_server, &support.scratch)]);
     }

@@ -231,8 +231,9 @@ test "decision 119 as amended: over TLS a step begins no send, and the driver's 
 }
 
 test "design §8 step 80: an engine that reports a send after each send begins is asked once a turn" {
-    // The engine holds bytes that one call had no room for, such as records past the TLS session's
-    // buffer, and reports their `send` after each call. A second call would bring the same event.
+    // The engine holds bytes that one call had no room for, such as a coded response's bytes that
+    // the output did not hold, and reports their `send` after each call. A second call would bring
+    // the same event.
     for ([_]bool{ false, true }) |tls| {
         var run: Run = .{};
         run.entries[0].tls = tls;
