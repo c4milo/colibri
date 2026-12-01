@@ -62,9 +62,12 @@ pub const State = struct {
 const records_before_key_change: u64 = aes_gcm_records_max >> 1;
 /// The records one AES-GCM write key seals at most (chapulin's `public_sizes.h`).
 const aes_gcm_records_max: u64 = c.REC_AES_GCM_RECORDS_MAX;
+/// The bytes chapulin adds to each record's plaintext: its header, its content type and its tag
+/// (RFC 9846 §5.2). chapulin pads no record.
+const record_overhead: usize = c.REC_OVERHEAD;
 /// The fewest bytes a sealed record takes: chapulin's overhead of a record, and one byte of
 /// plaintext.
-const record_len_min: usize = c.REC_OVERHEAD + 1;
+const record_len_min: usize = record_overhead + 1;
 
 comptime {
     // Decision 182: the caller writes the plaintext after a record's header, where chapulin seals it.
@@ -173,7 +176,8 @@ fn hand_over(state: *State, output: []u8) provider_module.HandshakeWriteError!us
 
 /// The most plaintext `seal_in_place` seals into `output_len` bytes. chapulin's `writable_len`
 /// counts no KeyUpdate, which its `seal` writes beside the records (chapulin's decision 248), so
-/// the room for one comes off first when a seal may write one.
+/// the room for one comes off first when a seal may write one. A seal asks once, and
+/// `seal_in_place` takes the answer.
 fn writable(role: anytype, output_len: usize) usize {
     // One output holds fewer records than a key has left once `records_before_key_change` passed.
     assert(output_len / record_len_min < aes_gcm_records_max - records_before_key_change);
@@ -197,9 +201,10 @@ fn key_update_possible(role: anytype) bool {
 /// plaintext writes nothing, and the answer stays owed.
 fn seal(role: anytype, output: []u8, pt_len: usize) provider_module.SealError!usize {
     if (pt_len == 0) return 0;
+    const writable_len = writable(role, output.len);
     // RFC 9846 §5.2: the records do not fit, and a later call seals them whole.
-    if (pt_len > writable(role, output.len)) return error.NoSpaceLeft;
-    return seal_in_place(role, output, pt_len);
+    if (pt_len > writable_len) return error.NoSpaceLeft;
+    return seal_in_place(role, output, pt_len, writable_len);
 }
 
 /// Seals `head` and then `data` as one run of plaintext, whole or not at all (decision 139):
@@ -207,30 +212,32 @@ fn seal(role: anytype, output: []u8, pt_len: usize) provider_module.SealError!us
 /// records go, as chapulin's `seal` takes it (chapulin's decision 248).
 fn seal_parts(role: anytype, head: []const u8, data: []const u8, output: []u8) provider_module.SealError!usize {
     assert(head.len > 0);
+    const writable_len = writable(role, output.len);
     // RFC 9846 §5.2: what does not fit `output` is sealed whole by a later call.
-    if (head.len + data.len > writable(role, output.len)) return error.NoSpaceLeft;
+    if (head.len + data.len > writable_len) return error.NoSpaceLeft;
     const run = output[chapulin.plaintext_offset..];
     @memcpy(run[0..head.len], head);
     @memcpy(run[head.len..][0..data.len], data);
-    return seal_in_place(role, output, head.len + data.len);
+    return seal_in_place(role, output, head.len + data.len, writable_len);
 }
 
 /// Seals the `pt_len` bytes of plaintext at `output[plaintext_offset..]` where they lie, and
 /// returns the bytes written. A KeyUpdate that chapulin's `seal` writes beside the records goes
 /// in front of them: the answer a peer's request owes (RFC 9846 §4.7.3), or the change of an
-/// AES-GCM write key at its limit (RFC 9846 §5.5). `writable` left room for it.
-fn seal_in_place(role: anytype, output: []u8, pt_len: usize) provider_module.SealError!usize {
+/// AES-GCM write key at its limit (RFC 9846 §5.5). `writable_len`, which `writable` gave for
+/// `output`, left room for it: the records take `pt_len` and each record's overhead, whatever
+/// room chapulin is given.
+fn seal_in_place(role: anytype, output: []u8, pt_len: usize, writable_len: usize) provider_module.SealError!usize {
     const key_update_len = chapulin.key_update_record_len;
-    assert(pt_len > 0 and pt_len <= writable(role, output.len));
+    assert(pt_len > 0 and pt_len <= writable_len);
     var key_update: [key_update_len]u8 = undefined;
-    const room = if (key_update_possible(role)) output.len - key_update_len else output.len;
     // RFC 9846 §6.1: a session that closed or failed seals nothing more.
-    const sealed = role.session.seal(output[0..room], pt_len, &key_update) catch return error.TlsFailed;
+    const sealed = role.session.seal(output, pt_len, &key_update) catch return error.TlsFailed;
     assert(sealed.records.ptr == output.ptr and sealed.records.len > pt_len);
     const state = &role.state;
     // The seal wrote the answer a request owed, or the peer asked for none.
     state.key_update_may_be_owed = false;
-    const records = record_count(sealed.records);
+    const records = record_count(sealed.records.len, pt_len);
     if (sealed.side.len == 0) {
         state.records_sealed += records;
         return sealed.records.len;
@@ -244,20 +251,14 @@ fn seal_in_place(role: anytype, output: []u8, pt_len: usize) provider_module.Sea
     return sealed.side.len + sealed.records.len;
 }
 
-/// The records that chapulin wrote one after another into `sealed`.
-fn record_count(sealed: []const u8) u64 {
-    var count: u64 = 0;
-    var offset: usize = 0;
-    // Bounded: each record holds its header and more.
-    for (0..sealed.len) |_| {
-        if (offset == sealed.len) break;
-        const record_len = c.ch_tcp_whole_len(sealed[offset..].ptr, sealed.len - offset);
-        assert(record_len > tls_provider.constants.protocol.record_header_len);
-        offset += record_len;
-        count += 1;
-    }
-    assert(offset == sealed.len and count > 0);
-    return count;
+/// The records that chapulin sealed of `pt_len` bytes of plaintext, in `records_len` bytes. Each
+/// record adds `record_overhead` bytes to its plaintext, so the records take `pt_len` bytes and
+/// `record_overhead` for each record (chapulin's `ch_seal_in_place`).
+fn record_count(records_len: usize, pt_len: usize) u64 {
+    assert(records_len > pt_len);
+    const overhead_len = records_len - pt_len;
+    assert(overhead_len % record_overhead == 0);
+    return overhead_len / record_overhead;
 }
 
 /// Opens the record at the front of `input` where it lies, and says what it held. Its plaintext is

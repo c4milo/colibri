@@ -617,6 +617,7 @@ library.
 | <a id="step-89"></a>[89](design/steps/step-89.md) | Step 89 — records open and seal in the caller's storage, 2026-12-01 |
 | <a id="step-90"></a>[90](design/steps/step-90.md) | Step 90 — a hosted turn says when the program may act, 2026-12-01 |
 | <a id="step-91"></a>[91](design/steps/step-91.md) | Step 91 — the TLS room asks its provider once for each length of the records, 2026-12-01 |
+| <a id="step-92"></a>[92](design/steps/step-92.md) | Step 92 — a seal asks chapulin for its room once and counts its records by their length, 2026-12-01 |
 
 ## 9. Test-only entry points
 
