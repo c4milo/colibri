@@ -128,6 +128,10 @@ const Fake = struct {
 var test_connection: Connection align(@alignOf(Connection)) = undefined;
 var test_plaintext: [test_buffer_len]u8 = undefined;
 var test_output: [test_buffer_len]u8 = undefined;
+/// The bytes of a record, which the fake provider reads none of. A provider opens a record where
+/// it lies (decision 182), so they are mutable.
+const record_text = "record";
+var record_octets: [record_text.len]u8 = record_text.*;
 const test_buffer_len = 64;
 
 /// A connection of `role` with `state` attached as its provider. Test-only.
@@ -170,11 +174,11 @@ test "decision 45: TLS 1.3 alone, and the three suites of RFC 9846 §9.1" {
 test "application data reaches the caller's buffer, and a cleartext connection has no record path" {
     var state: Fake = .{ .body = "GET / HTTP/1.1\r\n" };
     const target = try attached(.server, &state);
-    const opened = try decrypt(target, "record", &test_plaintext);
+    const opened = try decrypt(target, &record_octets, &test_plaintext);
     try testing.expectEqualStrings("GET / HTTP/1.1\r\n", test_plaintext[0..opened.plaintext_len]);
     try testing.expectEqual(1, try close_notify(target, &test_output));
     test_connection.init(.{ .cpu_features = .none(), .role = .client });
-    try testing.expectEqual(error.NoProvider, decrypt(&test_connection, "record", &test_plaintext));
+    try testing.expectEqual(error.NoProvider, decrypt(&test_connection, &record_octets, &test_plaintext));
     try testing.expectEqual(error.NoProvider, encrypt(&test_connection, "x", &test_output, 0));
     try testing.expectEqual(error.NoProvider, close_notify(&test_connection, &test_output));
 }
@@ -184,7 +188,7 @@ test "RFC 9846 §4.7.3: a record without data yields nothing, and colibri asks f
     // provider's, which `encrypt_record` writes.
     var state: Fake = .{ .content = .without_data, .body = "ignored", .owed = "stray" };
     const target = try attached(.client, &state);
-    const opened = try decrypt(target, "record", &test_plaintext);
+    const opened = try decrypt(target, &record_octets, &test_plaintext);
     try testing.expectEqual(0, opened.plaintext_len);
     try testing.expect(!target.handshake_owed);
     const sealed = try encrypt(target, "data", &test_output, 0);
@@ -195,29 +199,29 @@ test "RFC 9846 §4.7.3: a record without data yields nothing, and colibri asks f
 test "RFC 9846 §6.1: close_notify ends the data, user_canceled does not, and other alerts are fatal" {
     var state: Fake = .{ .content = .alert, .alert_held = .{ .description = .user_canceled, .origin = .peer } };
     const target = try attached(.client, &state);
-    const kept = try decrypt(target, "record", &test_plaintext);
+    const kept = try decrypt(target, &record_octets, &test_plaintext);
     try testing.expect(!kept.end_of_data);
     try testing.expectEqual(1, target.records_without_data);
     state.alert_held = .{ .description = .close_notify, .origin = .peer };
-    const closed = try decrypt(target, "record", &test_plaintext);
+    const closed = try decrypt(target, &record_octets, &test_plaintext);
     try testing.expect(closed.end_of_data and target.close_notify_received);
     state.alert_held = .{ .description = .bad_record_mac, .origin = .local };
-    try testing.expectEqual(error.TlsFailed, decrypt(target, "record", &test_plaintext));
+    try testing.expectEqual(error.TlsFailed, decrypt(target, &record_octets, &test_plaintext));
     // RFC 9846 §4.7.2: colibri offers no post-handshake authentication.
     state = .{ .content = .certificate_request };
-    try testing.expectEqual(error.TlsFailed, decrypt(target, "record", &test_plaintext));
+    try testing.expectEqual(error.TlsFailed, decrypt(target, &record_octets, &test_plaintext));
 }
 
 test "a run of records carrying no data is bounded, and one carrying data resets it" {
     var state: Fake = .{ .content = .without_data };
     const target = try attached(.server, &state);
-    for (0..core.constants.limits.records_without_data_max) |_| _ = try decrypt(target, "record", &test_plaintext);
+    for (0..core.constants.limits.records_without_data_max) |_| _ = try decrypt(target, &record_octets, &test_plaintext);
     state.content = .application_data;
-    _ = try decrypt(target, "record", &test_plaintext);
+    _ = try decrypt(target, &record_octets, &test_plaintext);
     try testing.expectEqual(0, target.records_without_data);
     state.content = .without_data;
-    for (0..core.constants.limits.records_without_data_max) |_| _ = try decrypt(target, "record", &test_plaintext);
-    try testing.expectEqual(error.ConnectionFailed, decrypt(target, "record", &test_plaintext));
+    for (0..core.constants.limits.records_without_data_max) |_| _ = try decrypt(target, &record_octets, &test_plaintext);
+    try testing.expectEqual(error.ConnectionFailed, decrypt(target, &record_octets, &test_plaintext));
     try testing.expectEqual(error.RecordsWithoutData, target.failure.?);
     // The failure is the transport's: a server owes no response to it.
     try testing.expect(!target.has_pending() and target.should_close());
@@ -240,7 +244,7 @@ test "RFC 9112 §9.8: over TLS, a body that runs until the close ends only at a 
     _ = try target.receive(input[again.consumed..], &.{});
     state.content = .alert;
     state.alert_held = .{ .description = .close_notify, .origin = .peer };
-    _ = try decrypt(target, "record", &test_plaintext);
+    _ = try decrypt(target, &record_octets, &test_plaintext);
     const whole = target.transport_closed();
     try testing.expect(whole.ended_body and !whole.incomplete);
     try testing.expectEqual(0, whole.unanswered);
@@ -254,7 +258,7 @@ fn expect_ended(target: *Connection, state: *Fake, alert: []const u8) !void {
     try testing.expect(!target.has_pending());
     // A record that would open is not read.
     state.* = .{ .body = "late", .owed = state.owed, .seals = state.seals, .closes = state.closes };
-    try testing.expectEqual(error.TlsFailed, decrypt(target, "record", &test_plaintext));
+    try testing.expectEqual(error.TlsFailed, decrypt(target, &record_octets, &test_plaintext));
     const first = try encrypt(target, "data", &test_output, 0);
     try testing.expectEqual(0, first.consumed);
     try testing.expectEqualStrings(alert, test_output[0..first.written]);
@@ -269,7 +273,7 @@ fn expect_ended(target: *Connection, state: *Fake, alert: []const u8) !void {
 test "RFC 9846 §5.2: a record the provider refuses ends the connection, and only its alert goes out" {
     var state: Fake = .{ .refusal = error.TlsFailed };
     const target = try attached(.client, &state);
-    try testing.expectEqual(error.TlsFailed, decrypt(target, "record", &test_plaintext));
+    try testing.expectEqual(error.TlsFailed, decrypt(target, &record_octets, &test_plaintext));
     try expect_ended(target, &state, Fake.refusal_alert);
     try testing.expectEqual(0, state.seals);
 }
@@ -277,7 +281,7 @@ test "RFC 9846 §5.2: a record the provider refuses ends the connection, and onl
 test "a run of KeyUpdates past the provider's limit ends the connection with its alert, and the failure names the limit" {
     var state: Fake = .{ .refusal = error.KeyUpdates };
     const target = try attached(.server, &state);
-    try testing.expectEqual(error.TlsFailed, decrypt(target, "record", &test_plaintext));
+    try testing.expectEqual(error.TlsFailed, decrypt(target, &record_octets, &test_plaintext));
     try testing.expectEqual(error.KeyUpdates, target.failure.?);
     try expect_ended(target, &state, Fake.refusal_alert);
 }
@@ -285,7 +289,7 @@ test "a run of KeyUpdates past the provider's limit ends the connection with its
 test "RFC 9846 §6.2: an error alert from the peer ends the connection, and nothing is owed" {
     var state: Fake = .{ .content = .alert, .alert_held = .{ .description = .bad_record_mac, .origin = .peer } };
     const target = try attached(.client, &state);
-    try testing.expectEqual(error.TlsFailed, decrypt(target, "record", &test_plaintext));
+    try testing.expectEqual(error.TlsFailed, decrypt(target, &record_octets, &test_plaintext));
     try expect_ended(target, &state, "");
     try testing.expectEqual(0, state.seals);
 }
@@ -304,6 +308,6 @@ test "RFC 9846 §6: a server whose record layer failed owes no error response" {
     // RFC 9112 §2.2: a request that broke the framing leaves the server owing a 400.
     try testing.expectEqual(error.ConnectionFailed, target.fail(error.StartLineInvalid, .bad_request));
     try testing.expect(target.has_pending());
-    try testing.expectEqual(error.TlsFailed, decrypt(target, "record", &test_plaintext));
+    try testing.expectEqual(error.TlsFailed, decrypt(target, &record_octets, &test_plaintext));
     try expect_ended(target, &state, Fake.refusal_alert);
 }

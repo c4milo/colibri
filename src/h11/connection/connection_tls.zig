@@ -108,7 +108,7 @@ pub const Decrypted = struct {
 
 /// Opens one record the peer sent. The plaintext buffer is the caller's, and what lands in it is
 /// fed to `receive` (design §4.1).
-pub fn decrypt(target: *Connection, input: []const u8, plaintext: []u8) RecordError!Decrypted {
+pub fn decrypt(target: *Connection, input: []u8, plaintext: []u8) RecordError!Decrypted {
     // RFC 9112 §9.7: only a connection secured via TLS carries HTTP as application data, so a
     // cleartext connection's bytes pass through no record layer.
     const provider = target.provider orelse return error.NoProvider;
@@ -139,7 +139,7 @@ pub fn decrypt(target: *Connection, input: []const u8, plaintext: []u8) RecordEr
 const OpenError = RecordError || error{KeyUpdates};
 
 /// Opens the record through the provider and says what it held.
-fn open(target: *Connection, provider: tls_provider.Provider, input: []const u8, plaintext: []u8) OpenError!Decrypted {
+fn open(target: *Connection, provider: tls_provider.Provider, input: []u8, plaintext: []u8) OpenError!Decrypted {
     const opened = provider.decrypt_record(input, plaintext) catch |failure| {
         return switch (failure) {
             error.TlsFailed => error.TlsFailed,

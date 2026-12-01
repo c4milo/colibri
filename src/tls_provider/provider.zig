@@ -205,9 +205,12 @@ pub const VTable = struct {
     /// as `encrypt_record` does.
     encrypt_parts: *const fn (context: *anyopaque, head: []const u8, data: []const u8, output: []u8) SealError!usize,
 
-    /// Opens one record. The input and the plaintext buffer never overlap, which colibri asserts
-    /// at the call site.
-    decrypt_record: *const fn (context: *anyopaque, input: []const u8, plaintext: []u8) OpenError!Opened,
+    /// Opens the record at the front of `input` where it lies, and copies its plaintext into
+    /// `plaintext` (decision 182). The record's bytes then hold no ciphertext, and `consumed` gives
+    /// them back to the caller. A record not yet whole, or one `plaintext` cannot hold, stays as
+    /// it was. The input and the plaintext buffer never overlap, which colibri asserts at the call
+    /// site.
+    decrypt_record: *const fn (context: *anyopaque, input: []u8, plaintext: []u8) OpenError!Opened,
 
     /// The protocol the handshake selected (RFC 7301 §3.1), or null before it has one. In TLS 1.3
     /// the selection arrives in EncryptedExtensions, so null is the correct answer until the
@@ -292,7 +295,7 @@ pub const Provider = struct {
         return provider.vtable.encrypt_parts(provider.context, head, data, output);
     }
 
-    pub fn decrypt_record(provider: Provider, input: []const u8, plaintext: []u8) OpenError!Opened {
+    pub fn decrypt_record(provider: Provider, input: []u8, plaintext: []u8) OpenError!Opened {
         return provider.vtable.decrypt_record(provider.context, input, plaintext);
     }
 

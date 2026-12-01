@@ -91,7 +91,7 @@ pub fn protocol_of(selected: ?[]const u8, versions: Protocols) Protocol {
 /// `input` taken. A record that fails ends the protocol's session (RFC 9846 §6), so the protocol
 /// reads what the records before it held first: some of a response arrived, and the pool does
 /// not send the request again (decision 124).
-pub fn read(connection: *Connection, input: []const u8, now_ns: u64) usize {
+pub fn read(connection: *Connection, input: []u8, now_ns: u64) usize {
     var consumed: usize = 0;
     // Bounded: each pass opens a record that carries bytes of the input, or ends the loop.
     for (0..input.len + 1) |_| {
@@ -147,7 +147,7 @@ const Taken = struct {
 /// Opens whole records into the protocol's bytes while one fits, up to the first that carries
 /// some, and returns what it took. The caller ends the connection on a failed record, once the
 /// protocol read what the records before it held.
-fn open_records(connection: *Connection, input: []const u8, now_ns: u64) Taken {
+fn open_records(connection: *Connection, input: []u8, now_ns: u64) Taken {
     var taken: Taken = .{};
     // Bounded: every pass takes a whole record, or ends the loop.
     for (0..input.len + 1) |_| {
@@ -278,7 +278,7 @@ const Opened = struct {
     end_of_data: bool,
 };
 
-fn decrypt(connection: *Connection, input: []const u8, plaintext: []u8, now_ns: u64) RecordError!Opened {
+fn decrypt(connection: *Connection, input: []u8, plaintext: []u8, now_ns: u64) RecordError!Opened {
     return switch (connection.session) {
         .h2 => |*session| opened(try h2.Connection.decrypt(session, input, plaintext, now_ns)),
         .h11 => |*session| opened(try h11.Connection.decrypt(session, input, plaintext)),

@@ -128,7 +128,7 @@ pub const PlainProvider = struct {
         return answer_len + writer.written().len;
     }
 
-    fn decrypt_record(context: *anyopaque, input: []const u8, plaintext: []u8) provider_module.OpenError!provider_module.Opened {
+    fn decrypt_record(context: *anyopaque, input: []u8, plaintext: []u8) provider_module.OpenError!provider_module.Opened {
         const plain = held(context);
         const opened = open(input) orelse return .{ .consumed = 0, .plaintext_len = 0, .content = .incomplete };
         const consumed = header_len + opened.content.len;

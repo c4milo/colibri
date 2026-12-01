@@ -163,7 +163,7 @@ fn result_of(storage: *const Storage) Result {
         .refused = world.refused,
         .shut_down = @intFromBool(world.shut_down),
         .tls = @intFromBool(world.tls),
-        .wire = std.hash.Crc32.hash(world.to_server.octets[0..world.to_server.handed]),
+        .wire = world.to_server.wire_crc32.final(),
     };
     for (world.responses[0..world.requested]) |*response| result.responses += @intFromBool(response.result == .response);
     return result;
@@ -188,7 +188,8 @@ var test_storage: Storage align(@alignOf(Storage)) = undefined;
 /// finds a log of a server that answers nothing a behavior of the model, so the counts say what
 /// the runs did: they read responses whole, some shut the server down, and some run over TLS.
 /// `wire_crc32` is the census's, which a change to a byte the client writes changes (design §8
-/// step 21c.2).
+/// step 21c.2). Each send is hashed as it goes out: chapulin opens a record where it lies, in the
+/// handshake and after it (decision 182), so the bytes a server read differ from those sent.
 const expected = struct {
     const states: u64 = 525;
     const requests: u64 = 129;
@@ -196,7 +197,7 @@ const expected = struct {
     const refused: u64 = 3;
     const shut_down: u64 = 25;
     const tls: u64 = 38;
-    const wire_crc32: u32 = 0xd0376fc1;
+    const wire_crc32: u32 = 0x17d28c52;
 };
 
 test "TCP trace run: a client's first flight and every exchange after it, with no error, and replayed" {

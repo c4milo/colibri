@@ -106,7 +106,7 @@ pub const Decrypted = struct {
 
 /// Opens one record the peer sent and applies the rules RFC 9113 places on what it holds. The
 /// plaintext buffer is the caller's, and what lands in it is fed to `receive` (design §4.1).
-pub fn decrypt(target: *Connection, input: []const u8, plaintext: []u8, now_ns: u64) RecordError!Decrypted {
+pub fn decrypt(target: *Connection, input: []u8, plaintext: []u8, now_ns: u64) RecordError!Decrypted {
     _ = now_ns;
     // RFC 9113 §3.3: a prior-knowledge cleartext connection runs h2 directly over TCP, so its
     // bytes pass through no record layer at all.
@@ -133,7 +133,7 @@ pub fn decrypt(target: *Connection, input: []const u8, plaintext: []u8, now_ns: 
 const OpenError = RecordError || error{KeyUpdates};
 
 /// Opens the record through the provider and says what it held.
-fn open(target: *Connection, provider: tls_provider.Provider, input: []const u8, plaintext: []u8) OpenError!Decrypted {
+fn open(target: *Connection, provider: tls_provider.Provider, input: []u8, plaintext: []u8) OpenError!Decrypted {
     const opened = provider.decrypt_record(input, plaintext) catch |failure| {
         return switch (failure) {
             error.TlsFailed => error.TlsFailed,

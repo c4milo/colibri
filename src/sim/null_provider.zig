@@ -143,7 +143,7 @@ pub const NullProvider = struct {
         unreachable;
     }
 
-    fn decrypt_record(context: *anyopaque, input: []const u8, plaintext: []u8) tls_provider.provider.OpenError!tls_provider.provider.Opened {
+    fn decrypt_record(context: *anyopaque, input: []u8, plaintext: []u8) tls_provider.provider.OpenError!tls_provider.provider.Opened {
         _ = context;
         const record = read_record(input) orelse
             return .{ .consumed = 0, .plaintext_len = 0, .content = .incomplete };

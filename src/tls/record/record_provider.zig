@@ -2,10 +2,9 @@
 //! h2 and h11 make on a connection's records, written once for both roles, because chapulin's
 //! client and server sessions answer the same record calls (`read`, `seal`, `end`).
 //!
-//! chapulin opens and seals a record where it lies (chapulin's decisions 247 and 248). The vtable
-//! keeps the caller's input as it was and takes plaintext apart from the output (decisions 8 and
-//! 139). So `open` copies each record into the session's receive buffer and opens it there, and
-//! `seal` copies the plaintext into the output, where its records go.
+//! chapulin opens and seals a record where it lies (chapulin's decisions 247 and 248). `open`
+//! opens a record in the caller's input and copies its plaintext out (decision 182). `seal` copies
+//! the plaintext into the output, where its records go.
 //!
 //! chapulin's `read` opens one whole record. A KeyUpdate that asks for an answer leaves the answer
 //! owed in chapulin's session. chapulin's `seal` writes it beside the next records of data, and
@@ -111,7 +110,7 @@ pub fn Provider(comptime Held: type) type {
             return seal_parts(held(context), head, data, output);
         }
 
-        fn decrypt_record(context: *anyopaque, input: []const u8, plaintext: []u8) provider_module.OpenError!provider_module.Opened {
+        fn decrypt_record(context: *anyopaque, input: []u8, plaintext: []u8) provider_module.OpenError!provider_module.Opened {
             return open(held(context), input, plaintext);
         }
 
@@ -256,8 +255,9 @@ fn record_count(sealed: []const u8) u64 {
     return count;
 }
 
-/// Opens the record at the front of `input` and says what it held.
-fn open(role: anytype, input: []const u8, plaintext: []u8) provider_module.OpenError!provider_module.Opened {
+/// Opens the record at the front of `input` where it lies, and says what it held. Its plaintext is
+/// copied into `plaintext`, and its bytes in `input` are the caller's to drop (decision 182).
+fn open(role: anytype, input: []u8, plaintext: []u8) provider_module.OpenError!provider_module.Opened {
     const whole = c.ch_tcp_whole_len(input.ptr, input.len);
     // RFC 9846 §5.1: a record not yet whole is incomplete, and chapulin never reads it.
     if (whole == 0) return .{ .consumed = 0, .plaintext_len = 0, .content = .incomplete };
@@ -265,18 +265,11 @@ fn open(role: anytype, input: []const u8, plaintext: []u8) provider_module.OpenE
     // that long holds all of it and chapulin keeps none back.
     if (plaintext.len < whole - tls_provider.constants.protocol.record_header_len) return error.NoSpaceLeft;
     const state = &role.state;
-    // RFC 9846 §4: until the handshake completes, the peer's records carry it, and `handshake`
-    // reads them. chapulin lends it the receive buffer until then (chapulin's decision 247).
-    if (!state.completed) return error.TlsFailed;
     // A failed read ends the session, and h2 and h11 read no record after one, so nothing is owed.
     assert(state.owed_len == 0);
-    // `ch_tcp_whole_len` answers at most a header and RFC 9846 §5.2's longest record.
-    assert(whole <= role.receive_buffer.len);
-    // chapulin opens a record where it lies, and `input` stays as the caller passed it, so the
-    // record is opened in the session's receive buffer.
-    const record = role.receive_buffer[0..whole];
-    @memcpy(record, input[0..whole]);
-    const read = role.session.read(record, &state.owed) catch |failure| {
+    // chapulin reads one record a call, and a record of the handshake before it completes not at
+    // all (RFC 9846 §4): `handshake` reads those, and this read then fails with nothing changed.
+    const read = role.session.read(input, &state.owed) catch |failure| {
         // The alert a failed read raised is owed to the peer (RFC 9846 §6).
         state.owed_len = role.session.reply_len();
         // RFC 9846 §4.7.3 sets no limit on a run of KeyUpdates. chapulin's decision 138 fails the

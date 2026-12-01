@@ -57,8 +57,8 @@ pub const Progress = struct {
 pub const Client = struct {
     session: chapulin.Client(config_module.limits_of(chapulin)),
     /// chapulin's handshake buffer, `cfg.buf`, while the handshake runs. The session wipes it and
-    /// gives it back when it connects, fails or closes (chapulin's decision 247). Then the
-    /// provider copies each record here and opens it in place (`record_provider.open`).
+    /// gives it back when it connects, fails or closes (chapulin's decision 247). The provider
+    /// then opens each record in the caller's input (decision 182), and nothing reads it.
     receive_buffer: [constants.limits.receive_len]u8,
     /// The ticket this connection offers, in chapulin's form; the session points at its PSK.
     offered: chapulin.Ticket,
@@ -199,7 +199,7 @@ pub const Client = struct {
 
 pub const Server = struct {
     session: chapulin.Server(config_module.server_limits_of(chapulin)),
-    /// chapulin's handshake buffer, then the record the provider opens, as the client's is.
+    /// chapulin's handshake buffer while the handshake runs, as the client's is.
     receive_buffer: [constants.limits.receive_len]u8,
     /// The server_name the client sent, which chapulin copies here (RFC 9846 §9.2).
     server_name: [constants.limits.server_name_len_max]u8,

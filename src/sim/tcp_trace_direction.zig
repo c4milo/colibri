@@ -24,6 +24,9 @@ pub const Direction = struct {
     octets: [limits.stream_len_max]u8 = undefined,
     handed: usize = 0,
     consumed: usize = 0,
+    /// The CRC-32 of every byte handed out, taken as each send hands them out. A reader opens a
+    /// record where it lies in `octets` (decision 182), so the bytes there change once read.
+    wire_crc32: std.hash.Crc32 = .init(),
     /// The protocol's bytes every send sealed, in order, and where each send ended. In cleartext a
     /// send seals nothing, and the plaintext is what it handed out.
     plaintext: [limits.stream_len_max]u8 = undefined,
@@ -78,6 +81,7 @@ pub const Direction = struct {
                 direction.plaintext_len += staged.len - left.len;
             }
         }
+        direction.wire_crc32.update(direction.octets[direction.handed..][0..written]);
         direction.handed += written;
         direction.send_ends[direction.send_ends_len] = .{ .handed = direction.handed, .plaintext_len = direction.plaintext_len };
         direction.send_ends_len += 1;

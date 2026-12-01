@@ -31,3 +31,17 @@ chapulin v0.11.0's in-place calls. Each commit of the step passes `zig build tes
 ## What ran
 
 Each commit records here what it ran, on what, and what it printed.
+
+- **Commit 1.** h11's secure close mutated, as always true and as true for any close over TLS:
+  each `CAUGHT` by the new test against `zig build test-client`.
+- **Commit 2.** `tls.record`'s `open` opens the record in the caller's input, and copies only its
+  plaintext. `zig build test` passed on x86-64 Linux, Zig 0.16.0, with the step of the QPACK
+  vectors left out, as in step 87.
+  - The TCP trace run hashed `to_server` after the run, when the server had opened records in
+    it. chapulin's handshake already opened its records there, so the pinned CRC covered the
+    client's Finished flight decrypted. The run now hashes each send as it goes out, and pins
+    `0x17d28c52` in place of `0xd0376fc1`. The tree of commit 1, hashed the same way, gives
+    `0x17d28c52` too, so each of the 64 seeds sends the bytes it sent before.
+  - Mutations, each `CAUGHT`: `open` copying no plaintext out; checking no room for it; reading
+    one byte short of the record; reading a copy of the record; the run hashing no send; the run
+    hashing the bytes the server read.

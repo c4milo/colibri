@@ -15,6 +15,13 @@ const encrypt = connection_tls.encrypt;
 const close_notify = connection_tls.close_notify;
 
 const testing = std.testing;
+
+/// The bytes of a record, which the fake provider reads none of. A provider opens a record where
+/// it lies (decision 182), so they are mutable.
+const record_text = "record";
+var record_octets: [record_text.len]u8 = record_text.*;
+const half_record_text = "half a record";
+var half_record_octets: [half_record_text.len]u8 = half_record_text.*;
 const support = @import("connection_test_support.zig");
 
 /// A provider the tests drive, which performs no cryptography and answers what the test sets.
@@ -190,7 +197,7 @@ test "§9.2.3: a post-handshake CertificateRequest is a connection error of PROT
     var plaintext: [16]u8 = undefined;
     try testing.expectEqual(
         error.ConnectionFailed,
-        decrypt(&support.test_connection, "record", &plaintext, 0),
+        decrypt(&support.test_connection, &record_octets, &plaintext, 0),
     );
     try testing.expectEqual(constants.protocol.error_protocol_error, support.test_connection.failure.?);
 }
@@ -201,7 +208,7 @@ test "§9.2.3: a NewSessionTicket or a KeyUpdate is consumed, yields no plaintex
     var state: Fake = .{ .content = .without_data, .body = "ignored" };
     support.test_connection.init(.{ .role = .client });
     try attach(&support.test_connection, state.provider());
-    const opened = try decrypt(&support.test_connection, "record", &plaintext, 0);
+    const opened = try decrypt(&support.test_connection, &record_octets, &plaintext, 0);
     try testing.expectEqual(0, opened.plaintext_len);
     try testing.expect(!opened.end_of_data);
     try testing.expect(!support.test_connection.has_failed());
@@ -231,7 +238,7 @@ test "RFC 9846 §6.1: a peer close_notify is the end of data, and an error alert
     };
     support.test_connection.init(.{ .role = .client });
     try attach(&support.test_connection, state.provider());
-    const closed = try decrypt(&support.test_connection, "record", &plaintext, 0);
+    const closed = try decrypt(&support.test_connection, &record_octets, &plaintext, 0);
     try testing.expect(closed.end_of_data);
     try testing.expectEqual(0, closed.plaintext_len);
     // RFC 9846 §6.1 makes this an orderly close, so no HTTP/2 connection error is raised.
@@ -243,7 +250,7 @@ test "RFC 9846 §6.1: a peer close_notify is the end of data, and an error alert
     try attach(&support.test_connection, state.provider());
     try testing.expectEqual(
         error.TlsFailed,
-        decrypt(&support.test_connection, "record", &plaintext, 0),
+        decrypt(&support.test_connection, &record_octets, &plaintext, 0),
     );
 }
 
@@ -253,7 +260,7 @@ test "application data reaches the caller's buffer, and a cleartext connection h
     support.test_connection.init(.{ .role = .client });
     try attach(&support.test_connection, state.provider());
     var plaintext: [32]u8 = undefined;
-    const opened = try decrypt(&support.test_connection, "record", &plaintext, 0);
+    const opened = try decrypt(&support.test_connection, &record_octets, &plaintext, 0);
     try testing.expectEqualStrings("frame octets", plaintext[0..opened.plaintext_len]);
     var output: [32]u8 = undefined;
     const sealed = try encrypt(&support.test_connection, "reply", &output, 0);
@@ -264,7 +271,7 @@ test "application data reaches the caller's buffer, and a cleartext connection h
     support.test_connection.init(.{ .role = .server });
     try testing.expectEqual(
         error.NoProvider,
-        decrypt(&support.test_connection, "record", &plaintext, 0),
+        decrypt(&support.test_connection, &record_octets, &plaintext, 0),
     );
     try testing.expectEqual(error.NoProvider, encrypt(&support.test_connection, "reply", &output, 0));
     try testing.expectEqual(error.NoProvider, close_notify(&support.test_connection, &output));
@@ -279,7 +286,7 @@ test "RFC 9846 §5.1: a record that is not whole consumes nothing, whatever the 
     support.test_connection.init(.{ .role = .client });
     try attach(&support.test_connection, state.provider());
     var plaintext: [32]u8 = undefined;
-    const opened = try decrypt(&support.test_connection, "half a record", &plaintext, 0);
+    const opened = try decrypt(&support.test_connection, &half_record_octets, &plaintext, 0);
     try testing.expectEqual(0, opened.consumed);
     try testing.expectEqual(0, opened.plaintext_len);
     try testing.expect(!opened.end_of_data);
@@ -295,7 +302,7 @@ test "RFC 9846 §6.1: a user_canceled is neither the end of data nor an error" {
     support.test_connection.init(.{ .role = .client });
     try attach(&support.test_connection, state.provider());
     // RFC 9846 §6.1: the alert precedes a close_notify, so the reader carries on and waits.
-    const opened = try decrypt(&support.test_connection, "record", &plaintext, 0);
+    const opened = try decrypt(&support.test_connection, &record_octets, &plaintext, 0);
     try testing.expect(!opened.end_of_data);
     try testing.expectEqual(0, opened.plaintext_len);
     try testing.expect(!support.test_connection.has_failed());
@@ -303,7 +310,7 @@ test "RFC 9846 §6.1: a user_canceled is neither the end of data nor an error" {
     try testing.expectEqual(1, support.test_connection.records_without_data);
     // RFC 9846 §6.1: the close_notify that must follow is what ends the peer's data.
     state.alert_held = .{ .description = .close_notify, .origin = .peer };
-    const closed = try decrypt(&support.test_connection, "record", &plaintext, 0);
+    const closed = try decrypt(&support.test_connection, &record_octets, &plaintext, 0);
     try testing.expect(closed.end_of_data);
 }
 
@@ -315,14 +322,14 @@ test "a run of records carrying no data is bounded, and one past it is ENHANCE_Y
     var plaintext: [16]u8 = undefined;
     // The bound is what a peer may send, so the last permitted record still succeeds.
     for (0..core.constants.limits.records_without_data_max) |_| {
-        const opened = try decrypt(&support.test_connection, "record", &plaintext, 0);
+        const opened = try decrypt(&support.test_connection, &record_octets, &plaintext, 0);
         try testing.expectEqual(0, opened.plaintext_len);
     }
     try testing.expect(!support.test_connection.has_failed());
     // RFC 9113 §10.5: a peer generating excessive load is a connection error.
     try testing.expectEqual(
         error.ConnectionFailed,
-        decrypt(&support.test_connection, "record", &plaintext, 0),
+        decrypt(&support.test_connection, &record_octets, &plaintext, 0),
     );
     try testing.expectEqual(constants.protocol.error_enhance_your_calm, support.test_connection.failure.?);
     try testing.expectEqual(.records_without_data, support.test_connection.failure_limit.?);
@@ -336,17 +343,17 @@ test "a limit passed after another failure names no limit, since the first failu
     var plaintext: [16]u8 = undefined;
     try testing.expectEqual(error.ConnectionFailed, support.test_connection.fail(constants.protocol.error_protocol_error));
     for (0..core.constants.limits.records_without_data_max) |_| {
-        _ = try decrypt(&support.test_connection, "record", &plaintext, 0);
+        _ = try decrypt(&support.test_connection, &record_octets, &plaintext, 0);
     }
     try testing.expectEqual(
         error.ConnectionFailed,
-        decrypt(&support.test_connection, "record", &plaintext, 0),
+        decrypt(&support.test_connection, &record_octets, &plaintext, 0),
     );
     try testing.expectEqual(constants.protocol.error_protocol_error, support.test_connection.failure.?);
     try testing.expectEqual(null, support.test_connection.failure_limit);
     // The provider's limit on KeyUpdates, passed after the failure, names no limit either.
     state.refusal = error.KeyUpdates;
-    try testing.expectEqual(error.TlsFailed, decrypt(&support.test_connection, "record", &plaintext, 0));
+    try testing.expectEqual(error.TlsFailed, decrypt(&support.test_connection, &record_octets, &plaintext, 0));
     try testing.expectEqual(null, support.test_connection.failure_limit);
 }
 
@@ -361,11 +368,11 @@ test "a record carrying data ends the run, so an interleaved stream never reache
         state.content = .without_data;
         state.body = "";
         for (0..core.constants.limits.records_without_data_max) |_| {
-            _ = try decrypt(&support.test_connection, "record", &plaintext, 0);
+            _ = try decrypt(&support.test_connection, &record_octets, &plaintext, 0);
         }
         state.content = .application_data;
         state.body = "h2";
-        const opened = try decrypt(&support.test_connection, "record", &plaintext, 0);
+        const opened = try decrypt(&support.test_connection, &record_octets, &plaintext, 0);
         try testing.expectEqual(2, opened.plaintext_len);
     }
     try testing.expect(!support.test_connection.has_failed());
@@ -391,7 +398,7 @@ fn expect_ended(state: *Fake, alert: []const u8) !void {
     // A record that would open is not read.
     state.* = .{ .body = "late", .owed = state.owed, .seals = state.seals, .closes = state.closes };
     var plaintext: [ended_plaintext_len]u8 = undefined;
-    try testing.expectEqual(error.TlsFailed, decrypt(target, "record", &plaintext, 0));
+    try testing.expectEqual(error.TlsFailed, decrypt(target, &record_octets, &plaintext, 0));
     const first = try encrypt(target, "data", &output, 0);
     try testing.expectEqual(0, first.consumed);
     try testing.expectEqualStrings(alert, output[0..first.written]);
@@ -409,7 +416,7 @@ test "RFC 9846 §5.2: a record the provider refuses ends the connection, and onl
     support.test_connection.init(.{ .role = .client });
     try attach(&support.test_connection, state.provider());
     var plaintext: [16]u8 = undefined;
-    try testing.expectEqual(error.TlsFailed, decrypt(&support.test_connection, "record", &plaintext, 0));
+    try testing.expectEqual(error.TlsFailed, decrypt(&support.test_connection, &record_octets, &plaintext, 0));
     try expect_ended(&state, Fake.refusal_alert);
     try testing.expectEqual(0, state.seals);
 }
@@ -420,7 +427,7 @@ test "a run of KeyUpdates past the provider's limit ends the connection with its
     support.test_connection.init(.{ .role = .server });
     try attach(&support.test_connection, state.provider());
     var plaintext: [16]u8 = undefined;
-    try testing.expectEqual(error.TlsFailed, decrypt(&support.test_connection, "record", &plaintext, 0));
+    try testing.expectEqual(error.TlsFailed, decrypt(&support.test_connection, &record_octets, &plaintext, 0));
     // RFC 9846 §6: the provider's alert ends the connection, and no GOAWAY follows it.
     try testing.expectEqual(null, support.test_connection.failure);
     try testing.expectEqual(.key_updates, support.test_connection.failure_limit.?);
@@ -433,7 +440,7 @@ test "RFC 9846 §6.2: an error alert from the peer ends the connection, and noth
     support.test_connection.init(.{ .role = .client });
     try attach(&support.test_connection, state.provider());
     var plaintext: [16]u8 = undefined;
-    try testing.expectEqual(error.TlsFailed, decrypt(&support.test_connection, "record", &plaintext, 0));
+    try testing.expectEqual(error.TlsFailed, decrypt(&support.test_connection, &record_octets, &plaintext, 0));
     try expect_ended(&state, "");
     try testing.expectEqual(0, state.seals);
 }

@@ -1,7 +1,8 @@
 //! The tests of what a failed record-mode handshake owes the peer (`record.zig`): the alert that
 //! says why, which chapulin writes in the clear before the failing side's write key is installed and
-//! sealed after it, and which the caller sends from `failure_written` (RFC 9846 §6.2). Split out of
-//! `record_test.zig` for length.
+//! sealed after it, and which the caller sends from `failure_written` (RFC 9846 §6.2). Then what a
+//! record leaves in its input once read, which a provider opens where it lies (decision 182). Split
+//! out of `record_test.zig` for length.
 const std = @import("std");
 const tls_provider = @import("tls_provider");
 const record = @import("record.zig");
@@ -102,17 +103,20 @@ test "RFC 9846 §6.2: a server that refuses the client's Finished sends the aler
     try expect_peer_alert(provider, server.alert());
 }
 
-test "chapulin's decision 247: a record opened before the handshake completes leaves its buffer as it was" {
+test "chapulin's decision 247: a record opened before the handshake completes leaves its input and the handshake's buffer as they were" {
     try support.configure(support.web_pki, .{});
     try start_and_hello();
     try server_flight();
     // The client's handshake holds its receive buffer until it completes. The server's flight
     // waits in `to_client`, and its first record is the ServerHello.
     const kept = support.scratch[0..client.receive_buffer.len];
-    const plaintext = support.scratch[kept.len..];
+    const flight = support.scratch[kept.len..][0..to_client.len];
+    const plaintext = support.scratch[kept.len + flight.len ..];
     @memcpy(kept, &client.receive_buffer);
+    @memcpy(flight, to_client.held());
     try testing.expectError(error.TlsFailed, client.provider().decrypt_record(to_client.held(), plaintext));
     try testing.expectEqualSlices(u8, kept, &client.receive_buffer);
+    try testing.expectEqualSlices(u8, flight, to_client.held());
     const finished = try client.handshake(to_client.held(), to_server.free());
     try testing.expect(finished.complete);
 }
@@ -128,4 +132,26 @@ test "a client reads nothing while its output cannot take a whole alert" {
     const finished = try client.handshake(to_client.held(), to_server.free());
     try testing.expectEqual(to_client.len, finished.consumed);
     try testing.expect(finished.complete);
+}
+
+test "decision 182: a record opens where it lies, and one not yet whole or too long for the plaintext stays as it was" {
+    try support.configure(support.web_pki, .{});
+    try support.handshake_both(null);
+    _ = try support.open_all(client.provider(), to_client, &support.scratch);
+    const sealed = try server.provider().encrypt_record("hello", to_client.free());
+    to_client.len += sealed.written;
+    const record_octets = to_client.held();
+    var kept: [support.wire_len]u8 = undefined;
+    @memcpy(kept[0..record_octets.len], record_octets);
+    const provider = client.provider();
+    var short: [4]u8 = undefined;
+    try testing.expectError(error.NoSpaceLeft, provider.decrypt_record(record_octets, &short));
+    const cut = try provider.decrypt_record(record_octets[0 .. record_octets.len - 1], &support.scratch);
+    try testing.expectEqual(tls_provider.Content.incomplete, cut.content);
+    try testing.expectEqualSlices(u8, kept[0..record_octets.len], record_octets);
+    const opened = try provider.decrypt_record(record_octets, &support.scratch);
+    try testing.expectEqual(record_octets.len, opened.consumed);
+    try testing.expectEqualStrings("hello", support.scratch[0..opened.plaintext_len]);
+    // The record opened in the input, so its bytes hold the plaintext and no ciphertext.
+    try testing.expect(std.mem.indexOf(u8, record_octets, "hello") != null);
 }

@@ -76,7 +76,7 @@ pub fn protocol_of(selected: ?[]const u8, versions: Protocols) Protocol {
 }
 
 /// Opens the records of `input` that fit, then reads at most one event from what they held.
-pub fn read(connection: *Connection, input: []const u8, now_ns: u64) Error!ConnectionResult {
+pub fn read(connection: *Connection, input: []u8, now_ns: u64) Error!ConnectionResult {
     internal.drop_read_plaintext(connection);
     const consumed = try open_records(connection, input, now_ns);
     const read_event = try internal.read_protocol(connection, connection.tls_session.?.plain_in[0..connection.plain_in_len], now_ns);
@@ -85,7 +85,7 @@ pub fn read(connection: *Connection, input: []const u8, now_ns: u64) Error!Conne
 }
 
 /// Opens whole records into the protocol's bytes while one fits, and returns the bytes taken.
-fn open_records(connection: *Connection, input: []const u8, now_ns: u64) Error!usize {
+fn open_records(connection: *Connection, input: []u8, now_ns: u64) Error!usize {
     var consumed: usize = 0;
     // Bounded: every pass takes a whole record, or ends the loop.
     for (0..input.len + 1) |_| {
@@ -168,7 +168,7 @@ const Opened = struct {
     end_of_data: bool,
 };
 
-fn decrypt(connection: *Connection, input: []const u8, plaintext: []u8, now_ns: u64) RecordError!Opened {
+fn decrypt(connection: *Connection, input: []u8, plaintext: []u8, now_ns: u64) RecordError!Opened {
     return switch (connection.session) {
         .h2 => |*session| opened(try h2.Connection.decrypt(session, input, plaintext, now_ns)),
         .h11 => |*session| opened(try h11.Connection.decrypt(session, input, plaintext)),
