@@ -101,3 +101,8 @@ Alternatives that lost:
   trip.
 - 65,535 and growth alone, as step 84 first built it. Each new stream ramped for about 7 round
   trips before it reached 10 MiB.
+
+Amended by [decision 184](0184-a-stream-routes-window-opens-once-it-reads.md) on 2026-12-01: a
+stream route with `on_data` gets, at its head, what a function route gets, and its whole bound
+once `on_data` reads a byte. A route that keeps every byte of its body then gets no more than
+`request_body_bytes` ([#173](https://github.com/c4milo/colibri/issues/173)).

@@ -20,8 +20,10 @@ pub const Recorder = struct {
     ended: bool = false,
     user_data: usize = 0,
     cancelled: usize = 0,
-    /// The bytes of the last `expect_body`, or null before one (decision 179 as amended).
+    /// The bytes of the last `expect_body`, or null before one (decision 179 as amended), and the
+    /// calls of it (decision 184).
     expected_body: ?u64 = null,
+    expect_calls: u32 = 0,
     /// The name and the value of the last trailer section's first line.
     trailer_name: []const u8 = "",
     trailer_value: []const u8 = "",
@@ -68,6 +70,7 @@ pub const Recorder = struct {
 
     pub fn expect_body(recorder: *Recorder, _: event.RequestId, len: u64) void {
         recorder.expected_body = len;
+        recorder.expect_calls += 1;
     }
 
     pub fn request_body_bytes(recorder: *const Recorder) []const u8 {

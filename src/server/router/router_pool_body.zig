@@ -4,6 +4,8 @@ const std = @import("std");
 const http = @import("http");
 const h2 = @import("h2");
 const event = @import("../event.zig");
+const router_call = @import("router_call.zig");
+const router_pool_form = @import("router_pool_form.zig");
 
 /// The content length that the request's head states, or 0 when it states none (RFC 9110 §8.6).
 /// The engine read the field before the router did. A value that no `u64` holds counts as the
@@ -31,6 +33,32 @@ pub fn bound(comptime body_max: ?u64, comptime held_max: ?u64) ?u64 {
 pub fn widens(comptime most: ?u64) bool {
     const max = most orelse return true;
     return max > h2.constants.policy.window_initial;
+}
+
+/// Whether `route` holds no raw byte of its body, since it names `.form` (decision 180).
+/// Comptime-only.
+pub fn form_route(comptime route: anytype) bool {
+    return router_pool_form.Fields(route) != void;
+}
+
+/// Whether `route` is a stream route that reads its body through `on_data`. Its window holds what
+/// the router holds until it reads a byte, and then opens to its whole bound (decision 184). The
+/// router cannot tell such a route from one that keeps every byte until the body ends, which holds
+/// no more than a function route does. Comptime-only.
+pub fn opens_on_read(comptime route: anytype) bool {
+    const handler = route[router_call.handler_part];
+    return router_call.is_struct(handler) and !form_route(route) and router_call.has(handler, "on_data");
+}
+
+/// The most bytes of the body that the router holds for `route` before the route reads one: the
+/// entry's `request_body_bytes` for a function route and for a stream route that reads through
+/// `on_data` (decision 184), and null for a route with `.form` (decision 180) or a stream route
+/// whose body the router drops. Comptime-only.
+pub fn held_before_read(comptime route: anytype, comptime request_body_bytes: usize) ?u64 {
+    const handler = route[router_call.handler_part];
+    if (form_route(route)) return null;
+    if (router_call.is_struct(handler) and !opens_on_read(route)) return null;
+    return request_body_bytes;
 }
 
 const testing = std.testing;

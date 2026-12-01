@@ -252,7 +252,7 @@ fn start(comptime P: type, pool: *P, context: *P.Context, engine: anytype, reque
             if (comptime router_call.State(handler) != void) router_call.reset_to_defaults(router_call.State(handler), state);
             if (!run_chain(P, pool, @intFromEnum(tag), entry, context, engine, request)) return;
             if (!router_pool_form.start(P, @intFromEnum(tag), entry, context, engine, request)) return;
-            if (!admit_body(P, @intFromEnum(tag), router_call.is_struct(handler), entry, context, engine, request)) return;
+            if (!admit_body(P, @intFromEnum(tag), entry, context, engine, request)) return;
             if (comptime !router_call.is_struct(handler)) return router_pool_whole.start(P, pool, @intFromEnum(tag), entry, context, engine, request);
             router_pool_stream.start(P, pool, @intFromEnum(tag), entry, context, engine, request);
         },
@@ -262,7 +262,7 @@ fn start(comptime P: type, pool: *P, context: *P.Context, engine: anytype, reque
 /// Refuses a request that states more content than its route takes, and tells the engine the most
 /// the route takes, so an h2 client may send that much with no wait (decision 179 as amended).
 /// Whether the route runs.
-fn admit_body(comptime P: type, comptime tag: usize, comptime streamed: bool, entry: *P.Entry, context: *P.Context, engine: anytype, request: *const event.Request) bool {
+fn admit_body(comptime P: type, comptime tag: usize, entry: *P.Entry, context: *P.Context, engine: anytype, request: *const event.Request) bool {
     const body_max = comptime route_options(P.table.routes[tag]).request_body_max;
     // RFC 9110 §15.5.14: a request that states more content than the route takes gets 413 at its
     // head, with no call of the route (decision 178).
@@ -270,8 +270,9 @@ fn admit_body(comptime P: type, comptime tag: usize, comptime streamed: bool, en
         refuse(P, entry, context, engine, content_too_large);
         return false;
     }
-    // A route with `.form` holds no raw byte of its body (decision 180).
-    const held_max: ?u64 = comptime if (streamed or router_pool_form.Fields(P.table.routes[tag]) != void) null else P.options.request_body_bytes;
+    // Decision 184: a stream route that reads through `on_data` opens its window once it reads.
+    entry.body.opens_on_read = comptime router_pool_body.opens_on_read(P.table.routes[tag]);
+    const held_max = comptime router_pool_body.held_before_read(P.table.routes[tag], P.options.request_body_bytes);
     const most = comptime router_pool_body.bound(body_max, held_max);
     if (comptime !router_pool_body.widens(most)) return true;
     if (!request.end) engine.expect_body(request.id, most orelse std.math.maxInt(u64));
