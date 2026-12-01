@@ -44,7 +44,11 @@
     ],
     "jobs": 2,
     "load": "h11 128 connections, h2 and h2-tls 8 connections of 64 streams, h3 8 connections of 64 streams"
-   }
+   },
+   "limited": [
+    160000,
+    320000
+   ]
   },
   "h2-tls": {
    "label": "h2 over TLS",
@@ -64,7 +68,11 @@
     ],
     "jobs": 2,
     "load": "h11 128 connections, h2 and h2-tls 8 connections of 64 streams, h3 8 connections of 64 streams"
-   }
+   },
+   "limited": [
+    160000,
+    320000
+   ]
   },
   "h3": {
    "label": "h3",
@@ -84,7 +92,12 @@
     ],
     "jobs": 2,
     "load": "h11 128 connections, h2 and h2-tls 8 connections of 64 streams, h3 8 connections of 64 streams"
-   }
+   },
+   "limited": [
+    80000,
+    160000,
+    320000
+   ]
   }
  }
 }

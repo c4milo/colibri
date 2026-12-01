@@ -624,11 +624,14 @@ Everything below exists. Change this section when a step adds or renames a comma
   `--competitors --h11 --h3`. `throughput` draws
   the requests a second each server reached from a report of `--throughput`, and `latency` each
   server's p99 at each rate from a report of `--latency` (design §8 steps 13m and 13q). Each bar
-  chart reads the first job of its run. `latency` takes the reports of each job of that run,
+  chart draws the first job of its run. `latency` takes the reports of each job of that run,
   joined by commas, and draws the worse job's point (`bench/chart_jobs.py`, design §8 step 13f.7).
   Each chart writes colibri's values beside its SVG as
   `<chart>.json`, under the release `--release` names. With `--previous`, the previous release's
-  file, it marks each value of colibri that moved 5% or more with ▲ or ▼ (design §8 step 13u).
+  file, it marks each value of colibri that moved 5% or more with ▲ or ▼ (design §8 step 13u). A
+  bar chart also takes the reports of each job, joined by commas: it draws the first and keeps each
+  job's value. A value gets a mark only where every job moved, and not where the load tool set it,
+  a ≥ bar or a rate where oha set the latency (decision 185, rule 5).
   `python3 bench/chart.py --test` checks the three charts, and `tools/ci.sh` runs it.
 - Release charts: each `v*` tag runs `bench.yml`'s three runs of the charts, each on two runners,
   and its job `charts` runs `python3 bench/chart_release.py <reports> <tag> <runs> --publish`

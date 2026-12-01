@@ -301,10 +301,21 @@ Each bar chart gives the first of its run's two jobs, and the latency chart the 
 server runs on a core of its own, and the load generator runs on two other cores. colibri's numbers
 come from its test-only servers ([design §9](design.md)), which serve through the `server` module
 on Rotor's loop. The sections above say how each number is measured and what limits it. Each bar
-chart draws a dashed line at colibri's value in the previous release. Each chart marks a value of
-colibri that moved 5% or more since then, ▲ when it is better and ▼ when it is worse. The latency
-chart marks the highest rate colibri sustains in each panel. A chart compares nothing with a
-release that ran on another CPU model or was measured another way (design §8 step 13u).
+chart draws a dashed line at colibri's value in the previous release. A chart compares nothing with
+a release that ran on another CPU model or was measured another way (design §8 step 13u).
+
+Each chart marks a value of colibri that moved 5% or more since the previous release, ▲ when it is
+better and ▼ when it is worse. The latency chart marks the highest rate colibri sustains in each
+panel. Two runs of `bench.yml` run on different runners, and one value can differ by 9% between the
+two jobs of one run. So a mark follows these rules (decision 185, rule 5):
+
+- A bar chart's file of values keeps colibri's value in each job. A value gets a mark only when
+  every job of the release moved 5% or more against every job of the previous one, in one
+  direction. The mark gives the least of those changes.
+- A throughput bar marked ≥ in a job is the load tool's value, and gets no mark.
+- The latency chart's value is a rate of oha's ladder, so a change moves a whole step, 25% or more.
+  A change across a rate where oha and not the server set colibri's latency, in either release, gets
+  no mark. The release's notes name both rates of a change.
 
 Each other server is at its latest release, or at its latest commit where the project has no
 recent release:
