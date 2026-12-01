@@ -126,6 +126,7 @@ pub fn reset(state: anytype) void {
     state.undrained = false;
     state.shut_down = false;
     state.closed = false;
+    state.handler_ran = false;
     state.started = false;
     state.started_ns = 0;
 }
@@ -147,6 +148,7 @@ pub fn turn(run: anytype, now_ns: u64, operations: []host.Operation) host.Turn {
     assert(state.started);
     host.record_instant(&state.latest_ns, now_ns);
     var out: operation_table.Outbox = .{ .operations = operations };
+    state.handler_ran = false;
     pass_shutdown(state);
     const due = if (state.pool.deadline_ns()) |at_ns| at_ns <= now_ns else false;
     if (due) state.pool.on_instant(now_ns);
@@ -159,9 +161,11 @@ pub fn turn(run: anytype, now_ns: u64, operations: []host.Operation) host.Turn {
 }
 
 /// When the host calls `turn` next: at once while work is left, at the soonest of the pool's
-/// deadline and each connect's, or when a completion arrives.
+/// deadline and each connect's, or when a completion arrives. A turn that called the program's
+/// handler returns `.now` too: the handler may have changed what the program waits for, and the
+/// program reads it before it waits (decision 183).
 pub fn wait(state: anytype, full: bool) host.Wait {
-    if (full or state.undrained or state.pending.count() > 0) return .now;
+    if (full or state.undrained or state.pending.count() > 0 or state.handler_ran) return .now;
     const pool_ns = state.pool.deadline_ns();
     const connect_ns = client_tcp.next_deadline(state);
     if (pool_ns == null and connect_ns == null) return .none;
@@ -228,7 +232,9 @@ pub fn handle(run: anytype, reported: client.Event, now_ns: u64) void {
         },
         .send => |connection| client_tcp.owed(state, connection),
         .close => |connection| client_tcp.close(state, connection),
-        .connected => |connected| state.handler.on_connected(state, connected),
+        .connected => |connected| if (state.handler.on_connected(state, connected)) {
+            state.handler_ran = true;
+        },
         // Decision 161: the next connection of the ticket's transport offers it once.
         .ticket => |connection| if (state.pool.take_ticket(connection)) |ticket| {
             var taken = ticket;
@@ -245,8 +251,10 @@ pub fn handle(run: anytype, reported: client.Event, now_ns: u64) void {
 /// Hands an exchange that ended to the handler, unless it is the one a `fetch` runs, which
 /// `fetch` returns (decision 156 ruling 12).
 fn finish(state: anytype, ended: client.Finished) void {
-    const fetching = state.fetching orelse return state.handler.on_finished(state, ended);
-    if (fetching != ended.id) return state.handler.on_finished(state, ended);
+    if (state.fetching != ended.id) {
+        if (state.handler.on_finished(state, ended)) state.handler_ran = true;
+        return;
+    }
     state.fetching = null;
     state.fetched = true;
 }
@@ -294,6 +302,7 @@ const Waiting = struct {
         connect_deadline_ns: ?u64 = null,
     };
     undrained: bool = false,
+    handler_ran: bool = false,
     pending: std.bit_set.IntegerBitSet(1) = .initEmpty(),
     pool: Pool = .{},
     connections: [1]Connection = .{.{}},

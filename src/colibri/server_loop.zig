@@ -108,6 +108,9 @@ pub fn turn(run: anytype, now_ns: u64, operations: []host.Operation) host.Turn {
 /// when a completion arrives. An idle server never makes the host spin.
 pub fn wait(state: anytype, full: bool) host.Wait {
     if (full or state.undrained or state.pending.count() > 0) return .now;
+    // A route or another thread asked for `shutdown` after the start of this turn, which passes
+    // it on, so the next turn passes it, at once (decision 183).
+    if (state.stopping.load(.acquire) and !state.shut_down) return .now;
     const at_ns = state.engine.deadline_ns() orelse return .none;
     return .{ .at_ns = at_ns };
 }

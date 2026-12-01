@@ -234,24 +234,15 @@ fn host_submit_turn(self: anytype, run_context: anytype, comptime driver: type, 
     for (self.operations[0..turned.operations]) |*operation| self.submit(operation);
     for (self.refused[0..self.refused_len]) |*completion| driver.complete(run_context, completion, now_ns);
     // A completion leaves work for the next turn, which comes before any wait (rule 5).
-    return if (self.refused_len > 0) 0 else wait_of(turned.wait, now_ns);
+    // The wait stays under `stop_wait_ns_max`, so a `shutdown` from another thread takes effect
+    // within it.
+    return if (self.refused_len > 0) 0 else turned.wait.timeout_ns(now_ns, constants.limits.stop_wait_ns_max);
 }
 
 /// What a pass does with its tick's `events` at `now_ns`: it gives the driver a completion for
 /// each.
 fn host_deliver_events(self: anytype, run_context: anytype, comptime driver: type, events: []const rotor.Event, now_ns: u64) void {
     for (events) |event| deliver(self, run_context, driver, event, now_ns);
-}
-
-/// How long a tick waits for what the turn asked: no time, until the instant, or the longest
-/// wait. The wait stays under `stop_wait_ns_max`, so a `shutdown` from another thread takes effect
-/// within it.
-pub fn wait_of(wait: host.Wait, now_ns: u64) u64 {
-    return switch (wait) {
-        .now => 0,
-        .at_ns => |at_ns| @min(constants.limits.stop_wait_ns_max, at_ns -| now_ns),
-        .none => constants.limits.stop_wait_ns_max,
-    };
 }
 
 /// Gives the driver the completion of one event. A receive of datagrams gives its buffer back to
@@ -306,15 +297,6 @@ fn closed(self: anytype, socket: host.SocketId) host.Completion.Result {
 }
 
 const testing = std.testing;
-
-test "design §8 step 42: a tick waits for the turn's instant, and for nothing while work is left" {
-    const limit_ns = constants.limits.stop_wait_ns_max;
-    try testing.expectEqual(limit_ns, wait_of(.none, 0));
-    try testing.expectEqual(limit_ns / 2, wait_of(.{ .at_ns = 3 * limit_ns / 2 }, limit_ns));
-    try testing.expectEqual(limit_ns, wait_of(.{ .at_ns = 3 * limit_ns }, 0));
-    try testing.expectEqual(0, wait_of(.{ .at_ns = 1 }, 2));
-    try testing.expectEqual(0, wait_of(.now, 0));
-}
 
 test "decision 159: the host's tag and the driver's id share one user_data" {
     const id: host.OperationId = @enumFromInt(0xab00_0007);

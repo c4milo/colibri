@@ -146,7 +146,33 @@ pub const Failure = enum {
 };
 
 /// When the host calls `turn` next: at once, at an instant, or when a completion arrives.
-pub const Wait = union(enum) { now, at_ns: u64, none };
+pub const Wait = union(enum) {
+    now,
+    at_ns: u64,
+    none,
+
+    /// How long a host whose clock reads `now_ns` waits before its next turn, in nanoseconds: 0
+    /// for `.now`, the time left to the instant for `.at_ns`, and `max_ns` for `.none`, each at
+    /// most `max_ns`. A turn before the instant is harmless, so `max_ns` is the longest wait that
+    /// the host's loop takes at once (decision 183).
+    pub fn timeout_ns(wait: Wait, now_ns: u64, max_ns: u64) u64 {
+        return switch (wait) {
+            .now => 0,
+            .at_ns => |at_ns| @min(max_ns, at_ns -| now_ns),
+            .none => max_ns,
+        };
+    }
+};
 
 /// What `turn` wrote and when the host calls it next.
 pub const Turn = struct { operations: u32, wait: Wait };
+
+test "decision 183: a wait is no time for .now, the time to the instant, and at most max_ns" {
+    const max_ns: u64 = 50;
+    try std.testing.expectEqual(max_ns, Wait.timeout_ns(.none, 0, max_ns));
+    try std.testing.expectEqual(max_ns / 2, Wait.timeout_ns(.{ .at_ns = 3 * max_ns / 2 }, max_ns, max_ns));
+    try std.testing.expectEqual(max_ns, Wait.timeout_ns(.{ .at_ns = 3 * max_ns }, 0, max_ns));
+    // An instant that passed asks for no wait.
+    try std.testing.expectEqual(0, Wait.timeout_ns(.{ .at_ns = 1 }, 2, max_ns));
+    try std.testing.expectEqual(0, Wait.timeout_ns(.now, 0, max_ns));
+}

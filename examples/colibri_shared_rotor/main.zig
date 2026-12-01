@@ -361,16 +361,10 @@ fn on_timer() void {
 }
 
 /// How long a tick waits: no time when a turn asks for one at once, until the earliest instant
-/// that a turn named, and at most `tick_wait_ns_max`.
+/// that a turn named, and at most `tick_wait_ns_max` (decision 183).
 fn wait_of(waits: []const colibri.Wait) u64 {
     var wait_ns: u64 = tick_wait_ns_max;
-    for (waits) |wait| {
-        switch (wait) {
-            .now => return 0,
-            .none => {},
-            .at_ns => |at_ns| wait_ns = @min(wait_ns, at_ns -| loop.now_ns()),
-        }
-    }
+    for (waits) |wait| wait_ns = @min(wait_ns, wait.timeout_ns(loop.now_ns(), tick_wait_ns_max));
     return wait_ns;
 }
 

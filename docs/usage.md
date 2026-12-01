@@ -483,8 +483,20 @@ and needs no Rotor.
    - You lend the datagram's bytes for the call alone, and colibri may write them (RFC 9001 §5).
 6. Call `turn` again at once after a completion, and otherwise at the instant the `Wait` names.
    `.none` waits for the next completion.
+   - Read what your handler changed before you wait. A client's turn that called `on_finished` or
+     `on_connected` returns `.now`, and so does a server's turn in which a route called `shutdown`
+     ([decision 183](decisions/0183-a-turn-returns-now-when-the-program-may-act.md)).
+   - You may turn before the instant. Cap each wait at the longest wait your loop takes at once:
+     Rotor's is 10 s. `Wait.timeout_ns(now_ns, max_ns)` gives that wait.
 7. To stop, call `shutdown`, then `turn` and `complete` until `stopped()` holds, then `deinit`.
    Then close your sockets.
+
+```zig
+for (waits) |wait| wait_ns = @min(wait_ns, wait.timeout_ns(loop.now_ns(), tick_wait_ns_max));
+```
+
+From [`examples/colibri_shared_rotor/main.zig`](../examples/colibri_shared_rotor/main.zig): the
+tick waits as the turns of a server and a client asked, and at most 100 ms.
 
 The operations are `connect`, `accept`, `receive`, `send`, `receive_datagram`, `send_datagram`,
 `shutdown_send`, `close` and `cancel`:
