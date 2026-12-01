@@ -365,8 +365,10 @@ under 90% (design §8 step 13f.8)
 - **h11.** colibri holds 80,000 with 3.31 ms, and axum with 4.76 ms. At 160,000 each server's core
   was full: colibri reached 124,014 and 119,726 requests a second, and axum 109,308 and 107,103.
 - **h3.** At 20,000 colibri's p99 is 1.52 ms, and axum's 2.18 ms. At 40,000 colibri's was 6.92 ms
-  and 6.28 ms, but one round of the second job got an answer other than 200, so the chart holds
-  20,000. The report does not say which answer. axum holds 40,000 with 7.96 ms.
+  and 6.28 ms. But one round of the second job had a request that did not count as 200: a status
+  other than 200, or a request oha counted as failed
+  (https://github.com/c4milo/colibri/issues/172). So the chart holds 20,000. axum holds 40,000
+  with 7.96 ms.
 
 The chart marks no change since v0.23.0, since that run offered other rates under another load.
 Its limits over h2 and h2 with TLS were oha's: two threads that left oha's cores idle, and 32
