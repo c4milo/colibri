@@ -1,7 +1,7 @@
 """What changed since the previous release, for the charts of bench/chart.py (design §8 step 13u).
 
 A chart records each value it draws for colibri in a file of values beside its SVG,
-`docs/images/<chart>.json`, which the commit that draws the charts keeps. A chart drawn with
+`<chart>.json`, which a release keeps with its charts (decision 185). A chart drawn with
 `--previous <file>`, the same chart's file of the previous release, marks colibri's values:
 
 - a dashed line across colibri's bar at the previous release's value;

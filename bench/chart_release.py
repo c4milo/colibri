@@ -16,8 +16,7 @@ latency. The charts and their files of values go to `<reports>/charts`, and the 
 `<reports>/charts/notes.md`, and to the run's summary when GITHUB_STEP_SUMMARY names a file.
 
 The previous release is the tag before <tag> in version order. Its files of values are its
-release's assets. A release with none, as v0.24.0 before this script, takes them from
-`docs/images/` of the tree, where the last charts drawn by hand left them.
+release's assets, and a chart whose file the release lacks compares with nothing.
 """
 import json
 import os
@@ -43,8 +42,6 @@ REPOSITORY = "c4milo/colibri"
 # The branch that holds the latest release's charts, and the name its one commit carries.
 BRANCH = "charts"
 AUTHOR = ("github-actions[bot]", "41898182+github-actions[bot]@users.noreply.github.com")
-# The folder of the charts drawn by hand before this script, which the fallback reads.
-HAND_DRAWN = pathlib.Path("docs/images")
 
 
 def version(tag):
@@ -86,10 +83,10 @@ def release_download(tag, folder):
                    check=False, capture_output=True)
 
 
-def previous_values(previous, folder, tree=".", download=release_download):
+def previous_values(previous, folder, download=release_download):
     """Puts the previous release's file of values of each chart in `folder`, from its release's
-    assets, or else from the charts drawn by hand when they name that release. Gives the files.
-    It empties `folder` first, so that a file an earlier run left there does not stand in."""
+    assets, and gives the files it found. It empties `folder` first, so that a file an earlier run
+    left there does not stand in."""
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     if previous is None:
@@ -98,13 +95,8 @@ def previous_values(previous, folder, tree=".", download=release_download):
     found = {}
     for kind, _ in CHARTS:
         path = folder / f"{kind}.json"
-        if not path.exists():
-            hand_drawn = pathlib.Path(tree) / HAND_DRAWN / f"{kind}.json"
-            values = chart_change.load(hand_drawn)
-            if values is None or values.get("release") != previous:
-                continue
-            shutil.copyfile(hand_drawn, path)
-        found[kind] = path
+        if path.exists():
+            found[kind] = path
     return found
 
 
@@ -320,28 +312,22 @@ def test_moved():
 
 def test_previous():
     with tempfile.TemporaryDirectory() as scratch:
-        tree = pathlib.Path(scratch, "tree")
-        (tree / HAND_DRAWN).mkdir(parents=True)
-        for kind, _ in CHARTS:
-            values = {"version": 1, "chart": kind, "machine": "m", "run": "1", "commit": "a", "release": "v0.1.0", "values": {}}
-            (tree / HAND_DRAWN / f"{kind}.json").write_text(json.dumps(values))
-        # A release with no assets: the charts drawn by hand stand in when they name the release.
+        # A release with no assets, or no previous release, compares with nothing.
         nothing = lambda tag, folder: None
-        found = previous_values("v0.1.0", pathlib.Path(scratch, "previous"), tree, nothing)
-        assert sorted(found) == ["cpu", "latency", "throughput"], found
-        assert previous_values("v0.0.9", pathlib.Path(scratch, "older"), tree, nothing) == {}
+        assert previous_values("v0.1.0", pathlib.Path(scratch, "previous"), nothing) == {}
+        assert previous_values(None, pathlib.Path(scratch, "none"), nothing) == {}
+
+        # Each file a release holds is found, and a chart whose file it lacks is not.
+        def assets(tag, folder):
+            (folder / "cpu.json").write_text(json.dumps({"version": 1, "release": tag, "values": {}}))
+        found = previous_values("v0.1.0", pathlib.Path(scratch, "assets"), assets)
+        assert sorted(found) == ["cpu"], found
+        assert json.loads(found["cpu"].read_text()) == {"version": 1, "release": "v0.1.0", "values": {}}, found
         # A file an earlier run left in the folder does not stand in for the release's.
         left = pathlib.Path(scratch, "left")
         left.mkdir()
         (left / "cpu.json").write_text(json.dumps({"version": 1, "release": "v0.0.9", "values": {}}))
-        assert previous_values("v0.0.9", left, tree, nothing) == {} and not (left / "cpu.json").exists()
-        assert previous_values(None, pathlib.Path(scratch, "none"), tree, nothing) == {}
-
-        # A release's own file comes first.
-        def assets(tag, folder):
-            (folder / "cpu.json").write_text(json.dumps({"version": 1, "release": tag, "values": {}}))
-        found = previous_values("v0.1.0", pathlib.Path(scratch, "assets"), tree, assets)
-        assert json.loads(found["cpu"].read_text()) == {"version": 1, "release": "v0.1.0", "values": {}}, found
+        assert previous_values("v0.0.9", left, nothing) == {} and not (left / "cpu.json").exists()
 
 
 def test():

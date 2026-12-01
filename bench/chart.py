@@ -28,7 +28,8 @@ commit and the machine the report names, as docs/performance.md asks of a publis
 Each bar chart takes the reports of each job of one run too, joined by commas. It draws the first
 job's report, and its file of values keeps colibri's value of each job.
 
-Each chart writes colibri's values beside its SVG, as `<chart>.json`, under the release that
+Each chart writes its SVG to out.svg, or to `<chart>.svg` in the current folder when the command
+names none. It writes colibri's values beside the SVG, as `<chart>.json`, under the release that
 `--release` names. With `--previous`, the same chart's file of the previous release, each chart
 marks colibri's values that moved 5% or more since then with ▲ or ▼, in every job, where the server
 and not the load tool set them (bench/chart_change.py, design §8 steps 13u and 94).
@@ -876,7 +877,7 @@ def main(argv):
         sys.exit(f"chart.py: {previous} does not exist")
     kind, reports, run = argv[1:4]
     texts = [pathlib.Path(report).read_text() for report in reports.split(",")]
-    out = argv[4] if len(argv) == 5 else f"docs/images/{kind}.svg"
+    out = argv[4] if len(argv) == 5 else f"{kind}.svg"
     change = chart_change.Change(chart_change.load(previous))
     pathlib.Path(out).write_text(CHARTS[kind](texts, run, change))
     change.write(out, kind, run, release)

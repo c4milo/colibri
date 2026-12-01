@@ -41,7 +41,8 @@ should, as connect-zig does:
      such a rate, in either release, gets no mark. The notes name both rates of a change.
 
    v0.24.0's files in `docs/images/` take each job's value and oha's rates from its runs 316, 317
-   and 318, so that v0.25.0 compares under the rule. v0.25.0's notes mark h3 ▲100%, 20,000 to 40,000
+   and 318, so that v0.25.0 compares under the rule. Once v0.25.0's release held its own files,
+   the owner ruled to remove `docs/images/` and the fallback that read it (design §8 step 94). v0.25.0's notes mark h3 ▲100%, 20,000 to 40,000
    req/s: in v0.24.0's second job, a request at 40,000 req/s did not get 200.
 
 A person names a tag in the workflow's input `release` to run the same for that tag, and names its
