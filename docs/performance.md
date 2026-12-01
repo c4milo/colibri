@@ -312,36 +312,41 @@ recent release:
 - quic-go's h3 server, from its QUIC Interop Runner image.
 
 **CPU time a request.** The time the server's threads ran, in user space and in the kernel, for
-each request of a load of many requests. Over h2, hyper takes 3.2 times colibri's time. Over h3,
-axum on quinn takes 2.9 times, and quic-go 11.2 times. Over h11, nginx takes 1.16 times. Over h11
-with TLS, fasthttp and hyper tie with colibri inside the noise. Over h11, colibri runs more
-instructions a request than nginx, hyper and fasthttp. But it makes 0.08 system calls a request
+each request of a load of many requests. colibri takes the least time in each load. Over h2,
+hyper takes 3.2 times colibri's time, and over h2 with TLS 2.5 times. Over h3, axum on quinn
+takes 2.8 times, and quic-go 11.1 times. Over h11, nginx takes 1.24 times and hyper 1.25 times.
+Over h11 with TLS, fasthttp takes 1.07 times and hyper 1.08 times. Over h11, colibri runs more
+instructions a request than nginx, hyper and fasthttp. But it makes 0.07 system calls a request
 against their two or three
-([run 46260585417](https://github.com/c4milo/colibri/actions/runs/46260585417)). No value of
-colibri moved 5% since v0.22.0. The largest change is over h11 with TLS, where its time fell
-3.6%. Over h11 it fell 2.5%, and over h3 it grew 2.7%.
+([run 46547862694](https://github.com/c4milo/colibri/actions/runs/46547862694)).
 
-![Bars of the CPU time a request of each server on one Neoverse-N2 core, by protocol: colibri takes 6.6 µs over h11, 8.1 µs over h11 with TLS, 1.5 µs over h2, 2.2 µs over h2 with TLS and 4.0 µs over h3; hyper takes 5.0 µs over h2; axum on quinn takes 11.5 µs over h3 and quic-go 44.5 µs](images/cpu.svg)
+The chart marks h2 with TLS with ▲: colibri's time fell 8.3% since v0.23.0, from 2.23 µs to
+2.05 µs. The run's second job measured 2.26 µs. The judge's
+[run 46531926214](https://github.com/c4milo/colibri/actions/runs/46531926214) measured this code
+against v0.23.0 in turns on one machine, and h2 with TLS stayed within the noise. So the mark
+shows the first job's runner. Each other value of colibri moved 2.4% or less.
+
+![Bars of the CPU time a request of each server on one Neoverse-N2 core, by protocol: colibri takes 6.5 µs over h11, 8.0 µs over h11 with TLS, 1.5 µs over h2, 2.0 µs over h2 with TLS and 3.9 µs over h3; hyper takes 4.9 µs over h2; axum on quinn takes 11.0 µs over h3 and quic-go 43.0 µs](images/cpu.svg)
 
 **Throughput.** h2load, or wrk for h11, loads each server at full speed for 10 s, with 32
 connections and 100 streams on each h2 or h3 connection. The chart gives the requests a second the
 load tool counted. In each load the server's core was busy 98% of the time or more, so each number
-is the limit of that server on one core. Over h2, colibri serves 1,106,600 requests a second, 4.6
+is the limit of that server on one core. Over h2, colibri serves 1,103,740 requests a second, 4.6
 times hyper's. Over h2 with TLS it serves 4.1 times hyper's. Over h3 it serves 2.1 times axum's on
-quinn, and 9.0 times quic-go's. Over h11 with TLS it serves 1.08 times fasthttp's. Over h11,
-colibri serves 1.11 times nginx's, past nginx's spread of 3.8%
-([run 46260596049](https://github.com/c4milo/colibri/actions/runs/46260596049)).
+quinn, and 9.6 times quic-go's. Over h11 with TLS it serves 1.09 times fasthttp's. Over h11,
+colibri serves 1.12 times nginx's, past nginx's spread of 7.2%
+([run 46547872820](https://github.com/c4milo/colibri/actions/runs/46547872820)).
 
-Each value of colibri is 5.4% to 7.1% more than at v0.22.0, so the chart marks all five with ▲.
-The marks show this run's runner more than colibri. Each other server served more too, with no
-change of its version: over h2, hyper 12.1% more and h2o 5.0%; over h3, axum 8.9% and quic-go
-13.6%; over h11, nginx 15.2%. So each ratio of colibri to another server fell, but for hyper's
-over h2 with TLS, which stayed. The judge's
-[run 46237467367](https://github.com/c4milo/colibri/actions/runs/46237467367) measured this code
-against v0.22.0 in turns on one machine. Over h2 and h11 it counts fewer instructions a request,
-by 0.7% to 7.9%, and over h3 it stays within the noise.
+No value of colibri moved 5% since v0.23.0, so the chart marks none. This run's runner was
+slower for each server, with no change of its version: over h3, axum served 4.5% less than in
+v0.23.0's run, quic-go 9.7% less and colibri 3.8% less; over h2, hyper 2.3% less and colibri
+0.3% less. The h3 test server now gives each connection a receive pool of 1 MiB, where v0.23.0's
+gave 64 KiB, and a connection's start resets the whole pool
+(https://github.com/c4milo/colibri/issues/171). The judge's
+[run 46531926214](https://github.com/c4milo/colibri/actions/runs/46531926214) counts 0.9% to
+1.7% more instructions over h3 for it.
 
-![Bars of the requests a second each server serves on one Neoverse-N2 core, by protocol: over h2 colibri serves 1,106,600, hyper 243,200 and h2o 192,150; over h3 colibri serves 297,641, axum on quinn 140,560 and quic-go 33,006; over h11 colibri serves 157,502 and nginx 142,144](images/throughput.svg)
+![Bars of the requests a second each server serves on one Neoverse-N2 core, by protocol: over h2 colibri serves 1,103,740, hyper 237,670 and h2o 190,740; over h3 colibri serves 286,315, axum on quinn 134,300 and quic-go 29,820; over h11 colibri serves 156,836 and nginx 139,809](images/throughput.svg)
 
 **Latency.** oha sends GET requests over the GitHub API's routes at fixed rates, from 2,000 to
 320,000 a second, with its latency correction. The chart gives each server's p99 at each rate.
