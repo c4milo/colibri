@@ -82,5 +82,5 @@ Each commit records here what it ran, on what, and what it printed.
     `tools/deadlines.sh`.
   - `zig build examples`: 12 of 13. `colibri_shared_rotor` binds `::`, and the container has no
     IPv6, as step 87 found.
-  - The server's `seals_per_send_max` limit has no reader now. Removing a limit is the owner's
-    ruling, so it stays until then.
+  - The server's `seals_per_send_max` limit had no reader then. The owner ruled on 2026-12-01 to
+    remove it, and a commit after this step's does. The client's keeps its two loops.

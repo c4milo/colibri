@@ -55,10 +55,6 @@ pub const frames_per_receive_max: usize = plaintext_in_len / h2.constants.protoc
 /// the last carries that much, and all of them fit the output.
 pub const data_frames_per_write_max: usize = output_len / h2.constants.protocol.max_frame_size_min + 1;
 
-/// The most records one `send` seals. chapulin seals what the output holds in one call, and a
-/// provider that seals one record a call needs one pass per record the output holds.
-pub const seals_per_send_max: usize = output_len / tls_provider.constants.protocol.record_header_len + 1;
-
 /// The `done` events one connection owes at most (decision 103): one for each request it holds
 /// at once, which h2's limit on the peer's streams bounds (RFC 9113 §5.1.2), and h11 answers one
 /// request at a time. `receive` reports each before it reads another request.
@@ -234,7 +230,6 @@ test "decision 137: each limit holds the value the owner ruled" {
     try expectEqual(49161, output_len);
     try expectEqual(4581, frames_per_receive_max);
     try expectEqual(4, data_frames_per_write_max);
-    try expectEqual(9833, seals_per_send_max);
     try expectEqual(128, done_owed_max);
     try expectEqual(20, chunk_framing_len_max);
     try expectEqual(100, quic_requests_max);
