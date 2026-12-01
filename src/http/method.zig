@@ -43,13 +43,22 @@ pub fn validate(method: []const u8) Error!void {
 }
 
 /// The standard method `method` names, or null. The comparison is exact: RFC 9110 §9.1 makes the
-/// method token case-sensitive.
+/// method token case-sensitive. A token is compared only with a method of its own length.
 pub fn standard(method: []const u8) ?Standard {
-    for (tokens) |entry| {
+    inline for (tokens) |entry| {
         // RFC 9110 §9.1: the method token is case-sensitive.
-        if (std.mem.eql(u8, method, entry[0])) return entry[1];
+        if (method.len == entry[0].len and same_octets(entry[0].len, method, entry[0])) return entry[1];
     }
     return null;
+}
+
+/// Whether the first `len` bytes of `octets` are `token`'s, read as one unsigned integer each. Both
+/// are read in the host's order, so the comparison does not depend on that order.
+fn same_octets(comptime len: usize, octets: []const u8, comptime token: []const u8) bool {
+    const Word = std.meta.Int(.unsigned, len * @bitSizeOf(u8));
+    const expected: Word = comptime @bitCast(token[0..len].*);
+    const read: Word = @bitCast(octets[0..len].*);
+    return read == expected;
 }
 
 const testing = std.testing;
@@ -65,6 +74,24 @@ test "the eight standard methods are recognised exactly" {
     try testing.expectEqual(Standard.trace, standard("TRACE").?);
     for (tokens) |entry| try validate(entry[0]);
 }
+
+test "RFC 9110 §9.1: a token that a standard method begins or ends is not that method" {
+    for (tokens) |entry| {
+        var longer: [method_len_max + 1]u8 = undefined;
+        @memcpy(longer[0..entry[0].len], entry[0]);
+        longer[entry[0].len] = 'S';
+        try testing.expectEqual(null, standard(longer[0 .. entry[0].len + 1]));
+        try testing.expectEqual(null, standard(entry[0][0 .. entry[0].len - 1]));
+        try testing.expectEqual(null, standard(entry[0][1..]));
+    }
+}
+
+/// The longest standard method's length. Test-only.
+const method_len_max = blk: {
+    var len_max: usize = 0;
+    for (tokens) |entry| len_max = @max(len_max, entry[0].len);
+    break :blk len_max;
+};
 
 test "a method is case-sensitive, and an unknown token is still a method" {
     try testing.expectEqual(null, standard("get"));

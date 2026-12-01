@@ -43,9 +43,6 @@ pub const Error = error{
 /// The CR and LF that end every line (RFC 9112 §2.1).
 const line_end = "\r\n";
 
-/// OWS and RWS are made of SP and HTAB (RFC 9110 §5.6.3).
-const whitespace = " \t";
-
 /// The byte that joins the lines of a folded value (RFC 9112 §5.2).
 const fold_replacement = " ";
 
@@ -86,11 +83,11 @@ fn append_line(section: *FieldSection, line: []const u8) Error!void {
     const name, const value_octets = std.mem.cutScalar(u8, line, ':') orelse
         return error.FieldLineInvalid;
     // RFC 9112 §5.1: no whitespace is allowed between the field name and the colon.
-    if (std.mem.trimEnd(u8, name, whitespace).len != name.len) return error.WhitespaceBeforeColon;
+    if (name.len > 0 and is_whitespace(name[name.len - 1])) return error.WhitespaceBeforeColon;
     // RFC 9110 §5.1: field-name = token.
     http.field.validate_name(name) catch return error.FieldNameInvalid;
     // RFC 9112 §5.1: the OWS before and after the value is not part of it.
-    const value = std.mem.trim(u8, value_octets, whitespace);
+    const value = trim_whitespace(value_octets);
     // RFC 9110 §5.5: a value holds field-vchar, SP and HTAB, and no NUL, CR, LF or other CTL.
     http.field.validate_value(value) catch return error.FieldValueInvalid;
     section.append(name, value) catch |failure| return switch (failure) {
@@ -104,7 +101,7 @@ fn append_line(section: *FieldSection, line: []const u8) Error!void {
 fn join_fold(section: *FieldSection, line: []const u8) Error!void {
     assert(section.len() > 0);
     assert(line.len > 0 and is_whitespace(line[0]));
-    const segment = std.mem.trim(u8, line, whitespace);
+    const segment = trim_whitespace(line);
     if (segment.len == 0) return;
     // RFC 9110 §5.5: the joined value holds the same bytes a value may hold.
     http.field.validate_value(segment) catch return error.FieldValueInvalid;
@@ -119,8 +116,26 @@ fn join_fold(section: *FieldSection, line: []const u8) Error!void {
     section.extend_last(segment) catch return error.SectionTooLarge;
 }
 
+/// Whether `octet` is SP or HTAB, the bytes of OWS and RWS (RFC 9110 §5.6.3).
 fn is_whitespace(octet: u8) bool {
     return octet == ' ' or octet == '\t';
+}
+
+/// `octets` less the OWS at each end (RFC 9110 §5.6.3). It compares each end byte with SP and
+/// HTAB, where `std.mem.trim` searches the set of whitespace bytes for each byte it reads.
+fn trim_whitespace(octets: []const u8) []const u8 {
+    var start: usize = 0;
+    for (octets) |octet| {
+        if (!is_whitespace(octet)) break;
+        start += 1;
+    }
+    var end = octets.len;
+    // Bounded: `octets[start]` is not whitespace when any byte is left, so `end` stops after it.
+    for (octets[start..]) |_| {
+        if (!is_whitespace(octets[end - 1])) break;
+        end -= 1;
+    }
+    return octets[start..end];
 }
 
 const testing = std.testing;

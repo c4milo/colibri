@@ -620,6 +620,7 @@ library.
 | <a id="step-92"></a>[92](design/steps/step-92.md) | Step 92 — a seal asks chapulin for its room once and counts its records by their length, 2026-12-01 |
 | <a id="step-93"></a>[93](design/steps/step-93.md) | Step 93 — a stream route's window opens once it reads, 2026-12-01 |
 | <a id="step-94"></a>[94](design/steps/step-94.md) | Step 94 — each release tag draws its charts, 2026-12-01 |
+| <a id="step-95"></a>[95](design/steps/step-95.md) | Step 95 — h11 reads a request's method and field values without a search for each byte, 2026-12-01 |
 
 ## 9. Test-only entry points
 
