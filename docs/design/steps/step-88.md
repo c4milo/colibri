@@ -26,6 +26,20 @@ streams a connection may hold. No public name changes.
 - **What it costs.** `Header` grows from 2 bytes to 4, which the alignment of the pool's blocks
   absorbs, so no struct of the memory table grows. A block taken from past the free list costs one
   more comparison than before.
+- **What the judge measured after it.** Run
+  [46584517319](https://github.com/c4milo/colibri/actions/runs/46584517319) measured `59e3e615`
+  against `b5ea4045`, the tree before this step, in two jobs, with the h3 inputs:
+
+  | Input | Instructions a connection, change / base, job 1 | Job 2 | Connections a second, base and change, job 1 | Job 2 |
+  | --- | ---: | ---: | ---: | ---: |
+  | h3-one | 0.9790 | 0.9823 | 3,734.4 and 3,897.2 | 3,512.2 and 3,736.4 |
+  | h3-bbr-one | 0.9806 | 0.9805 | 3,679.4 and 3,888.5 | 3,504.7 and 3,716.8 |
+
+  - A connection of h3-one counts 4,900 to 8,800 fewer instructions in user space, and 18,600 to
+    19,100 fewer in the kernel. The kernel's share fits the pages of the blocks, which the reset no
+    longer writes. No count of page faults was taken.
+  - h3-many and h3-bbr-many win in job 1 and stay within the noise in job 2. Every h2 input stays
+    within the noise in both jobs.
 - **Check:** `zig build test-quic`. Two tests are new: a reset writes no block, and a reset after
   use hands out each block once more, and finds none of the bytes the streams held before it.
   The tests that count free blocks count those past `handed_out` too. Each test that walks a
