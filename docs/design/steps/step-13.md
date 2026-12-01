@@ -359,6 +359,27 @@ The judge, the competitor matrix and the memory measurement, under §11's method
         end kept; no row for a round with nothing named; a row for every round with nothing named;
         the table always printed; the table left out of the report; the rounds in the order read,
         where round 10 sorts before round 2; and the round's number read as 0.
+      - **A third core for oha, 2026-12-01.** The owner asked how far more cores move oha's
+        limit. Run [46720990490](https://github.com/c4milo/colibri/actions/runs/46720990490), on
+        `77052ed1`, a branch not on main, ran oha on cores 0, 2 and 3 with 6 threads. It ran the
+        server code of v0.25.0, whose run 46697876535 had oha on cores 2 and 3 with 4 threads. The
+        figures are job 1's and then job 2's.
+        - At 320,000 offered over h2, oha reached 195,238 and 207,779 req/s, from 163,777 and
+          166,269 on 2 cores. Over h2-tls it reached 188,172 and 198,663, from 161,514 and
+          161,711. colibri's core ran 34% to 37%. So a third core moves oha's limit about 20%.
+        - At 160,000 oha was no longer the limit. colibri's p99 there fell from 10.51 and 9.37 ms
+          to 3.49 and 3.03 ms over h2, and from 25.22 and 17.17 ms to 4.30 and 3.91 ms over
+          h2-tls. So colibri sustains 160,000 over both, and the p99 at 160,000 on 2 cores was
+          oha's queue. Over h3 colibri sustains 60,000 in both jobs, from 40,000 and at least
+          60,000.
+        - At 320,000 oha's cores ran 2.14 to 2.17 of 3, 71% to 72%, under the rule's 80%, which
+          was set on 2 cores. So the report did not mark the rate as oha's, and gave colibri's
+          highest rate over h2 as 160,000 with no floor, though colibri's core ran 34% to 37%.
+        - Below 80,000 most p99s held or fell. axum's over h2-tls at 80,000 rose from 4.73 and
+          4.34 ms to 6.42 and 6.13 ms. This run cannot tell whether oha on core 0, which the
+          system shares, or the runner caused that.
+        - The owner ruled to leave oha on its 2 cores and to write a load tool of colibri's own,
+          on colibri and Rotor, in a repository of its own. `77052ed1` was reverted.
 - **13h**, a profile of the server on the judge, which the owner ruled on 2026-10-27, to find
   where colibri spends its time. `bench/run.sh --profile` runs each input once after the
   warm-up, under `perf record` at 1,999 Hz with the call stacks, in place of `perf stat`. Each
