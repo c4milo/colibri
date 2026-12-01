@@ -141,3 +141,7 @@ Amended by the owner on 2026-11-22: the two jobs that run on each push to main, 
   never waits for main's run, and a new push to it ends its older run.
 - The weekly jobs and the nightly job do not run on a pull request.
 - A rule of the repository, and not this workflow, makes the two jobs required for a merge.
+
+Amended by [decision 185](0185-each-release-tag-draws-its-charts.md) on 2026-12-01: a push of a
+`v*` tag starts `bench.yml`, which runs the three runs of the README's charts, and its job
+`charts` publishes them. A person still starts every other run of `bench.yml`.

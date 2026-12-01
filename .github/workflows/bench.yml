@@ -1,6 +1,10 @@
 # The judge of design §8 step 13a (decision 33 as amended on 2026-09-30): bench/run.sh on the
-# ubuntu-24.04-arm runner, a Neoverse N2, started by a person and never by a push (decision 47 as
-# amended). With `base`, each job builds that commit beside the change and measures the two in
+# ubuntu-24.04-arm runner, a Neoverse N2, started by a person, and by a release tag alone among
+# pushes (decision 47 as amended, decision 185). On a tag, the jobs run the three runs of the
+# README's charts, each on both runners, and the job `charts` draws and publishes them with
+# bench/chart_release.py (design §8 step 94). A person names a tag in `release` to do the same, and
+# names its three runs in `reports` to draw their reports again with no job measuring. With `base`,
+# each job builds that commit beside the change and measures the two in
 # turns, so that a ratio compares two builds on one machine. The two jobs run on two runners, and
 # a change stays only when it wins past the noise in both. With `competitors`, nginx's mainline,
 # h2o built from its master, hyper, http.zig, Go's net/http, fasthttp and Fastify answer the same
@@ -23,6 +27,8 @@
 # Linux with perf runs for the same answer; this file only installs what it needs.
 name: Bench
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       base:
@@ -73,6 +79,14 @@ on:
         description: "With bulk, keep each colibri connection's qlog beside the report; its numbers are not published"
         type: boolean
         default: false
+      release:
+        description: "A release tag: measure the three runs of its charts on it, as its push does, and publish the charts"
+        type: string
+        default: ""
+      reports:
+        description: "With release, its cpu, throughput and latency runs, joined by commas: no job measures, and charts draws their reports"
+        type: string
+        default: ""
 permissions:
   contents: read
 env:
@@ -88,11 +102,15 @@ env:
   ZIG_HTTPZ_SHA256: a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
 jobs:
   bench:
-    name: bench/run.sh (arm64 Linux, runner ${{ matrix.job }} of 2)
+    name: bench/run.sh (arm64 Linux, runner ${{ matrix.job }} of 2${{ matrix.chart != 'none' && format(', {0} chart', matrix.chart) || '' }})
+    # A release whose runs `reports` names measures nothing.
+    if: github.event_name == 'push' || inputs.reports == ''
     strategy:
       fail-fast: false
       matrix:
         job: [1, 2]
+        # A release's tag runs each of the three charts of the README; a person's run runs one.
+        chart: ${{ fromJSON((github.event_name == 'push' || inputs.release != '') && '["cpu", "throughput", "latency"]' || '["none"]') }}
     runs-on: ubuntu-24.04-arm
     # The latency inputs ran 60 minutes with h11, h2 and h3, and h2-tls adds about 20. The bulk
     # inputs with colibri-newreno did not end within 120 minutes at 3 rounds (run 42043605974),
@@ -101,16 +119,18 @@ jobs:
     env:
       RUNNER_LABEL: ubuntu-24.04-arm
       BASE: ${{ inputs.base }}
-      ROUNDS: ${{ inputs.rounds }}
-      COMPETITORS: ${{ inputs.competitors }}
-      H11: ${{ inputs.h11 }}
-      H3: ${{ inputs.h3 }}
-      LATENCY: ${{ inputs.latency }}
+      ROUNDS: ${{ inputs.rounds || '5' }}
+      # The CPU chart reads bench/run.sh --competitors --h11 --h3, the throughput chart the same with
+      # --throughput, and the latency chart bench/run.sh --latency (bench/chart.py).
+      COMPETITORS: ${{ matrix.chart == 'cpu' || matrix.chart == 'throughput' || inputs.competitors == true }}
+      H11: ${{ matrix.chart == 'cpu' || matrix.chart == 'throughput' || inputs.h11 == true }}
+      H3: ${{ matrix.chart == 'cpu' || matrix.chart == 'throughput' || inputs.h3 == true }}
+      LATENCY: ${{ matrix.chart == 'latency' || inputs.latency == true }}
       NETWORK: ${{ inputs.network }}
       WAITS: ${{ inputs.waits }}
       BULK: ${{ inputs.bulk }}
       PROFILE: ${{ inputs.profile }}
-      THROUGHPUT: ${{ inputs.throughput }}
+      THROUGHPUT: ${{ matrix.chart == 'throughput' || inputs.throughput == true }}
       # https://github.com/c4milo/colibri/issues/123: bench/run_bulk.sh writes colibri's qlog here.
       BENCH_BULK_QLOG: ${{ inputs.qlog && 'bench-report-qlog' || '' }}
     steps:
@@ -118,6 +138,8 @@ jobs:
         with:
           # The whole history, so that `base` names any commit, branch or tag.
           fetch-depth: 0
+          # A release that a person names is measured at its tag.
+          ref: ${{ inputs.release || github.ref }}
       # tools/h2_interop/tls_identity.go mints the TLS identity the server presents.
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -243,7 +265,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: bench-report-${{ matrix.job }}
+          name: ${{ matrix.chart == 'none' && format('bench-report-{0}', matrix.job) || format('bench-report-{0}-{1}', matrix.chart, matrix.job) }}
           # With `profile`, the folded stacks of each input go beside the report, and with `qlog`
           # colibri's qlog files.
           path: |
@@ -252,3 +274,46 @@ jobs:
             bench-report-qlog/
           if-no-files-found: ignore
           retention-days: 90
+  # A release's charts, once every run of its tag passed (decision 185, design §8 step 94): drawn
+  # from the reports against the previous release's, attached to the tag's GitHub release with
+  # their files of values, and written to the branch `charts`, which the README shows them from.
+  # What moved since the previous release goes to the release's notes and this job's summary. It
+  # is the second job that writes to the repository, beside ci.yml's line coverage badge.
+  charts:
+    name: bench/chart_release.py (x86-64 Linux, release)
+    needs: bench
+    if: always() && (github.event_name == 'push' || inputs.release != '') && (needs.bench.result == 'success' || needs.bench.result == 'skipped')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.release || github.ref_name }}
+      REPORTS: ${{ inputs.reports }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The tags, which name the previous release.
+          fetch-depth: 0
+      # Each report goes to `reports/bench-report-<chart>-<job>`, as a tag's run names its artifacts.
+      - name: Take the reports
+        run: |
+          mkdir -p reports
+          if [ -z "${REPORTS}" ]; then
+            gh run download "${GITHUB_RUN_ID}" --pattern 'bench-report-*-*' --dir reports
+            echo "RUNS=${GITHUB_RUN_ID}" >>"${GITHUB_ENV}"
+            exit 0
+          fi
+          IFS=, read -r cpu throughput latency <<<"${REPORTS}"
+          for pair in "cpu ${cpu}" "throughput ${throughput}" "latency ${latency}"; do
+            read -r chart run <<<"${pair}"
+            gh run download "${run}" --pattern 'bench-report-*' --dir "taken-${chart}"
+            for folder in "taken-${chart}"/bench-report-*; do
+              mv "${folder}" "reports/bench-report-${chart}-${folder##*-}"
+            done
+          done
+          echo "RUNS=${REPORTS}" >>"${GITHUB_ENV}"
+      - name: Draw and publish the charts
+        run: python3 bench/chart_release.py reports "${TAG}" "${RUNS}" --publish
