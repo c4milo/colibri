@@ -68,4 +68,10 @@ name of colibri changes, and the bytes on the wire stay as they were.
   - `tools/h2_interop.sh` and `tools/h11_interop.sh` first halted in the test client: its 64th
     pool ran past the pools' memory. The commit before this one places each pool at its
     alignment, which the smaller session made a different size.
-  - The judge's benchmark has not run on this step. A person starts it.
+  - The judge ran `bench/run.sh --h11 --h3` on 2026-12-01, `b5ea4045`, main with this step,
+    against `v0.24.0`, in both jobs of run
+    [46562898415](https://github.com/c4milo/colibri/actions/runs/46562898415) on the
+    `ubuntu-24.04-arm` runner. Every h2 and h3 input stayed within the noise. `h11-tls-many` lost
+    by user instructions in both jobs: 1.0131 and 1.0124 of the base, 19,086 and then 19,335 a
+    request in the first job. `h11-tls-one` won by 0.9935 and 0.9936. The two copies of each record
+    that `open` makes are the likely cost, which step 89 removes.
