@@ -123,6 +123,10 @@ pub const Connection = struct {
     output: [constants.limits.output_len]u8,
     output_len: usize,
     records_len: usize,
+    /// Over TLS, where the protocol's room ends (`connection_internal.room`), for the records of
+    /// `room_end_records_len` bytes. The provider answers it once for each length of the records.
+    room_end: usize,
+    room_end_records_len: usize,
     /// The bytes in flight: those the last `output_stream` returned for the socket to send,
     /// which stay in place until its `sent_stream` (decision 176). They are the first ones of
     /// `output`, records over TLS. 0 while the socket holds none.
@@ -196,6 +200,9 @@ pub const Connection = struct {
         connection.unread_len = 0;
         connection.output_len = 0;
         connection.records_len = 0;
+        // No records are ever this long, so the first room over TLS asks the provider.
+        connection.room_end = 0;
+        connection.room_end_records_len = std.math.maxInt(usize);
         connection.in_flight_len = 0;
         connection.update_held_len = 0;
         connection.peer_closed = false;
