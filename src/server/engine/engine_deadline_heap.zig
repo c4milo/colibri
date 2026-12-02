@@ -75,10 +75,22 @@ pub const DeadlineHeap = struct {
         assert(heap.position[slot] == outside);
     }
 
-    /// Gives `slot` the deadline `at`, or takes it out when it has none.
+    /// Gives `slot` the deadline `at`, or takes it out when it has none. A slot in the heap keeps
+    /// its position and moves from there: a later instant toward the leaves, a sooner one toward
+    /// the root. A request moves its connection's deadline on each read, so this is the common
+    /// case, and it costs one walk of the heap where a removal and an insertion cost three.
     fn set(heap: *DeadlineHeap, slot: u32, at: ?u64) void {
-        if (heap.position[slot] != outside) heap.remove(slot);
-        const instant = at orelse return;
+        const instant = at orelse {
+            if (heap.position[slot] != outside) heap.remove(slot);
+            return;
+        };
+        const index = heap.position[slot];
+        if (index != outside) {
+            const earlier = heap.cached[slot];
+            heap.cached[slot] = instant;
+            if (instant < earlier) heap.sift_up(index) else heap.sift_down(index);
+            return;
+        }
         heap.cached[slot] = instant;
         assert(heap.len < heap.order.len);
         heap.order[heap.len] = slot;
@@ -195,8 +207,52 @@ test "decision 119: the heap's soonest deadline is the one every slot holds, aft
         heap.mark_stale(step.slot);
         heap.flush(&source);
         try testing.expectEqual(source.scan(), heap.soonest());
+        try expect_ordered(heap, &source);
     }
 }
+
+/// Every slot of the heap comes before its children, holds the deadline its source gives, and
+/// knows its own position. Test-only.
+fn expect_ordered(heap: *const DeadlineHeap, source: *const TestSource) !void {
+    for (0..heap.len) |index| {
+        const slot = heap.order[index];
+        try testing.expectEqual(@as(u32, @intCast(index)), heap.position[slot]);
+        try testing.expectEqual(source.deadlines[slot], heap.cached[slot]);
+        if (index == 0) continue;
+        const parent: u32 = @intCast((index - 1) / children);
+        try testing.expect(heap.before(parent, @intCast(index)));
+    }
+}
+
+test "decision 119: a slot whose deadline moves keeps the heap ordered, whichever way it moves" {
+    var source: TestSource = .{};
+    var storage: TestHeap = .{};
+    storage.init();
+    const heap = &storage.heap;
+    for (0..test_slots) |slot| {
+        source.deadlines[slot] = (slot + 1) * moved_deadline_step;
+        heap.mark_stale(@intCast(slot));
+    }
+    heap.flush(&source);
+    try expect_ordered(heap, &source);
+    // The root moves past every other slot, a leaf moves before every other, and a slot in the
+    // middle keeps its instant.
+    const moves = [_]struct { slot: u32, at: u64 }{
+        .{ .slot = 0, .at = (test_slots + 1) * moved_deadline_step },
+        .{ .slot = test_slots - 1, .at = 1 },
+        .{ .slot = 2, .at = 3 * moved_deadline_step },
+    };
+    for (moves) |move| {
+        source.deadlines[move.slot] = move.at;
+        heap.mark_stale(move.slot);
+        heap.flush(&source);
+        try expect_ordered(heap, &source);
+        try testing.expectEqual(source.scan(), heap.soonest());
+    }
+}
+
+/// The instants between the deadlines that the test of moves gives its slots. Test-only.
+const moved_deadline_step: u64 = 10;
 
 test "decision 119: due slots come out soonest first, and a tie goes to the lower slot" {
     var source: TestSource = .{};
