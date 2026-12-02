@@ -41,7 +41,7 @@ colibri needs Zig 0.16.0. Add colibri, and stdx at the commit colibri pins, to y
 `build.zig.zon`:
 
 ```sh
-zig fetch --save git+https://github.com/c4milo/colibri#v0.25.1
+zig fetch --save git+https://github.com/c4milo/colibri#v0.25.2
 zig fetch --save=stdx git+https://github.com/c4milo/stdx#v0.4.0
 ```
 
