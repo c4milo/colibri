@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use axum::body::Bytes;
 use axum::http::header;
 use axum::routing::{MethodFilter, MethodRouter};
+use axum::serve::ListenerExt;
 use axum::Router;
 
 async fn ok() -> ([(header::HeaderName, &'static str); 1], &'static str) {
@@ -115,6 +116,12 @@ fn main() {
     runtime.block_on(async move {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.expect("the port binds");
         println!("listening on port {}", listener.local_addr().expect("the socket has an address").port());
+        // Each connection without Nagle's algorithm, as tls_server.rs sets it: a socket that holds
+        // a response until the client acknowledges the one before it adds the client's next
+        // request interval to each latency over h2, and the delayed ACK's 40 ms at a run's end.
+        let listener = listener.tap_io(|socket| {
+            let _ = socket.set_nodelay(true);
+        });
         axum::serve(listener, router).await.expect("the server runs");
     });
 }
