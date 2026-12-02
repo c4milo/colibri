@@ -380,6 +380,26 @@ The judge, the competitor matrix and the memory measurement, under §11's method
           system shares, or the runner caused that.
         - The owner ruled to leave oha on its 2 cores and to write a load tool of colibri's own,
           on colibri and Rotor, in a repository of its own. `77052ed1` was reverted.
+    - 13f.9: Nagle's algorithm on axum's sockets in cleartext, which paila's step 10 found on
+      2026-12-02 (https://github.com/c4milo/paila, its design §13). `axum::serve` sets no
+      `TCP_NODELAY`, and the TLS server of `tls_server.rs` sets it. Over h2 a response then waits
+      until the client acknowledges the one before it, and that acknowledgement comes with the
+      client's next request on the connection.
+      - Under paila's 32 connections of 16 streams, axum's p99 over h2 was the rate's interval
+        times 32, 1.60 ms at 20,000 req/s, in both jobs of run
+        [46933270299](https://github.com/c4milo/colibri/actions/runs/46933270299). Each load
+        ended 40 ms late, one delayed acknowledgement. Under oha, axum's p99 over h2 was 40.5 ms
+        at 2,000 req/s. h11 holds one request at a time on a connection, so it showed none.
+      - The server now sets `TCP_NODELAY` on each connection it accepts, through axum's
+        `ListenerExt::tap_io`.
+      - **Check:** in a container of 4 cores, axum on core 0 and paila on cores 2 and 3, over h2
+        in cleartext with 32 connections of 16 streams. At 20,000 req/s the p50 fell from 1.60 ms
+        to 37 µs, the p99 from 1.63 ms to 386 µs, and the greatest latency from 42.6 ms to 11.1
+        ms. The load reached 19,999 req/s, where it reached 19,832. At 40,000 the p99 fell from
+        809 µs to 296 µs. Over h11, three rounds of each build in turns gave p99s of 136 to 593
+        µs before and 93 to 455 µs after: no change.
+      - Each figure of axum over h2 in cleartext above holds that wait, its 1.83 ms at 40,000
+        req/s among them, and so does each chart of a release before this change.
 - **13h**, a profile of the server on the judge, which the owner ruled on 2026-10-27, to find
   where colibri spends its time. `bench/run.sh --profile` runs each input once after the
   warm-up, under `perf record` at 1,999 Hz with the call stacks, in place of `perf stat`. Each
