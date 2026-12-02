@@ -11,9 +11,17 @@ const tls_provider = @import("tls_provider");
 const quic = @import("quic");
 const h3 = @import("h3");
 
-/// Requests one connection holds at once, each with its response: waiting to be written, in
-/// flight, or finished and not yet reported. A request past them is refused until one is reported.
+/// Requests one connection holds at once when a program names no count, each with its response:
+/// waiting to be written, in flight, or finished and not yet reported. A request past them is
+/// refused until one is reported. `Config.connection_requests` is the count a program names
+/// (decision 186), and this is its default, and the default of a pool's `requests`.
 pub const requests_max: u32 = 16;
+
+/// Requests one connection holds at once at most (decision 186): `Config.connection_requests` is
+/// from 1 to this. It is the request streams an h3 connection holds state for
+/// (`h3.constants.limits.request_streams_max`), which is under the streams an h2 connection
+/// holds, so a connection of either protocol holds a stream for each request.
+pub const connection_requests_max: u16 = 100;
 
 /// TCP connections one pool holds at most (decision 125). `Config.tcp_connections` is at least 1
 /// and at most this, and it bounds each loop over a pool's TCP connections.
@@ -85,7 +93,7 @@ pub const quic_read_len: usize = 16_384;
 
 /// Events one read of h3 reports at most: one for each byte the receive pool holds, and a few
 /// that consume none, such as a stream's end, for each exchange and for the connection.
-pub const h3_events_per_read_max: usize = quic.constants.limits.receive_pool_len_default + requests_max * h3_events_per_exchange_max + 1;
+pub const h3_events_per_read_max: usize = quic.constants.limits.receive_pool_len_default + @as(usize, connection_requests_max) * h3_events_per_exchange_max + 1;
 const h3_events_per_exchange_max: usize = 4;
 
 /// Times an exchange moves to another connection after one that takes no new exchange refused it
@@ -101,7 +109,7 @@ pub const drop_len_max: u64 = 256 * 1024;
 
 /// Events the pool reads from its connections in one call at most: each connection's version,
 /// ticket, draining and close, and one `finished` event for each exchange it may hold.
-pub const pool_events_per_poll_max: usize = transports_count * (requests_max + connection_events_max);
+pub const pool_events_per_poll_max: usize = transports_count * (@as(usize, connection_requests_max) + connection_events_max);
 const transports_count: usize = 2;
 const connection_events_max: usize = 4;
 
@@ -174,6 +182,11 @@ comptime {
     assert(stream_output_len_min >= tls.record.alert_record_len);
     // A pool of the default size holds the exchanges of one connection.
     assert(requests_max <= pool_requests_max);
+    // Decision 186: a connection holds its default count, each of its requests has a stream of h2
+    // (RFC 9113 §5.1.2) and of h3 (RFC 9114 §6.1), and a pool may hold the most of one connection.
+    assert(requests_max <= connection_requests_max and connection_requests_max <= pool_requests_max);
+    assert(connection_requests_max <= h2.constants.limits.concurrent_streams_max);
+    assert(connection_requests_max <= h3.constants.limits.request_streams_max);
     assert(pool_tcp_connections_max > 0);
 }
 
@@ -181,6 +194,7 @@ test "decision 137: each limit holds the value the owner ruled" {
     // A failure here is a changed limit, which the owner rules on before this test changes.
     const expectEqual = @import("std").testing.expectEqual;
     try expectEqual(16, requests_max);
+    try expectEqual(100, connection_requests_max);
     try expectEqual(64, pool_tcp_connections_max);
     try expectEqual(1024, pool_requests_max);
     try expectEqual(16393, frame_len_max);
@@ -196,10 +210,10 @@ test "decision 137: each limit holds the value the owner ruled" {
     try expectEqual(16436, request_prefix_len_max);
     try expectEqual(1024, transport_parameters_len_max);
     try expectEqual(16384, quic_read_len);
-    try expectEqual(1048641, h3_events_per_read_max);
+    try expectEqual(1048977, h3_events_per_read_max);
     try expectEqual(1, moves_max);
     try expectEqual(262144, drop_len_max);
-    try expectEqual(40, pool_events_per_poll_max);
+    try expectEqual(208, pool_events_per_poll_max);
     try expectEqual(32768, stream_input_len_min);
     try expectEqual(16645, stream_output_len_min);
     try expectEqual(5, transport_events_max);

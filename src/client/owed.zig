@@ -3,6 +3,7 @@
 //! response's head and pieces (decision 153), each exchange's end, draining, and the close. They
 //! are reported one a call, in that order, before the connection reads anything more.
 const std = @import("std");
+const constants = @import("constants.zig");
 const assert = std.debug.assert;
 const event = @import("event.zig");
 const slots_module = @import("slots.zig");
@@ -68,8 +69,9 @@ pub const Owed = struct {
 const testing = std.testing;
 
 test "the version comes first, then the ticket, each exchange's end, draining, and the close" {
+    var memory: [constants.limits.requests_max]slots_module.Slot = undefined;
     var slots: Slots = undefined;
-    slots.init();
+    slots.init(&memory);
     const request: event.Request = .{ .method = "GET", .path = "/" };
     var response: event.Response = .{};
     const id = slots.take(&request, &response).?;
@@ -86,8 +88,9 @@ test "the version comes first, then the ticket, each exchange's end, draining, a
 }
 
 test "decision 153: a piece's body_taken goes out before its exchange's finished" {
+    var memory: [constants.limits.requests_max]slots_module.Slot = undefined;
     var slots: Slots = undefined;
-    slots.init();
+    slots.init(&memory);
     const request: event.Request = .{ .method = "PUT", .path = "/", .streamed = .{ .request = true } };
     var response: event.Response = .{};
     const id = slots.take(&request, &response).?;
@@ -104,8 +107,9 @@ test "decision 153: a piece's body_taken goes out before its exchange's finished
 }
 
 test "decision 153 ruling 7: a streamed response's head, then its piece, and its end only after the release" {
+    var memory: [constants.limits.requests_max]slots_module.Slot = undefined;
     var slots: Slots = undefined;
-    slots.init();
+    slots.init(&memory);
     const request: event.Request = .{ .method = "GET", .path = "/", .streamed = .{ .response = true } };
     var piece: [4]u8 = undefined;
     var response: event.Response = .{ .body = &piece };

@@ -12,6 +12,8 @@ const stdx = @import("stdx");
 const testdata = @import("testdata");
 const connection_module = @import("connection.zig");
 const event = @import("../event.zig");
+const client_constants = @import("../constants.zig");
+const slots_module = @import("../slots.zig");
 const coding_support = @import("../coding_test_support.zig");
 
 pub const Connection = connection_module.Connection;
@@ -84,6 +86,9 @@ const rounds_max: usize = 64;
 /// The connection the tests drive, its configuration, and the bytes in flight each way, outside
 /// any stack frame.
 pub var connection: Connection align(@alignOf(Connection)) = undefined;
+/// The slots of the connection's exchanges, which the pool gives a connection it runs (decision
+/// 184): the count of a `Config` that names none.
+pub var slots: [client_constants.limits.requests_max]slots_module.Slot align(@alignOf(slots_module.Slot)) = undefined;
 pub var config: Config align(@alignOf(Config)) = .{ .cpu_features = .none(), .authority = authority };
 pub var to_peer: [buffer_len]u8 = undefined;
 pub var to_peer_len: usize = 0;
@@ -171,7 +176,7 @@ fn names(offered: []const http.content_coding.Coding, coding: http.content_codin
 pub fn start_configured(value: Config) !void {
     config = value;
     const protocol = protocols_module.cleartext(value.protocols).?;
-    try connection.init(&config, 0, null, .{});
+    try connection.init(&config, &slots, 0, null, .{});
     to_peer_len = 0;
     to_client_len = 0;
     events_len = 0;

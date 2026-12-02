@@ -10,6 +10,8 @@ const constants = @import("../constants.zig");
 const event_internal = @import("../event_internal.zig");
 const connection_module = @import("../connection/connection.zig");
 const quic_connection = @import("../quic/quic_connection.zig");
+const quic_streamed = @import("../quic/quic_connection_streamed.zig");
+const slots_module = @import("../slots.zig");
 const pool_module = @import("pool.zig");
 const pool_config = @import("pool_config.zig");
 const pool_events = @import("pool_events.zig");
@@ -39,10 +41,14 @@ pub fn init(pool: anytype, memory: []align(pool_module.pool_memory_alignment) u8
     // Decision 158 ruling 2: the pool reads its own copy, and never the program's `Config`.
     pool.config = given.*;
     const config = &pool.config;
-    const counts: pool_module.ConnectionPool(.{}).Counts = .{ .tcp_connections = config.tcp_connections, .requests = config.requests };
+    const counts: pool_module.ConnectionPool(.{}).Counts = .{
+        .tcp_connections = config.tcp_connections,
+        .requests = config.requests,
+        .connection_requests = config.connection_requests,
+    };
     // Decision 125 ruling 2: memory of another length than the counts need is a programmer
     // error.
-    const layout = pool_module.Layout.init(counts);
+    const layout = pool_module.Layout.init(counts, pool.capacity.quic);
     assert(memory.len == layout.len);
     // Decision 124: a pool with no QUIC takes no receive pool.
     assert(pool.capacity.quic or receive_pool == null);
@@ -57,11 +63,24 @@ pub fn init(pool: anytype, memory: []align(pool_module.pool_memory_alignment) u8
     pool.counts = counts;
     pool.tcp = std.mem.bytesAsSlice(connection_module.Connection, memory[0..layout.tcp_len]);
     pool.tcp_links = @alignCast(std.mem.bytesAsSlice(Link, memory[layout.links_offset..layout.entries_offset]));
-    pool.entries = @alignCast(std.mem.bytesAsSlice(Entry, memory[layout.entries_offset..layout.len]));
+    pool.entries = @alignCast(std.mem.bytesAsSlice(Entry, memory[layout.entries_offset..layout.entries_end(counts)]));
+    pool.slots = @alignCast(std.mem.bytesAsSlice(slots_module.Slot, memory[layout.slots_offset..pool_module.Layout.slots_end(layout, counts, pool.capacity.quic)]));
+    pool.streams = @alignCast(std.mem.bytesAsSlice(quic_streamed.RequestStream, memory[layout.streams_offset..layout.len]));
     assert(pool.tcp.len == counts.tcp_connections and pool.tcp_links.len == counts.tcp_connections);
     assert(pool.entries.len == counts.requests);
+    // Decision 186: each connection has `connection_requests` slots, and the QUIC connection a
+    // request stream for each of its slots.
+    assert(pool.slots.len == (@as(usize, counts.tcp_connections) + @intFromBool(pool.capacity.quic)) * counts.connection_requests);
+    assert(pool.streams.len == @as(usize, @intFromBool(pool.capacity.quic)) * counts.connection_requests);
     @memset(pool.tcp_links, .{});
     @memset(pool.entries, .{});
+    // A connection that has not started holds no exchange: the pool reads its table before a
+    // start, as `quic_carries` does, so each has its slots from here on (decision 186).
+    for (pool.tcp, 0..) |*connection, index| connection.slots.init(connection_slots(pool, index));
+    if (pool.capacity.quic) {
+        pool.quic.slots.init(connection_slots(pool, counts.tcp_connections));
+        pool.quic.streams = pool.streams;
+    }
     pool.quic_link = .{};
     pool.quic_address_index = 0;
     pool.tcp_address_index = 0;
@@ -70,6 +89,14 @@ pub fn init(pool: anytype, memory: []align(pool_module.pool_memory_alignment) u8
     pool.fallback_at_ns = null;
     pool.shut = false;
     pool.closed_reported = false;
+}
+
+/// The slots of the connection at `index`: a TCP connection's slot in the pool, or the count of
+/// TCP connections for the QUIC connection (decision 186).
+fn connection_slots(pool: anytype, index: usize) []slots_module.Slot {
+    const held: usize = pool.counts.connection_requests;
+    assert((index + 1) * held <= pool.slots.len);
+    return pool.slots[index * held ..][0..held];
 }
 
 pub fn set_destination(pool: anytype, values: *const Destination) void {
@@ -208,7 +235,9 @@ pub fn start_quic(pool: anytype, now_seconds: u64, now_ns: u64, resumption: ?tls
     // Connection ID is "an unpredictable value".
     random.bytes(&start.source_id);
     random.bytes(&start.original_destination_id);
-    pool.quic.init(&pool.quic_config, pool.receive_pool.?, start, now_seconds, now_ns, resumption) catch |failure| {
+    // The QUIC connection's slots follow those of the TCP connections.
+    const exchanges: quic_streamed.Memory = .{ .slots = connection_slots(pool, pool.counts.tcp_connections), .streams = pool.streams };
+    pool.quic.init(&pool.quic_config, pool.receive_pool.?, exchanges, start, now_seconds, now_ns, resumption) catch |failure| {
         // The attempt ended before it began: the model's FailHandshake, then Close.
         pool_links.close_unstarted(pool, pool_handle.quic_slot(pool));
         return failure;
@@ -225,7 +254,7 @@ pub fn start_tcp(pool: anytype, connection: ConnectionHandle, now_seconds: u64, 
     const link = &pool.tcp_links[slot];
     if (link.state != .opening) return;
     assert(!link.open_owed);
-    pool.tcp[slot].init(&pool.tcp_config, now_seconds, resumption, .{ .retrying = retrying(pool) }) catch |failure| {
+    pool.tcp[slot].init(&pool.tcp_config, connection_slots(pool, slot), now_seconds, resumption, .{ .retrying = retrying(pool) }) catch |failure| {
         // The pool asks for TCP only while `versions` allows h11 or h2, so the TLS stack alone
         // refuses a start.
         assert(failure == error.TlsRefused);

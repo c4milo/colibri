@@ -16,6 +16,14 @@ const QuicConnection = quic_connection.QuicConnection;
 const Slot = slots_module.Slot;
 const StreamProvider = quic.StreamProvider;
 
+/// The memory of a connection's exchanges, which its owner gives at `init` and keeps in place
+/// while the connection runs (decision 186): a slot for each exchange the connection holds at
+/// once, and the frames of each slot's request stream.
+pub const Memory = struct {
+    slots: []Slot,
+    streams: []RequestStream,
+};
+
 /// The frames of one request stream the connection keeps (decision 79).
 pub const RequestStream = struct {
     /// The HEADERS frame, and after it the HEADERS frame of the trailer section, which the stream
@@ -74,7 +82,7 @@ pub fn supply_piece(connection: *QuicConnection, slot: *Slot, now_ns: u64) error
 /// Supplies the piece each written exchange was handed since its last one, at `now_ns`. A stream
 /// whose sending part takes no more reads none of it, so the piece is taken at once.
 pub fn supply_pieces(connection: *QuicConnection, now_ns: u64) void {
-    for (&connection.slots.slots) |*slot| {
+    for (connection.slots.slots) |*slot| {
         if (slot.stage != .sent or !slot.content_ready()) continue;
         supply_piece(connection, slot, now_ns) catch {
             slot.piece_sent = slot.piece.len;
@@ -95,7 +103,7 @@ pub fn sending_stopped(connection: *QuicConnection, slot: *const Slot) bool {
 /// more, as taken. RFC 9000 §13.3: QUIC sends a lost byte again by its offset, so the piece is
 /// the caller's again only then. The stream may still read the bytes after the piece's.
 pub fn note_taken(connection: *QuicConnection) void {
-    for (&connection.slots.slots) |*slot| {
+    for (connection.slots.slots) |*slot| {
         if (!slot.piece_held or !slot.holds_octets) continue;
         const stream = &connection.streams[connection.slots.index_of(slot)];
         const acknowledged = quic.Connection.acknowledged_end(&connection.transport, .{ .value = slot.stream_id });
@@ -164,7 +172,7 @@ fn copy_part(part: []const u8, from: u64, output: []u8) usize {
 /// The slot whose stream is `stream_id` and may still send its bytes, or null: an exchange the
 /// caller cancelled holds none, so QUIC reads nothing of its memory.
 fn holding(connection: *QuicConnection, stream_id: u64) ?*Slot {
-    for (&connection.slots.slots) |*slot| {
+    for (connection.slots.slots) |*slot| {
         if (slot.holds_octets and slot.stream_id == stream_id) return slot;
     }
     return null;
@@ -173,7 +181,7 @@ fn holding(connection: *QuicConnection, stream_id: u64) ?*Slot {
 /// Releases the bytes of every stream that closed: QUIC sends nothing on it again (RFC 9000
 /// §3.1), so its exchange's `finished` event may go out.
 pub fn release_closed(connection: *QuicConnection) void {
-    for (&connection.slots.slots) |*slot| {
+    for (connection.slots.slots) |*slot| {
         if (!slot.holds_octets) continue;
         if (connection.transport.streams.lookup(.{ .value = slot.stream_id }) == .live) continue;
         slot.holds_octets = false;

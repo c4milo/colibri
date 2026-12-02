@@ -32,6 +32,11 @@ pub const Config = struct {
     /// Requests the pool holds at once, each until its `finished` event: from 1 to
     /// `constants.limits.pool_requests_max`.
     requests: u16 = constants.limits.requests_max,
+    /// Requests one connection holds at once, each a stream over h2 and h3: from 1 to
+    /// `constants.limits.connection_requests_max` (decision 186). `memory_bytes` sizes the memory
+    /// they take. Over h11 a connection sends at most `h11.constants.limits.pipeline_depth_max`
+    /// of them before a response, and the rest wait in their slots.
+    connection_requests: u16 = constants.limits.requests_max,
     /// The authority every request names: `:authority` in h2 and h3 (RFC 9113 §8.3.1, RFC 9114
     /// §4.3.1) and Host in h11 (RFC 9112 §3.2).
     authority: []const u8,

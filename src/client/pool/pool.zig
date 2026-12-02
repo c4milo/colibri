@@ -41,6 +41,8 @@ const constants = @import("../constants.zig");
 const event = @import("../event.zig");
 const connection_module = @import("../connection/connection.zig");
 const quic_connection = @import("../quic/quic_connection.zig");
+const quic_streamed = @import("../quic/quic_connection_streamed.zig");
+const slots_module = @import("../slots.zig");
 const choice = @import("pool_choice.zig");
 const pool_config = @import("pool_config.zig");
 const pool_calls = @import("pool_calls.zig");
@@ -240,6 +242,11 @@ pub fn ConnectionPool(comptime capacity: Capacity) type {
         tcp: []connection_module.Connection,
         tcp_links: []Link,
         entries: []Entry,
+        /// The slots of each connection's exchanges, `counts.connection_requests` for each TCP
+        /// connection and then as many for the QUIC connection, and the request streams of the
+        /// QUIC connection (decision 186). Both are parts of the caller's memory.
+        slots: []slots_module.Slot,
+        streams: []quic_streamed.RequestStream,
         /// The QUIC slot's link, which a pool with no QUIC never opens.
         quic_link: Link,
         /// The index in `Destination.addresses` the next connection of each transport goes to. The
@@ -268,10 +275,12 @@ pub fn ConnectionPool(comptime capacity: Capacity) type {
 
         /// The bytes of memory `init` takes for the counts of a `Config` (decisions 125 and 126):
         /// `memory_bytes(.{ .tcp_connections = 4, .requests = 16 })`, with `Config`'s defaults for
-        /// a count left out. The function is pure, so a program calls it at comptime to size a
-        /// static array, or at run time.
+        /// a count left out. `connection_requests` sizes the slots of each connection, and in a
+        /// pool that holds QUIC the request streams of its QUIC connection (decision 186). The
+        /// function is pure, so a program calls it at comptime to size a static array, or at run
+        /// time.
         pub fn memory_bytes(counts: Counts) usize {
-            return Layout.init(counts).len;
+            return Layout.init(counts, capacity.quic).len;
         }
 
         /// The most `receive` calls in a row that report an event and take no byte, for a pool

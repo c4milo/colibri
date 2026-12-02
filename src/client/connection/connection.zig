@@ -169,7 +169,9 @@ pub const Connection = struct {
     /// draw the handshake makes comes from the random source of the TLS configuration's context
     /// (decision 175), `now_seconds` is the instant a Web PKI chain is judged at, `resumption`
     /// offers a ticket an earlier connection took, and `start` says what this connection carries.
-    pub fn init(connection: *Connection, config: *const Config, now_seconds: u64, resumption: ?tls.Resumption, start: Start) StartError!void {
+    /// `slots` holds the exchanges the connection has at once, one slot each (decision 186): the
+    /// caller keeps that memory in place while the connection runs.
+    pub fn init(connection: *Connection, config: *const Config, slots: []Slot, now_seconds: u64, resumption: ?tls.Resumption, start: Start) StartError!void {
         assert(coding.codings_valid(config.codings, .init(config)));
         assert(config.authority.len > 0);
         // RFC 9114 §3.1: a TCP connection speaks h11 or h2, never h3, so `versions` allows one.
@@ -188,7 +190,7 @@ pub const Connection = struct {
         connection.failed = false;
         connection.retrying = start.retrying;
         connection.alt_svc = null;
-        connection.slots.init();
+        connection.slots.init(slots);
         connection.owed = .{};
         connection.ticket = null;
         if (config.tls) |tls_config| {
@@ -281,7 +283,7 @@ pub const Connection = struct {
         var written: usize = 0;
         // Bounded: each pass after the first follows a pass that wrote some content, and each
         // exchange's content ends once.
-        for (0..constants.limits.requests_max + 1) |_| {
+        for (0..connection.slots.slots.len + 1) |_| {
             if (connection.phase == .open) connection.write_protocol(now_ns);
             written += connection.send_output(output[written..], now_ns);
             if (connection.output_len > 0) return written;

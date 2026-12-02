@@ -84,12 +84,17 @@ pub fn receive_storage() pool_module.ReceiveStorage {
 /// As `start`, with the pool's configuration `given` and the receive pool `given_pool`, or
 /// none.
 pub fn start_configured(server_protocols: []const []const u8, values: pool_module.Destination, given: pool_module.Config, given_pool: ?pool_module.ReceiveStorage) !void {
+    const memory: []align(ConnectionPool.memory_alignment) u8 = if (given.tcp_connections == tcp_connections_two) &pool_memory_two else &pool_memory;
+    try start_in(memory, server_protocols, values, given, given_pool);
+}
+
+/// As `start_configured`, in `memory`, which holds exactly what `given` names.
+pub fn start_in(memory: []align(ConnectionPool.memory_alignment) u8, server_protocols: []const []const u8, values: pool_module.Destination, given: pool_module.Config, given_pool: ?pool_module.ReceiveStorage) !void {
     try quic_support.prepare(&quic_support.alpn_h3, server_protocols, false);
     config = given;
     // Every byte 1, so each flag of a connection the pool never started reads as set, and a
     // read of one shows. A configuration `init` leaves unwritten keeps the byte too.
     @memset(std.mem.asBytes(&pool), unstarted_octet);
-    const memory: []align(ConnectionPool.memory_alignment) u8 = if (given.tcp_connections == tcp_connections_two) &pool_memory_two else &pool_memory;
     try pool.init(memory, &config, &values, given_pool);
     events_len = 0;
     blocked = false;

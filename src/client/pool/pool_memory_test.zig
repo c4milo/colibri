@@ -1,6 +1,6 @@
-//! The tests of a pool's memory (`pool.zig`, decision 125, decision 35 as amended): what
-//! `memory_bytes` counts, where `init` places the TCP connections and the exchanges, and the
-//! bound `receive_events_without_input_max` gives for each count.
+//! The tests of a pool's memory (`pool.zig`, decisions 125 and 184, decision 35 as amended):
+//! what `memory_bytes` counts, where `init` places the TCP connections, the exchanges and each
+//! connection's slots, and the bound `receive_events_without_input_max` gives for each count.
 const std = @import("std");
 const support = @import("../connection/connection_test_support.zig");
 const connection_module = @import("../connection/connection.zig");
@@ -13,6 +13,8 @@ const TcpAlone = pool_module.ConnectionPool(.{ .quic = false });
 const Entry = pool_module.Entry;
 const Link = pool_module.Link;
 const Connection = connection_module.Connection;
+const Slot = @import("../slots.zig").Slot;
+const RequestStream = @import("../quic/quic_connection_streamed.zig").RequestStream;
 
 /// A pool of fewer requests than one connection holds, so a request past them is refused.
 const few_requests: u16 = 8;
@@ -37,16 +39,40 @@ const addresses = [_]pool_module.Address{pool_module.Address.init(&loopback, 0)}
 
 test "decision 125: memory_bytes counts each TCP connection and each exchange, at comptime too" {
     // The function is pure, so a program sizes a static array with it.
-    const default_len = comptime ConnectionPool.memory_bytes(.{});
-    try testing.expectEqual(default_len, TcpAlone.memory_bytes(.{}));
-    // One TCP connection, its link, and `requests_max` entries after them.
-    try testing.expectEqual(@sizeOf(Connection) + @sizeOf(Link) + constants.limits.requests_max * @sizeOf(Entry), default_len);
+    const default_len = comptime TcpAlone.memory_bytes(.{});
+    // One TCP connection, its link, `requests_max` entries after them, and the connection's
+    // `requests_max` slots (decision 186).
+    const held = constants.limits.requests_max;
+    try testing.expectEqual(@sizeOf(Connection) + @sizeOf(Link) + held * @sizeOf(Entry) + held * @sizeOf(Slot), default_len);
     // Each TCP connection and each exchange more adds its size.
-    const counted_len = @as(usize, counted_tcp) * (@sizeOf(Connection) + @sizeOf(Link)) + @as(usize, few_requests) * @sizeOf(Entry);
-    try testing.expectEqual(counted_len, ConnectionPool.memory_bytes(counted));
-    try testing.expectEqual(default_len + @sizeOf(Entry), ConnectionPool.memory_bytes(.{ .requests = constants.limits.requests_max + 1 }));
-    // The alignment serves both parts.
+    const counted_len = @as(usize, counted_tcp) * (@sizeOf(Connection) + @sizeOf(Link) + held * @sizeOf(Slot)) + @as(usize, few_requests) * @sizeOf(Entry);
+    try testing.expectEqual(counted_len, TcpAlone.memory_bytes(.{ .tcp_connections = counted_tcp, .requests = few_requests }));
+    try testing.expectEqual(default_len + @sizeOf(Entry), TcpAlone.memory_bytes(.{ .requests = constants.limits.requests_max + 1 }));
+    // The alignment serves each part.
     try testing.expect(ConnectionPool.memory_alignment >= @alignOf(Connection) and ConnectionPool.memory_alignment >= @alignOf(Entry));
+    try testing.expect(ConnectionPool.memory_alignment >= @alignOf(Slot) and ConnectionPool.memory_alignment >= @alignOf(RequestStream));
+}
+
+test "decision 186: memory_bytes counts the slots of each connection, and the QUIC connection's request streams" {
+    const held = constants.limits.requests_max;
+    // A pool that holds QUIC has one connection more, with a slot and a request stream for each
+    // of its requests.
+    const quic_len = comptime ConnectionPool.memory_bytes(.{});
+    try testing.expectEqual(TcpAlone.memory_bytes(.{}) + held * (@sizeOf(Slot) + @sizeOf(RequestStream)), quic_len);
+    // One request more on a connection adds a slot for each connection, and one request stream.
+    const more: u16 = held + 1;
+    try testing.expectEqual(TcpAlone.memory_bytes(.{}) + @sizeOf(Slot), TcpAlone.memory_bytes(.{ .connection_requests = more }));
+    try testing.expectEqual(quic_len + 2 * @sizeOf(Slot) + @sizeOf(RequestStream), ConnectionPool.memory_bytes(.{ .connection_requests = more }));
+    try testing.expectEqual(
+        TcpAlone.memory_bytes(.{ .tcp_connections = counted_tcp }) + @as(usize, counted_tcp) * @sizeOf(Slot),
+        TcpAlone.memory_bytes(.{ .tcp_connections = counted_tcp, .connection_requests = more }),
+    );
+    // The count is from 1 to `connection_requests_max`.
+    const Counts = TcpAlone.Counts;
+    try testing.expect((Counts{ .connection_requests = 1 }).valid());
+    try testing.expect((Counts{ .connection_requests = constants.limits.connection_requests_max }).valid());
+    try testing.expect(!(Counts{ .connection_requests = 0 }).valid());
+    try testing.expect(!(Counts{ .connection_requests = constants.limits.connection_requests_max + 1 }).valid());
 }
 
 test "decision 125: init keeps the TCP connection and the exchanges in the caller's memory" {
@@ -58,6 +84,12 @@ test "decision 125: init keeps the TCP connection and the exchanges in the calle
     try testing.expectEqual(few.requests, pool.entries.len);
     try testing.expect(@intFromPtr(pool.tcp.ptr) >= first and @intFromPtr(pool.tcp.ptr + pool.tcp.len) <= end);
     try testing.expect(@intFromPtr(pool.entries.ptr) >= first and @intFromPtr(pool.entries.ptr + pool.entries.len) <= end);
+    // Decision 186: the connection's slots are there too, after the exchanges, and the
+    // connection holds them before it starts.
+    try testing.expectEqual(constants.limits.requests_max, pool.slots.len);
+    try testing.expect(@intFromPtr(pool.slots.ptr) >= @intFromPtr(pool.entries.ptr + pool.entries.len) and @intFromPtr(pool.slots.ptr + pool.slots.len) <= end);
+    try testing.expectEqual(pool.slots.ptr, pool.tcp[0].slots.slots.ptr);
+    try testing.expectEqual(pool.slots.len, pool.tcp[0].slots.slots.len);
     // The pool holds `exchanges` at once and refuses one more, until one is reported.
     for (exchanges[0..few.requests]) |*exchange| {
         exchange.* = .{ .request = .{ .method = "GET", .path = "/" } };

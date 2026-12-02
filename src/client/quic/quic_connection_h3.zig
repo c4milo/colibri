@@ -30,7 +30,7 @@ const Indexing = h3.qpack.Encoder.Indexing;
 /// order `request` took them (RFC 9000 §2.1).
 pub fn write_requests(connection: *QuicConnection, now_ns: u64) void {
     // Bounded: each pass writes or ends an exchange, or stops.
-    for (0..constants.limits.requests_max) |_| {
+    for (0..connection.slots.slots.len) |_| {
         const slot = connection.slots.oldest(.queued) orelse return;
         if (!open(connection, slot, now_ns)) return;
     }
@@ -191,7 +191,7 @@ fn append_fields(section: *h3.http.FieldSection, request: *const Request, indexi
 /// entries, or never arrives whole (RFC 9204 §2.2.1). Called as the connection ends its exchanges
 /// (decision 124).
 pub fn note_heads(connection: *QuicConnection) void {
-    for (&connection.slots.slots) |*slot| {
+    for (connection.slots.slots) |*slot| {
         if (slot.stage != .sent or slot.response_began) continue;
         slot.response_began = headers_first(connection, slot.stream_id);
     }
@@ -329,7 +329,7 @@ fn on_reset(connection: *QuicConnection, ended: h3.Connection.Ended) void {
 /// each such stream, which would otherwise stay open until the idle timeout.
 fn on_goaway(connection: *QuicConnection, stream_id: u64) void {
     internal.start_draining(connection);
-    for (&connection.slots.slots) |*slot| {
+    for (connection.slots.slots) |*slot| {
         const unprocessed = slot.stage == .sent and slot.stream_id >= stream_id;
         // RFC 9114 §5.2: "The endpoint that initiated these requests can cancel them to clean up
         // transport state", with H3_REQUEST_CANCELLED in each open direction (§4.1.1).
@@ -375,7 +375,7 @@ const support = @import("quic_test_support.zig");
 
 test "RFC 9114 §5.2: a GOAWAY refuses the streams at or past its ID and those not yet written" {
     const connection = &support.connection;
-    connection.slots.init();
+    connection.slots.init(&support.exchange_slots);
     connection.owed = .{};
     connection.draining = false;
     const request: Request = .{ .method = "GET", .path = "/" };

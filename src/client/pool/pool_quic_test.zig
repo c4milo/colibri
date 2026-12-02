@@ -381,3 +381,72 @@ test "decision 158 ruling 2: the pool serves as the Config of init said, after t
     try testing.expectEqual(Transport.tcp, opened(0).?.transport);
     try testing.expectEqual(null, opened(1));
 }
+
+/// A pool whose connections each hold more requests than the default (decision 186), with more
+/// requests than one of them holds, its memory, the exchanges and their bodies. Test-only.
+const wide_held: u16 = constants.limits.requests_max + wide_more;
+const wide_more: u16 = 20;
+const wide_waiting: u16 = 4;
+const wide_count: u16 = wide_held + wide_waiting;
+const wide_tcp: u16 = 3;
+const wide_body_len: usize = 16;
+const WidePool = pool_module.ConnectionPool(.{});
+const wide_counts: WidePool.Counts = .{ .tcp_connections = wide_tcp, .requests = wide_count, .connection_requests = wide_held };
+var wide_memory: [WidePool.memory_bytes(wide_counts)]u8 align(WidePool.memory_alignment) = undefined;
+var wide: [wide_count]connection_support.Exchange align(@alignOf(connection_support.Exchange)) = undefined;
+var wide_bodies: [wide_count][wide_body_len]u8 = undefined;
+
+/// Starts the wide pool, QUIC first, and asks it for each of `wide`.
+fn start_wide() !void {
+    var given = fixture.configured(true);
+    given.tcp_connections = wide_tcp;
+    given.requests = wide_count;
+    given.connection_requests = wide_held;
+    try fixture.start_in(&wide_memory, &quic_support.alpn_h3, values_at(https_port), given, fixture.receive_storage());
+    // RFC 9000 §4.6: the server lets the client open a stream for each request.
+    quic_support.server_streams_bidi = wide_count;
+    for (&wide, &wide_bodies) |*exchange, *body| {
+        exchange.* = .{ .request = .{ .method = "GET", .path = "/" }, .response = .{ .body = body } };
+        _ = try pool.request(&exchange.request, &exchange.response);
+    }
+}
+
+test "decision 186: each connection of a pool has its own slots, as many as the configuration names" {
+    try start_wide();
+    try testing.expectEqual(@as(usize, wide_tcp + 1) * wide_held, pool.slots.len);
+    for (pool.tcp, 0..) |*connection, index| {
+        try testing.expectEqual(pool.slots.ptr + index * wide_held, connection.slots.slots.ptr);
+        try testing.expectEqual(wide_held, connection.slots.slots.len);
+    }
+    // The QUIC connection's slots come after those of the TCP connections, and it alone has
+    // request streams.
+    try testing.expectEqual(pool.slots.ptr + @as(usize, wide_tcp) * wide_held, pool.quic.slots.slots.ptr);
+    try testing.expectEqual(wide_held, pool.quic.slots.slots.len);
+    try testing.expectEqual(pool.streams.ptr, pool.quic.streams.ptr);
+    try testing.expectEqual(wide_held, pool.quic.streams.len);
+    const end = @intFromPtr(&wide_memory) + wide_memory.len;
+    try testing.expect(@intFromPtr(pool.slots.ptr + pool.slots.len) <= @intFromPtr(pool.streams.ptr));
+    try testing.expectEqual(end, @intFromPtr(pool.streams.ptr + pool.streams.len));
+}
+
+test "decision 186: an h3 connection carries the requests its pool's configuration names at once, and the rest after" {
+    try start_wide();
+    quic_support.server_answers = false;
+    try collect();
+    try pump(quic_support.rounds_default);
+    // The server read a request for each slot of the connection, and the others wait.
+    try testing.expectEqual(event.Protocol.h3, nth(.connected, 0).?.connected.protocol);
+    try testing.expectEqual(wide_held, quic_support.answers_len);
+    var waiting: usize = 0;
+    for (pool.entries) |entry| waiting += @intFromBool(entry.stage == .waiting);
+    try testing.expectEqual(wide_waiting, waiting);
+    quic_support.server_answers = true;
+    try pump(quic_support.rounds_default);
+    try testing.expectEqual(wide_count, quic_support.answers_len);
+    for (&wide) |*exchange| {
+        try testing.expectEqual(.response, exchange.response.result);
+        try testing.expectEqualStrings("hello", exchange.response.body_received());
+    }
+    // RFC 9114 §3.1: QUIC carried each one, and no TCP connection opened.
+    try testing.expectEqual(null, opened(1));
+}

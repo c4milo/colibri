@@ -172,6 +172,11 @@ pub const TcpClient = client_module.Client(.{ .quic = false }, .private);
 pub const DefaultClient = client_module.Client(.{}, .private);
 pub var default_client: DefaultClient align(@alignOf(DefaultClient)) = undefined;
 pub var tcp_client: TcpClient align(@alignOf(TcpClient)) = undefined;
+/// A client whose connections each hold more requests than the default (decision 186).
+pub const wide_requests: u16 = 64;
+const wide_tcp_connections: u16 = 2;
+pub const WideClient = client_module.Client(.{ .quic = false, .tcp_connections = wide_tcp_connections, .requests = wide_requests, .connection_requests = wide_requests }, .private);
+pub var wide_client: WideClient align(@alignOf(WideClient)) = undefined;
 
 /// Starts a server on 127.0.0.1 port 0 on a thread of its own: over TLS with the test identity
 /// when `identity` is set, and with a UDP socket for h3 when `udp` is set too. Its QUIC

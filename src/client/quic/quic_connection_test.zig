@@ -6,6 +6,8 @@ const h3 = @import("h3");
 const quic = @import("quic");
 const constants = @import("../constants.zig");
 const support = @import("quic_test_support.zig");
+const slots_module = @import("../slots.zig");
+const quic_streamed = @import("quic_connection_streamed.zig");
 const event = @import("../event.zig");
 
 const testing = std.testing;
@@ -248,4 +250,49 @@ test "RFC 9000 §4.1: a response longer than the receive pool arrives whole as t
     try support.pump(support.rounds_default * 8);
     try testing.expectEqual(.response, exchange.response.result);
     try testing.expectEqualSlices(u8, &long_answer, exchange.response.body_received());
+}
+
+/// The most exchanges one connection holds (decision 186), one exchange more, and their slots,
+/// request streams and bodies. Test-only.
+const wide_held: usize = constants.limits.connection_requests_max;
+const wide_body_len: usize = 16;
+var wide_slots: [wide_held]slots_module.Slot align(@alignOf(slots_module.Slot)) = undefined;
+var wide_streams: [wide_held]quic_streamed.RequestStream align(@alignOf(quic_streamed.RequestStream)) = undefined;
+var wide: [wide_held + 1]Exchange align(@alignOf(Exchange)) = undefined;
+var wide_bodies: [wide_held + 1][wide_body_len]u8 = undefined;
+
+/// Starts a connection with `wide_slots`, whose server lets it open a stream for each one (RFC
+/// 9000 §4.6), and prepares each of `wide`.
+fn start_wide() !void {
+    try support.prepare(&support.alpn_h3, &support.alpn_h3, false);
+    support.server_streams_bidi = wide_held;
+    try support.init_connection_in(support.client_pool.storage(), .{ .slots = &wide_slots, .streams = &wide_streams });
+    for (&wide, &wide_bodies) |*exchange, *body| exchange.* = .{ .request = .{ .method = "GET", .path = "/" }, .response = .{ .body = body } };
+}
+
+test "decision 186: an h3 connection holds the requests its memory holds, refuses one more, and each is answered" {
+    try start_wide();
+    for (wide[0..wide_held]) |*exchange| _ = try connection.request(&exchange.request, &exchange.response);
+    try testing.expectError(error.Full, connection.request(&wide[wide_held].request, &wide[wide_held].response));
+    try support.pump(support.rounds_default * 2);
+    for (wide[0..wide_held]) |*exchange| {
+        try testing.expectEqual(.response, exchange.response.result);
+        try testing.expectEqualStrings("hello", exchange.response.body_received());
+    }
+    // RFC 9000 §2.1: the client's bidirectional streams are 0, 4, 8 and so on, one a request.
+    try testing.expectEqual(wide_held, support.answers_len);
+    try testing.expectEqual(stream_id_step * (wide_held - 1), support.answers[wide_held - 1].id);
+}
+/// RFC 9000 §2.1: the two low bits of a stream ID are its type, so a type's IDs are 4 apart.
+const stream_id_step: u64 = 4;
+
+test "decision 186: one send opens the stream of each request that waits" {
+    try start_wide();
+    try support.pump(support.rounds_default);
+    try testing.expect(support.find(.connected) != null);
+    for (wide[0..wide_held]) |*exchange| _ = try connection.request(&exchange.request, &exchange.response);
+    try testing.expectEqual(wide_held, connection.slots.count(.queued));
+    var datagram: [quic.constants.protocol.datagram_len_max]u8 = undefined;
+    try testing.expect(connection.send(&datagram, support.now_ns) != null);
+    try testing.expectEqual(0, connection.slots.count(.queued));
 }

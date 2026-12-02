@@ -6,12 +6,16 @@ const assert = std.debug.assert;
 const constants = @import("../constants.zig");
 const event = @import("../event.zig");
 const connection_module = @import("../connection/connection.zig");
+const slots_module = @import("../slots.zig");
+const quic_streamed = @import("../quic/quic_connection_streamed.zig");
 const quic = @import("quic");
 
 const RequestId = event.RequestId;
 const Request = event.Request;
 const Response = event.Response;
 const Address = quic.PeerAddress;
+const Slot = slots_module.Slot;
+const RequestStream = quic_streamed.RequestStream;
 
 /// Where an exchange is, at the pool.
 pub const Stage = enum {
@@ -109,27 +113,40 @@ pub const Counts = struct {
     tcp_connections: u16 = 1,
     /// Requests the pool holds at once, each until its `finished` event: from 1 to `constants.limits.pool_requests_max`.
     requests: u16 = constants.limits.requests_max,
+    /// Requests one connection holds at once (decision 186): from 1 to
+    /// `constants.limits.connection_requests_max`.
+    connection_requests: u16 = constants.limits.requests_max,
 
     /// Whether each count is inside its limits. A count outside them is a programmer error.
     pub fn valid(counts: Counts) bool {
         if (counts.tcp_connections == 0 or counts.tcp_connections > constants.limits.pool_tcp_connections_max) return false;
+        if (counts.connection_requests == 0 or counts.connection_requests > constants.limits.connection_requests_max) return false;
         return counts.requests > 0 and counts.requests <= constants.limits.pool_requests_max;
     }
 };
 
-/// The alignment of the memory a pool's `init` takes: that of a TCP connection, of a link and of
-/// an entry. Each pool type names it `memory_alignment`.
-pub const memory_alignment: usize = @max(@alignOf(connection_module.Connection), @max(@alignOf(Link), @alignOf(Entry)));
+/// The alignment of the memory a pool's `init` takes: that of a TCP connection, of a link, of an
+/// entry, of a slot and of a request stream. Each pool type names it `memory_alignment`.
+pub const memory_alignment: usize = @max(
+    @max(@alignOf(connection_module.Connection), @max(@alignOf(Link), @alignOf(Entry))),
+    @max(@alignOf(Slot), @alignOf(RequestStream)),
+);
 
 /// Where a pool places what it counts in the memory `init` takes: its TCP connections first, then
-/// a link for each, then its table of exchanges.
+/// a link for each, then its table of exchanges, then the slots of each connection, and last the
+/// request streams of its QUIC connection (decision 186).
 pub const Layout = struct {
     tcp_len: usize,
     links_offset: usize,
     entries_offset: usize,
+    /// `connection_requests` slots for each TCP connection, then as many for the QUIC connection
+    /// of a pool that holds one.
+    slots_offset: usize,
+    /// `connection_requests` request streams, in a pool that holds QUIC.
+    streams_offset: usize,
     len: usize,
 
-    pub fn init(counts: Counts) Layout {
+    pub fn init(counts: Counts, holds_quic: bool) Layout {
         // Each part's size keeps the part after it aligned.
         comptime assert(@sizeOf(connection_module.Connection) % @alignOf(Link) == 0);
         comptime assert(@sizeOf(Link) % @alignOf(Entry) == 0);
@@ -137,9 +154,37 @@ pub const Layout = struct {
         const tcp_count: usize = counts.tcp_connections;
         const tcp_len = tcp_count * @sizeOf(connection_module.Connection);
         const entries_offset = tcp_len + tcp_count * @sizeOf(Link);
-        const len = entries_offset + @as(usize, counts.requests) * @sizeOf(Entry);
-        assert(len > entries_offset and entries_offset > tcp_len);
-        return .{ .tcp_len = tcp_len, .links_offset = tcp_len, .entries_offset = entries_offset, .len = len };
+        const table_end = entries_offset + @as(usize, counts.requests) * @sizeOf(Entry);
+        assert(table_end > entries_offset and entries_offset > tcp_len);
+        const held: usize = counts.connection_requests;
+        const slots_offset = std.mem.alignForward(usize, table_end, @alignOf(Slot));
+        const slots_last = slots_offset + (tcp_count + @intFromBool(holds_quic)) * held * @sizeOf(Slot);
+        const streams_offset = std.mem.alignForward(usize, slots_last, @alignOf(RequestStream));
+        const len = streams_offset + @as(usize, @intFromBool(holds_quic)) * held * @sizeOf(RequestStream);
+        assert(slots_last > slots_offset and len >= streams_offset);
+        return .{
+            .tcp_len = tcp_len,
+            .links_offset = tcp_len,
+            .entries_offset = entries_offset,
+            .slots_offset = slots_offset,
+            .streams_offset = streams_offset,
+            .len = len,
+        };
+    }
+
+    /// Where the slots end: their bytes are `[slots_offset, slots_end)`.
+    pub fn slots_end(layout: Layout, counts: Counts, holds_quic: bool) usize {
+        const count = (@as(usize, counts.tcp_connections) + @intFromBool(holds_quic)) * counts.connection_requests;
+        const end = layout.slots_offset + count * @sizeOf(Slot);
+        assert(end <= layout.streams_offset);
+        return end;
+    }
+
+    /// Where the table of exchanges ends: its bytes are `[entries_offset, entries_end)`.
+    pub fn entries_end(layout: Layout, counts: Counts) usize {
+        const end = layout.entries_offset + @as(usize, counts.requests) * @sizeOf(Entry);
+        assert(end <= layout.slots_offset);
+        return end;
     }
 };
 

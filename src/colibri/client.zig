@@ -33,7 +33,8 @@ pub const ClientConfig = struct {
     /// What the pool starts from: the authority, the protocols, the TLS value, the codings and the
     /// timeouts. The TLS value holds the program's `stdx.crypto.Context`, whose source each TLS
     /// session and each QUIC connection draws from (decision 175). A client in cleartext draws
-    /// nothing. `init` sets its `tcp_connections` and `requests` to the client's own counts, and
+    /// nothing. `init` sets its `tcp_connections`, `requests` and `connection_requests` to the
+    /// client's own counts, and
     /// sets its `ecn`, because the client's host reads and sets each datagram's ECN codepoint
     /// (decision 68). `timeouts.connect_ns` bounds each TCP connect.
     pool: client.Config,
@@ -50,6 +51,9 @@ pub const ClientCapacity = struct {
     quic: bool = true,
     tcp_connections: u16 = 1,
     requests: u16 = client.constants.limits.requests_max,
+    /// Requests one connection holds at once, each a stream over h2 and h3: from 1 to
+    /// `client.constants.limits.connection_requests_max` (decision 186).
+    connection_requests: u16 = client.constants.limits.requests_max,
 };
 
 /// A client whose pool holds `capacity`'s connections and requests, on colibri's own loop
@@ -63,7 +67,11 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         const Self = @This();
 
         const Pool = client.ConnectionPool(.{ .quic = capacity.quic });
-        const pool_memory_len = Pool.memory_bytes(.{ .tcp_connections = capacity.tcp_connections, .requests = capacity.requests });
+        const pool_memory_len = Pool.memory_bytes(.{
+            .tcp_connections = capacity.tcp_connections,
+            .requests = capacity.requests,
+            .connection_requests = capacity.connection_requests,
+        });
         const ReceivePool = receive_pool_type(capacity.quic);
         const tcp_connections = capacity.tcp_connections;
         const Bits = std.bit_set.IntegerBitSet(tcp_connections);
@@ -183,6 +191,7 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
             self.pool_config = config.pool;
             self.pool_config.tcp_connections = capacity.tcp_connections;
             self.pool_config.requests = capacity.requests;
+            self.pool_config.connection_requests = capacity.connection_requests;
             self.stopping = .init(false);
             return Kinded.init(self, config);
         }
@@ -332,6 +341,7 @@ fn receive_pool_type(quic: bool) type {
 /// holds every operation the client has in flight.
 fn capacity_valid(capacity: ClientCapacity) bool {
     if (capacity.tcp_connections == 0 or capacity.tcp_connections > client.constants.limits.pool_tcp_connections_max) return false;
+    if (capacity.connection_requests == 0 or capacity.connection_requests > client.constants.limits.connection_requests_max) return false;
     return capacity.requests > 0 and capacity.requests <= client.constants.limits.pool_requests_max;
 }
 
@@ -378,6 +388,20 @@ test "design §8 step 42: init takes the counts of the client's capacity" {
     try testing.expectEqual(client.constants.limits.requests_max, test_client.pool.counts.requests);
     // Decision 68: the client's loop reads and sets each codepoint, whatever the program set.
     try testing.expect(!config.ecn and test_client.pool_config.ecn);
+}
+
+test "decision 186: init takes the requests of a connection from the client's capacity" {
+    var config: client.Config = .{ .cpu_features = .none(), .authority = "localhost", .connection_requests = 2 };
+    config.protocols.h3 = false;
+    const wide_client = &fixture.wide_client;
+    try wide_client.init(&.{ .destination = fixture.loopback(fixture.https_port), .pool = config, .unix_seconds = now_seconds }, null);
+    defer wide_client.deinit();
+    try testing.expectEqual(fixture.wide_requests, wide_client.pool.counts.connection_requests);
+    for (wide_client.pool.tcp) |*connection| try testing.expectEqual(fixture.wide_requests, connection.slots.slots.len);
+    // The count is from 1 to the most one connection holds.
+    const most = client.constants.limits.connection_requests_max;
+    try testing.expect(capacity_valid(.{ .connection_requests = 1 }) and capacity_valid(.{ .connection_requests = most }));
+    try testing.expect(!capacity_valid(.{ .connection_requests = 0 }) and !capacity_valid(.{ .connection_requests = most + 1 }));
 }
 
 test "decision 175: a client's sessions draw from the context in its pool's TLS values" {

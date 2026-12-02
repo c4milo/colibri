@@ -282,7 +282,9 @@ var http_client: Client align(@alignOf(Client)) = undefined;
 From [`examples/colibri_server/main.zig`](../examples/colibri_server/main.zig): `colibri.Client` owns the
 sockets, the loop and a `client.ConnectionPool` ([decision
 153](decisions/0153-a-client-that-runs-on-a.md) ruling 8). The default capacity holds one TCP
-connection, one QUIC connection and 16 requests.
+connection, one QUIC connection and 16 requests. Each connection holds 16 requests at once, or
+the count that `connection_requests` names, 100 at most ([decision
+186](decisions/0186-a-pool-names-the-requests-of-each-connection.md)).
 
 From [`tools/consumer/main.zig`](../tools/consumer/main.zig), a client with no QUIC:
 
@@ -375,7 +377,7 @@ http_client.cancel(id);
 | Field | Meaning |
 | --- | --- |
 | `destination` | The server's addresses, each with port 0, and the origin's port. The client looks up no name. Keep `addresses` alive until the next `set_destination` or `deinit`. |
-| `pool` | The `client.Config` the pool starts from. `init` sets its `tcp_connections`, `requests` and `ecn`. |
+| `pool` | The `client.Config` the pool starts from. `init` sets its `tcp_connections`, `requests`, `connection_requests` and `ecn`. |
 | `unix_seconds` | The seconds since 1970 when `run` starts. A web PKI trust judges each chain's dates at it. |
 
 These fields of `client.Config` are the ones a program sets most:
@@ -1608,6 +1610,7 @@ fields:
 | `quic_unadvertised` | `true` | Whether QUIC may open with no HTTPS record or Alt-Svc that names h3. |
 | `tcp_connections` | 1 | TCP connections held, at most 64. |
 | `requests` | 16 | Exchanges held at once, at most 1,024. |
+| `connection_requests` | 16 | Requests one connection holds at once, at most 100: its streams over h2 and h3 ([decision 186](decisions/0186-a-pool-names-the-requests-of-each-connection.md)). |
 | `codings` and the decoder pools | none | Content codings offered and their decoders ([decision 101](decisions/0101-the-client-and-server-code-content.md)). |
 | `timeouts.connect_ns` | 10 s | How long a TCP connect may take; your loop applies it, as `colibri.Client` does. |
 | `timeouts.drop_ns` | 50 ms | How long an h11 connection drops a cancelled response ([decision 146](decisions/0146-an-h11-client-bounds-the-drop.md)). |

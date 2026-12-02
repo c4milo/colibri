@@ -49,7 +49,7 @@ const rows = [_]Row{
     .{ .name = "@FieldType(client.ConnectionPool(.{}), \"quic\")", .size = @sizeOf(@FieldType(client.ConnectionPool(.{}), "quic")), .holds = "a pool's QUIC connection, without its receive pool" },
     .{ .name = "client.ConnectionPool(.{})", .size = @sizeOf(client.ConnectionPool(.{})), .holds = "a pool's fixed part: its QUIC connection and link, and its TLS configurations" },
     .{ .name = "client.ConnectionPool(.{ .quic = false })", .size = @sizeOf(client.ConnectionPool(.{ .quic = false })), .holds = "the fixed part of a pool with no QUIC state" },
-    .{ .name = "client.ConnectionPool(.{}).memory_bytes(.{})", .size = client.ConnectionPool(.{}).memory_bytes(.{}), .holds = "the memory a pool takes at the default counts: one TCP connection, its link and 16 requests" },
+    .{ .name = "client.ConnectionPool(.{}).memory_bytes(.{})", .size = client.ConnectionPool(.{}).memory_bytes(.{}), .holds = "the memory a pool takes at the default counts: one TCP connection, its link, 16 requests, each connection's 16 slots and the QUIC connection's 16 request streams" },
     .{ .name = "client.ReceivePool(.{})", .size = @sizeOf(client.ReceivePool(.{})), .holds = "the receive pool a program passes to a pool, at its default capacity" },
     .{ .name = "h11.Connection", .size = @sizeOf(h11.Connection), .holds = "the h11 state inside a TCP connection" },
     .{ .name = "h2.Connection", .size = @sizeOf(h2.Connection), .holds = "the h2 state inside a TCP connection" },

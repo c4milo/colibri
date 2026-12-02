@@ -622,6 +622,7 @@ library.
 | <a id="step-94"></a>[94](design/steps/step-94.md) | Step 94 — each release tag draws its charts, 2026-12-01 |
 | <a id="step-95"></a>[95](design/steps/step-95.md) | Step 95 — h11 reads a request's method and field values without a search for each byte, 2026-12-01 |
 | <a id="step-96"></a>[96](design/steps/step-96.md) | Step 96 — the deadline heap moves a slot in place, 2026-12-02 |
+| <a id="step-97"></a>[97](design/steps/step-97.md) | Step 97 — a pool's configuration names the requests of each connection, 2026-12-02 |
 
 ## 9. Test-only entry points
 

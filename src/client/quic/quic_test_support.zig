@@ -10,6 +10,9 @@ const tls = @import("tls");
 const support = @import("../connection/connection_test_support.zig");
 const quic_connection = @import("quic_connection.zig");
 const event = @import("../event.zig");
+const client_constants = @import("../constants.zig");
+const slots_module = @import("../slots.zig");
+const quic_streamed = @import("quic_connection_streamed.zig");
 
 pub const QuicConnection = quic_connection.QuicConnection;
 pub const Exchange = support.Exchange;
@@ -50,10 +53,14 @@ const datagrams_per_round_max: usize = 64;
 
 pub var now_ns: u64 = start_ns;
 pub var connection: QuicConnection align(@alignOf(QuicConnection)) = undefined;
+/// The slots and the request streams of the connection's exchanges, which the pool gives a
+/// connection it runs (decision 186): the count of a `Config` that names none.
+pub var exchange_slots: [client_constants.limits.requests_max]slots_module.Slot align(@alignOf(slots_module.Slot)) = undefined;
+pub var exchange_streams: [client_constants.limits.requests_max]quic_streamed.RequestStream align(@alignOf(quic_streamed.RequestStream)) = undefined;
 pub var config: quic_connection.Config align(@alignOf(quic_connection.Config)) = undefined;
 pub var client_tls: tls.quic.ClientConfig align(@alignOf(tls.quic.ClientConfig)) = undefined;
 pub var server_tls: tls.quic.ServerConfig align(@alignOf(tls.quic.ServerConfig)) = undefined;
-pub var events: [support.events_max]Event align(@alignOf(Event)) = undefined;
+pub var events: [support.events_max + answers_max]Event align(@alignOf(Event)) = undefined;
 pub var events_len: usize = 0;
 
 /// The server's connection and what it runs on.
@@ -120,7 +127,8 @@ const parameters_len_max: usize = 1024;
 const length_digits_max: usize = 20;
 const status_digits_len: usize = 3;
 const prefix_len_max: usize = 1024;
-const answers_max: usize = 16;
+/// The most requests one connection holds (decision 186), so the server answers each.
+const answers_max: usize = client_constants.limits.connection_requests_max;
 pub var answers: [answers_max]Answer align(@alignOf(Answer)) = undefined;
 pub var answers_len: usize = 0;
 /// What the server answers each request with.
@@ -151,7 +159,12 @@ pub fn start_with_pool(receive_pool: quic_connection.ReceiveStorage, client_prot
 
 /// Starts the client's connection from `config` as `prepare` left it, or as a test then set it.
 pub fn init_connection(receive_pool: quic_connection.ReceiveStorage) !void {
-    try connection.init(&config, receive_pool, client_start, support.now_seconds, now_ns, null);
+    try init_connection_in(receive_pool, .{ .slots = &exchange_slots, .streams = &exchange_streams });
+}
+
+/// As `init_connection`, with `memory` for the connection's exchanges (decision 186).
+pub fn init_connection_in(receive_pool: quic_connection.ReceiveStorage, memory: quic_streamed.Memory) !void {
+    try connection.init(&config, receive_pool, memory, client_start, support.now_seconds, now_ns, null);
 }
 
 /// The TLS configurations of `start`, the client's `config`, and a server that starts from the

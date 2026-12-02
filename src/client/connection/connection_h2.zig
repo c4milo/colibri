@@ -188,7 +188,7 @@ fn on_reset(connection: *Connection, reset: h2.Connection.StreamReset) bool {
 /// exchange on one, and each not yet written, may go on another connection.
 fn on_goaway(connection: *Connection, last_stream_id: u32) bool {
     internal.start_draining(connection);
-    for (&connection.slots.slots) |*slot| {
+    for (connection.slots.slots) |*slot| {
         const unprocessed = slot.stage == .sent and slot.stream_id > last_stream_id;
         if (slot.stage == .queued or unprocessed) slots_module.end(slot, .refused);
     }
@@ -253,11 +253,11 @@ fn first_regular(section: *const http.FieldSection) u32 {
 /// the record of the heads. `send_content` writes the rest of the content.
 pub fn write_requests(connection: *Connection) void {
     // Bounded: each pass writes or ends an exchange, or stops.
-    for (0..constants.limits.requests_max) |_| {
+    for (0..connection.slots.slots.len) |_| {
         const slot = connection.slots.oldest(.queued) orelse break;
         if (!open(connection, slot)) break;
     }
-    for (&connection.slots.slots) |*slot| {
+    for (connection.slots.slots) |*slot| {
         if (slot.stage != .sent) continue;
         // Decision 153: a streamed request's pieces go out with no copy, so none fills a record.
         const fills = !slot.request.streamed.request and !slot.content_done() and !slot.trailers_next();

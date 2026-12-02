@@ -152,14 +152,20 @@ pub fn hand(slot: *Slot, piece: []const u8, last: bool) error{BodyStopped}!void 
 pub const Owing = enum { taken_owed, headers_owed, body_owed };
 
 pub const Slots = struct {
-    slots: [constants.limits.requests_max]Slot,
+    /// The exchanges the connection holds at once: `Config.connection_requests` slots of the
+    /// memory the connection's owner gave (decision 186).
+    slots: []Slot,
     /// The number of the id the next exchange gets.
     next_id: u64,
 
-    pub fn init(slots: *Slots) void {
-        slots.slots = @splat(.{});
+    /// Starts with every slot of `memory` free. The memory stays the owner's, in place, while
+    /// the connection runs.
+    pub fn init(slots: *Slots, memory: []Slot) void {
+        assert(memory.len > 0 and memory.len <= constants.limits.connection_requests_max);
+        @memset(memory, .{});
+        slots.slots = memory;
         slots.next_id = 1;
-        assert(slots.count(.free) == constants.limits.requests_max);
+        assert(slots.count(.free) == memory.len);
     }
 
     /// Takes a free slot for `request` and its `response`, and returns its id, or null when every
@@ -181,7 +187,7 @@ pub const Slots = struct {
 
     /// The slot of the exchange `id`, or null when no slot holds it.
     pub fn of_id(slots: *Slots, id: RequestId) ?*Slot {
-        for (&slots.slots) |*slot| {
+        for (slots.slots) |*slot| {
             if (slot.stage != .free and slot.id == id) return slot;
         }
         return null;
@@ -189,7 +195,7 @@ pub const Slots = struct {
 
     /// The slot whose request opened `stream_id`, sent or dropping, or null.
     pub fn of_stream(slots: *Slots, stream_id: u64) ?*Slot {
-        for (&slots.slots) |*slot| {
+        for (slots.slots) |*slot| {
             const live = slot.stage == .sent or slot.stage == .dropping;
             if (live and slot.stream_id == stream_id) return slot;
         }
@@ -199,7 +205,7 @@ pub const Slots = struct {
     /// The oldest slot at `stage`, or null.
     pub fn oldest(slots: *Slots, stage: Stage) ?*Slot {
         var found: ?*Slot = null;
-        for (&slots.slots) |*slot| {
+        for (slots.slots) |*slot| {
             if (slot.stage != stage) continue;
             if (found == null or @intFromEnum(slot.id) < @intFromEnum(found.?.id)) found = slot;
         }
@@ -211,7 +217,7 @@ pub const Slots = struct {
     /// or whose `headers` event is owed, waits.
     pub fn oldest_reportable(slots: *Slots) ?*Slot {
         var found: ?*Slot = null;
-        for (&slots.slots) |*slot| {
+        for (slots.slots) |*slot| {
             if (slot.stage != .ended or slot.holds_octets) continue;
             if (slot.body_held or slot.headers_owed) continue;
             if (found == null or @intFromEnum(slot.id) < @intFromEnum(found.?.id)) found = slot;
@@ -221,7 +227,7 @@ pub const Slots = struct {
 
     /// The slot that owes the event `flag` names, or null.
     pub fn owing(slots: *Slots, comptime flag: Owing) ?*Slot {
-        for (&slots.slots) |*slot| {
+        for (slots.slots) |*slot| {
             if (slot.stage != .free and @field(slot, @tagName(flag))) return slot;
         }
         return null;
@@ -229,7 +235,7 @@ pub const Slots = struct {
 
     /// Whether the caller holds a piece of a streamed response (decision 153 ruling 7).
     pub fn holding_body(slots: *const Slots) bool {
-        for (&slots.slots) |*slot| {
+        for (slots.slots) |*slot| {
             if (slot.stage != .free and slot.body_held) return true;
         }
         return false;
@@ -255,13 +261,13 @@ pub const Slots = struct {
     /// How many slots are at `stage`.
     pub fn count(slots: *const Slots, stage: Stage) u32 {
         var counted: u32 = 0;
-        for (&slots.slots) |*slot| counted += @intFromBool(slot.stage == stage);
+        for (slots.slots) |*slot| counted += @intFromBool(slot.stage == stage);
         return counted;
     }
 
     /// Whether a request waits to be written, or has content to write now.
     pub fn unwritten(slots: *const Slots) bool {
-        for (&slots.slots) |*slot| {
+        for (slots.slots) |*slot| {
             if (slot.stage == .queued) return true;
             if (slot.stage == .sent and slot.content_ready()) return true;
         }
@@ -281,7 +287,7 @@ pub const Slots = struct {
     /// Ends every queued exchange with `queued_outcome` and every one awaiting its response with
     /// `sent_outcome`, as a connection that carries nothing more does.
     pub fn end_all(slots: *Slots, queued_outcome: Result, sent_outcome: Result) void {
-        for (&slots.slots) |*slot| {
+        for (slots.slots) |*slot| {
             switch (slot.stage) {
                 .queued => end(slot, queued_outcome),
                 .sent => end(slot, sent_outcome),
@@ -293,7 +299,7 @@ pub const Slots = struct {
     }
 
     fn first(slots: *Slots, stage: Stage) ?*Slot {
-        for (&slots.slots) |*slot| {
+        for (slots.slots) |*slot| {
             if (slot.stage == stage) return slot;
         }
         return null;
@@ -357,8 +363,9 @@ const testing = std.testing;
 const test_request: Request = .{ .method = "GET", .path = "/" };
 
 test "ids rise in the order exchanges are taken, and a released slot is taken again" {
+    var memory: [constants.limits.requests_max]Slot = undefined;
     var slots: Slots = undefined;
-    slots.init();
+    slots.init(&memory);
     var responses: [constants.limits.requests_max + 1]Response = @splat(.{});
     for (responses[0..constants.limits.requests_max], 1..) |*response, expected| {
         try testing.expectEqual(expected, @intFromEnum(slots.take(&test_request, response).?));
@@ -369,12 +376,28 @@ test "ids rise in the order exchanges are taken, and a released slot is taken ag
     try testing.expectEqual(1, @intFromEnum(slots.oldest(.queued).?.id));
 }
 
+test "decision 186: a table holds as many exchanges as the slots it was given" {
+    // One slot, and the most a connection holds: each table refuses the exchange past its slots.
+    inline for (.{ 1, constants.limits.connection_requests_max }) |held| {
+        var memory: [held]Slot = undefined;
+        var slots: Slots = undefined;
+        slots.init(&memory);
+        var responses: [held + 1]Response = @splat(.{});
+        for (responses[0..held]) |*response| try testing.expect(slots.take(&test_request, response) != null);
+        try testing.expect(slots.full());
+        try testing.expectEqual(null, slots.take(&test_request, &responses[held]));
+        try testing.expectEqual(held, slots.count(.queued));
+        try testing.expectEqual(held - 1, slots.index_of(slots.of_id(@enumFromInt(held)).?));
+    }
+}
+
 test "the oldest exchange awaiting its response may be sent or dropping" {
+    var memory: [constants.limits.requests_max]Slot = undefined;
     var slots: Slots = undefined;
-    slots.init();
+    slots.init(&memory);
     var responses: [3]Response = @splat(.{});
     for (&responses) |*response| _ = slots.take(&test_request, response).?;
-    for (&slots.slots) |*slot| {
+    for (slots.slots) |*slot| {
         if (slot.stage == .queued) slot.stage = .sent;
     }
     drop(slots.of_id(@enumFromInt(1)).?, false);

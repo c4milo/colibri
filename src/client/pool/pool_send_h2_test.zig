@@ -135,17 +135,23 @@ fn waiting() usize {
     return counted;
 }
 
+/// Asks the pool for a GET for each of `exchanges`, and returns the first one's id.
+fn ask(exchanges: []Exchange, exchange_bodies: [][body_len]u8) !pool_module.RequestId {
+    var first: pool_module.RequestId = @enumFromInt(0);
+    for (exchanges, exchange_bodies, 0..) |*exchange, *body, index| {
+        exchange.* = .{ .request = .{ .method = "GET", .path = "/" }, .response = .{ .body = body } };
+        const id = try pool.request(&exchange.request, &exchange.response);
+        if (index == 0) first = id;
+    }
+    return first;
+}
+
 test "decision 125: exchanges past an h2 connection's slots wait for a slot, and no other connection opens" {
     config = .{ .cpu_features = .none(), .authority = support.authority, .protocols = .{ .h11 = false, .h3 = false }, .requests = many_count };
     try pool.init(&many_memory, &config, &.{ .addresses = &addresses, .port = https_port }, null);
     support.to_peer_len = 0;
     events_len = 0;
-    var first: pool_module.RequestId = @enumFromInt(0);
-    for (&many, &many_bodies, 0..) |*exchange, *body, index| {
-        exchange.* = .{ .request = .{ .method = "GET", .path = "/" }, .response = .{ .body = body } };
-        const id = try pool.request(&exchange.request, &exchange.response);
-        if (index == 0) first = id;
-    }
+    const first = try ask(&many, &many_bodies);
     try collect();
     // RFC 9113 §9.1: one h2 connection, whose slots take `requests_max` requests.
     try testing.expectEqual(1, count(.open));
@@ -154,5 +160,55 @@ test "decision 125: exchanges past an h2 connection's slots wait for a slot, and
     pool.cancel(first, support.now_ns);
     try collect();
     try testing.expectEqual(many_count - constants.limits.requests_max - 1, waiting());
+    try testing.expectEqual(1, count(.open));
+}
+
+/// The requests a connection holds when its pool names more than the default (decision 186),
+/// more requests than that, their memory and their bodies. Test-only.
+const wide_held: u16 = constants.limits.connection_requests_max;
+const wide_count: u16 = wide_held + many_waiting;
+const wide_counts: ConnectionPool.Counts = .{ .requests = wide_count, .connection_requests = wide_held };
+var wide_memory: [ConnectionPool.memory_bytes(wide_counts)]u8 align(ConnectionPool.memory_alignment) = undefined;
+var wide_bodies: [wide_count][body_len]u8 = undefined;
+var wide: [wide_count]Exchange align(@alignOf(Exchange)) = undefined;
+
+/// The HEADERS frames in `bytes`, which holds whole frames after the client's preface.
+fn headers_frames(bytes: []const u8) usize {
+    var counted: usize = 0;
+    var offset: usize = h2_preface_len;
+    // Bounded: each pass reads one frame, and a frame is at least its header.
+    for (0..bytes.len / h2_frame_header_len) |_| {
+        if (offset + h2_frame_header_len > bytes.len) break;
+        // RFC 9113 §4.1: a length of 24 bits, most significant byte first, and then the type.
+        const length = std.mem.readInt(u24, bytes[offset..][0..h2_length_len], .big);
+        counted += @intFromBool(bytes[offset + h2_length_len] == h2_headers_type);
+        offset += h2_frame_header_len + length;
+    }
+    return counted;
+}
+/// RFC 9113 §3.4's preface, §4.1's frame header and its length field, and §6.2's frame type.
+const h2_preface_len: usize = 24;
+const h2_frame_header_len: usize = 9;
+const h2_length_len: usize = 3;
+const h2_headers_type: u8 = 0x1;
+
+test "decision 186: an h2 connection holds the requests its pool's configuration names, and sends each" {
+    config = .{ .cpu_features = .none(), .authority = support.authority, .protocols = .{ .h11 = false, .h3 = false }, .requests = wide_count, .connection_requests = wide_held };
+    try pool.init(&wide_memory, &config, &.{ .addresses = &addresses, .port = https_port }, null);
+    support.to_peer_len = 0;
+    events_len = 0;
+    const first = try ask(&wide, &wide_bodies);
+    try collect();
+    // RFC 9113 §9.1: one h2 connection, which takes `connection_requests` requests at once.
+    try testing.expectEqual(1, count(.open));
+    try testing.expectEqual(wide_count - wide_held, waiting());
+    // One send writes the head of each request the connection holds. RFC 9113 §8.1: each is one
+    // HEADERS frame, since a GET has no content.
+    try testing.expect(send(pool_support.connection_of(&pool, .tcp)) > 0);
+    try testing.expectEqual(wide_held, headers_frames(support.to_peer[0..support.to_peer_len]));
+    // A cancel frees a slot, which the oldest waiting exchange takes.
+    pool.cancel(first, support.now_ns);
+    try collect();
+    try testing.expectEqual(wide_count - wide_held - 1, waiting());
     try testing.expectEqual(1, count(.open));
 }

@@ -304,7 +304,7 @@ pub fn cancel(connection: *Connection, slot: *Slot, now_ns: u64) void {
 /// being written, then the next head and its content.
 pub fn write_requests(connection: *Connection) void {
     // Bounded: each pass finishes an exchange's request, or stops.
-    for (0..constants.limits.requests_max + 1) |_| {
+    for (0..connection.slots.slots.len + 1) |_| {
         const slot = connection_h11_streamed.writing(connection) orelse (connection.slots.oldest(.queued) orelse return);
         if (!write_request(connection, slot)) return;
     }

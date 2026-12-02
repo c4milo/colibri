@@ -121,8 +121,8 @@ pub const QuicConnection = struct {
     /// Where a request's field section is built, and where h3 copies a response's content.
     section: h3.http.FieldSection,
     body: [constants.limits.quic_read_len]u8,
-    /// Each slot's request stream frames, at the slot's index.
-    streams: [constants.limits.requests_max]quic_streamed.RequestStream,
+    /// Each slot's request stream frames, at the slot's index, in the memory `init` took.
+    streams: []quic_streamed.RequestStream,
     slots: slots_module.Slots,
     owed: owed_module.Owed,
     start_values: Start,
@@ -151,17 +151,19 @@ pub const QuicConnection = struct {
 
     /// Prepares a connection whose first datagram `send` writes. `receive_pool` holds the server's
     /// bytes until h3 reads them (decision 61), and no other connection uses it while this one
-    /// runs. Every draw the connection and its handshake make comes from the random source of the
-    /// TLS configuration's context (decision 175), `now_seconds` is the instant a Web PKI chain is
-    /// judged at, `now_ns` the instant the connection begins, and `resumption` offers a ticket an
-    /// earlier one took.
-    pub fn init(connection: *QuicConnection, config: *const Config, receive_pool: ReceiveStorage, start: Start, now_seconds: u64, now_ns: u64, resumption: ?tls.Resumption) StartError!void {
+    /// runs. `memory` holds a slot and a request stream for each exchange (decision 186). Every
+    /// draw comes from the random source of the TLS configuration's context (decision 175).
+    /// `now_seconds` is the instant a Web PKI chain is judged at, `now_ns` the instant the
+    /// connection begins, and `resumption` offers a ticket an earlier one took.
+    pub fn init(connection: *QuicConnection, config: *const Config, receive_pool: ReceiveStorage, memory: quic_streamed.Memory, start: Start, now_seconds: u64, now_ns: u64, resumption: ?tls.Resumption) StartError!void {
+        assert(memory.streams.len == memory.slots.len);
         assert(config.authority.len > 0);
         assert(receive_pool.capacity > 0 and receive_pool.blocks.len > 0);
         assert(coding.codings_valid(config.codings, .init(config)));
         connection.config = config;
         connection.start_values = start;
-        connection.slots.init();
+        connection.slots.init(memory.slots);
+        connection.streams = memory.streams;
         connection.owed = .{};
         connection.started = false;
         connection.draining = false;
@@ -386,7 +388,7 @@ pub const QuicConnection = struct {
         connection.closed = true;
         connection.stopped = true;
         connection.close_resume();
-        for (&connection.slots.slots) |*slot| slot.holds_octets = false;
+        for (connection.slots.slots) |*slot| slot.holds_octets = false;
         quic_h3.note_heads(connection);
         connection.slots.end_all(.refused, .closed);
         connection.session.close();
