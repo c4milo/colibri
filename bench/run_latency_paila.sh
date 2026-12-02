@@ -11,6 +11,12 @@
 # BENCH_PAILA names a paila that is built already, and otherwise the script builds paila at
 # `paila_commit` with this tree's Zig. BENCH_PAILA_SERVERS names the servers that paila loads:
 # colibri, chi and axum when it is unset, as paila's check 3 names them, and none when it is empty.
+#
+# Against each server of BENCH_PAILA_PROGRESS_SERVERS, colibri when it is unset, paila loads each
+# rate a second time with `--progress lines`, into `<server>@paila-progress/<rate>.json`, for
+# paila's check 5: the option must cost nothing measurable. bench/report_latency_paila.py reads
+# both, and paila's own figures for check 4. paila's stderr goes to `<rate>.stderr` beside its
+# JSON, so the progress lines stay out of the job's log.
 
 # The commit of github.com/c4milo/paila that the script builds.
 readonly paila_commit=5d366f1300d5f921637d29c96a0e5f5fca6e9b12
@@ -20,6 +26,7 @@ readonly paila_commit=5d366f1300d5f921637d29c96a0e5f5fca6e9b12
 readonly paila_connections=32
 readonly paila_streams=16
 readonly paila_servers="${BENCH_PAILA_SERVERS-colibri chi axum}"
+readonly paila_progress_servers="${BENCH_PAILA_PROGRESS_SERVERS-colibri}"
 
 # Whether paila loads any server. The runs of --network and --waits measure the servers alone.
 paila_wanted() {
@@ -54,6 +61,7 @@ paila_machine() {
   if [ -n "${BENCH_PAILA:-}" ]; then source="BENCH_PAILA"; fi
   echo "paila=$("$paila" --version), ${source}, against ${paila_servers}"
   echo "paila load=h11 ${h11_connections} connections, h2, h2-tls and h3 ${paila_connections} connections of ${paila_streams} streams, a worker on each of cores ${load_cores}"
+  echo "paila progress=each rate again with --progress lines, against ${paila_progress_servers:-no server}"
 }
 
 # The SHA-256 of the test identity's key, which paila pins: the URLs name an address, and paila
@@ -63,18 +71,30 @@ paila_pin() {
     openssl pkey -pubin -outform der | sha256sum | cut -d' ' -f1
 }
 
-# paila's load of <server> at <rate> for <protocol>, into <out.json>, when paila loads that server.
-# A load that ends with a status other than 0 is named in the job's log, and the run goes on.
+# paila's loads of <server> at <rate> for <protocol>, when paila loads that server: one into
+# <out.json>, and one with --progress beside it when the server is one of
+# BENCH_PAILA_PROGRESS_SERVERS.
 paila_load() {  # paila_load <server> <protocol> <rate> <out.json>
   if ! paila_wanted || [[ " $paila_servers " != *" $1 "* ]]; then return 0; fi
-  mkdir -p "$(dirname "$4")"
+  paila_run "$@"
+  if [[ " $paila_progress_servers " == *" $1 "* ]]; then
+    paila_run "$@" --progress lines
+  fi
+}
+
+# One load of paila, into <out.json>, or with --progress into the folder <server>@paila-progress.
+# A load that ends with a status other than 0 is named in the job's log, and the run goes on.
+paila_run() {  # paila_run <server> <protocol> <rate> <out.json> [<flag>...]
+  local out="$4"
+  if [ $# -gt 4 ]; then out="${out/@paila\//@paila-progress/}"; fi
+  mkdir -p "$(dirname "$out")"
   local shape=(-c "$h11_connections") trust=()
   case "$2" in
     h2 | h2-tls) shape=(--http-version 2 -c "$paila_connections" -s "$paila_streams") ;;
     h3) shape=(--http-version 3 -c "$paila_connections" -s "$paila_streams") ;;
   esac
   if [ "$2" = h2-tls ] || [ "$2" = h3 ]; then trust=(--pin-only --pin "$(paila_pin)"); fi
-  timed_load "$4" "$paila" --urls "$scratch/urls.txt" -d "${seconds}s" -r "$3" --cpus "$load_cores" \
-    "${shape[@]}" "${trust[@]}" --format json ||
-    echo "run_latency.sh: paila ended with status $? at $3 req/s over $2 against $1" >&2
+  timed_load "$out" "$paila" --urls "$scratch/urls.txt" -d "${seconds}s" -r "$3" --cpus "$load_cores" \
+    "${shape[@]}" "${trust[@]}" --format json "${@:5}" 2>"${out%.json}.stderr" ||
+    echo "run_latency.sh: paila ended with status $? at $3 req/s over $2 against $1${5:+ with ${*:5}}" >&2
 }

@@ -55,6 +55,8 @@ import struct
 import sys
 import tempfile
 
+import report_latency_paila
+
 # The share of a rate that oha must reach for the rate to count as sustained.
 REACHED_SHARE = 0.95
 # The share of the middle of a load that oha's busiest thread runs, or of oha's cores that its
@@ -229,7 +231,8 @@ def report(scratch, bound_ms):
     for server in servers:
         cells = [highest_cell(runs, protocol, server, bound_ms) for protocol in protocols]
         lines.append(f"| {server} | " + " | ".join(cells) + " |")
-    return "\n".join(lines + details(runs, protocols, servers) + refusals_section(runs)) + "\n"
+    paila = report_latency_paila.section(scratch, REACHED_SHARE)
+    return "\n".join(lines + details(runs, protocols, servers) + refusals_section(runs) + paila) + "\n"
 
 
 def details(runs, protocols, servers):
@@ -636,7 +639,10 @@ def write_run(scratch, round_, protocol, server, rate, rps, p99, codes, errors=N
             "errorDistribution": errors or {},
             "latencyPercentiles": {name: value / MS for name, value in percentiles.items()}}
     if limit is not None:
-        data["paila"] = {"limit": limit}
+        data["paila"] = {"limit": limit, "requests": {"answered": answered},
+                         "sendLatenessNotQueuedPercentiles": {"p99.9": 0.00005},
+                         "limitSignals": {"lateShare": 0.0, "waitedShare": 0.0},
+                         "workerCpu": [{"seconds": 0.1, "share": 0.05}]}
     path.write_text(json.dumps(data))
 
 
@@ -718,7 +724,9 @@ def test_paila_limit():
                 write_busy(scratch, round_, "h2", server, rate, idle, saturated, 0)
         text = report(scratch, 10)
         assert "| a@paila | ≥ 2000 req/s |" in text and "| b@paila | 2000 req/s |" in text, text
-        rows = {tuple(line.split(" | ")[:2]): line for line in text.splitlines() if "@paila | " in line}
+        # The rows of the protocol's table, before the section of paila's own figures.
+        table = text.split("## paila's own figures")[0]
+        rows = {tuple(line.split(" | ")[:2]): line for line in table.splitlines() if "@paila | " in line}
         assert rows[("| a@paila", "2000")].endswith("| 0.20 | 1.99 | 0.99 | 0.00 | 0.00 | 0 | no |"), text
         assert rows[("| a@paila", "4000")].endswith("| 0.20 | 1.99 | 0.99 | 0.00 | 0.00 | 0 | yes |"), text
         # One round of two is no majority: paila was not the limit there.
@@ -789,6 +797,8 @@ def test():
     test_busy()
     test_oha_limit()
     test_paila_limit()
+    with tempfile.TemporaryDirectory() as scratch:
+        report_latency_paila.test(scratch)
     test_oha_cores()
     with tempfile.TemporaryDirectory() as scratch:
         pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
