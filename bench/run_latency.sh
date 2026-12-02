@@ -101,6 +101,10 @@ readonly busy_delay_seconds=1
 source "$repository_root/bench/run_latency_busy.sh"
 # shellcheck source-path=SCRIPTDIR source=run_backend.sh
 source "$repository_root/bench/run_backend.sh"
+# shellcheck source-path=SCRIPTDIR source=run_latency_machine.sh
+source "$repository_root/bench/run_latency_machine.sh"
+# shellcheck source-path=SCRIPTDIR source=run_latency_paila.sh
+source "$repository_root/bench/run_latency_paila.sh"
 # oha's release, and the commit its tag names, which cargo builds with its Cargo.lock.
 readonly oha_version=v1.16.0
 readonly oha_commit=c156bf3d442f5150fb1ad73e8c5144bd882ac4cd
@@ -292,10 +296,7 @@ stop_server() {
   server_pid=""
 }
 
-# oha's load at <rate> for <protocol>, into <out.json>, as JSON. <out>.busy holds the length of
-# the middle of the load in nanoseconds, each thread of the server and of oha before and after it,
-# the count of oha's cores, and the UDP datagrams of every socket the kernel took in, sent and
-# dropped during the whole load. bench/report_latency.py reads it.
+# oha's load at <rate> for <protocol>, into <out.json>, as JSON, through timed_load.
 load() {  # load <protocol> <rate> <out.json>
   local shape=(-c "$h11_connections")
   case "$1" in
@@ -304,21 +305,31 @@ load() {  # load <protocol> <rate> <out.json>
     # The servers present a test identity, which oha does not verify.
     h3) shape=(--http-version 3 --insecure -c "$h3_connections" -p "$h3_streams") ;;
   esac
-  local busy="${3%.json}.busy" udp oha_pid wall
+  timed_load "$3" "$oha" --no-tui --urls-from-file "$scratch/urls.txt" -z "${seconds}s" \
+    -q "$2" --latency-correction --worker-threads "$oha_threads" "${shape[@]}" --output-format json
+}
+
+# Runs a load tool's <command> on the load's cores, its output into <out.json>. <out>.busy holds
+# the length of the middle of the load in nanoseconds, each thread of the server and of the tool
+# before and after it, under the name oha, the count of the tool's cores, and the UDP datagrams of
+# every socket the kernel took in, sent and dropped during the whole load. bench/report_latency.py
+# reads it. It returns the tool's exit status.
+timed_load() {  # timed_load <out.json> <command>...
+  local out="$1" busy="${1%.json}.busy" udp tool_pid wall status=0
+  shift
   read -r -a udp <<<"$(udp_counts)"
-  taskset -c "$load_cores" "$oha" --no-tui --urls-from-file "$scratch/urls.txt" -z "${seconds}s" \
-    -q "$2" --latency-correction --worker-threads "$oha_threads" "${shape[@]}" --output-format json >"$3" &
-  oha_pid=$!
+  taskset -c "$load_cores" "$@" >"$out" &
+  tool_pid=$!
   sleep "$busy_delay_seconds"
   wall="$(date +%s%N)"
-  busy_counts before "$server_pid" "$oha_pid" >"$busy"
+  busy_counts before "$server_pid" "$tool_pid" >"$busy"
   sleep "$((seconds - 2 * busy_delay_seconds))"
   {
-    busy_counts after "$server_pid" "$oha_pid"
+    busy_counts after "$server_pid" "$tool_pid"
     echo "window $(($(date +%s%N) - wall))"
     echo "load_cores $(awk -F, '{ print NF }' <<<"$load_cores")"
   } >>"$busy"
-  wait "$oha_pid"
+  wait "$tool_pid" || status=$?
   local after
   read -r -a after <<<"$(udp_counts)"
   {
@@ -326,40 +337,7 @@ load() {  # load <protocol> <rate> <out.json>
     echo "udp_out $((after[1] - udp[1]))"
     echo "udp_drops $((after[2] - udp[2]))"
   } >>"$busy"
-}
-
-machine() {
-  echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  echo "kernel=$(uname -sr)"
-  echo "cpu=$(sed -n 's/^model name\t*: //p;s/^CPU part\t*: //p' /proc/cpuinfo 2>/dev/null | sort -u | paste -sd ' ' -)"
-  echo "colibri=$(git -C "$repository_root" rev-parse --short HEAD), zig $(zig version)"
-  echo "chi=$(sed -n 's|.*go-chi/chi/v5 \(v[0-9.]*\).*|\1|p' "$repository_root/bench/competitors/chi/go.mod" | head -1), $(go version | cut -d' ' -f3)"
-  echo "axum=$(awk '$0 == "name = \"axum\"" { getline; gsub(/version = |"/, ""); print; exit }' "$repository_root/bench/competitors/axum/Cargo.lock"), $(cd "$repository_root/bench/competitors/axum" && rustc --version)"
-  if [ "$every_server" = true ]; then
-    echo "http.zig=$(sed -n 's|.*karlseguin/http.zig#\([0-9a-f]*\).*|\1|p' "$repository_root/bench/competitors/httpz/build.zig.zon" | head -1), zig $("$BENCH_ZIG_HTTPZ" version)"
-    echo "fastify=$(sed -n 's/.*"fastify": "\(.*\)".*/\1/p' "$repository_root/bench/competitors/fastify/package.json"), node $(node --version)"
-  fi
-  echo "quic-go=$(sed -n 's|.*quic-go/quic-go \(v[0-9.]*\).*|\1|p' "$repository_root/bench/competitors/chi/go.mod" | head -1)"
-  echo "h3=$(awk '$0 == "name = \"h3\"" { getline; gsub(/version = |"/, ""); print; exit }' "$repository_root/bench/competitors/axum/Cargo.lock"), quinn $(awk '$0 == "name = \"quinn\"" { getline; gsub(/version = |"/, ""); print; exit }' "$repository_root/bench/competitors/axum/Cargo.lock")"
-  echo "oha=${oha_version} ${oha_commit}, with h3"
-  echo "rounds=$rounds seconds=$seconds p99_bound_ms=$p99_bound_ms"
-  echo "busy=the threads' run time from ${busy_delay_seconds} s after each load starts to ${busy_delay_seconds} s before it ends, with oha's ${oha_threads} threads on cores ${load_cores}"
-  if [ "$network" = false ]; then
-    echo "load=h11 ${h11_connections} connections, h2 and h2-tls ${h2_connections} connections of ${h2_streams} streams, h3 ${h3_connections} connections of ${h3_streams} streams"
-  fi
-  if [ "$network" = true ]; then
-    echo "load=h2-tls and h3 ${h2_connections} connections of ${h2_streams} streams"
-    echo "path=loopback, 127.0.0.1, MTU ${network_mtu}, TSO, GSO and GRO off, no GSO in the h3 servers"
-    for profile in "${profiles[@]}"; do
-      echo "profile ${profile}=netem limit ${netem_limit} $(profile_arguments "$profile") rate ${netem_rate}"
-    done
-  else
-    echo "path=loopback, 127.0.0.1"
-  fi
-  if [ "$waits" = true ]; then
-    echo "waits=perf sched record of core ${server_core} for ${waits_record_seconds} s, ${waits_delay_seconds} s into each load, $(sudo -n perf --version)"
-    echo "counts=perf stat of the server for ${waits_count_seconds} s, after the record"
-  fi
+  return "$status"
 }
 
 # oha's load at <rate> for <protocol>, into <out>.json, with the server's runs on its core recorded
@@ -444,9 +422,11 @@ if [ ! -x "$oha" ]; then
   exit 1
 fi
 build_servers
+paila="$(paila_program)"
 # The GET routes, with each parameter given a value, as the paths oha sends to each server's port.
 awk '$1 == "GET" { print $2 }' "$routes" | sed -E "s#:[a-z_]+#v1#g" >"$scratch/paths.txt"
 machine >"$scratch/machine.txt"
+paila_machine >>"$scratch/machine.txt"
 if [ "$network" = true ]; then prepare_lo; fi
 if [ "$waits" = true ] && ! sudo -n perf --version >/dev/null 2>&1; then
   echo "run_latency.sh: --waits needs perf through sudo -n" >&2
@@ -477,6 +457,7 @@ measure_round() {  # measure_round <round> <label suffix>
       for rate in "${rates[@]}"; do
         local out="$scratch/runs/$round/$protocol$suffix/$server/$rate"
         if [ "$waits" = true ]; then load_with_waits "$protocol" "$rate" "$out"; else load "$protocol" "$rate" "$out.json"; fi
+        paila_load "$server" "$protocol" "$rate" "$scratch/runs/$round/$protocol$suffix/$server@paila/$rate.json"
       done
       stop_server
     done

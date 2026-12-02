@@ -94,6 +94,11 @@ def read_runs(scratch):
         busy = path.with_suffix(".busy")
         if busy.exists():
             measurement.update(read_busy(busy.read_text(), answered))
+        # paila names the side that was its load's limit itself (paila's decision 21). Its
+        # workers poll before each planned send, so their cores read busy at rates they hold
+        # (paila's decision 28), and no CPU share judges paila.
+        if "paila" in data:
+            measurement[TOOL_LIMIT] = data["paila"]["limit"] == "tool"
         runs.setdefault((protocol, server, rate), []).append(measurement)
     return runs
 
@@ -170,10 +175,18 @@ def oha_share(measurement):
     return max(measurement["oha's busiest thread"], measurement["oha cores"] / measurement[LOAD_CORES])
 
 
+# The key of a measurement whose load tool named itself the limit: paila's verdict.
+TOOL_LIMIT = "tool limit"
+
+
 def oha_limited(measurements):
     """Whether oha's share, as oha_share gives it, is OHA_LIMIT_SHARE or more, and the server's
     threads ran less than SERVER_FULL_SHARE of its core, at the median of the rounds that counted
-    them."""
+    them. A load tool that names its own limit, as paila does, is the limit where it named itself
+    in most of those rounds."""
+    named = [m[TOOL_LIMIT] for m in measurements if TOOL_LIMIT in m]
+    if named:
+        return 2 * sum(named) > len(named)
     shares = [share for share in map(oha_share, measurements) if share is not None]
     if not shares or statistics.median(shares) < OHA_LIMIT_SHARE:
         return False
@@ -209,7 +222,8 @@ def report(scratch, bound_ms):
               f"200 and {REACHED_SHARE:.0%} of the rate reached in every round. A rate where oha's threads ran "
               f"{OHA_LIMIT_SHARE:.0%} of its cores or more, or its busiest thread {OHA_LIMIT_SHARE:.0%} of the load, "
               f"while the server ran less than {SERVER_FULL_SHARE:.0%} of its core, measures oha; ≥ marks a highest "
-              "rate whose next rate oha limited.", ""]
+              "rate whose next rate oha limited. A row `<server>@paila` is paila's load, which its own verdict "
+              "judges: its workers poll before each send, so its cores read busy.", ""]
     lines += ["| Server | " + " | ".join(protocols) + " |", "|---|" + "---|" * len(protocols)]
     servers = sorted({key[1] for key in runs})
     for server in servers:
@@ -610,9 +624,9 @@ def waits_report(scratch):
     return "\n".join(lines + details(runs, protocols, servers)) + "\n"
 
 
-def write_run(scratch, round_, protocol, server, rate, rps, p99, codes, errors=None, success_rate=None):
+def write_run(scratch, round_, protocol, server, rate, rps, p99, codes, errors=None, success_rate=None, limit=None):
     """oha's JSON of one load. Its success rate counts `errors` as failed requests, unless
-    `success_rate` names one."""
+    `success_rate` names one. With `limit`, it is paila's JSON, whose `paila.limit` is `limit`."""
     path = pathlib.Path(scratch, "runs", str(round_), protocol, server, f"{rate}.json")
     path.parent.mkdir(parents=True, exist_ok=True)
     percentiles = {"p50": p99 / 4, "p99": p99, "p99.9": p99 * 2}
@@ -621,6 +635,8 @@ def write_run(scratch, round_, protocol, server, rate, rps, p99, codes, errors=N
     data = {"summary": {"requestsPerSec": rps, "successRate": rate_of_success}, "statusCodeDistribution": codes,
             "errorDistribution": errors or {},
             "latencyPercentiles": {name: value / MS for name, value in percentiles.items()}}
+    if limit is not None:
+        data["paila"] = {"limit": limit}
     path.write_text(json.dumps(data))
 
 
@@ -686,6 +702,29 @@ def test_oha_limit():
         assert "| d | 2000 |" in text and "| 0.90 | 1.10 | 0.80 | 0.00 | 0.00 | 0 | no |" in text, text
 
 
+def test_paila_limit():
+    with tempfile.TemporaryDirectory() as scratch:
+        pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
+        saturated, idle = (1_990_000_000, 1_990_000_000), 400_000_000
+        # paila's cores read full at each rate, as its workers poll. a@paila named the server or
+        # none at 1000 and 2000, and itself at 4000: a@paila holds 2000 at least. b@paila named
+        # itself in one of the two counted rounds at 2000, which is no majority.
+        verdicts = {("a@paila", 1000): "none", ("a@paila", 2000): "server", ("a@paila", 4000): "tool",
+                    ("b@paila", 1000): "none", ("b@paila", 2000): "tool"}
+        for round_ in (0, 1, 2):
+            for (server, rate), limit in verdicts.items():
+                named = "none" if (server, round_) == ("b@paila", 2) else limit
+                write_run(scratch, round_, "h2", server, rate, rate, 50 if rate == 4000 else 1, {"200": 10}, limit=named)
+                write_busy(scratch, round_, "h2", server, rate, idle, saturated, 0)
+        text = report(scratch, 10)
+        assert "| a@paila | ≥ 2000 req/s |" in text and "| b@paila | 2000 req/s |" in text, text
+        rows = {tuple(line.split(" | ")[:2]): line for line in text.splitlines() if "@paila | " in line}
+        assert rows[("| a@paila", "2000")].endswith("| 0.20 | 1.99 | 0.99 | 0.00 | 0.00 | 0 | no |"), text
+        assert rows[("| a@paila", "4000")].endswith("| 0.20 | 1.99 | 0.99 | 0.00 | 0.00 | 0 | yes |"), text
+        # One round of two is no majority: paila was not the limit there.
+        assert rows[("| b@paila", "2000")].endswith("| 0 | no |"), text
+
+
 def test_oha_cores():
     with tempfile.TemporaryDirectory() as scratch:
         pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
@@ -749,6 +788,7 @@ def test():
     test_refusals()
     test_busy()
     test_oha_limit()
+    test_paila_limit()
     test_oha_cores()
     with tempfile.TemporaryDirectory() as scratch:
         pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")

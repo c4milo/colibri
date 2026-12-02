@@ -576,6 +576,10 @@ Everything below exists. Change this section when a step adds or renames a comma
   (design §8 step 13s). For each round that is not all 200 it names each status other than 200 and
   each of oha's errors, with its count (https://github.com/c4milo/colibri/issues/172). It needs
   Go, cargo, Node and BENCH_ZIG_HTTPZ, and the workflow's `latency` input runs it on the judge.
+  Beside oha, paila loads colibri, chi and axum at each rate, as the rows `<server>@paila`, which
+  paila's own verdict judges (paila's design §13 step 10). The script builds paila at the commit
+  that `bench/run_latency_paila.sh` pins, unless `BENCH_PAILA` names one, and
+  `BENCH_PAILA_SERVERS` names other servers, or none.
   `python3 bench/report_latency.py --test` checks its report, and `tools/ci.sh` runs it.
   `bench/run.sh --latency --network [--rounds <n>] [report.md]` measures colibri, chi and axum
   over h2-tls and h3 on the loopback device under four tc netem profiles of delay and loss. The
