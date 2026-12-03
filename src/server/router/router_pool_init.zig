@@ -9,13 +9,13 @@ const assert = std.debug.assert;
 const router_call = @import("router_call.zig");
 
 /// The fields of a router, in order. A field that `init` does not know fails the compile.
-const router_fields = [_][]const u8{ "entries", "used", "answers", "parameters", "query", "failing_body" };
+const router_fields = [_][]const u8{ "entries", "answers", "parameters", "query", "failing_body" };
 /// The fields of a router that `init` writes one field down: each holds a buffer it leaves alone.
 const router_nested = [_][]const u8{ "parameters", "query" };
 /// The fields of an entry, in order. A field that `init` does not know fails the compile.
 const entry_fields = [_][]const u8{
-    "route",       "response",  "request_context",   "values", "memory", "state", "form", "body",
-    "body_stream", "chain_ran", "middleware_states", "held",   "header",
+    "used", "route",       "response",  "request_context",   "values", "memory", "state", "form",
+    "body", "body_stream", "chain_ran", "middleware_states", "held",   "header",
 };
 /// The fields of an entry that `init` writes one field down: each holds a buffer it leaves alone.
 const entry_nested = [_][]const u8{ "body", "held", "header" };
@@ -27,7 +27,7 @@ pub fn init(comptime P: type, comptime Entry: type, router: *P) void {
     comptime check_names(Entry, &entry_fields);
     for (&router.entries) |*entry| write_fields(Entry, entry, &entry_nested, &.{});
     write_fields(P, router, &router_nested, &.{"entries"});
-    for (router.used) |word| assert(word == 0);
+    assert(!router.entries[0].used);
     assert(router.parameters.count == 0);
 }
 

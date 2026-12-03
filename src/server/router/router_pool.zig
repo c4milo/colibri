@@ -34,7 +34,6 @@ const router_pool_form = @import("router_pool_form.zig");
 const router_pool_stream = @import("router_pool_stream.zig");
 const router_pool_answer = @import("router_pool_answer.zig");
 const router_pool_init = @import("router_pool_init.zig");
-const router_pool_used = @import("router_pool_used.zig");
 const router_wrap = @import("router_wrap.zig");
 
 /// The sizes of a router's pool.
@@ -97,6 +96,7 @@ pub fn Pool(comptime ContextOf: type, comptime table_of: anytype, comptime Route
     const ValuesOf = router_call.Values(table_of);
     const streams_of = router_call.has_stream(table_of.routes);
     const EntryOf = struct {
+        used: bool = false,
         route: RouteOf = undefined,
         response: Response = undefined,
         /// The request's own object, and its values, which every callback of the request gets
@@ -128,8 +128,6 @@ pub fn Pool(comptime ContextOf: type, comptime table_of: anytype, comptime Route
     }
     return struct {
         entries: [options_of.requests]EntryOf = @splat(.{}),
-        /// Which entries hold a request, one bit for each (`router_pool_used.zig`).
-        used: [router_pool_used.word_count(options_of.requests)]router_pool_used.Word = @splat(0),
         /// The answers with no entry that wait for room in the engine (design §8 step 53).
         answers: router_pool_answer.Answers(options_of.requests) = .{},
         parameters: PathParameters = .{},
@@ -235,10 +233,10 @@ fn on_request(comptime P: type, pool: *P, context: *P.Context, engine: anytype, 
 fn start(comptime P: type, pool: *P, context: *P.Context, engine: anytype, request: *const event.Request, route: P.Route) void {
     @setEvalBranchQuota(P.branch_quota);
     // RFC 9110 §15.6.4: a server that cannot take the request now answers 503.
-    const index = router_pool_used.first_free(&pool.used, P.options.requests) orelse return router_pool_answer.answer(&pool.answers, engine, request.id, service_unavailable, "");
+    const index = free_index(P, pool) orelse return router_pool_answer.answer(&pool.answers, engine, request.id, service_unavailable, "");
     const entry = &pool.entries[index];
     engine.set_user_data(request.id, index + 1) catch return engine.cancel(request.id);
-    router_pool_used.set(&pool.used, index, true);
+    entry.used = true;
     entry.route = route;
     entry.body.held_len = 0;
     entry.body.received = 0;
@@ -290,11 +288,19 @@ fn start_context(comptime P: type, entry: *P.Entry, id: event.RequestId) void {
     }
 }
 
+fn free_index(comptime P: type, pool: *const P) ?u32 {
+    for (&pool.entries, 0..) |*entry, index| {
+        if (!entry.used) return @intCast(index);
+    }
+    return null;
+}
+
 fn entry_of(comptime P: type, pool: *P, user_data: usize) ?*P.Entry {
     if (user_data == 0) return null;
     assert(user_data <= P.options.requests);
-    assert(router_pool_used.is_used(&pool.used, @intCast(user_data - 1)));
-    return &pool.entries[user_data - 1];
+    const entry = &pool.entries[user_data - 1];
+    assert(entry.used);
+    return entry;
 }
 
 /// Passes body bytes to a function route, which holds them, or to a stream route's `on_data`.
@@ -326,10 +332,7 @@ inline fn writable_event(comptime P: type, pool: *P, context: *P.Context, engine
 
 /// Frees what the request of `finished` held: its entry, or the slot of its answer with no entry.
 inline fn finished_event(comptime P: type, pool: *P, context: *P.Context, finished: event.Finished) void {
-    if (entry_of(P, pool, finished.user_data)) |entry| {
-        on_finished(P, entry, context, finished);
-        return router_pool_used.set(&pool.used, @intCast(finished.user_data - 1), false);
-    }
+    if (entry_of(P, pool, finished.user_data)) |entry| return on_finished(P, entry, context, finished);
     router_pool_answer.on_finished(&pool.answers, finished.id);
 }
 
@@ -356,6 +359,7 @@ fn on_finished(comptime P: type, entry: *P.Entry, context: *P.Context, finished:
             router_call.finish_chain(chain, entry.chain_ran, context, &entry.request_context, finished.result);
         },
     }
+    entry.used = false;
 }
 
 /// Acts on a call's outcome, and returns whether the router goes on with the request.

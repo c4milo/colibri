@@ -170,7 +170,6 @@ test {
     _ = @import("router_pool_answer_test.zig");
     _ = @import("router_pool_answer_engine_test.zig");
     _ = @import("router_pool_init_test.zig");
-    _ = @import("router_pool_used.zig");
     _ = @import("router_pool_quota_test.zig");
     _ = @import("router_struct_test.zig");
     _ = @import("router_data_test.zig");

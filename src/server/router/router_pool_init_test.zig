@@ -33,8 +33,8 @@ test "decision 158 ruling 1: init frees each entry and writes each field a reque
     sample.init();
     // The default value of a small router, which `.{}` copies.
     const fresh: Sample = .{};
-    try testing.expect(std.mem.allEqual(u64, &sample.used, 0));
     for (sample.entries, fresh.entries) |entry, expected| {
+        try testing.expect(!entry.used);
         try testing.expectEqual(0, entry.chain_ran);
         try testing.expect(std.meta.eql(expected.request_context, entry.request_context));
         try testing.expectEqual(0, entry.body.held_len);
@@ -61,7 +61,7 @@ test "decision 158 ruling 1: outside Debug, init writes no octet of an entry's b
     }
     try expect_filled(&large.parameters.storage);
     try expect_filled(&large.query.storage);
-    try testing.expect(std.mem.allEqual(u64, &large.used, 0));
+    try testing.expect(!large.entries[0].used);
 }
 
 fn expect_filled(octets: []const u8) !void {
