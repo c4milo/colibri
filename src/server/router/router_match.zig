@@ -444,5 +444,4 @@ fn text_of(comptime layout: anytype, range: anytype) []const u8 {
 
 test {
     _ = @import("router_match_test.zig");
-    _ = @import("router_radix_test.zig");
 }

@@ -273,6 +273,9 @@ test {
     _ = @import("router/router_test.zig");
     _ = @import("router/router_parameter_test.zig");
     _ = @import("router/router_fuzz_test.zig");
+    // The route checks of `build/router_check.zig` compile `router_match.zig` without the route
+    // tables that this test embeds, so the server's root names it.
+    _ = @import("router/router_radix_test.zig");
     _ = @import("router/router_refusal_test.zig");
     _ = @import("router/router_slash_test.zig");
     _ = @import("response/response_internal.zig");
