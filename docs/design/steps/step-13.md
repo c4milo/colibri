@@ -398,6 +398,16 @@ The judge, the competitor matrix and the memory measurement, under §11's method
         ms. The load reached 19,999 req/s, where it reached 19,832. At 40,000 the p99 fell from
         809 µs to 296 µs. Over h11, three rounds of each build in turns gave p99s of 136 to 593
         µs before and 93 to 455 µs after: no change.
+      - **Judge:** run [46980866815](https://github.com/c4milo/colibri/actions/runs/46980866815),
+        both jobs, 3 rounds, against run 46933270299 before the change.
+        - Under oha over h2, axum's p99 at 2,000 req/s fell from 40.5 ms to 0.20 and 0.21 ms.
+          At 20,000 it fell from 4.66 and 4.78 ms to 0.66 and 0.82 ms, and at 80,000 from 4.04
+          and 4.10 ms to 2.29 and 2.48 ms.
+        - Under paila, axum's p99 at 20,000 req/s fell from 1.60 ms to 0.05 ms. The load reached
+          19,999.96 req/s, where it reached 19,841. At 80,000 it reached 79,992 and 79,998
+          req/s, where it reached 79,351.
+        - Over h11, oha's p99 of axum at 2,000 req/s stayed at 0.32 to 0.37 ms. axum's highest
+          sustained rates kept their values.
       - Each figure of axum over h2 in cleartext above holds that wait, its 1.83 ms at 40,000
         req/s among them, and so does each chart of a release before this change.
     - 13f.10: paila loads the latency run, which the owner ruled on 2026-12-03 as an amendment
