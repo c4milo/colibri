@@ -4,7 +4,7 @@
 //! frame can implicitly close or open every lower identifier of its class (RFC 9113 §5.1.1,
 //! RFC 9000 §3.2), so a map keyed by identifier can grow by the whole identifier space from one
 //! frame. The pool stores what is live and nothing else: a fixed array of `capacity` entries, a
-//! live flag per slot, and one watermark per identifier class, which is the highest identifier
+//! live bit per slot, and one watermark per identifier class, which is the highest identifier
 //! ever opened in that class, or none. An identifier at or below its class's watermark with no
 //! live entry is closed, and nothing records it. An identifier above the watermark, or in a class
 //! with none, is new.
@@ -12,8 +12,10 @@
 //! The pool owns no memory (decision 35): the caller places it, and its storage is inside it.
 //! `get` scans the live entries in slot order, because `capacity` is small and
 //! named, and a scan is deterministic (non-negotiable 5). `iterator` visits the live entries in
-//! the same order, which the settings sweep of invariant 15 requires. The three scans are
-//! in file-scope functions over the flag and entry slices, so each is scored on its own.
+//! the same order, which the settings sweep of invariant 15 requires. The live bits are kept 64 to
+//! a word, so a scan reads a word for 64 slots, and the iterator takes the next live slot from the
+//! word it holds with one count of trailing zeros. The scans are in file-scope functions over the
+//! word and entry slices, so each is scored on its own.
 //! Slot numbers the pool keeps shorten two of them and choose nothing: `get` reads the slot it
 //! found last, then the slot `slot_by_bucket` names for the identifier, before it scans, and `open`
 //! starts its scan for the lowest free slot at `free_from`.
@@ -56,21 +58,26 @@ pub fn Pool(
         /// A slot's number, or `capacity`, in the narrowest integer that holds both.
         const Slot = std.math.IntFittingRange(0, capacity);
 
-        /// The live entries in slot order. Valid until the next `open` or `close`.
+        /// The words of the live bits: bit `slot % 64` of word `slot / 64` is set while `slot`
+        /// holds a live entry. Bits at or above `capacity` stay clear.
+        const word_count = std.math.divCeil(u32, capacity, word_bits) catch unreachable;
+
+        /// The live entries in slot order. Valid until the next `open` or `close`, except that the
+        /// caller may close the entry `next` returned last.
         pub const Iterator = struct {
             pool: *Self,
-            /// The next slot to look at. Never exceeds `capacity`.
-            slot: u32 = 0,
+            /// The word whose bits `bits` holds. `word_count` once every word has been read.
+            word: u32,
+            /// The live bits of `word` that `next` has not returned yet. Each `next` clears the one
+            /// it returns, so its slot is never returned twice.
+            bits: LiveWord,
 
             /// The next live entry in slot order, or null once every slot has been passed.
             pub fn next(self: *Iterator) ?*Entry {
-                assert(self.slot <= capacity);
-                const slot = first_slot_with_flag(&self.pool.live, self.slot, true) orelse {
-                    self.slot = capacity;
-                    return null;
-                };
-                self.slot = slot + 1;
-                assert(self.pool.live[slot]);
+                assert(self.word <= word_count);
+                const slot = next_live(&self.pool.live, &self.word, &self.bits) orelse return null;
+                assert(slot < capacity);
+                assert(is_live(&self.pool.live, slot));
                 return &self.pool.entries[slot];
             }
         };
@@ -78,8 +85,8 @@ pub fn Pool(
         /// Slot storage. `open` writes `entries[slot]` before it sets `live[slot]`, and nothing
         /// reads a slot whose flag is clear, so a slot never opened is never read.
         entries: [capacity]Entry,
-        live: [capacity]bool,
-        /// Live entries: the number of set flags in `live`. Never exceeds `capacity`.
+        live: [word_count]LiveWord,
+        /// Live entries: the number of set bits in `live`. Never exceeds `capacity`.
         count: u32,
         /// `watermark[class]` is the highest identifier ever opened in that class, or null when
         /// none was. It never decreases (invariant 13).
@@ -95,14 +102,14 @@ pub fn Pool(
         slot_by_bucket: [capacity]Slot,
         /// No slot below this one is free. `open` scans for the lowest free slot from here and
         /// leaves it one past the slot it took, and a close lowers it to the slot it frees when
-        /// that slot is below it. An `open` after a close at or below it then reads one flag,
-        /// where a scan from the first slot reads every live flag below the free slot.
+        /// that slot is below it. An `open` after a close at or below it then reads one word,
+        /// where a scan from the first slot reads every word below the free slot.
         free_from: Slot,
 
         /// Empties the pool and clears every watermark. `entries` is not written: see its
         /// comment.
         pub fn init(pool: *Self) void {
-            pool.live = @splat(false);
+            pool.live = @splat(0);
             pool.count = 0;
             pool.watermark = @splat(null);
             pool.last_slot = 0;
@@ -122,7 +129,7 @@ pub fn Pool(
         /// entry is closed.
         pub fn get(pool: *Self, id: u64) ?*Entry {
             const slot = pool.slot_of(id) orelse return null;
-            assert(pool.live[slot]);
+            assert(is_live(&pool.live, slot));
             assert(pool.entries[slot].id == id);
             pool.last_slot = @intCast(slot);
             pool.slot_by_bucket[bucket_of(id)] = @intCast(slot);
@@ -153,7 +160,8 @@ pub fn Pool(
             if (pool.count == capacity) return error.Full;
             const slot = pool.free_slot();
             pool.entries[slot] = .{ .id = id };
-            pool.live[slot] = true;
+            assert(!is_live(&pool.live, slot));
+            set_live(&pool.live, slot, true);
             pool.count += 1;
             pool.watermark[class] = id;
             pool.last_slot = @intCast(slot);
@@ -176,7 +184,7 @@ pub fn Pool(
             // holds the entry it closes.
             assert(slot != null);
             assert(pool.count > 0);
-            pool.live[slot.?] = false;
+            set_live(&pool.live, slot.?, false);
             pool.count -= 1;
             pool.free_from = @min(pool.free_from, @as(Slot, @intCast(slot.?)));
             assert(!pool.is_above_watermark(id));
@@ -190,7 +198,7 @@ pub fn Pool(
         /// no more says `id` closed.
         pub fn holds(pool: *const Self, index: u32, id: u64) bool {
             assert(index < capacity);
-            return pool.live[index] and pool.entries[index].id == id;
+            return is_live(&pool.live, index) and pool.entries[index].id == id;
         }
 
         /// The slot that holds `entry`, a live entry of this pool. Where the entry lies in the
@@ -199,14 +207,14 @@ pub fn Pool(
             const first: [*]const Entry = &pool.entries;
             const index = @as([*]const Entry, @ptrCast(entry)) - first;
             assert(index < capacity);
-            assert(pool.live[index] and &pool.entries[index] == entry);
+            assert(is_live(&pool.live, @intCast(index)) and &pool.entries[index] == entry);
             return @intCast(index);
         }
 
         /// The live entry in slot `index`, which `index_of` gave. Valid until the entry is closed.
         pub fn at(pool: *Self, index: u32) *Entry {
             assert(index < capacity);
-            assert(pool.live[index]);
+            assert(is_live(&pool.live, index));
             return &pool.entries[index];
         }
 
@@ -215,9 +223,9 @@ pub fn Pool(
         /// alone.
         pub fn close_at(pool: *Self, index: u32) void {
             assert(index < capacity);
-            assert(pool.live[index]);
+            assert(is_live(&pool.live, index));
             assert(pool.count > 0);
-            pool.live[index] = false;
+            set_live(&pool.live, index, false);
             pool.count -= 1;
             pool.free_from = @min(pool.free_from, @as(Slot, @intCast(index)));
             assert(!pool.is_above_watermark(pool.entries[index].id));
@@ -226,7 +234,7 @@ pub fn Pool(
         /// The live entries in slot order, for a sweep over every one of them (invariant 15).
         pub fn iterator(pool: *Self) Iterator {
             assert(pool.count <= capacity);
-            return .{ .pool = pool };
+            return .{ .pool = pool, .word = 0, .bits = pool.live[0] };
         }
 
         /// Moves `class`'s watermark up to `id` without opening an entry, for a protocol that
@@ -257,10 +265,10 @@ pub fn Pool(
             assert(pool.last_slot < capacity);
             // No two live entries hold one identifier, so the slot the scan would find is this
             // one whenever this one holds `id`.
-            if (pool.live[pool.last_slot] and pool.entries[pool.last_slot].id == id) return pool.last_slot;
+            if (is_live(&pool.live, pool.last_slot) and pool.entries[pool.last_slot].id == id) return pool.last_slot;
             const bucketed = pool.slot_by_bucket[bucket_of(id)];
             assert(bucketed < capacity);
-            if (pool.live[bucketed] and pool.entries[bucketed].id == id) return bucketed;
+            if (is_live(&pool.live, bucketed) and pool.entries[bucketed].id == id) return bucketed;
             return live_slot_holding(Entry, &pool.entries, &pool.live, id);
         }
 
@@ -273,10 +281,12 @@ pub fn Pool(
         fn free_slot(pool: *const Self) u32 {
             assert(pool.count < capacity);
             assert(pool.free_from <= capacity);
-            const slot = first_slot_with_flag(&pool.live, pool.free_from, false);
-            // `count` counts the set flags and is below `capacity`, so a clear flag exists.
-            assert(slot != null);
-            return slot.?;
+            const slot = first_free(&pool.live, capacity, pool.free_from);
+            // `count` counts the set bits and is below `capacity`, and no slot below `free_from` is
+            // free, so a clear bit below `capacity` exists at or above it.
+            assert(slot < capacity);
+            assert(!is_live(&pool.live, slot));
+            return slot;
         }
 
         /// `class_of(id)`, checked against `class_count`. A class at or above it is programmer
@@ -295,26 +305,93 @@ fn is_above(id: u64, watermark: ?u64) bool {
     return id > (watermark orelse return true);
 }
 
-/// The first slot at or after `from` whose live flag equals `flag`, or null when none does. The
-/// scan is bounded by `live.len`, the pool's capacity.
-fn first_slot_with_flag(live: []const bool, from: u32, flag: bool) ?u32 {
-    assert(from <= live.len);
-    for (live[from..], from..) |is_live, slot| {
-        if (is_live == flag) return @intCast(slot);
-    }
-    return null;
+/// The word that holds 64 slots' live bits.
+pub const LiveWord = u64;
+
+/// The slots one `LiveWord` holds.
+const word_bits: u32 = @bitSizeOf(LiveWord);
+
+/// The bit of `slot` in its word.
+fn bit_of(slot: u32) LiveWord {
+    const shift: std.math.Log2Int(LiveWord) = @intCast(slot % word_bits);
+    return @as(LiveWord, 1) << shift;
 }
 
-/// The slot whose live flag is set and whose entry holds `id`, or null when none is. The scan is
-/// bounded by `live.len`, the pool's capacity.
-fn live_slot_holding(comptime Entry: type, entries: []const Entry, live: []const bool, id: u64) ?u32 {
-    assert(entries.len == live.len);
-    for (entries, live, 0..) |*entry, is_live, slot| {
-        if (is_live and entry.id == id) return @intCast(slot);
+/// Whether `slot`'s live bit is set. A test reads the bits through this, as the pool does.
+pub fn is_live(live: []const LiveWord, slot: u32) bool {
+    assert(slot / word_bits < live.len);
+    return live[slot / word_bits] & bit_of(slot) != 0;
+}
+
+/// Sets or clears `slot`'s live bit.
+fn set_live(live: []LiveWord, slot: u32, value: bool) void {
+    assert(slot / word_bits < live.len);
+    if (value) {
+        live[slot / word_bits] |= bit_of(slot);
+    } else {
+        live[slot / word_bits] &= ~bit_of(slot);
+    }
+    assert(is_live(live, slot) == value);
+}
+
+/// The lowest live slot in `bits`, the live bits of word `word.*` that the walk has not taken, and
+/// past them in the words above it. It clears the bit it returns, and moves `word.*` and `bits.*`
+/// to the word that holds it. Null once no word holds a bit. Each step ANDs `bits.*` with the
+/// word as it is now, so an entry closed after the walk passed its word's first slot is skipped,
+/// as a walk that reads each bit when it gets to it would skip it.
+fn next_live(live: []const LiveWord, word: *u32, bits: *LiveWord) ?u32 {
+    assert(word.* <= live.len);
+    // Bounded by `live.len`, the pool's words: each step that finds no bit reads the next word.
+    for (0..live.len + 1) |_| {
+        if (word.* == live.len) return null;
+        bits.* &= live[word.*];
+        if (bits.* != 0) {
+            const slot: u32 = word.* * word_bits + @ctz(bits.*);
+            bits.* &= bits.* - 1;
+            return slot;
+        }
+        word.* += 1;
+        if (word.* < live.len) bits.* = live[word.*];
+    }
+    unreachable;
+}
+
+/// The lowest slot whose live bit is clear, read from the word of `from`. No slot below `from` is
+/// free, and a free slot below `capacity` exists: the caller has checked both.
+fn first_free(live: []const LiveWord, capacity: u32, from: u32) u32 {
+    assert(from < capacity);
+    assert(capacity <= live.len * word_bits);
+    const first_word = from / word_bits;
+    // Bounded by `live.len`, the pool's words.
+    for (live[first_word..], first_word..) |word, word_index| {
+        // A set bit of `~word` is a clear live bit.
+        if (~word == 0) continue;
+        const slot: u32 = @intCast(word_index * word_bits + @ctz(~word));
+        assert(slot >= from);
+        assert(slot < capacity);
+        return slot;
+    }
+    unreachable;
+}
+
+/// The slot whose live bit is set and whose entry holds `id`, or null when none is. The walk reads
+/// the live slots alone, and is bounded by `live.len`, the pool's words.
+fn live_slot_holding(comptime Entry: type, entries: []const Entry, live: []const LiveWord, id: u64) ?u32 {
+    assert(entries.len <= live.len * word_bits);
+    for (live, 0..) |word, word_index| {
+        var bits = word;
+        // Bounded by the bits of one word: each step clears one.
+        for (0..word_bits) |_| {
+            if (bits == 0) break;
+            const slot: u32 = @intCast(word_index * word_bits + @ctz(bits));
+            if (entries[slot].id == id) return slot;
+            bits &= bits - 1;
+        }
     }
     return null;
 }
 
 test {
     _ = @import("slots_test.zig");
+    _ = @import("slots_words_test.zig");
 }

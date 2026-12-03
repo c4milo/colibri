@@ -63,8 +63,8 @@ fn visited_ids(pool: *TestPool) [test_capacity]u64 {
 /// The slot a scan from the first slot finds a live entry holding `id` in, or null: what `get`
 /// found before the pool read the slot it found last first. Test-only.
 fn scanned_slot(pool: *const TestPool, id: u64) ?usize {
-    for (pool.entries, pool.live, 0..) |entry, is_live, slot| {
-        if (is_live and entry.id == id) return slot;
+    for (pool.entries, 0..) |entry, slot| {
+        if (slots.is_live(&pool.live, @intCast(slot)) and entry.id == id) return slot;
     }
     return null;
 }
@@ -137,8 +137,8 @@ test "index_of names an entry's slot, at gives a slot's entry, and close_at free
 /// The lowest slot whose flag is clear, by a scan from the first slot: where `open` looked before
 /// the pool kept `free_from`. Test-only.
 fn lowest_free_by_scan(pool: *const TestPool) ?u32 {
-    for (pool.live, 0..) |is_live, slot| {
-        if (!is_live) return @intCast(slot);
+    for (0..test_capacity) |slot| {
+        if (!slots.is_live(&pool.live, @intCast(slot))) return @intCast(slot);
     }
     return null;
 }
@@ -380,7 +380,10 @@ test "an iterator stops for good once it has passed the last slot" {
     try testing.expectEqual(2, iterator.next().?.id);
     try testing.expectEqual(null, iterator.next());
     try testing.expectEqual(null, iterator.next());
-    try testing.expectEqual(test_capacity, iterator.slot);
+    try testing.expectEqual(pool.live.len, iterator.word);
+    // An entry opened after the walk ended is not one it returns.
+    _ = try pool.open(4);
+    try testing.expectEqual(null, iterator.next());
 }
 
 test "a closed identifier's slot takes a higher identifier of the same class, written whole" {
@@ -458,7 +461,8 @@ test "the pool holds its storage inline, with no pointer" {
     var pool: TestPool = undefined;
     pool.init();
     try testing.expectEqual(test_capacity, pool.entries.len);
-    try testing.expectEqual(test_capacity, pool.live.len);
+    // The four slots' live bits fit one word.
+    try testing.expectEqual(1, pool.live.len);
     try testing.expectEqual(test_class_count, pool.watermark.len);
 }
 
