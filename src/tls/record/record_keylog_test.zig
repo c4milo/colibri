@@ -133,16 +133,12 @@ fn connect() !void {
 var sealed_storage: [support.wire_len]u8 = undefined;
 /// Room for one short record, which the answer's room takes part of.
 const room_len: usize = 100;
-/// Records the server sealed under its first write key before the peer's KeyUpdate.
-const records_before_update: u64 = 7;
 var output_storage: [support.wire_len]u8 = undefined;
 
 test "RFC 9846 §4.7.3: a KeyUpdate that asks is answered in front of the next record of data" {
     try connect();
     const receiver = support.server.provider();
     const room = receiver.writable_len(room_len);
-    // Records sealed under the server's first write key, which its answer changes.
-    support.server.state.records_sealed = records_before_update;
     const update = try seal(Keys.init(logged.client), 0, content_handshake, &key_update_requested, &sealed_storage);
     const opened = try receiver.decrypt_record(update, &support.scratch);
     try testing.expectEqual(update.len, opened.consumed);
@@ -166,9 +162,8 @@ test "RFC 9846 §4.7.3: a KeyUpdate that asks is answered in front of the next r
     try testing.expectEqualSlices(u8, &key_update_not_requested, answer.content);
     const after = open(Keys.init(next_secret(logged.server)), 0, output_storage[answer_len..sealed.written], &inner).?;
     try testing.expectEqualStrings("after", after.content);
-    // The answer went out, and the count starts again under the next key with the one record.
+    // The answer went out, so the next seal keeps no room for one.
     try testing.expectEqual(room, receiver.writable_len(room_len));
-    try testing.expectEqual(1, support.server.state.records_sealed);
     // The second seal writes no KeyUpdate.
     const again = try support.seal(receiver, "again", &output_storage);
     const second = open(Keys.init(next_secret(logged.server)), 1, output_storage[0..again.written], &inner).?;
@@ -216,11 +211,14 @@ test "RFC 9846 §4.7.3: the close_notify after a KeyUpdate that asks has no answ
 test "RFC 9846 §4.7.3: a KeyUpdate that asks for none is taken, and nothing is owed" {
     try connect();
     const receiver = support.server.provider();
+    const room = receiver.writable_len(room_len);
     const update = try seal(Keys.init(logged.client), 0, content_handshake, &key_update_not_requested, &sealed_storage);
     const opened = try receiver.decrypt_record(update, &support.scratch);
     try testing.expectEqual(update.len, opened.consumed);
     try testing.expectEqual(0, opened.plaintext_len);
     try testing.expectEqual(0, try receiver.handshake_write(&output_storage, 0));
+    // No answer is owed, so the next seal keeps no room for one (chapulin's decision 253).
+    try testing.expectEqual(room, receiver.writable_len(room_len));
 }
 
 test "a record that carries no data is taken whole, and the partial one after it is left" {

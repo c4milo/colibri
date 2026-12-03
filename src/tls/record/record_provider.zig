@@ -46,28 +46,7 @@ pub const State = struct {
     completed: bool = false,
     /// The bytes a failed `handshake` wrote at the front of its output (RFC 9846 §6.2).
     failure_written: usize = 0,
-    /// Whether chapulin may owe the peer a KeyUpdate, which its next `seal` writes (RFC 9846
-    /// §4.7.3). `open` sets it on a record that carries no data, as a KeyUpdate's is, and a seal
-    /// clears it. Every record after the handshake reaches `open` (chapulin's decision 247).
-    key_update_may_be_owed: bool = false,
-    /// Records sealed under the current write key. chapulin changes an AES-GCM key before a write
-    /// whose records would pass `REC_AES_GCM_RECORDS_MAX` (RFC 9846 §5.5).
-    records_sealed: u64 = 0,
 };
-
-/// Records sealed under one AES-GCM write key past which `writable` keeps room for the KeyUpdate
-/// of the key's change: half of chapulin's `REC_AES_GCM_RECORDS_MAX` (RFC 9846 §5.5). The other
-/// half holds the records of any one output, and the few that chapulin seals outside `seal`,
-/// such as a server's tickets.
-const records_before_key_change: u64 = aes_gcm_records_max >> 1;
-/// The records one AES-GCM write key seals at most (chapulin's `public_sizes.h`).
-const aes_gcm_records_max: u64 = c.REC_AES_GCM_RECORDS_MAX;
-/// The bytes chapulin adds to each record's plaintext: its header, its content type and its tag
-/// (RFC 9846 §5.2). chapulin pads no record.
-const record_overhead: usize = c.REC_OVERHEAD;
-/// The fewest bytes a sealed record takes: chapulin's overhead of a record, and one byte of
-/// plaintext.
-const record_len_min: usize = record_overhead + 1;
 
 comptime {
     // Decision 182: the caller writes the plaintext after a record's header, where chapulin seals it.
@@ -174,31 +153,22 @@ fn hand_over(state: *State, output: []u8) provider_module.HandshakeWriteError!us
     return written;
 }
 
-/// The most plaintext `seal_in_place` seals into `output_len` bytes. chapulin's `writable_len`
-/// counts no KeyUpdate, which its `seal` writes beside the records (chapulin's decision 248), so
-/// the room for one comes off first when a seal may write one. A seal asks once, and
-/// `seal_in_place` takes the answer.
+/// The most plaintext `seal_in_place` seals into `output_len` bytes, with the KeyUpdate record
+/// that chapulin's `seal` writes beside the records: the answer a peer's request owes (RFC 9846
+/// §4.7.3), or the change of an AES-GCM write key at its limit (RFC 9846 §5.5). chapulin's
+/// `seal_room` counts that record only for a seal that writes one, from the rule its seal reads
+/// (chapulin's decision 253). A seal asks once, after the reads, and `seal_in_place` takes the
+/// answer.
 fn writable(role: anytype, output_len: usize) usize {
-    // One output holds fewer records than a key has left once `records_before_key_change` passed.
-    assert(output_len / record_len_min < aes_gcm_records_max - records_before_key_change);
-    if (!key_update_possible(role)) return role.session.writable_len(output_len);
-    if (output_len <= chapulin.key_update_record_len) return 0;
-    return role.session.writable_len(output_len - chapulin.key_update_record_len);
-}
-
-/// Whether the next seal may write a KeyUpdate: the answer to a request the peer may have sent
-/// (RFC 9846 §4.7.3), or the change of an AES-GCM write key near its limit (RFC 9846 §5.5).
-fn key_update_possible(role: anytype) bool {
-    if (role.state.key_update_may_be_owed) return true;
-    // ChaCha20-Poly1305's key has no such limit here (chapulin's `public_sizes.h`).
-    const suite = role.session.suite() orelse return false;
-    if (suite == .chacha20_poly1305_sha256) return false;
-    return role.state.records_sealed >= records_before_key_change;
+    const room = role.session.seal_room(output_len);
+    // chapulin's `sealRoomInPlace_le_cap`: the answer is at most the room it was given.
+    assert(room <= output_len);
+    return room;
 }
 
 /// Seals the `pt_len` bytes the caller wrote at `output[plaintext_offset..]`, all or none (RFC 9846
-/// §5.2). `writable` sized them with room for the KeyUpdate chapulin may owe the peer. Empty
-/// plaintext writes nothing, and the answer stays owed.
+/// §5.2). `writable` sized them with room for the KeyUpdate the seal writes, if it writes one.
+/// Empty plaintext writes nothing, and the answer stays owed.
 fn seal(role: anytype, output: []u8, pt_len: usize) provider_module.SealError!usize {
     if (pt_len == 0) return 0;
     const writable_len = writable(role, output.len);
@@ -225,8 +195,7 @@ fn seal_parts(role: anytype, head: []const u8, data: []const u8, output: []u8) p
 /// returns the bytes written. A KeyUpdate that chapulin's `seal` writes beside the records goes
 /// in front of them: the answer a peer's request owes (RFC 9846 §4.7.3), or the change of an
 /// AES-GCM write key at its limit (RFC 9846 §5.5). `writable_len`, which `writable` gave for
-/// `output`, left room for it: the records take `pt_len` and each record's overhead, whatever
-/// room chapulin is given.
+/// `output`, left room for it (chapulin's decision 253).
 fn seal_in_place(role: anytype, output: []u8, pt_len: usize, writable_len: usize) provider_module.SealError!usize {
     const key_update_len = chapulin.key_update_record_len;
     assert(pt_len > 0 and pt_len <= writable_len);
@@ -234,31 +203,13 @@ fn seal_in_place(role: anytype, output: []u8, pt_len: usize, writable_len: usize
     // RFC 9846 §6.1: a session that closed or failed seals nothing more.
     const sealed = role.session.seal(output, pt_len, &key_update) catch return error.TlsFailed;
     assert(sealed.records.ptr == output.ptr and sealed.records.len > pt_len);
-    const state = &role.state;
-    // The seal wrote the answer a request owed, or the peer asked for none.
-    state.key_update_may_be_owed = false;
-    const records = record_count(sealed.records.len, pt_len);
-    if (sealed.side.len == 0) {
-        state.records_sealed += records;
-        return sealed.records.len;
-    }
+    if (sealed.side.len == 0) return sealed.records.len;
     // The KeyUpdate changed the write key, and the records went out under the next one.
-    state.records_sealed = records;
-    // `writable` kept room for it, since `key_update_possible` answered true.
+    // `writable` kept room for it, since `seal_room` counted it.
     assert(sealed.side.len + sealed.records.len <= output.len);
     @memmove(output[sealed.side.len..][0..sealed.records.len], sealed.records);
     @memcpy(output[0..sealed.side.len], sealed.side);
     return sealed.side.len + sealed.records.len;
-}
-
-/// The records that chapulin sealed of `pt_len` bytes of plaintext, in `records_len` bytes. Each
-/// record adds `record_overhead` bytes to its plaintext, so the records take `pt_len` bytes and
-/// `record_overhead` for each record (chapulin's `ch_seal_in_place`).
-fn record_count(records_len: usize, pt_len: usize) u64 {
-    assert(records_len > pt_len);
-    const overhead_len = records_len - pt_len;
-    assert(overhead_len % record_overhead == 0);
-    return overhead_len / record_overhead;
 }
 
 /// Opens the record at the front of `input` where it lies, and says what it held. Its plaintext is
@@ -300,8 +251,8 @@ fn open(role: anytype, input: []u8, plaintext: []u8) provider_module.OpenError!p
         return .{ .consumed = read.consumed, .plaintext_len = read.plaintext.len, .content = .application_data };
     }
     // RFC 9846 §4.7.1 and §4.7.3: a NewSessionTicket or a KeyUpdate, or an empty record of
-    // application data (§5.1). A KeyUpdate may ask for an answer, which the next seal writes.
-    state.key_update_may_be_owed = true;
+    // application data (§5.1). A KeyUpdate may ask for an answer, which the next seal writes and
+    // `seal_room` then counts.
     return .{ .consumed = read.consumed, .plaintext_len = 0, .content = .without_data };
 }
 

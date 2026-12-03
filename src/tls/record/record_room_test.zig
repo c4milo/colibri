@@ -1,10 +1,12 @@
 //! The tests of the room a seal keeps for a KeyUpdate (`record_provider.zig`). chapulin's `seal`
 //! writes one beside its records when the peer asked for an answer (RFC 9846 §4.7.3) or when an
-//! AES-GCM write key nears its limit (RFC 9846 §5.5), and the provider puts it in front of them.
-//! The provider keeps the room only then, so an output that holds one record takes it whole. A
+//! AES-GCM write key reaches its limit (RFC 9846 §5.5), and the provider puts it in front of them.
+//! chapulin's `seal_room` keeps the room only then, so an output that holds one record takes it
+//! whole (chapulin's decision 253). A
 //! client and a server of the library's TCP object run against each other in memory
 //! (`record_test_support.zig`). `record_keylog_test.zig` holds the tests of a peer's request.
 const std = @import("std");
+const tls_provider = @import("tls_provider");
 const stdx = @import("stdx");
 const chapulin = stdx.crypto.tls;
 const support = @import("record_test_support.zig");
@@ -19,9 +21,6 @@ const room_len: usize = 100;
 const overhead_len: usize = chapulin.c.REC_OVERHEAD;
 /// The records one AES-GCM write key seals at most (chapulin's `public_sizes.h`).
 const aes_gcm_records_max: u64 = chapulin.c.REC_AES_GCM_RECORDS_MAX;
-/// Plaintext that goes out in three records of chapulin's largest plaintext, the last one short.
-const three_records_len: usize = 40_000;
-const records_of_three: u64 = 3;
 
 test "an output that holds one record takes it whole while no KeyUpdate may be owed" {
     try support.configure(support.web_pki, .{});
@@ -34,27 +33,29 @@ test "an output that holds one record takes it whole while no KeyUpdate may be o
     try testing.expectEqual(room_len, sealed.written);
 }
 
-test "RFC 9846 §5.5: the records sealed under a key are counted, and past half of an AES-GCM key's limit a seal keeps room for its change" {
-    for (support.suites_held()) |suite| {
-        const order = [_]u16{suite};
-        try support.configure(support.web_pki, .{ .suites = support.order_of(&order) });
-        try support.handshake_both(null);
-        const sender = client.provider();
-        _ = try support.seal(sender, "hello", to_server.free());
-        try testing.expectEqual(1, client.state.records_sealed);
-        const long: [three_records_len]u8 = @splat('x');
-        const whole = try support.seal(sender, &long, to_server.free());
-        try testing.expectEqual(long.len, whole.consumed);
-        try testing.expectEqual(1 + records_of_three, client.state.records_sealed);
-        // One record short of half the limit, no seal changes the key yet.
-        const half = aes_gcm_records_max >> 1;
-        client.state.records_sealed = half - 1;
-        try testing.expectEqual(room_len - overhead_len, sender.writable_len(room_len));
-        // ChaCha20-Poly1305's key has no such limit, so its seal keeps no room at half.
-        client.state.records_sealed = half;
-        const kept: usize = if (suite == support.chacha) 0 else chapulin.key_update_record_len;
-        try testing.expectEqual(room_len - overhead_len - kept, sender.writable_len(room_len));
-    }
+test "RFC 9846 §5.5: the seal that changes an AES-GCM write key at its limit takes the room for the KeyUpdate, and the next seal keeps none" {
+    // ChaCha20-Poly1305's key has no such limit here (chapulin's `public_sizes.h`).
+    if (!support.holds_aes_gcm(support.crypto)) return error.SkipZigTest;
+    // Each AES-GCM key seals the same records at most, so one suite runs: 2^24 seals take seconds.
+    const order = [_]u16{tls_provider.constants.protocol.cipher_suite_aes_128_gcm_sha256};
+    try support.configure(support.web_pki, .{ .suites = support.order_of(&order) });
+    try support.handshake_both(null);
+    try testing.expectEqual(order[0], client.provider().negotiated_parameters().?.cipher_suite);
+    try expect_key_change(client.provider());
+}
+
+/// Seals one byte a record through every sequence number of the client's AES-GCM write key but
+/// the last, which goes to the KeyUpdate of its change (chapulin's `public_sizes.h`). The next
+/// seal's room then counts that KeyUpdate's record, and the seal after it keeps no room.
+fn expect_key_change(sender: tls_provider.Provider) !void {
+    var output: [room_len]u8 = @splat('x');
+    for (0..aes_gcm_records_max - 1) |_| _ = try sender.encrypt_record(&output, 1);
+    const room = overhead_len + 1 + chapulin.key_update_record_len;
+    try testing.expectEqual(1, sender.writable_len(room));
+    try testing.expectEqual(0, sender.writable_len(room - 1));
+    // The KeyUpdate's record and then the record of data, in the room that `writable_len` kept.
+    try testing.expectEqual(room, try sender.encrypt_record(output[0..room], 1));
+    try testing.expectEqual(room_len - overhead_len, sender.writable_len(room_len));
 }
 
 test "decision 182: a seal of more plaintext than writable_len counts changes nothing, and the most it counts goes out whole" {
