@@ -18,8 +18,8 @@
 # both, and paila's own figures for check 4. paila's stderr goes to `<rate>.stderr` beside its
 # JSON, so the progress lines stay out of the job's log.
 
-# The commit of github.com/c4milo/paila that the script builds.
-readonly paila_commit=5d366f1300d5f921637d29c96a0e5f5fca6e9b12
+# The commit of github.com/c4milo/paila that the script builds: its release v0.1.0.
+readonly paila_commit=97189c2c1e60e87f370196ec5b837239a6457427
 # paila holds 16 requests on a connection, the count of colibri v0.25.0's client (paila's decision
 # 2). So its 512 requests in flight over h2, h2-tls and h3 are 32 connections of 16 streams, where
 # oha's are 8 connections of 64. Over h11 it keeps oha's 128 connections.
