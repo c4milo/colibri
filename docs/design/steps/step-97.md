@@ -122,40 +122,54 @@ The two about one call were NOT CAUGHT at first: the next call wrote the rest, s
 still went out. Two checks now hold one `send` to the head of each request that waits, over h2
 and over h3.
 
-## A client with no QUIC holds no UDP batch, 2026-12-03
+## A client or a server with no QUIC holds no UDP batch, 2026-12-03
 
 A load generator on `colibri.Client` measured a client of TCP alone. It held the UDP sockets of
 both families, with their send and receive batches: 1,050,488 bytes. Its pool offers no QUIC
-(decision 124), so no host opens a UDP socket for it, and the client never writes the batches.
+(decision 124), so no host opens a UDP socket for it, and the client never writes the batches. A
+`colibri.Server` with no QUIC connection held its one UDP socket the same way. The sockets of one
+driver share one set of batches, so one socket takes almost as much as two.
 
-- **`client_loop.NoDatagrams`** holds no socket and no batch. Its `served` is false at comptime,
-  so the compiler leaves out each use of the sockets. Its `open` is `unreachable`, because
+- **`datagram_socket.NoDatagramSockets`** holds no socket and no batch. Its `served` is false at
+  comptime, so the compiler leaves out each use of the sockets that reads `served` first. Its
+  `open` is `unreachable`.
+- **`colibri.Client`** holds it, as `client_loop.NoDatagrams`, when its capacity holds no QUIC.
   `pool_config.offer` offers no QUIC for a pool that holds none, and each kind opens a socket
   only for a pool that offers QUIC.
-- **`Client`** holds `NoDatagrams` in place of `client_loop.Datagrams` when its capacity holds no
-  QUIC.
-- **`open_quic`** reads `served` before it calls the sockets, so a client with no QUIC compiles no
-  call to them.
+- **`colibri.Server`** holds it, as `server_loop.NoDatagrams`, when its capacity holds no QUIC
+  connection. `server_udp.served` is false for such a server, and each kind opens a socket only
+  for a server that serves h3.
+- **`open_quic`** reads `served` before it calls the client's sockets, as the server's loop
+  already did. A driver with no QUIC then compiles no call to them.
 
 No name on a list of `core.public_names.expect` changes. A test of `zig build test-colibri` holds
-the field of a client with no QUIC to 0 bytes. `zig build lint`, `zig build test-colibri`,
-`zig build colibri-loop-check` and `zig build colibri-hosted-check` passed on x86-64 Linux.
+the field of a client with no QUIC to 0 bytes, and one holds the server's. `zig build test`
+passed on x86-64 Linux.
 
-`@sizeOf` of each client in bytes, on x86-64 Linux:
+`@sizeOf` of each object in bytes, on x86-64 Linux:
 
-| Client | Before | After |
+| Object | Before | After |
 | --- | ---: | ---: |
 | `colibri.Client(.{ .quic = false }, .hosted)` | 1,377,088 | 326,608 |
 | `colibri.Client(.{ .quic = false }, .private)` | 1,391,104 | 340,672 |
-| One TCP connection of 100 requests, `.hosted` | 1,401,952 | 351,472 |
+| A client of one TCP connection of 100 requests, `.hosted` | 1,401,952 | 351,472 |
 | `colibri.Client(.{}, .hosted)` | 3,718,208 | 3,718,208 |
+| `colibri.Server(.{ .quic_connections = 0 }, .hosted)` | 4,290,784 | 3,240,304 |
+| `colibri.Server(.{ .quic_connections = 0 }, .private)` | 4,359,872 | 3,309,376 |
+| `colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .hosted)` | 1,291,008 | 240,528 |
+| `colibri.Server(.{}, .hosted)` | 51,482,608 | 51,482,608 |
 
-A client that holds QUIC keeps its size. A request's path does no other work. Before, `served`
-stayed false at run time for a client with no QUIC, so each use of the sockets was a branch not
+An object that holds QUIC keeps its size. A request's path does no other work. Before, `served`
+stayed false at run time for an object with no QUIC, so each use of the sockets was a branch not
 taken. Now the compiler leaves out the branch.
 
 Each mutation ran against `zig build test-colibri`, and each is CAUGHT:
 
 - a client with no QUIC holds `client_loop.Datagrams`: the test of its field fails;
 - `open_quic` calls the sockets before it reads `served`: the client does not compile;
-- `NoDatagrams.served` is a field that the client reads at run time: the client does not compile.
+- a server with no QUIC connection holds `server_loop.Datagrams`: the test of its field fails;
+- the server's loop hands a completion to the socket before it reads `served`: the server does
+  not compile;
+- the server's loop writes datagrams before it reads `served`: the server does not compile;
+- `NoDatagramSockets.served` is a field that a driver reads at run time: neither the client nor
+  the server compiles.

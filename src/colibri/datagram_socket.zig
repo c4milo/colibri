@@ -44,6 +44,22 @@ pub const Receiver = struct {
     receive_canceled: bool,
 };
 
+/// What a driver with no QUIC connection holds in place of `DatagramSockets`: no socket and no
+/// batch. No host opens a UDP socket for it, so `served` is false at comptime, and the compiler
+/// leaves out each use of the sockets that reads `served` first. The batches are about 1 MiB that
+/// such a driver never writes.
+pub const NoDatagramSockets = struct {
+    comptime served: bool = false,
+
+    /// Marks every socket closed: the driver has none.
+    pub fn close_all(_: *NoDatagramSockets) void {}
+
+    /// A driver with no QUIC connection serves no h3, so no host opens a UDP socket for it.
+    pub fn open(_: *NoDatagramSockets, _: usize, _: host.SocketId) void {
+        unreachable;
+    }
+};
+
 /// The `count` UDP sockets of a driver: 1 for a server, and 2 for a client, IPv4's at index 0 and
 /// IPv6's at index 1.
 pub fn DatagramSockets(comptime count: u32) type {
