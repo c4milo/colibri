@@ -18,13 +18,15 @@ show a change:
   of this release is `threshold` or more better than every job of the previous one, or that much
   worse. The mark gives the least of those changes;
 - a value the load tool set, a throughput bar marked ≥ in a job, is a floor, and is not marked;
-- the latency chart's file keeps each rate where oha and not the server set colibri's latency,
-  and a change of the highest sustained rate across such a rate, in either release, is not marked.
+- the latency chart's file keeps each rate where the load tool and not the server set colibri's
+  latency, and a change of the highest sustained rate across such a rate, in either release, is
+  not marked.
 
 Two values of runs on different CPU models do not compare, so a chart whose machine differs from
 the previous one's marks nothing, and says so. Two values a chart measured under different methods
-do not compare either. The latency chart records its method beside each value: the rates oha
-offered, its load, and the count of jobs whose reports it read (design §8 steps 13f.7 and 13f.8). A
+do not compare either. The latency chart records its method beside each value: the rates the load
+tool offered, the load, which names the tool since design §8 step 13f.10, and the count of jobs
+whose reports it read (design §8 steps 13f.7 and 13f.8). A
 chart whose method differs from the previous release's marks nothing, and says so. connect-zig's charts mark their
 changes the same way, with the same threshold and colors.
 """
@@ -128,8 +130,8 @@ class Change:
     def record(self, key, label, value, higher_is_better, method=None, jobs=None, floor=False, limited=None):
         """Keeps a value the chart draws, under a key that names it in every release's file, with
         the method it was measured under when the chart names one. `jobs` is the value of each job,
-        `floor` says the load tool set the value in a job, and `limited` lists the rates where oha
-        set the latency."""
+        `floor` says the load tool set the value in a job, and `limited` lists the rates where the
+        load tool set the latency."""
         self.records[key] = {"label": label, "value": value, "higher_is_better": higher_is_better}
         if method is not None:
             self.records[key]["method"] = method
@@ -226,14 +228,14 @@ def test():
     assert round(least_share([110.0, 120.0], [100.0, 104.0], True), 9) == round(110 / 104 - 1, 9)
     assert least_share([110.0, 99.0], [100.0], True) == 0.0 and least_share([100.0], [100.0], True) == 0.0
     assert round(least_share([80.0, 90.0], [100.0], True), 9) == -0.1
-    # A floor in either release, or a rate oha limited between the two values, stops a comparison.
+    # A floor in either release, or a rate the tool limited between the two values, stops a comparison.
     plain = {"value": 4000}
     assert not limited_between(plain, {"value": 2000})
     assert limited_between({"value": 4000, "floor": True}, {"value": 2000})
     assert limited_between(plain, {"value": 2000, "floor": True})
     assert limited_between({"value": 4000, "limited": [4000]}, {"value": 2000})
     assert limited_between(plain, {"value": 2000, "limited": [4000, 8000]})
-    # A rate oha limited at the lower value, or above the higher one, leaves the change to compare.
+    # A rate the tool limited at the lower value, or above the higher one, leaves the change to compare.
     assert not limited_between(plain, {"value": 2000, "limited": [2000, 8000]})
     assert jobs_of({"value": 3}) == [3] and jobs_of({"value": 3, "jobs": [3, 4]}) == [3, 4]
     # A record keeps only the facts it was given.

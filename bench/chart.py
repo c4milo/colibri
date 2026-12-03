@@ -9,13 +9,15 @@ requests a second each server reached under h2load or wrk at full speed, and a b
 the server's core was not full, so the load tool was the limit. Longer is better.
 
 `latency` reads the report of `bench/run.sh --latency`, and draws each server's p99 at each rate
-oha offered. A filled point is a rate the server sustained: every request answered 200, 95% of
-the rate reached in every round, and p99 under the bound. A hollow point is a rate it did not
-sustain. It takes the reports of each job of one run, joined by commas, and then counts a rate as
-sustained only where every job sustained it, and draws the worse job's point (bench/chart_jobs.py,
-design §8 step 13f.7). It leaves out each rate that the report's column `oha the limit` marks: oha
-and not the server set its latency there (design §8 step 13f.8). A rate it leaves out that the
-server held still counts as held, since oha's limit only adds latency and takes rate away.
+the load tool offered: paila since design §8 step 13f.10, and oha before it. A filled point is a
+rate the server sustained: every request answered 200, 95% of the rate reached in every round,
+and p99 under the bound. A hollow point is a rate it did not sustain. It takes the reports of each
+job of one run, joined by commas, and then counts a rate as sustained only where every job
+sustained it, and draws the worse job's point (bench/chart_jobs.py, design §8 step 13f.7). It
+leaves out each rate that the report's column `paila the limit`, or `oha the limit`, marks: the
+load tool and not the server set its latency there (design §8 step 13f.8). A rate it leaves out
+that the server held still counts as held, since the tool's limit only adds latency and takes
+rate away.
 
 Each bar chart gives every other server's value as a multiple of colibri's, each panel on its own
 scale. Its title says where colibri is best, where another server ties it, and where another
@@ -69,12 +71,19 @@ NAMES = {"change": "colibri", "httpz": "http.zig", "fastify": "Fastify", "nethtt
          "chi": "net/http + chi"}
 # The CPU parts the latency report names by their MIDR part number.
 CPU_PARTS = {"0xd49": "Neoverse-N2"}
-# The share of a rate that oha must reach for the rate to count as sustained, as
+# The share of a rate that the load tool must reach for the rate to count as sustained, as
 # bench/report_latency.py counts it.
 REACHED_SHARE = 0.95
-# The column of bench/report_latency.py's tables that says oha and not the server set a rate's
-# latency (design §8 step 13f.8).
-OHA_LIMIT_COLUMN = "oha the limit"
+# For each load tool of the latency run: the column of bench/report_latency.py's tables that says
+# the tool and not the server set a rate's latency (design §8 step 13f.8), the words that say how
+# it measures, and the line under the title on the rates the chart leaves out. A report names its
+# tool above its tables, paila since design §8 step 13f.10 and oha before it.
+LOAD_TOOLS = {
+    "paila": (report_latency.LIMIT_COLUMN, "each timed from its planned instant",
+              "A rate where paila named itself the limit, since its own sends left late, measures paila, and the chart leaves it out."),
+    "oha": ("oha the limit", "with its latency correction",
+            "A rate where the report's column says oha set the latency measures oha, and the chart leaves it out."),
+}
 # The color of each server in the latency chart, one categorical slot each, in a fixed order:
 # blue, orange, aqua, yellow and magenta. The bar charts draw colibri in blue and every other
 # server in gray.
@@ -342,9 +351,14 @@ def described(values, labels, unit):
                      for key, label in labels if key in values) + "."
 
 
+def load_tool(text):
+    """The load tool that a report of bench/run.sh --latency names above its tables."""
+    return "paila" if re.search(r"^paila=", text, re.M) else "oha"
+
+
 def read_latency(text):
     """The bound, the machine, the commit, and {protocol: {server: [point]}}, where each point is
-    (rate, reached, reached spread, p99, every answer 200, sustained, oha the limit)."""
+    (rate, reached, reached spread, p99, every answer 200, sustained, the load tool the limit)."""
     match = re.search(r"median p99 stays under ([0-9.]+) ms", text)
     if not match:
         sys.exit("chart.py: the report names no bound on p99")
@@ -353,6 +367,7 @@ def read_latency(text):
     machine = ", ".join(value for value in (CPU_PARTS.get(header.get("cpu"), header.get("cpu")), header.get("kernel")) if value)
     commit = header.get("colibri", "unknown").split(",")[0]
     runs, protocol, limit_column = {}, None, None
+    limit_name = LOAD_TOOLS[load_tool(text)][0]
     for line in text.splitlines():
         if line.startswith("## "):
             protocol = line[3:].strip()
@@ -362,7 +377,7 @@ def read_latency(text):
         cells = cells_of(line)
         if cells[0] == "Server":
             # A report before design §8 step 13f.8 has no column that says oha set the latency.
-            limit_column = cells.index(OHA_LIMIT_COLUMN) if OHA_LIMIT_COLUMN in cells else None
+            limit_column = cells.index(limit_name) if limit_name in cells else None
             continue
         # | server | rate | reached | p50 | p99 | p99.9 | all 200 |, and since design §8 step 13s the
         # busy shares, which a point does not need.
@@ -453,17 +468,19 @@ def latency_chart(texts, run, change=None):
         if rate:
             limited = [point[0] for point in runs[key]["colibri"] if point[6]]
             change.record(key, label, rate, True, method, limited=limited)
-    # The points oha did not limit, the ones the chart draws.
+    # The points the load tool did not limit, the ones the chart draws.
     drawn = {key: {server: [point for point in points if not point[6]] for server, points in runs[key].items()}
              for key, _ in panels}
     left_out = any(point[6] for key, _ in panels for points in runs[key].values() for point in points)
     servers = [name for name in SLOTS if any(name in runs[key] for key, _ in panels)]
-    title = f"p99 latency at each rate oha offers, with the bound of {bound:g} ms"
+    tool = load_tool(texts[0])
+    _, method_words, limit_note = LOAD_TOOLS[tool]
+    title = f"p99 latency at each rate {tool} offers, with the bound of {bound:g} ms"
     head, top = heading(title, [
-        "oha sends GET requests over the GitHub API's routes at fixed rates, with its latency correction. A filled point is a rate",
+        f"{tool} sends GET requests over the GitHub API's routes at fixed rates, {method_words}. A filled point is a rate",
         f"the server sustained: every answer 200, 95% of the rate reached, and p99 under {bound:g} ms. chi is a router on Go's",
         f"net/http, and over h3 runs on quic-go, and axum on quinn. Each server runs on a core of its own. One run of bench.yml",
-        f"measured all: run {run}, commit {commit}, {machine}."] + jobs_note(len(texts)) + oha_note(left_out))
+        f"measured all: run {run}, commit {commit}, {machine}."] + jobs_note(len(texts)) + ([limit_note] if left_out else []))
     plot_h, columns, panel_w, gap_x = 150, 2, 372, 48
     legend_y, top = top + 4, top + 40
     height = top + math.ceil(len(panels) / columns) * (plot_h + 72) + 8
@@ -497,19 +514,10 @@ def jobs_note(count):
     return [f"Each point is the worse of its {count} jobs, and holds only where each job held it."]
 
 
-def oha_note(left_out):
-    """The subtitle's line on the rates the chart leaves out, when it leaves one out."""
-    if not left_out:
-        return []
-    share, full = f"{report_latency.OHA_LIMIT_SHARE:.0%}", f"{report_latency.SERVER_FULL_SHARE:.0%}"
-    return [f"A rate where oha ran {share} of its cores, or one thread {share} of the load, while the server ran less than {full}",
-            "of its core, measures oha, and the chart leaves it out."]
-
-
 def highest(points):
-    """A server's highest sustained rate, or None, and whether oha limited the next rate, which
-    makes the rate a floor: bench/report_latency.py's rule. A rate oha limited that the server held
-    counts, though the chart does not draw it."""
+    """A server's highest sustained rate, or None, and whether the load tool limited the next rate,
+    which makes the rate a floor: bench/report_latency.py's rule. A rate the tool limited that the
+    server held counts, though the chart does not draw it."""
     held = [point[0] for point in points if point[5]]
     if not held:
         return None, False
@@ -583,6 +591,7 @@ LATENCY_REPORT = """# Latency at fixed rates (design §8 step 13f)
 kernel=Linux 7.0
 cpu=0xd49
 colibri=0123abcd, zig 0.16.0
+paila=paila 0.1.0, v0.1.0 97189c2c
 ```
 
 ## Highest sustained rate
@@ -682,18 +691,19 @@ def test_latency():
     both = latency_chart([LATENCY_REPORT, second], "78")
     assert "h2: colibri sustains 1,000 req/s," in both and "the worse of its 2 jobs" in both, both
     assert latency_chart([LATENCY_REPORT, LATENCY_REPORT], "78") != latency
-    test_oha_limit(latency)
+    test_limit(latency)
+    test_oha_report()
     chart_jobs.test()
 
 
-def with_oha_limit(report, limited):
+def with_limit(report, limited, column=report_latency.LIMIT_COLUMN):
     """The report with the column of design §8 step 13f.8, which says yes for each row of
     `limited`, each a (server, rate) of the h2 table."""
     lines = []
     for line in report.splitlines():
         cells = cells_of(line) if line.startswith("|") else []
         if cells[:1] == ["Server"] and "Rate" in cells:
-            line += " oha the limit |"
+            line += f" {column} |"
         elif line.startswith("|---|---|---|"):
             line += "---|"
         elif len(cells) > 1 and cells[1].isdigit():
@@ -702,31 +712,48 @@ def with_oha_limit(report, limited):
     return "\n".join(lines) + "\n"
 
 
-def test_oha_limit(latency):
-    # oha set the latency of colibri's 4,000 over h2, which the chart leaves out: colibri holds
+def test_limit(latency):
+    # paila set the latency of colibri's 4,000 over h2, which the chart leaves out: colibri holds
     # 2,000 at least, and the line says why one fewer point is drawn.
-    limited = latency_chart(with_oha_limit(LATENCY_REPORT, {("colibri", 4000)}), "78")
+    limited = latency_chart(with_limit(LATENCY_REPORT, {("colibri", 4000)}), "78")
     assert "h2: colibri sustains at least 2,000 req/s," in limited, limited
     assert latency.count("<circle") == limited.count("<circle") + 1, limited
-    assert ("oha ran 80% of its cores, or one thread 80% of the load, while the server ran less than 90%</text>" in limited
-            and ">of its core, measures oha, and the chart leaves it out.</text>" in limited), limited
-    # With no rate of oha's, the column changes nothing, and no line speaks of oha.
-    assert latency_chart(with_oha_limit(LATENCY_REPORT, set()), "78") == latency and "measures oha" not in latency
-    # oha set colibri's 2,000, which colibri held all the same: it counts, though the chart does not
-    # draw it, and oha did not set the 4,000 colibri failed, so 2,000 is no floor.
-    second = latency_chart(with_oha_limit(LATENCY_REPORT, {("colibri", 2000)}), "78")
+    assert (">A rate where paila named itself the limit, since its own sends left late, measures paila, and the chart "
+            "leaves it out.</text>") in limited, limited
+    assert ">p99 latency at each rate paila offers, with the bound of 10 ms<" in latency, latency
+    assert "paila sends GET requests over the GitHub API's routes at fixed rates, each timed from its planned instant." in latency
+    # With no rate of paila's, the column changes nothing, and no line speaks of its limit.
+    assert latency_chart(with_limit(LATENCY_REPORT, set()), "78") == latency and "measures paila" not in latency
+    # paila set colibri's 2,000, which colibri held all the same: it counts, though the chart does
+    # not draw it, and paila did not set the 4,000 colibri failed, so 2,000 is no floor.
+    second = latency_chart(with_limit(LATENCY_REPORT, {("colibri", 2000)}), "78")
     assert "h2: colibri sustains 2,000 req/s," in second and latency.count("<circle") == second.count("<circle") + 1, second
-    # chi failed at 2,000 itself, so its 1,000 is no floor though oha set its 4,000.
-    third = latency_chart(with_oha_limit(LATENCY_REPORT, {("chi", 4000)}), "78")
+    # chi failed at 2,000 itself, so its 1,000 is no floor though paila set its 4,000.
+    third = latency_chart(with_limit(LATENCY_REPORT, {("chi", 4000)}), "78")
     assert "net/http + chi sustains 1,000 req/s" in third and "at least" not in third, third
-    # Where oha set every 4,000, the axis stops at 2,000, and a p99 of seconds there sets no scale.
+    # Where paila set every 4,000, the axis stops at 2,000, and a p99 of seconds there sets no scale.
     slow = LATENCY_REPORT.replace("| 20.00 (19.00–21.00) | 30.00", "| 2000.00 (1900.00–2100.00) | 3000.00")
     assert slow != LATENCY_REPORT, slow
-    every = latency_chart(with_oha_limit(slow, {("colibri", 4000), ("chi", 4000)}), "78")
+    every = latency_chart(with_limit(slow, {("colibri", 4000), ("chi", 4000)}), "78")
     assert ">2k<" in every and ">4k<" not in every and ">100 ms<" in every and ">1000 ms<" not in every, every
-    # A job where oha set a rate leaves the rate out of the chart that combines both jobs.
-    both = latency_chart([with_oha_limit(LATENCY_REPORT, set()), with_oha_limit(LATENCY_REPORT, {("colibri", 4000)})], "78")
+    # A job where paila set a rate leaves the rate out of the chart that combines both jobs.
+    both = latency_chart([with_limit(LATENCY_REPORT, set()), with_limit(LATENCY_REPORT, {("colibri", 4000)})], "78")
     assert "colibri sustains at least 2,000 req/s" in both, both
+
+
+def test_oha_report():
+    # A report from before design §8 step 13f.10 names oha above its tables, and its column says
+    # where oha set the latency. The chart reads that column and names oha.
+    before = LATENCY_REPORT.replace("paila=paila 0.1.0, v0.1.0 97189c2c", "oha=v1.16.0 c156bf3d, with h3")
+    assert before != LATENCY_REPORT, before
+    limited = latency_chart(with_limit(before, {("colibri", 4000)}, "oha the limit"), "78")
+    assert "h2: colibri sustains at least 2,000 req/s," in limited, limited
+    assert ">p99 latency at each rate oha offers, with the bound of 10 ms<" in limited, limited
+    assert "at fixed rates, with its latency correction. A filled point" in limited and "paila" not in limited, limited
+    assert ">A rate where the report's column says oha set the latency measures oha, and the chart leaves it out.<" in limited
+    # paila's column means nothing in oha's report, and oha's nothing in paila's.
+    assert "at least" not in latency_chart(with_limit(before, {("colibri", 4000)}), "78")
+    assert "at least" not in latency_chart(with_limit(LATENCY_REPORT, {("colibri", 4000)}, "oha the limit"), "78")
 
 
 def drawn_with(kind, report, previous_report, release="v0.1.0"):
@@ -799,7 +826,7 @@ def test_change():
     assert "▼50%" in drawn_with("latency", loaded, LATENCY_REPORT.replace("kernel=Linux 7.0", "kernel=Linux 7.0\nload=h11 128 connections"))[0]
     assert "the worse of its 2 jobs" in drawn_with("latency", [LATENCY_REPORT, slower], LATENCY_REPORT)[0]
     test_jobs(faster)
-    test_oha_change()
+    test_limit_change()
     # No previous file draws no mark and no note; a file of another version counts as none.
     assert "▲ marks" not in cpu_chart(CPU_REPORT, "77") and chart_change.Change(None).note("x", True) is None
     with tempfile.TemporaryDirectory() as scratch:
@@ -826,19 +853,19 @@ def test_jobs(faster):
         raise AssertionError("a chart took the reports of two commits")
 
 
-def test_oha_change():
-    # The previous release held 4,000 req/s over h2 while oha set its latency there, and this one
-    # does not hold it: the rate measures oha, so the fall to 2,000 is not marked.
+def test_limit_change():
+    # The previous release held 4,000 req/s over h2 while paila set its latency there, and this one
+    # does not hold it: the rate measures paila, so the fall to 2,000 is not marked.
     held = LATENCY_REPORT.replace("| 20.00 (19.00–21.00) | 30.00", "| 0.50 (0.50–0.50) | 30.00")
     assert held != LATENCY_REPORT, held
-    previous = with_oha_limit(held, {("colibri", 4000)})
-    latency, values = drawn_with("latency", with_oha_limit(LATENCY_REPORT, {("colibri", 4000)}), previous)
+    previous = with_limit(held, {("colibri", 4000)})
+    latency, values = drawn_with("latency", with_limit(LATENCY_REPORT, {("colibri", 4000)}), previous)
     assert values["values"]["h2"]["limited"] == [4000] and "limited" not in values["values"]["h3"], values
     assert ">h2<" in latency and "<tspan class=" not in latency, latency
-    # oha set the latency of the previous release alone: still not marked.
-    assert "<tspan class=" not in drawn_with("latency", with_oha_limit(LATENCY_REPORT, set()), previous)[0]
-    # Where oha set no rate in either release, the same fall is marked.
-    unlimited = drawn_with("latency", with_oha_limit(LATENCY_REPORT, set()), with_oha_limit(held, set()))[0]
+    # paila set the latency of the previous release alone: still not marked.
+    assert "<tspan class=" not in drawn_with("latency", with_limit(LATENCY_REPORT, set()), previous)[0]
+    # Where paila set no rate in either release, the same fall is marked.
+    unlimited = drawn_with("latency", with_limit(LATENCY_REPORT, set()), with_limit(held, set()))[0]
     assert '>h2 <tspan class="worse">▼50%</tspan><' in unlimited, unlimited
 
 

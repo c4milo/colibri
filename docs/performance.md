@@ -223,28 +223,30 @@ h2load with 32 connections of 100 streams each for h2 and h3, and wrk with 32 co
 report gives the requests a second each load tool counted, the median of the counted rounds, and
 the share of the load's time the server's threads ran. A server whose core ran under 0.95 of the
 time waited for requests: the load tool was the limit, and the server serves at least that rate.
-The latency run's oha costs more a request than h2load and wrk, and limits every fast server near
-175,000 requests a second over h2, so it does not measure throughput.
+The latency run's paila holds its plan up to about 120,000 requests a second over h2 on the judge
+(paila's design §13 step 10), so it does not measure throughput.
 
 ### Latency at fixed rates
 
-`bench/run.sh --latency` measures servers that route, under oha at fixed rates (design §8 step
-13f). The README's latency chart comes from the run of v0.24.0, which
-[The charts of the README](#the-charts-of-the-readme) describes. The table below is the earlier
-baseline of design §8 step 13f, kept for the comparison it records. Run [42532331627](https://github.com/c4milo/colibri/actions/runs/42532331627) is the
+`bench/run.sh --latency` measures servers that route, under paila at fixed rates (design §8 steps
+13f and 13f.10). The README's latency chart comes from the latest release's run, which
+[The charts of the README](#the-charts-of-the-readme) describes. Until step 13f.10, oha loaded the
+servers. The table below and the list under it are the earlier baseline under oha, kept for the
+comparison they record, and the list says what oha could not measure. Run [42532331627](https://github.com/c4milo/colibri/actions/runs/42532331627) is the
 baseline. It measured main at `29c407a4` on the judge, `ubuntu-24.04-arm` with Linux
 7.0.0-1017-azure, in two jobs on 2026-11-08. The baseline before it, run
 [40526708637](https://github.com/c4milo/colibri/actions/runs/40526708637) of 2026-10-27, ran on
 Linux 6.17.0-1022-azure. Every server reached a lower rate at 80,000 req/s on Linux 7.0, so
 compare servers inside one run alone.
 
-Since design §8 step 13s, the report also gives three figures for each load, from 1 s after it
-starts to 1 s before it ends: the share of that time the server's threads ran, the cores oha's
-threads ran together, and the share its busiest thread ran. For the whole load it gives the UDP
-datagrams the kernel took in and sent for each answered request, and those it dropped. Those count
-every socket, so the server's and oha's together, and a send of segments counts once. oha runs
-on two cores. So a server that ran a small share of its core while oha's threads
-ran near two cores, or one of them near the whole time, measures oha.
+Since design §8 step 13s, the report also gives the share of each load that the server's threads
+ran, from 1 s after it starts to 1 s before it ends. For the whole load it gives the UDP datagrams
+the kernel took in and sent for each answered request, and those it dropped. Those count every
+socket, so the server's and the load tool's together, and a send of segments counts once. paila
+names the limit of each load itself: the tool when its own sends left late, and the server when
+requests waited for a stream or a connection (paila's design §9). The report counts a rate where
+paila named itself in most rounds as paila's, and gives paila's own figures in a section of their
+own (design §8 step 13f.10).
 
 This table gives each server's highest rate whose median p99 stays under 10 ms. At that rate,
 every request got 200, and every round reached 95% of the rate. Both jobs gave the same table.
@@ -313,9 +315,11 @@ two jobs of one run. So a mark follows these rules (decision 185, rule 5):
   every job of the release moved 5% or more against every job of the previous one, in one
   direction. The mark gives the least of those changes.
 - A throughput bar marked ≥ in a job is the load tool's value, and gets no mark.
-- The latency chart's value is a rate of oha's ladder, so a change moves a whole step, 25% or more.
-  A change across a rate where oha and not the server set colibri's latency, in either release, gets
-  no mark. The release's notes name both rates of a change.
+- The latency chart's value is a rate of the load tool's ladder, so a change moves a whole step,
+  25% or more. A change across a rate where the load tool and not the server set colibri's latency,
+  in either release, gets no mark. The release's notes name both rates of a change.
+- The latency chart's method names its load tool. So the first release measured under paila marks
+  no change against a release measured under oha (design §8 step 13f.10).
 
 Each other server is at its latest release, or at its latest commit where the project has no
 recent release:
@@ -342,16 +346,17 @@ connection. The chart gives the requests a second the load tool counted. Longer 
 marked ≥ is one where the server's core was not full, so the load tool and not the server was the
 limit, and the server serves at least that rate.
 
-**Latency.** `bench/run.sh --latency`: oha sends GET requests over the GitHub API's routes at fixed
-rates, from 2,000 to 320,000 a second, with its latency correction. It runs 4 threads on its 2
-cores, and keeps 512 requests in flight over h2, h2 with TLS and h3, and 128 connections over h11.
-The chart gives each server's p99 at each rate, the worse of the run's two jobs. A filled point is a
-rate the server sustained: every request answered 200, 95% of the rate reached in every round, and
-p99 under 10 ms. A hollow point is a rate it did not sustain. The chart leaves out each rate where
-oha and not the server was the limit: oha's cores busy 80% of the time or more, with the server's
-core under 90% (design §8 step 13f.8). A rate it leaves out that the server held still counts as
-held. The report names each status other than 200 and each of oha's errors of a round that was not
-all 200 (https://github.com/c4milo/colibri/issues/172).
+**Latency.** `bench/run.sh --latency`: paila sends GET requests over the GitHub API's routes at
+fixed rates, from 2,000 to 320,000 a second. It plans each request at an instant, and times each
+from that instant. It runs a worker on each of its 2 cores, and keeps 512 requests in flight over
+h2, h2 with TLS and h3, 32 connections of 16 streams, and 128 connections over h11. The chart
+gives each server's p99 at each rate, the worse of the run's two jobs. A filled point is a rate the
+server sustained: every request answered 200, 95% of the rate reached in every round, and p99
+under 10 ms. A hollow point is a rate it did not sustain. The chart leaves out each rate where
+paila named itself the limit in most rounds, since its own sends left late (design §8 step
+13f.10). A rate it leaves out that the server held still counts as held. The report names each
+status other than 200 and each of paila's errors of a round that was not all 200
+(https://github.com/c4milo/colibri/issues/172).
 
 ## Memory per connection
 

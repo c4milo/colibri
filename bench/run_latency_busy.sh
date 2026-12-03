@@ -16,11 +16,11 @@ thread_nanoseconds() {  # thread_nanoseconds <pid>
   done
 }
 
-# Each thread of the server and of oha at one <moment> of a load, before or after its middle, as
-# thread_nanoseconds gives them.
-busy_counts() {  # busy_counts <moment> <server pid> <oha pid>
+# Each thread of the server at one <moment> of a load, before or after its middle, as
+# thread_nanoseconds gives them. paila names the limit of its load itself (paila's design §9), so
+# no count of its threads judges it.
+busy_counts() {  # busy_counts <moment> <server pid>
   thread_nanoseconds "$2" | sed "s/^/server_$1 /"
-  thread_nanoseconds "$3" | sed "s/^/oha_$1 /"
 }
 
 # The UDP datagrams of every socket since the kernel started, from /proc/net/snmp, on one line:

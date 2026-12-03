@@ -130,7 +130,7 @@ def changes(kind, out, previous):
         share = change.share(key)
         if chart_change.moved(share):
             arrow = "▲" if share > 0 else "▼"
-            # The latency chart's value is a rate of the ladder oha offers: the notes name both.
+            # The latency chart's value is a rate of the ladder the load tool offers: the notes name both.
             rates = f" ({change.was(key):,} to {record['value']:,} req/s)" if kind == "latency" else ""
             moved.append(f"{record['label']} {arrow}{abs(share) * 100:.0f}%{rates}")
     if not moved:
@@ -300,7 +300,7 @@ def test_moved():
         assert changes("cpu", out, {"cpu": previous}) == "No value of colibri moved 5% or more since v0.1.0."
         previous.write_text(json.dumps({**record, "release": "v0.1.0", "machine": "Neoverse-V2", "values": was}))
         assert changes("cpu", out, {"cpu": previous}) == "v0.1.0 ran on another CPU model, so it marks no change."
-        # A latency value is a rate of oha's ladder, and the notes name both rates.
+        # A latency value is a rate of the load tool's ladder, and the notes name both rates.
         method = {"rates": [20000, 40000, 80000], "jobs": 2, "load": None}
         latency = {"h3": {"label": "h3", "value": 40000, "higher_is_better": True, "method": method, "limited": [80000]}}
         (out / "latency.json").write_text(json.dumps({**record, "chart": "latency", "values": latency}))

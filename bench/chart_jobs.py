@@ -7,7 +7,7 @@ counts a rate as sustained only where every job sustained it, and draws the wors
 
 A reading is what chart.py's `read_latency` returns: the bound, the machine, the commit, and
 {protocol: {server: [point]}}, where each point is (rate, reached, reached spread, p99, every
-answer 200, sustained, oha the limit).
+answer 200, sustained, the load tool the limit).
 """
 
 
@@ -38,8 +38,8 @@ def point_of(runs, protocol, server, rate):
 
 def worst(points):
     """The worse of the jobs' points at one rate: the lowest reach, the widest spread, the highest
-    p99, sustained only where each job sustained it, and oha the limit where it was in any job. A
-    job that did not measure the rate sustained nothing there."""
+    p99, sustained only where each job sustained it, and the load tool the limit where it was in any
+    job. A job that did not measure the rate sustained nothing there."""
     rate = points[0][0]
     if any(point is None for point in points):
         first = points[0]
@@ -58,7 +58,7 @@ def worst(points):
 def test():
     first = (10, "a", "c", {"h2": {"colibri": [(1000, 1000.0, 0.0, 0.3, True, True, False), (2000, 2000.0, 0.0, 0.4, True, True, False)]}})
     # The second job answered a request at 1,000 with no 200, and passed the bound at 2,000, where
-    # oha set the latency.
+    # the load tool set the latency.
     second = (10, "b", "c", {"h2": {"colibri": [(1000, 990.0, 0.1, 0.5, False, False, False), (2000, 2000.0, 0.0, 12.0, True, False, True)]}})
     bound, machines, commit, runs = combine([first, second])
     assert (bound, machines, commit) == (10, "a; b", "c"), (bound, machines, commit)
@@ -66,7 +66,7 @@ def test():
     # A job that measured no point at a rate sustained nothing there.
     third = (10, "a", "c", {"h2": {"colibri": [(1000, 1000.0, 0.0, 0.3, True, True, False)]}})
     assert combine([first, third])[3]["h2"]["colibri"][1][5] is False
-    # It keeps the other job's word on whether oha set the latency.
+    # It keeps the other job's word on whether the load tool set the latency.
     assert combine([second, third])[3]["h2"]["colibri"][1][6] is True
     # One job's reading is its own combination.
     assert combine([first]) == (10, "a", "c", first[3])

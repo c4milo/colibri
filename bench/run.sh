@@ -25,7 +25,7 @@
 # With --competitors and --h3, quic-go's server and axum on quinn answer the h3 inputs too (design
 # §8 step 13r).
 # With --latency, bench/run_latency.sh runs instead: the throughput and the latency of servers
-# that route, at fixed request rates, under oha (design §8 step 13f), or with --network, --waits
+# that route, at fixed request rates, under paila (design §8 step 13f), or with --network, --waits
 # or --bulk after --latency, the inputs of steps 13i, 13j and 13k. With --profile, perf record
 # samples the server's call stacks under each input (bench/run_profile.sh). With --throughput, each
 # server answers h2load or wrk at full speed for a fixed time instead (bench/run_throughput.sh).

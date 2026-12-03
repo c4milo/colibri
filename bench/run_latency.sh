@@ -4,14 +4,14 @@
 # and the latency of servers that route, at fixed request rates. colibri's test-only server routes
 # the GitHub API's 203 routes of bench/router/competitors/github_routes.txt with `--routes github`,
 # and Go's chi, axum, http.zig and Fastify route the same routes, from bench/competitors/. Every
-# route answers 200 and "ok\n". oha, pinned by release and commit, sends GET requests over the 131
-# GET routes at each rate of `rates`, with its latency correction, so the latency holds the queue
-# time that coordinated omission hides. It sends h11, and h2 in cleartext with prior knowledge to
-# every server but http.zig, which has no h2. Over TLS 1.3 it sends h2-tls, h2 with ALPN, to
-# every server but http.zig, which has no TLS, so the h3 numbers have a TLS baseline over TCP.
-# It also sends h3 to colibri's UDP server with
-# `routes=github`, to chi on quic-go's http3.Server and to axum on quinn and the h3 crate, the
-# three that speak it. oha's release builds have no h3, so the script builds oha from its tag.
+# route answers 200 and "ok\n". paila, pinned by release and commit, sends GET requests over the
+# 131 GET routes at each rate of `rates`. It plans each request at an instant and times it from
+# that instant, so the latency holds the queue time that coordinated omission hides
+# (bench/run_latency_paila.sh, design §8 step 13f.10). It sends h11, and h2 in cleartext with prior
+# knowledge to every server but http.zig, which has no h2. Over TLS 1.3 it sends h2-tls, h2 with
+# ALPN, to every server but http.zig, which has no TLS, so the h3 numbers have a TLS baseline over
+# TCP. It also sends h3 to colibri's UDP server with `routes=github`, to chi on quic-go's
+# http3.Server and to axum on quinn and the h3 crate, the three that speak it.
 #
 #   bench/run_latency.sh [--rounds <n>] [--network | --waits | --bulk] [report.md]
 #
@@ -35,11 +35,11 @@
 # server's instructions, cycles and system calls for 2 s, which the report divides by the requests
 # of those seconds. It needs sudo -n, perf and tcpdump.
 #
-# It runs on Linux, with the server and oha pinned to cores of their own by taskset, as the judge
+# It runs on Linux, with the server and paila pinned to cores of their own by taskset, as the judge
 # runs bench/run.sh (decision 33 as amended). Round 0 is a warm-up that the report discards. A time
-# is compared only inside one job (design §11.4). It needs Zig, Go, cargo, Node and npm, curl and
-# python3, and BENCH_ZIG_HTTPZ naming the Zig 0.17.1 that builds http.zig. --network and --waits
-# need no Node and no BENCH_ZIG_HTTPZ. BENCH_OHA names an oha with h3 built already.
+# is compared only inside one job (design §11.4). It needs Zig, Go, cargo, Node and npm, curl,
+# openssl and python3, and BENCH_ZIG_HTTPZ naming the Zig 0.17.1 that builds http.zig. --network
+# and --waits need no Node and no BENCH_ZIG_HTTPZ. BENCH_PAILA names a paila built already.
 set -euo pipefail
 
 readonly repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -64,26 +64,19 @@ if [ "$bulk" = true ]; then exec "$repository_root/bench/run_bulk.sh" --rounds "
 # refused it, as axum was on the judge.
 readonly first_port=18490
 port="$first_port"
-# Decision 33 as amended: the server and the load generator each run on cores of their own. oha
-# keeps 512 requests in flight over h2, h2-tls and h3, 8 connections of 64 streams, under the 100
+# Decision 33 as amended: the server and the load generator each run on cores of their own. paila
+# keeps 512 requests in flight over h2, h2-tls and h3, 32 connections of 16 streams, under the 100
 # streams each server allows. Over h11 it keeps 128 connections, which each server's core fills
 # before, and more connections cost a server more a request. So the load's window sets no rate before
-# a server's or oha's cores do (design §8 step 13f.8). On its one core colibri's server runs one
+# a server's core or paila does (design §8 step 13f.8). On its one core colibri's server runs one
 # worker, which holds `connections_per_worker_max` connections, and the build names 160: the 128 of
-# the h11 load, and 32 for those the load before left open. oha runs 4 threads on its 2 cores. It
-# runs one a physical core by default, and on arm64, whose /proc/cpuinfo names no core, one a core
-# it may use: there its 2 threads left 39% of its cores idle while requests waited (design §8 step
-# 13f.8).
+# the h11 load, and 32 for those the load before left open. paila runs a worker on each of its 2
+# cores.
 readonly server_core=1
 readonly load_cores=2,3
-readonly oha_threads=4
 readonly h11_connections=128
 readonly server_connections=160
-readonly h2_connections=8
-readonly h2_streams=64
-readonly h3_connections=8
-readonly h3_streams=64
-# The rates oha sends at, in requests per second, the seconds of each measurement, and the p99 in
+# The rates paila sends at, in requests per second, the seconds of each measurement, and the p99 in
 # milliseconds that a server holds at the rates the report counts as sustained. The first judge
 # run found colibri and axum sustained at 80,000, so the rates go past it. 60,000 sits between
 # 40,000 and 80,000, where colibri's h2 p99 was 8 to 11 ms from run to run, so a rate near the
@@ -93,9 +86,9 @@ seconds=5
 readonly p99_bound_ms=10
 # The requests the script sends, 0.1 s apart, before it gives up on a server that has not started.
 readonly ready_tries=100
-# The middle of each load, in which the script counts how long the server's threads and oha's ran:
-# from this many seconds after the load starts to as many before it ends, so that neither oha's
-# start nor its end falls inside it (design §8 step 13s).
+# The middle of each load, in which the script counts how long the server's threads ran: from this
+# many seconds after the load starts to as many before it ends, so that neither the load's start
+# nor its end falls inside it (design §8 step 13s).
 readonly busy_delay_seconds=1
 # shellcheck source-path=SCRIPTDIR source=run_latency_busy.sh
 source "$repository_root/bench/run_latency_busy.sh"
@@ -105,9 +98,6 @@ source "$repository_root/bench/run_backend.sh"
 source "$repository_root/bench/run_latency_machine.sh"
 # shellcheck source-path=SCRIPTDIR source=run_latency_paila.sh
 source "$repository_root/bench/run_latency_paila.sh"
-# oha's release, and the commit its tag names, which cargo builds with its Cargo.lock.
-readonly oha_version=v1.16.0
-readonly oha_commit=c156bf3d442f5150fb1ad73e8c5144bd882ac4cd
 readonly routes="${repository_root}/bench/router/competitors/github_routes.txt"
 servers=(colibri chi axum httpz fastify)
 protocols=(h11 h2 h2-tls h3)
@@ -141,8 +131,9 @@ if [ "$network" = true ]; then
 fi
 
 # --waits: the rate where colibri's p99 over h2-tls lost to axum's, the one past it where
-# colibri's rounds spread (https://github.com/c4milo/colibri/issues/113), and one past the limit
-# of every load, where oha sends each request as soon as it can. The record starts once
+# colibri's rounds spread (https://github.com/c4milo/colibri/issues/113), and one past paila's
+# ceiling over h2 and h2-tls on the judge, 120,000 to 140,000 req/s, where paila sends late
+# (paila's design §13 step 10). The record starts once
 # the load has run a second. The counts follow the record, so the record's tracepoints add nothing
 # to them, and they end three seconds before the load does.
 readonly waits_rates=(40000 80000 160000)
@@ -151,7 +142,7 @@ readonly waits_record_seconds=3
 readonly waits_count_seconds=2
 readonly waits_seconds=11
 # The capture before the record: 0.7 s, of each packet's Ethernet, IP and TCP headers, on a core
-# apart from the server's and oha's. The load runs 11 s, so the record and the counts end before
+# apart from the server's and paila's. The load runs 11 s, so the record and the counts end before
 # the load does whatever perf takes to start and to write.
 readonly capture_seconds=0.7
 readonly capture_snap_len=96
@@ -181,15 +172,6 @@ cleanup() {
   rm -rf "$scratch"
 }
 trap cleanup EXIT
-
-# cargo runs in axum's directory, whose rust-toolchain.toml names the Rust release that builds oha.
-build_oha() {
-  echo "run_latency.sh: building oha ${oha_version} with h3" >&2
-  (cd "$repository_root/bench/competitors/axum" &&
-    cargo install --quiet --locked --git https://github.com/hatoo/oha --rev "$oha_commit" \
-      --features http3 --root "$scratch/oha" oha >&2)
-  echo "$scratch/oha/bin/oha"
-}
 
 build_servers() {
   echo "run_latency.sh: building the servers" >&2
@@ -296,24 +278,10 @@ stop_server() {
   server_pid=""
 }
 
-# oha's load at <rate> for <protocol>, into <out.json>, as JSON, through timed_load.
-load() {  # load <protocol> <rate> <out.json>
-  local shape=(-c "$h11_connections")
-  case "$1" in
-    h2) shape=(--http2 -c "$h2_connections" -p "$h2_streams") ;;
-    h2-tls) shape=(--http2 --insecure -c "$h2_connections" -p "$h2_streams") ;;
-    # The servers present a test identity, which oha does not verify.
-    h3) shape=(--http-version 3 --insecure -c "$h3_connections" -p "$h3_streams") ;;
-  esac
-  timed_load "$3" "$oha" --no-tui --urls-from-file "$scratch/urls.txt" -z "${seconds}s" \
-    -q "$2" --latency-correction --worker-threads "$oha_threads" "${shape[@]}" --output-format json
-}
-
-# Runs a load tool's <command> on the load's cores, its output into <out.json>. <out>.busy holds
-# the length of the middle of the load in nanoseconds, each thread of the server and of the tool
-# before and after it, under the name oha, the count of the tool's cores, and the UDP datagrams of
-# every socket the kernel took in, sent and dropped during the whole load. bench/report_latency.py
-# reads it. It returns the tool's exit status.
+# Runs the load tool's <command> on the load's cores, its output into <out.json>. <out>.busy holds
+# the length of the middle of the load in nanoseconds, each thread of the server before and after
+# it, and the UDP datagrams of every socket the kernel took in, sent and dropped during the whole
+# load. bench/report_latency.py reads it. It returns the tool's exit status.
 timed_load() {  # timed_load <out.json> <command>...
   local out="$1" busy="${1%.json}.busy" udp tool_pid wall status=0
   shift
@@ -322,12 +290,11 @@ timed_load() {  # timed_load <out.json> <command>...
   tool_pid=$!
   sleep "$busy_delay_seconds"
   wall="$(date +%s%N)"
-  busy_counts before "$server_pid" "$tool_pid" >"$busy"
+  busy_counts before "$server_pid" >"$busy"
   sleep "$((seconds - 2 * busy_delay_seconds))"
   {
-    busy_counts after "$server_pid" "$tool_pid"
+    busy_counts after "$server_pid"
     echo "window $(($(date +%s%N) - wall))"
-    echo "load_cores $(awk -F, '{ print NF }' <<<"$load_cores")"
   } >>"$busy"
   wait "$tool_pid" || status=$?
   local after
@@ -340,7 +307,7 @@ timed_load() {  # timed_load <out.json> <command>...
   return "$status"
 }
 
-# oha's load at <rate> for <protocol>, into <out>.json, with the server's runs on its core recorded
+# paila's load at <rate> for <protocol>, into <out>.json, with the server's runs on its core recorded
 # into <out>.waits: the lines of `perf sched timehist` for the server's process. <out>.counts
 # holds what `perf stat` counted of the server after the record, with the time it counted for.
 # <out>.pcap holds the heads of the packets of both directions, and <out>.port the server's port.
@@ -414,19 +381,16 @@ apply_profile() {  # apply_profile <profile>
   fi
 }
 
-oha="${BENCH_OHA:-}"
-if [ -z "$oha" ]; then oha="$(build_oha)"; fi
+paila="$(paila_program)"
 # set -e does not stop the script inside a command substitution, so a failed build shows here.
-if [ ! -x "$oha" ]; then
-  echo "run_latency.sh: no oha at $oha" >&2
+if [ ! -x "$paila" ]; then
+  echo "run_latency.sh: no paila at $paila" >&2
   exit 1
 fi
 build_servers
-paila="$(paila_program)"
-# The GET routes, with each parameter given a value, as the paths oha sends to each server's port.
+# The GET routes, with each parameter given a value, as the paths paila sends to each server's port.
 awk '$1 == "GET" { print $2 }' "$routes" | sed -E "s#:[a-z_]+#v1#g" >"$scratch/paths.txt"
 machine >"$scratch/machine.txt"
-paila_machine >>"$scratch/machine.txt"
 if [ "$network" = true ]; then prepare_lo; fi
 if [ "$waits" = true ] && ! sudo -n perf --version >/dev/null 2>&1; then
   echo "run_latency.sh: --waits needs perf through sudo -n" >&2
@@ -457,7 +421,6 @@ measure_round() {  # measure_round <round> <label suffix>
       for rate in "${rates[@]}"; do
         local out="$scratch/runs/$round/$protocol$suffix/$server/$rate"
         if [ "$waits" = true ]; then load_with_waits "$protocol" "$rate" "$out"; else load "$protocol" "$rate" "$out.json"; fi
-        paila_load "$server" "$protocol" "$rate" "$scratch/runs/$round/$protocol$suffix/$server@paila/$rate.json"
       done
       stop_server
     done

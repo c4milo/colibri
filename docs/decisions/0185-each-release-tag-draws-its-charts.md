@@ -49,6 +49,21 @@ A person names a tag in the workflow's input `release` to run the same for that 
 three runs in `reports`, in the order cpu, throughput and latency, to draw their reports with no
 job measuring. v0.25.0's charts came from three runs a person started, through that input.
 
+Amended by the owner on 2026-12-03, for design §8 step 13f.10: paila, and not oha, loads the
+servers of the latency run. v0.26.0's notes marked h3 ▼50% in latency, 40,000 to 20,000 req/s. In
+the second job of [run 47175736441](https://github.com/c4milo/colibri/actions/runs/47175736441),
+three requests at 40,000 req/s over h3 failed with "Remote is closing the connection". oha made
+that error itself: at its deadline it closes each h3 connection, and a request that it sends after
+that fails. colibri sent no GOAWAY. So rule 5 marked a change that the load tool made. The owner
+ruled:
+
+- **paila is the one load tool of the latency run.** paila aborts no request at its deadline. It
+  waits up to 5 s for each request in flight, and names the side that was the limit of its load.
+  Rule 5 reads that verdict: a rate where paila named itself the limit is the load tool's rate.
+- **The first release under paila marks no latency change.** The latency chart's method holds its
+  load, and the load names its tool. So that release's chart measured under another method than
+  the release before it, and marks nothing. The release after it compares as rule 5 says.
+
 ## What it costs
 
 - Each release tag runs six jobs on the judge's runners, about four hours of runner time.

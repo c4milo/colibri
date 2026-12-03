@@ -380,6 +380,48 @@ The judge, the competitor matrix and the memory measurement, under §11's method
           system shares, or the runner caused that.
         - The owner ruled to leave oha on its 2 cores and to write a load tool of colibri's own,
           on colibri and Rotor, in a repository of its own. `77052ed1` was reverted.
+    - 13f.10: paila loads the latency run, which the owner ruled on 2026-12-03 as an amendment
+      of decision 185. paila is the load tool of 13f.8's ruling (https://github.com/c4milo/paila),
+      and its step 10 met its checks on the judge on 2026-12-02.
+      - v0.26.0's notes marked h3 ▼50% in latency, 40,000 to 20,000 req/s. In job 2 of run
+        [47175736441](https://github.com/c4milo/colibri/actions/runs/47175736441), round 5 at
+        40,000 req/s held three errors, "HTTP3 Stream: Remote is closing the connection". oha
+        made them: at its deadline it closes each h3 connection, and each request it sends after
+        that fails. In five runs at 60,000 req/s under a trace, colibri sent no GOAWAY. One h3
+        connection carried 140,000 requests at 10,000 req/s with no error.
+      - `bench/run_latency_paila.sh` builds paila v0.1.0, at `97189c2c` on its main, and holds
+        the one `load`. Over h2, h2-tls and h3 it keeps 512 requests in flight as 32 connections
+        of 16 streams, the streams paila's v0.1.0 holds on a connection. Over h11 it keeps the
+        128 connections. A worker runs on each of cores 2 and 3. Over TLS paila pins the test
+        identity's key. A load in which no request got a response, paila's status 3, is named in
+        the log, and any other status but 0 stops the run.
+      - paila waits up to 5 s for each request in flight at its deadline, and names the side
+        that was the limit of each load. `bench/report_latency.py` reads that verdict in place
+        of the share of oha's cores, and refuses a load whose JSON holds no member `paila`. A
+        rate where paila named itself the limit in most rounds measures paila. The column is
+        `paila the limit`, and the report no longer counts the load tool's threads. The section
+        "paila's own figures" gives, for each load, the p99.9 of paila's own send lateness, the
+        two shares its verdict reads, its verdicts, and its CPU time a request. The progress
+        loads of the branch that built paila are left out.
+      - `--network` and `--waits` load with paila too. The report's `load=` line names paila,
+        and the latency chart's method holds that line. So the first release under paila marks
+        no latency change, and `bench/chart.py` names the tool and reads its column from the
+        header of each report. A report of oha still draws, under oha's column.
+      - **Check:** `python3 bench/report_latency.py --test`, `python3 bench/chart.py --test` and
+        `python3 bench/chart_release.py --test`. Twenty mutations, each CAUGHT. In the report:
+        half the rounds counted as paila's limit; the server's verdict read as paila's; a load
+        with no member `paila` read; no floor; paila never the limit; paila's held rates not
+        counted; the column renamed; datagrams out read as in. In paila's section: CPU time not
+        divided by the answers; the warm-up counted; the late share read from the waited one;
+        verdicts without counts; every protocol's rows in each table, NOT CAUGHT until a test of
+        each table's rows; no section. In the chart: every report read as paila's; every report
+        read as oha's; paila's column read in oha's report; the note on rates left out always;
+        no note; the title naming paila always.
+      - A run of `bench/run.sh --latency` in a container of 4 cores, on colibri alone at 1,000
+        and 4,000 req/s, 4 s a load and one counted round, ran over h11, h2, h2-tls and h3 and
+        exited 0. Each rate was all 200 with p99 under 3 ms, and paila named no side the limit.
+        Its workers' CPU time was 230 to 250 µs a request, and 424 µs over h3 at 1,000 req/s.
+        The chart drew from that report, and its file's method names paila's load.
 - **13h**, a profile of the server on the judge, which the owner ruled on 2026-10-27, to find
   where colibri spends its time. `bench/run.sh --profile` runs each input once after the
   warm-up, under `perf record` at 1,999 Hz with the call stacks, in place of `perf stat`. Each

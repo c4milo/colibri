@@ -17,14 +17,16 @@ machine() {
   fi
   echo "quic-go=$(sed -n 's|.*quic-go/quic-go \(v[0-9.]*\).*|\1|p' "$repository_root/bench/competitors/chi/go.mod" | head -1)"
   echo "h3=$(awk '$0 == "name = \"h3\"" { getline; gsub(/version = |"/, ""); print; exit }' "$repository_root/bench/competitors/axum/Cargo.lock"), quinn $(awk '$0 == "name = \"quinn\"" { getline; gsub(/version = |"/, ""); print; exit }' "$repository_root/bench/competitors/axum/Cargo.lock")"
-  echo "oha=${oha_version} ${oha_commit}, with h3"
+  echo "paila=$("$paila" --version), $(paila_source)"
   echo "rounds=$rounds seconds=$seconds p99_bound_ms=$p99_bound_ms"
-  echo "busy=the threads' run time from ${busy_delay_seconds} s after each load starts to ${busy_delay_seconds} s before it ends, with oha's ${oha_threads} threads on cores ${load_cores}"
+  echo "busy=the server's threads' run time from ${busy_delay_seconds} s after each load starts to ${busy_delay_seconds} s before it ends"
+  # bench/chart.py keeps the load in the latency chart's method, so a chart of another load tool or
+  # shape marks no change against the previous release (design §8 step 13u).
   if [ "$network" = false ]; then
-    echo "load=h11 ${h11_connections} connections, h2 and h2-tls ${h2_connections} connections of ${h2_streams} streams, h3 ${h3_connections} connections of ${h3_streams} streams"
+    echo "load=paila, h11 ${h11_connections} connections, h2, h2-tls and h3 ${paila_connections} connections of ${paila_streams} streams, a worker on each of cores ${load_cores}"
   fi
   if [ "$network" = true ]; then
-    echo "load=h2-tls and h3 ${h2_connections} connections of ${h2_streams} streams"
+    echo "load=paila, h2-tls and h3 ${paila_connections} connections of ${paila_streams} streams, a worker on each of cores ${load_cores}"
     echo "path=loopback, 127.0.0.1, MTU ${network_mtu}, TSO, GSO and GRO off, no GSO in the h3 servers"
     for profile in "${profiles[@]}"; do
       echo "profile ${profile}=netem limit ${netem_limit} $(profile_arguments "$profile") rate ${netem_rate}"

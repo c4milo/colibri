@@ -1,28 +1,30 @@
 """The report of bench/run_latency.sh (design §8 steps 13f and 13i).
 
-It reads oha's JSON for each round, protocol, server and rate, discards round 0, the warm-up, and
-writes for each protocol, server and rate the median and the spread of the counted rounds: the
-requests per second oha reached, and the p50, p99 and p99.9 latency. A rate is sustained when the
-median p99 stays under the bound, every request was answered 200, and oha reached 95% of the rate
-in every round. The summary gives each server's highest sustained rate.
+It reads paila's JSON for each round, protocol, server and rate, discards round 0, the warm-up,
+and writes for each protocol, server and rate the median and the spread of the counted rounds: the
+requests per second paila reached, and the p50, p99 and p99.9 latency, each request timed from its
+planned instant. A rate is sustained when the median p99 stays under the bound, every request was
+answered 200, and paila reached 95% of the rate in every round. The summary gives each server's
+highest sustained rate.
 
-A rate where oha's threads together ran OHA_LIMIT_SHARE of oha's cores or more, or its busiest
-thread ran that share of the middle of the load, while the server's threads ran less than
-SERVER_FULL_SHARE of its core, measures oha and not the server (design §8 step 13f.8). The table
-of each protocol says so in its column `oha the limit`. oha's limit adds latency and takes rate
-away, so a rate the server held all the same still counts as held. A highest rate whose next rate
-oha limited is a floor, which the summary marks with ≥.
+paila names the side that was the limit of its load itself (paila's design §9): itself when its
+own sends left late, and the server when requests waited for a stream or a connection. A rate
+where paila named itself in most counted rounds measures paila and not the server (design §8 step
+13f.10). The table of each protocol says so in its column `paila the limit`. paila's limit adds
+latency and takes rate away, so a rate the server held all the same still counts as held. A
+highest rate whose next rate paila limited is a floor, which the summary marks with ≥.
 
-Each run may have a <rate>.busy beside its JSON (design §8 step 13s): the threads of the server
-and of oha, each with the nanoseconds it had run at the start and at the end of the middle of the
-load, the length of that middle, the count of oha's cores, and the UDP datagrams of every socket
-that the kernel took in, sent and dropped during the load. The report then gives the median share of the middle that the
-server's threads ran, the cores oha's threads ran together, the share its busiest thread ran, the
-datagrams taken in and sent for each answered request, both sides together, and the drops.
+Each run may have a <rate>.busy beside its JSON (design §8 step 13s): the threads of the server,
+each with the nanoseconds it had run at the start and at the end of the middle of the load, the
+length of that middle, and the UDP datagrams of every socket that the kernel took in, sent and
+dropped during the load. The report then gives the median share of the middle that the server's
+threads ran, the datagrams taken in and sent for each answered request, both sides together, and
+the drops.
 
-When a round of a load held a status other than 200, or a request oha counted as failed, the
-report ends with a table of each such status and each of oha's errors, with its count, for each
-counted round (https://github.com/c4milo/colibri/issues/172).
+When a round of a load held a status other than 200, or a request paila did not count as
+answered, the report ends with a table of each such status and each of paila's errors, with its
+count, for each counted round (https://github.com/c4milo/colibri/issues/172). Last comes a section
+of paila's own figures (bench/report_latency_paila.py).
 
 With --network the runs are named <protocol>@<profile>, one for each network profile of step 13i.
 The report then gives no sustained rate, since a round trip of 100 ms passes any bound a clean
@@ -35,12 +37,12 @@ rate, the median over the counted rounds of: the times the server ran in a secon
 took at p50, p99 and its longest, how long the server waited for its core once woken, at p99 and
 its longest, and how long it slept before a run, at p50 and p99. A <rate>.pcap holds the heads of
 the packets of both directions for part of the load, and a <rate>.port the server's port. From
-them the report gives the server's TCP segments with data for each response, at the rate oha
+them the report gives the server's TCP segments with data for each response, at the rate paila
 reached, and the bytes of data in each. It also gives the turns of each connection: the time the
 server took to answer a segment of requests, and the time the client took to send the next one.
 A <rate>.counts holds what `perf stat` counted of the server for a part of the load, with the
 time it counted for. From it the report gives the server's instructions, cycles and system calls
-for each request, at the rate oha reached, and the share of its core the server used.
+for each request, at the rate paila reached, and the share of its core the server used.
 
     python3 bench/report_latency.py <scratch> <report.md> --p99-bound-ms <ms>
     python3 bench/report_latency.py <scratch> <report.md> --network
@@ -57,18 +59,9 @@ import tempfile
 
 import report_latency_paila
 
-# The share of a rate that oha must reach for the rate to count as sustained.
+# The share of a rate that paila must reach for the rate to count as sustained.
 REACHED_SHARE = 0.95
-# The share of the middle of a load that oha's busiest thread runs, or of oha's cores that its
-# threads run together, at or past which oha and not the server sets the latency: requests wait
-# for oha's threads (design §8 step 13f.8). oha may run more threads than it has cores, and then
-# its cores are full while no thread runs that share. On the judge oha reached no more with its
-# cores 82% busy, while colibri's core was 30% busy.
-OHA_LIMIT_SHARE = 0.8
-# The share of the middle of a load that the server's threads run, at or past which the server's
-# core sets the rate, however busy oha was.
-SERVER_FULL_SHARE = 0.9
-# Milliseconds in a second: oha reports seconds.
+# Milliseconds in a second: paila reports seconds.
 MS = 1000.0
 PERCENTILES = ("p50", "p99", "p99.9")
 
@@ -82,6 +75,9 @@ def read_runs(scratch):
             continue
         rate = int(path.stem)
         data = json.loads(path.read_text())
+        # A load of another tool names no limit, and the report would read it as no limit.
+        if "paila" not in data:
+            raise ValueError(f"{path} holds no member paila: bench/run_latency.sh loads with paila")
         codes = data.get("statusCodeDistribution") or {}
         answered = sum(codes.values())
         measurement = {
@@ -99,8 +95,7 @@ def read_runs(scratch):
         # paila names the side that was its load's limit itself (paila's decision 21). Its
         # workers poll before each planned send, so their cores read busy at rates they hold
         # (paila's decision 28), and no CPU share judges paila.
-        if "paila" in data:
-            measurement[TOOL_LIMIT] = data["paila"]["limit"] == "tool"
+        measurement[TOOL_LIMIT] = data["paila"]["limit"] == "tool"
         runs.setdefault((protocol, server, rate), []).append(measurement)
     return runs
 
@@ -111,7 +106,7 @@ REFUSALS_HEADING = "## Requests that did not get 200"
 
 
 def refusals(data):
-    """Each status other than 200 that oha counted in a load, and each error it gave a request,
+    """Each status other than 200 that paila counted in a load, and each error it gave a request,
     with its count, as (what, count) pairs: the statuses first, then the errors."""
     codes = data.get("statusCodeDistribution") or {}
     errors = data.get("errorDistribution") or {}
@@ -121,23 +116,18 @@ def refusals(data):
 
 # The figures of a <rate>.busy that the report gives, each by its column's name, and how each is
 # written.
-BUSY_FIGURES = (("Server busy", "{:.2f}"), ("oha cores", "{:.2f}"), ("oha's busiest thread", "{:.2f}"),
-                ("UDP in a request", "{:.2f}"), ("UDP out a request", "{:.2f}"), ("UDP drops", "{:.0f}"))
-# The count of the cores oha runs on, which a <rate>.busy gives and no column shows.
-LOAD_CORES = "load cores"
+BUSY_FIGURES = (("Server busy", "{:.2f}"), ("UDP in a request", "{:.2f}"), ("UDP out a request", "{:.2f}"),
+                ("UDP drops", "{:.0f}"))
 
 
 def read_busy(text, answered):
     """The figures of BUSY_FIGURES from a <rate>.busy of bench/run_latency.sh, whose load got
     `answered` answers."""
     before, after, window, udp = {}, {}, None, {"udp_in": 0, "udp_out": 0, "udp_drops": 0}
-    load_cores = None
     for line in text.splitlines():
         words = line.split()
         if words[0] == "window":
             window = int(words[1])
-        elif words[0] == "load_cores":
-            load_cores = int(words[1])
         elif words[0] in udp:
             udp[words[0]] = int(words[1])
         else:
@@ -146,15 +136,9 @@ def read_busy(text, answered):
     # A thread that started inside the middle ran only inside it.
     ran = {side: [ns - before.get(side, {}).get(thread, 0) for thread, ns in threads.items()]
            for side, threads in after.items()}
-    server, oha = ran.get("server", [0]), ran.get("oha", [0])
-    figures = {"Server busy": sum(server) / window, "oha cores": sum(oha) / window,
-               "oha's busiest thread": max(oha) / window, "UDP in a request": udp["udp_in"] / max(answered, 1),
-               "UDP out a request": udp["udp_out"] / max(answered, 1), "UDP drops": udp["udp_drops"]}
-    # Without the count, the report could not say where oha's cores were full.
-    if load_cores is None:
-        raise ValueError("a <rate>.busy gives no load_cores: bench/run_latency.sh writes the count of oha's cores")
-    figures[LOAD_CORES] = load_cores
-    return figures
+    server = ran.get("server", [0])
+    return {"Server busy": sum(server) / window, "UDP in a request": udp["udp_in"] / max(answered, 1),
+            "UDP out a request": udp["udp_out"] / max(answered, 1), "UDP drops": udp["udp_drops"]}
 
 
 def spread(values):
@@ -169,36 +153,23 @@ def sustained(measurements, rate, bound_ms):
     return statistics.median(m["p99"] for m in measurements) <= bound_ms
 
 
-def oha_share(measurement):
-    """The share of the middle of the load that oha's busiest thread ran, or the share of oha's
-    cores that its threads ran together where that is more, or None where no .busy counted oha."""
-    if "oha's busiest thread" not in measurement:
-        return None
-    return max(measurement["oha's busiest thread"], measurement["oha cores"] / measurement[LOAD_CORES])
-
-
 # The key of a measurement whose load tool named itself the limit: paila's verdict.
 TOOL_LIMIT = "tool limit"
+# The column of each protocol's table that says paila and not the server set a rate's latency,
+# which bench/chart.py reads.
+LIMIT_COLUMN = "paila the limit"
 
 
-def oha_limited(measurements):
-    """Whether oha's share, as oha_share gives it, is OHA_LIMIT_SHARE or more, and the server's
-    threads ran less than SERVER_FULL_SHARE of its core, at the median of the rounds that counted
-    them. A load tool that names its own limit, as paila does, is the limit where it named itself
-    in most of those rounds."""
-    named = [m[TOOL_LIMIT] for m in measurements if TOOL_LIMIT in m]
-    if named:
-        return 2 * sum(named) > len(named)
-    shares = [share for share in map(oha_share, measurements) if share is not None]
-    if not shares or statistics.median(shares) < OHA_LIMIT_SHARE:
-        return False
-    return statistics.median(m["Server busy"] for m in measurements if "Server busy" in m) < SERVER_FULL_SHARE
+def tool_limited(measurements):
+    """Whether paila named itself the limit in most of the counted rounds. Half the rounds is no
+    majority."""
+    return 2 * sum(m[TOOL_LIMIT] for m in measurements) > len(measurements)
 
 
 def highest_cell(runs, protocol, server, bound_ms):
-    """A server's highest sustained rate over a protocol, marked ≥ when oha limited the next rate
-    the server was offered. A rate oha limited that the server held counts: oha's limit only adds
-    latency and takes rate away."""
+    """A server's highest sustained rate over a protocol, marked ≥ when paila limited the next rate
+    the server was offered. A rate paila limited that the server held counts: paila's limit only
+    adds latency and takes rate away."""
     rates = sorted(rate for (p, s, rate) in runs if p == protocol and s == server)
     if not rates:
         return "—"
@@ -206,7 +177,7 @@ def highest_cell(runs, protocol, server, bound_ms):
     if not held:
         return "none"
     above = [rate for rate in rates if rate > max(held)]
-    floor = bool(above) and oha_limited(runs[(protocol, server, above[0])])
+    floor = bool(above) and tool_limited(runs[(protocol, server, above[0])])
     return f"{'≥ ' if floor else ''}{max(held)} req/s"
 
 
@@ -221,17 +192,15 @@ def report(scratch, bound_ms):
     lines = header(scratch, "Latency at fixed rates (design §8 step 13f)")
     lines += ["## Highest sustained rate", "",
               f"The highest rate whose median p99 stays under {bound_ms} ms, with every request answered "
-              f"200 and {REACHED_SHARE:.0%} of the rate reached in every round. A rate where oha's threads ran "
-              f"{OHA_LIMIT_SHARE:.0%} of its cores or more, or its busiest thread {OHA_LIMIT_SHARE:.0%} of the load, "
-              f"while the server ran less than {SERVER_FULL_SHARE:.0%} of its core, measures oha; ≥ marks a highest "
-              "rate whose next rate oha limited. A row `<server>@paila` is paila's load, which its own verdict "
-              "judges: its workers poll before each send, so its cores read busy.", ""]
+              f"200 and {REACHED_SHARE:.0%} of the rate reached in every round. A rate where paila named itself "
+              "the limit in most rounds, since its own sends left late, measures paila; ≥ marks a highest rate whose "
+              "next rate paila limited.", ""]
     lines += ["| Server | " + " | ".join(protocols) + " |", "|---|" + "---|" * len(protocols)]
     servers = sorted({key[1] for key in runs})
     for server in servers:
         cells = [highest_cell(runs, protocol, server, bound_ms) for protocol in protocols]
         lines.append(f"| {server} | " + " | ".join(cells) + " |")
-    paila = report_latency_paila.section(scratch, REACHED_SHARE)
+    paila = report_latency_paila.section(scratch)
     return "\n".join(lines + details(runs, protocols, servers) + refusals_section(runs) + paila) + "\n"
 
 
@@ -240,7 +209,7 @@ def details(runs, protocols, servers):
     lines = []
     for protocol in protocols:
         columns = ["Server", "Rate", "Reached req/s", "p50", "p99", "p99.9", "All 200"] + [
-            name for name, _ in BUSY_FIGURES] + ["oha the limit"]
+            name for name, _ in BUSY_FIGURES] + [LIMIT_COLUMN]
         lines += ["", f"## {protocol}", "",
                   "Medians, with the lowest and the highest round in parentheses. Latency in milliseconds.", "",
                   "| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
@@ -257,9 +226,9 @@ def details(runs, protocols, servers):
 
 
 def refusals_section(runs):
-    """The table of each status other than 200 and each of oha's errors, in each counted round of
+    """The table of each status other than 200 and each of paila's errors, in each counted round of
     each load, or nothing when every request got 200. A round that is not all 200 with nothing
-    named gives oha's success rate."""
+    named gives paila's success rate."""
     rows = []
     for (protocol, server, rate), measurements in sorted(runs.items()):
         for measurement in sorted(measurements, key=lambda m: m["round"]):
@@ -270,7 +239,7 @@ def refusals_section(runs):
     if not rows:
         return []
     return ["", REFUSALS_HEADING, "",
-            "Each status other than 200 that oha counted, and each error it gave a request, in each counted "
+            "Each status other than 200 that paila counted, and each error it gave a request, in each counted "
             "round (https://github.com/c4milo/colibri/issues/172).", "",
             "| Protocol | Server | Rate | Round | Status or error | Requests |", "|---|---|---|---|---|---|"] + rows
 
@@ -289,10 +258,8 @@ def busy_cell(measurements, name, form):
 
 
 def limit_cell(measurements):
-    """yes when oha limited the load, no when it did not, and a dash when no round counted it."""
-    if not any("oha's busiest thread" in m for m in measurements):
-        return "—"
-    return "yes" if oha_limited(measurements) else "no"
+    """yes when paila named itself the limit of the load in most rounds, and no when it did not."""
+    return "yes" if tool_limited(measurements) else "no"
 
 
 def median_p99(runs, key):
@@ -546,7 +513,7 @@ def read_counts(scratch):
 
 
 def count_cells(counts, runs, key):
-    """The counts of `key` for each request, as medians at the rate oha reached, or dashes."""
+    """The counts of `key` for each request, as medians at the rate paila reached, or dashes."""
     rounds = counts.get(key)
     if not rounds:
         return ["—"] * len(COUNT_COLUMNS)
@@ -563,7 +530,7 @@ def counts_table(scratch, runs, protocols, servers):
     counts = read_counts(scratch)
     lines = ["", "## Counts of the server", "",
              "Medians over the counted rounds of `perf stat` on the server's process, after the "
-             "record, each divided by the rate oha reached. The share of the core is the time the "
+             "record, each divided by the rate paila reached. The share of the core is the time the "
              "server ran over the time perf counted for. A dash marks a load with no counts.", "",
              "| Protocol | Server | Rate | " + " | ".join(COUNT_COLUMNS) + " |",
              "|---|---|---|" + "---|" * len(COUNT_COLUMNS)]
@@ -627,9 +594,9 @@ def waits_report(scratch):
     return "\n".join(lines + details(runs, protocols, servers)) + "\n"
 
 
-def write_run(scratch, round_, protocol, server, rate, rps, p99, codes, errors=None, success_rate=None, limit=None):
-    """oha's JSON of one load. Its success rate counts `errors` as failed requests, unless
-    `success_rate` names one. With `limit`, it is paila's JSON, whose `paila.limit` is `limit`."""
+def write_run(scratch, round_, protocol, server, rate, rps, p99, codes, errors=None, success_rate=None, limit="none"):
+    """paila's JSON of one load, whose verdict `paila.limit` is `limit`. Its success rate counts
+    `errors` as requests with no answer, unless `success_rate` names one."""
     path = pathlib.Path(scratch, "runs", str(round_), protocol, server, f"{rate}.json")
     path.parent.mkdir(parents=True, exist_ok=True)
     percentiles = {"p50": p99 / 4, "p99": p99, "p99.9": p99 * 2}
@@ -637,30 +604,22 @@ def write_run(scratch, round_, protocol, server, rate, rps, p99, codes, errors=N
     rate_of_success = success_rate if success_rate is not None else answered / (answered + failed)
     data = {"summary": {"requestsPerSec": rps, "successRate": rate_of_success}, "statusCodeDistribution": codes,
             "errorDistribution": errors or {},
-            "latencyPercentiles": {name: value / MS for name, value in percentiles.items()}}
-    if limit is not None:
-        data["paila"] = {"limit": limit, "requests": {"answered": answered},
-                         "sendLatenessNotQueuedPercentiles": {"p99.9": 0.00005},
-                         "limitSignals": {"lateShare": 0.0, "waitedShare": 0.0},
-                         "workerCpu": [{"seconds": 0.1, "share": 0.05}]}
+            "latencyPercentiles": {name: value / MS for name, value in percentiles.items()},
+            "paila": {"limit": limit, "requests": {"answered": answered},
+                      "sendLatenessNotQueuedPercentiles": {"p99.9": 0.00005},
+                      "limitSignals": {"lateShare": 0.0, "waitedShare": 0.0},
+                      "workerCpu": [{"seconds": 0.1, "share": 0.05}]}}
     path.write_text(json.dumps(data))
 
 
-def write_busy(scratch, round_, protocol, server, rate, server_ran, oha_ran, drops, sent=(0, 0), load_cores=2):
+def write_busy(scratch, round_, protocol, server, rate, server_ran, drops, sent=(0, 0)):
     """A <rate>.busy whose middle lasts 2 s, in which the server's one thread ran server_ran
-    nanoseconds and oha's threads oha_ran; oha's last thread starts inside the middle. It names
-    load_cores as oha's cores, and no count when load_cores is None."""
+    nanoseconds, and a second thread, which starts inside the middle, ran 0."""
     path = pathlib.Path(scratch, "runs", str(round_), protocol, server, f"{rate}.busy")
     start = 300_000_000
-    lines = [f"server_before 7 {start}", f"server_after 7 {start + server_ran}"]
-    for thread, ran in enumerate(oha_ran):
-        began = start if thread < len(oha_ran) - 1 else 0
-        if began:
-            lines.append(f"oha_before {thread} {began}")
-        lines.append(f"oha_after {thread} {began + ran}")
+    lines = [f"server_before 7 {start}", f"server_after 7 {start + server_ran}", "server_after 8 0"]
     udp = [f"udp_in {sent[0]}", f"udp_out {sent[1]}", f"udp_drops {drops}"]
-    cores = [] if load_cores is None else [f"load_cores {load_cores}"]
-    path.write_text("\n".join(lines + ["window 2000000000"] + cores + udp) + "\n")
+    path.write_text("\n".join(lines + ["window 2000000000"] + udp) + "\n")
 
 
 def test_busy():
@@ -671,97 +630,51 @@ def test_busy():
         for round_ in (0, 1, 2):
             write_run(scratch, round_, "h3", "a", 1000, 1000, 1, {"200": 10})
             write_run(scratch, round_, "h3", "b", 1000, 1000, 1, {"200": 10})
-            oha_ran = (1_800_000_000, 800_000_000, 400_000_000)
-            write_busy(scratch, round_, "h3", "a", 1000, server_ran[round_], oha_ran, 2 * round_, (25, 30))
+            write_busy(scratch, round_, "h3", "a", 1000, server_ran[round_], 2 * round_, (25, 30))
         text = report(scratch, 10)
-        # The server ran a quarter of the middle, oha's three threads 1.5 cores, the busiest 0.9 of
-        # the middle; the 10 answers took 25 datagrams in and 30 out; the kernel dropped 3
-        # datagrams, the median of 2 and 4.
-        # A busiest thread at 0.90 of the middle is past the share where oha sets the latency.
-        assert "| yes | 0.25 | 1.50 | 0.90 | 2.50 | 3.00 | 3 | yes |" in text, text
-        assert "| Server busy | oha cores | oha's busiest thread | UDP in a request | UDP out a request | UDP drops | oha the limit |" in text, text
-        assert "| b | 1000 |" in text and "| yes | — | — | — | — | — | — | — |" in text, text
+        # The server ran a quarter of the middle; the 10 answers took 25 datagrams in and 30 out;
+        # the kernel dropped 3 datagrams, the median of 2 and 4.
+        assert "| yes | 0.25 | 2.50 | 3.00 | 3 | no |" in text, text
+        assert "| Server busy | UDP in a request | UDP out a request | UDP drops | paila the limit |" in text, text
+        assert "| b | 1000 |" in text and "| yes | — | — | — | — | no |" in text, text
 
 
-def test_oha_limit():
+def test_limit():
     with tempfile.TemporaryDirectory() as scratch:
         pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
-        free, saturated = (1_000_000_000, 500_000_000), (1_600_000_000, 600_000_000)
-        idle, full = 400_000_000, 1_800_000_000
-        # (server, rate, p99, the server's thread, oha's threads). a holds 1000 and 2000, the second
-        # though oha limited it, and fails at 4000, which oha limited: a holds 2000 at least. b
-        # fails at 2000 itself, and oha limited 4000. c's one rate is oha's and fails. d fails at
-        # 2000 with its core full, so 2000 is d's own limit, however busy oha was.
-        loads = (("a", 1000, 1, idle, free), ("a", 2000, 1, idle, saturated), ("a", 4000, 50, idle, saturated),
-                 ("b", 1000, 1, idle, free), ("b", 2000, 50, idle, free), ("b", 4000, 50, idle, saturated),
-                 ("c", 1000, 50, idle, saturated), ("d", 1000, 1, idle, free), ("d", 2000, 50, full, saturated))
+        # (server, rate, p99, paila's verdict in rounds 1 and 2; the warm-up names the tool). a
+        # holds 1000 and 2000, the second though paila limited it, and fails at 4000, which paila
+        # limited: a holds 2000 at least. b fails at 2000 itself, where paila named the server,
+        # and paila limited 4000. c's one rate is paila's and fails. d fails at 2000, where paila
+        # named itself in one round of two, which is no majority.
+        loads = (("a", 1000, 1, "none", "none"), ("a", 2000, 1, "tool", "tool"), ("a", 4000, 50, "tool", "tool"),
+                 ("b", 1000, 1, "none", "none"), ("b", 2000, 50, "server", "server"), ("b", 4000, 50, "tool", "tool"),
+                 ("c", 1000, 50, "tool", "tool"), ("d", 1000, 1, "none", "none"), ("d", 2000, 50, "tool", "none"))
         for round_ in (0, 1, 2):
-            for server, rate, p99, server_ran, oha_ran in loads:
-                write_run(scratch, round_, "h2", server, rate, rate, p99, {"200": 10})
-                write_busy(scratch, round_, "h2", server, rate, server_ran, oha_ran, 0)
+            for server, rate, p99, first, second in loads:
+                limit = ("tool", first, second)[round_]
+                write_run(scratch, round_, "h2", server, rate, rate, p99, {"200": 10}, limit=limit)
         text = report(scratch, 10)
         assert "| a | ≥ 2000 req/s |" in text and "| b | 1000 req/s |" in text and "| c | none |" in text, text
         assert "| d | 1000 req/s |" in text, text
-        # oha's busiest thread ran 0.80 of the middle at a's 2000, and 0.50 at its 1000.
-        assert "| a | 2000 |" in text and "| 0.20 | 1.10 | 0.80 | 0.00 | 0.00 | 0 | yes |" in text, text
-        assert "| a | 1000 |" in text and "| 0.20 | 0.75 | 0.50 | 0.00 | 0.00 | 0 | no |" in text, text
-        assert "| d | 2000 |" in text and "| 0.90 | 1.10 | 0.80 | 0.00 | 0.00 | 0 | no |" in text, text
-
-
-def test_paila_limit():
-    with tempfile.TemporaryDirectory() as scratch:
-        pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
-        saturated, idle = (1_990_000_000, 1_990_000_000), 400_000_000
-        # paila's cores read full at each rate, as its workers poll. a@paila named the server or
-        # none at 1000 and 2000, and itself at 4000: a@paila holds 2000 at least. b@paila named
-        # itself in one of the two counted rounds at 2000, which is no majority.
-        verdicts = {("a@paila", 1000): "none", ("a@paila", 2000): "server", ("a@paila", 4000): "tool",
-                    ("b@paila", 1000): "none", ("b@paila", 2000): "tool"}
-        for round_ in (0, 1, 2):
-            for (server, rate), limit in verdicts.items():
-                named = "none" if (server, round_) == ("b@paila", 2) else limit
-                write_run(scratch, round_, "h2", server, rate, rate, 50 if rate == 4000 else 1, {"200": 10}, limit=named)
-                write_busy(scratch, round_, "h2", server, rate, idle, saturated, 0)
-        text = report(scratch, 10)
-        assert "| a@paila | ≥ 2000 req/s |" in text and "| b@paila | 2000 req/s |" in text, text
-        # The rows of the protocol's table, before the section of paila's own figures.
-        table = text.split("## paila's own figures")[0]
-        rows = {tuple(line.split(" | ")[:2]): line for line in table.splitlines() if "@paila | " in line}
-        assert rows[("| a@paila", "2000")].endswith("| 0.20 | 1.99 | 0.99 | 0.00 | 0.00 | 0 | no |"), text
-        assert rows[("| a@paila", "4000")].endswith("| 0.20 | 1.99 | 0.99 | 0.00 | 0.00 | 0 | yes |"), text
-        # One round of two is no majority: paila was not the limit there.
-        assert rows[("| b@paila", "2000")].endswith("| 0 | no |"), text
-
-
-def test_oha_cores():
-    with tempfile.TemporaryDirectory() as scratch:
-        pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
-        # (server, oha's four threads, oha's cores): no thread runs half the middle, and the four
-        # run 1.60 or 1.58 cores together.
-        full, nearly = (800_000_000,) * 4, (790_000_000,) * 4
-        loads = (("d", full, 2), ("e", nearly, 2), ("f", full, 4))
-        for round_ in (0, 1, 2):
-            for server, oha_ran, cores in loads:
-                write_run(scratch, round_, "h2", server, 1000, 1000, 1, {"200": 10})
-                write_busy(scratch, round_, "h2", server, 1000, 400_000_000, oha_ran, 0, load_cores=cores)
-        text = report(scratch, 10)
-        rows = {line.split(" | ")[0][2:]: line for line in text.splitlines() if line.startswith("| ") and " | 1000 | " in line}
-        # On two cores, 1.60 cores is 80% of them: oha is the limit, though d held the rate.
-        assert rows["d"].endswith("| 0.20 | 1.60 | 0.40 | 0.00 | 0.00 | 0 | yes |"), rows["d"]
-        assert rows["e"].endswith("| 0.20 | 1.58 | 0.40 | 0.00 | 0.00 | 0 | no |"), rows["e"]
-        # On four cores 1.60 is 40% of them.
-        assert rows["f"].endswith("| 0.20 | 1.60 | 0.40 | 0.00 | 0.00 | 0 | no |"), rows["f"]
-        assert "| d | 1000 req/s |" in text and "| e | 1000 req/s |" in text and "| f | 1000 req/s |" in text, text
-        assert ("A rate where oha's threads ran 80% of its cores or more, or its busiest thread 80% of the load, "
-                "while the server ran less than 90% of its core, measures oha") in text, text
-        # A .busy that gives no count stops the report.
-        write_busy(scratch, 1, "h2", "f", 1000, 400_000_000, full, 0, load_cores=None)
+        rows = {tuple(line.split(" | ")[:2]): line for line in text.split("## paila's own figures")[0].splitlines()
+                if line.startswith("| ") and line.count(" | ") > 4}
+        assert rows[("| a", "2000")].endswith("| yes |") and rows[("| c", "1000")].endswith("| yes |"), text
+        assert rows[("| a", "1000")].endswith("| no |") and rows[("| b", "2000")].endswith("| no |"), text
+        assert rows[("| d", "2000")].endswith("| no |"), text
+        assert "A rate where paila named itself the limit in most rounds, since its own sends left late, measures paila" in text, text
+        assert "## paila's own figures" in text and "| a | 2000 | 50 (50–50) |" in text, text
+        # A load of another tool, whose JSON holds no member paila, stops the report.
+        path = pathlib.Path(scratch, "runs", "1", "h2", "a", "1000.json")
+        data = json.loads(path.read_text())
+        del data["paila"]
+        path.write_text(json.dumps(data))
         try:
             report(scratch, 10)
         except ValueError as error:
-            assert "gives no load_cores" in str(error), error
+            assert "holds no member paila" in str(error), error
         else:
-            raise AssertionError("a .busy with no load_cores made a report")
+            raise AssertionError("a load with no member paila made a report")
 
 
 def test_refusals():
@@ -795,11 +708,9 @@ def test_refusals():
 def test():
     test_refusals()
     test_busy()
-    test_oha_limit()
-    test_paila_limit()
+    test_limit()
     with tempfile.TemporaryDirectory() as scratch:
         report_latency_paila.test(scratch)
-    test_oha_cores()
     with tempfile.TemporaryDirectory() as scratch:
         pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
         for round_ in (0, 1, 2):
@@ -813,7 +724,7 @@ def test():
         text = report(scratch, 10)
         # a holds 2000 on h11; on h2 one answer was a 503, so a holds none there.
         assert "| a | 2000 req/s | none |" in text, text
-        # b's p99 passes the bound at 1000, and oha reached 75% of 2000 alone.
+        # b's p99 passes the bound at 1000, and paila reached 75% of 2000 alone.
         assert "| b | none | — |" in text, text
         assert "| a | 1000 | 1000.00 (1000.00–1000.00) | 0.25 (0.25–0.25) | 1.00 (1.00–1.00) |" in text, text
         assert "| a | 2000 | 2000.00 (2000.00–2000.00) | 0.88 (0.75–1.00) | 3.50 (3.00–4.00) |" in text, text
@@ -857,7 +768,7 @@ def test_waits(scratch):
     # One counted round, so a warm-up the report does not discard changes each median.
     for round_ in (0, 1):
         warm = round_ == 0
-        # oha reached 800 req/s of the 1,000, and each figure for a response divides by the 800.
+        # paila reached 800 req/s of the 1,000, and each figure for a response divides by the 800.
         write_run(scratch, round_, "h2-tls", "a", 1000, 800, 5, {"200": 10})
         write_run(scratch, round_, "h2-tls", "b", 1000, 1000, 4, {"200": 10})
         # 101 runs 0.01 s apart: 100 runs a second. Run i takes i/100 ms, so p50 is 0.50 and p99

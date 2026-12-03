@@ -13,7 +13,7 @@
 # the UDP server answers the load over h3 too, and with `competitors` and `h3`, so do quic-go's
 # server from its image and axum on quinn (design §8 steps 13d and 13r). With `latency`, bench/run.sh --latency measures the
 # throughput and the latency of servers that route, colibri's and chi's, axum's, http.zig's and
-# Fastify's, at fixed rates under oha, over h11, h2, h2 over TLS and h3 (design §8 step 13f). With
+# Fastify's, at fixed rates under paila, over h11, h2, h2 over TLS and h3 (design §8 step 13f). With
 # `network`, bench/run.sh --latency --network measures colibri, chi and axum over h2 over TLS and
 # h3 on a loopback path that tc netem gives delay and loss (design §8 step 13i). With `waits`,
 # bench/run.sh --latency --waits records how colibri's and axum's servers run and sleep on their
@@ -52,7 +52,7 @@ on:
         type: boolean
         default: false
       latency:
-        description: "Measure the latency of servers that route at fixed rates under oha, in place of the other inputs"
+        description: "Measure the latency of servers that route at fixed rates under paila, in place of the other inputs"
         type: boolean
         default: false
       network:

@@ -559,27 +559,24 @@ Everything below exists. Change this section when a step adds or renames a comma
   Zig, h2load, curl, python3, and Go to mint the TLS identity. `zig build bench-memory` prints the static
   memory per connection for the objects the build targets (design §8 step 13b), and `zig build
   test` fails when `docs/performance.md`'s table for those objects differs from it.
-  `bench/run.sh --latency [--rounds <n>] [report.md]` runs `bench/run_latency.sh` instead: oha,
-  pinned by release and commit and built with h3, sends GET requests at fixed rates, with its
-  latency correction, over the GitHub API's routes to colibri's server with `--routes github` and
+  `bench/run.sh --latency [--rounds <n>] [report.md]` runs `bench/run_latency.sh` instead: paila,
+  github.com/c4milo/paila, sends GET requests at fixed rates, each timed from its planned instant,
+  over the GitHub API's routes to colibri's server with `--routes github` and
   to chi, axum, http.zig and Fastify from `bench/competitors/`, over h11 and h2, over h2 with TLS
   to all but http.zig, and over h3 to the UDP server with `h3 routes=github`, chi and axum. The report gives p50, p99 and p99.9 at each
-  rate and each server's highest rate whose p99 stays under 10 ms (design §8 step 13f). oha runs 4
-  threads on its 2 cores. It keeps 512 requests in flight over h2, h2-tls and h3 and 128 over h11.
+  rate and each server's highest rate whose p99 stays under 10 ms (design §8 step 13f). The script
+  builds paila at the commit that `bench/run_latency_paila.sh` pins, unless `BENCH_PAILA` names one
+  (design §8 step 13f.10). paila runs a worker on each of its 2 cores. It keeps 512 requests in
+  flight over h2, h2-tls and h3, 32 connections of 16 streams, and 128 connections over h11.
   The script builds colibri's server with `-Dserver-connections=160`, the connections each worker
-  holds, 32 by default (design §8 step 13f.8). A rate where oha's threads ran 80% of its cores, or its busiest thread 80% of the
-  load, while the server's threads ran under 90% of its core, measures oha: the report's column
-  `oha the limit` says so, and the latency chart leaves the rate out. A rate the server held there
+  holds, 32 by default (design §8 step 13f.8). paila names the limit of each load itself: a rate
+  where it named itself in most rounds measures paila. The report's column `paila the limit` says
+  so, and the latency chart leaves the rate out. A rate the server held there
   still counts as held. For each
-  load it also gives the share of the server's core and the cores of oha's threads that ran, which
-  say whether the server or oha was the limit, and the UDP datagrams taken in, sent and dropped
-  (design §8 step 13s). For each round that is not all 200 it names each status other than 200 and
-  each of oha's errors, with its count (https://github.com/c4milo/colibri/issues/172). It needs
-  Go, cargo, Node and BENCH_ZIG_HTTPZ, and the workflow's `latency` input runs it on the judge.
-  Beside oha, paila loads colibri, chi and axum at each rate, as the rows `<server>@paila`, which
-  paila's own verdict judges (paila's design §13 step 10). The script builds paila at the commit
-  that `bench/run_latency_paila.sh` pins, unless `BENCH_PAILA` names one, and
-  `BENCH_PAILA_SERVERS` names other servers, or none.
+  load it also gives the share of the server's core that ran, and the UDP datagrams taken in, sent and dropped
+  (design §8 step 13s), and paila's own figures. For each round that is not all 200 it names each status other than 200 and
+  each of paila's errors, with its count (https://github.com/c4milo/colibri/issues/172). It needs
+  Go, cargo, Node, openssl and BENCH_ZIG_HTTPZ, and the workflow's `latency` input runs it on the judge.
   `python3 bench/report_latency.py --test` checks its report, and `tools/ci.sh` runs it.
   `bench/run.sh --latency --network [--rounds <n>] [report.md]` measures colibri, chi and axum
   over h2-tls and h3 on the loopback device under four tc netem profiles of delay and loss. The
@@ -635,7 +632,9 @@ Everything below exists. Change this section when a step adds or renames a comma
   file, it marks each value of colibri that moved 5% or more with ▲ or ▼ (design §8 step 13u). A
   bar chart also takes the reports of each job, joined by commas: it draws the first and keeps each
   job's value. A value gets a mark only where every job moved, and not where the load tool set it,
-  a ≥ bar or a rate where oha set the latency (decision 185, rule 5).
+  a ≥ bar or a rate where paila, or oha before design §8 step 13f.10, set the latency (decision 185,
+  rule 5). The latency chart's method holds the load, which names its tool, so a release under
+  another tool marks no latency change.
   `python3 bench/chart.py --test` checks the three charts, and `tools/ci.sh` runs it.
 - Release charts: each `v*` tag runs `bench.yml`'s three runs of the charts, each on two runners,
   and its job `charts` runs `python3 bench/chart_release.py <reports> <tag> <runs> --publish`
