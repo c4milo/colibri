@@ -21,8 +21,18 @@ fn one_class(id: u64) u32 {
 
 const WordsPool = slots.Pool(WordsEntry, words_capacity, 1, one_class);
 
-/// The slots at the edges of the words: each word's first and last, and the pool's last. Test-only.
-const edge_slots = [_]u32{ 0, 1, 62, 63, 64, 65, 126, 127, 128, 129 };
+/// The slots of one live word. Test-only.
+const word_bits: u32 = @bitSizeOf(slots.LiveWord);
+
+/// The slots at each end of a word that the tests close and open again. Test-only.
+const edge_width: u32 = 2;
+
+/// Whether `slot` is one of the first or the last `edge_width` slots of its word: slots 0, 1, 62,
+/// 63, 64, 65, 126, 127, 128 and 129, the pool's last two among them. Test-only.
+fn is_edge(slot: usize) bool {
+    const offset = slot % word_bits;
+    return offset < edge_width or offset >= word_bits - edge_width;
+}
 
 /// A pool and the model it is held to: which slots are live, and the identifier each holds.
 /// Test-only.
@@ -82,8 +92,9 @@ test "a pool of three words opens, walks and closes like one flag a slot, at eve
     try model.expect_matches();
     try testing.expectError(error.Full, model.pool.open(model.next_id));
     // Each edge slot closes, and its slot is the lowest free one for the next open.
-    for (edge_slots) |slot| {
-        model.close_slot(slot);
+    for (0..words_capacity) |slot| {
+        if (!is_edge(slot)) continue;
+        model.close_slot(@intCast(slot));
         try model.expect_matches();
         try model.open();
         try model.expect_matches();
@@ -107,7 +118,8 @@ test "get finds an identifier in each word when the slots it reads first hold an
     // identifier other than 0 reads two slots that hold another before it walks the bits.
     model.close_slot(0);
     try model.open();
-    for (edge_slots[1..]) |slot| {
+    for (1..words_capacity) |slot| {
+        if (!is_edge(slot)) continue;
         const id = model.ids[slot];
         model.pool.last_slot = 0;
         model.pool.slot_by_bucket[id % words_capacity] = 0;
