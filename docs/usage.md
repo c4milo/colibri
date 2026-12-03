@@ -106,8 +106,8 @@ Run it with `zig build example-colibri_server`. [colibri.Server](#colibriserver)
 ## Adding colibri
 
 ```sh
-zig fetch --save git+https://github.com/c4milo/colibri#v0.26.0
-zig fetch --save=stdx git+https://github.com/c4milo/stdx#v0.4.0
+zig fetch --save git+https://github.com/c4milo/colibri#v0.26.1
+zig fetch --save=stdx git+https://github.com/c4milo/stdx#v0.5.0
 ```
 
 Depend on a release tag, or on a commit for a change made since. Depend on stdx at the commit
