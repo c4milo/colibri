@@ -7,7 +7,7 @@
         // Developer tooling only, never linked into the library (decision 36). Lazy, and requested
         // only when colibri is the root build, so a project that depends on colibri never fetches it.
         .pepegrillo = .{
-            .url = "git+https://github.com/c4milo/pepegrillo#ab379e73f977c90603e225f2834197c44c9445d2",
+            .url = "git+https://github.com/c4milo/pepegrillo#31fd7d4e7fbfd944e3dbb4d55baf840227559890",
             .hash = "pepegrillo-0.0.0-axiFUFa6DQAg5tPu2XO6If7T261hF6QkpacIirraRFju",
             .lazy = true,
         },
