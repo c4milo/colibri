@@ -88,5 +88,6 @@ against `42204b71`, in 5 rounds. The ratios are of instructions a request, chang
 - Each other input stayed within the noise in both jobs.
 - h2-tls-large-many runs no route table. Its user instructions were 949,046 and 949,045 in job 1,
   so the loss is in the kernel's instructions, and the same input moved the other way in job 2.
-  The admission rule of docs/performance.md counts it as a loss, so the owner rules whether the
-  change stays.
+  The admission rule of docs/performance.md counts it as a loss.
+- The owner admitted the change on 2026-12-03, and docs/performance.md records the ruling beside
+  the rule.

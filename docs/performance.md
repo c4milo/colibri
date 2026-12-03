@@ -141,6 +141,18 @@ The rule's verdict and the gain:
 - **The gain.** h2-many's user instructions fell from 11,485 to 11,421 per request in both jobs,
   with spreads of 0.04% or less.
 
+The owner admitted a second change that loses by the rule, on 2026-12-03: the byte-level radix
+tree of routes (design §8 step 98).
+
+- **The rule's verdict.** In [47025364746](https://github.com/c4milo/colibri/actions/runs/47025364746),
+  h2-tls-large-many lost 0.95% of its instructions per request in one job, past a noise of 0.68%.
+  That input runs no route table, and its user instructions were 949,046 and 949,045. So the
+  loss is in the kernel's instructions. In the other job the same input won by 1.9%, within its
+  noise.
+- **The gain.** Each routed input won in both jobs but one. h2-k8s-routes-many's user
+  instructions fell from 14,170 to 13,754 per request, and h2-routes-many's from 12,924 to 12,824.
+  h2-routes-post-many won in one job and stayed within the noise in the other.
+
 ## The baselines
 
 Only the `.private` kind of `colibri.Server` and `colibri.Client` has numbers (decision 159). A
