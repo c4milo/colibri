@@ -47,6 +47,7 @@ const router_trie = @import("router_trie.zig");
 const router_trie_layout = @import("router_trie_layout.zig");
 const router_path = @import("router_path.zig");
 const router_allow = @import("router_allow.zig");
+const router_radix = @import("router_radix.zig");
 const percent = @import("http").uri;
 
 /// The byte that starts a percent-encoded byte (RFC 3986 §2.1).
@@ -86,7 +87,7 @@ pub fn match(
     const wanted = router_allow.wanted_of(layout, method);
     if (wanted == 0) return .not_implemented;
     var server: MaskServer = .{ .wanted = wanted };
-    const walked = stop_for(layout, target, parameters, &server) orelse {
+    const walked = radix_stop_for(layout, target, parameters, &server) orelse {
         const reached = server.reached;
         // RFC 9110 §15.5.5: a path that no leaf matches names no resource.
         if (reached == 0) return .not_found;
@@ -185,6 +186,17 @@ pub fn stop_for(comptime layout: anytype, target: []const u8, parameters: *PathP
     var segments: SegmentsOf(layout) = undefined;
     if (!router_path.read(capacity_of(layout), target, &segments)) return null;
     return walk(layout, &segments, parameters, server);
+}
+
+/// `stop_for` over the byte-level radix tree of `layout` (`router_radix.zig`), for a path that
+/// holds no "%". A path that holds one takes the walk of the segment trie, which compares each
+/// literal against the decoded segment (decision 127).
+fn radix_stop_for(comptime layout: anytype, target: []const u8, parameters: *PathParameters, server: anytype) ?Walked {
+    var segments: SegmentsOf(layout) = undefined;
+    if (!router_path.read(capacity_of(layout), target, &segments)) return null;
+    if (segments.encoded != 0) return walk(layout, &segments, parameters, server);
+    const walked = router_radix.walk(layout, segments.path, &segments.ends, parameters, server) orelse return null;
+    return .{ .node = walked.node, .count = walked.count };
 }
 
 /// The segments a walk on `layout` reads at most: one for each level, and the one a wildcard
@@ -432,4 +444,5 @@ fn text_of(comptime layout: anytype, range: anytype) []const u8 {
 
 test {
     _ = @import("router_match_test.zig");
+    _ = @import("router_radix_test.zig");
 }

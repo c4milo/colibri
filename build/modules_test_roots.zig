@@ -42,6 +42,16 @@ pub fn client_test_root(b: *std.Build, packaged: *std.Build.Module, testdata: *s
     return module;
 }
 
+/// The server's root: `test_root`'s, with the route tables of `bench/router/competitors/` that the
+/// test of the radix tree walks (`src/server/router/router_radix_test.zig`, design §8 step 98).
+/// The packaged server reads no route table.
+pub fn server_test_root(b: *std.Build, packaged: *std.Build.Module, testdata: *std.Build.Module) *std.Build.Module {
+    const module = test_root(b, packaged, testdata);
+    module.addAnonymousImport("github_routes", .{ .root_source_file = b.path("bench/router/competitors/github_routes.txt") });
+    module.addAnonymousImport("kubernetes_sample_routes", .{ .root_source_file = b.path("bench/router/competitors/kubernetes_sample_routes.txt") });
+    return module;
+}
+
 /// `packaged` again, with `testdata` beside its imports. It copies the imports `packaged` holds
 /// when it is called, so build.zig calls it where it makes the tests, after the graph is built.
 pub fn test_root(b: *std.Build, packaged: *std.Build.Module, testdata: *std.Build.Module) *std.Build.Module {
