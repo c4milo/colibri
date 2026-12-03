@@ -73,5 +73,20 @@ so the probe holds none. The counts are instructions a match:
 
 ## The judge
 
-[Run 47025364746](https://github.com/c4milo/colibri/actions/runs/47025364746) measures `2cbffed3`
-against `42204b71`, in 5 rounds. The result is in progress.
+[Run 47025364746](https://github.com/c4milo/colibri/actions/runs/47025364746) measured `2cbffed3`
+against `42204b71`, in 5 rounds. The ratios are of instructions a request, change over base:
+
+| Input | Job 1 | Job 2 |
+| --- | --- | --- |
+| h2-k8s-routes-many | 0.9748, wins | 0.9748, wins |
+| h2-routes-many | 0.9935, wins | 0.9934, wins |
+| h2-routes-post-many | 0.9989, within the noise | 0.9936, wins |
+| h2-tls-large-many | 1.0095 past a noise of 0.68%, loses | 0.9812 in a noise of 5.62% |
+
+- A request to the GitHub table takes about 100 fewer user instructions, 12,924 against 12,824
+  in job 1. A request to the Kubernetes sample takes about 417 fewer, 14,170 against 13,754.
+- Each other input stayed within the noise in both jobs.
+- h2-tls-large-many runs no route table. Its user instructions were 949,046 and 949,045 in job 1,
+  so the loss is in the kernel's instructions, and the same input moved the other way in job 2.
+  The admission rule of docs/performance.md counts it as a loss, so the owner rules whether the
+  change stays.
