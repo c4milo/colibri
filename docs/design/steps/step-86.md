@@ -20,8 +20,9 @@ No public name changes: the examples are no library module.
   `openssl x509 -inform DER` wrote each `identity.bundle.pem` from the CA's certificate. No two
   hold one key.
 - **pepegrillo.** Its lint and its complexity score take `--skip-directory NAME`, at
-  `ab379e73f977c90603e225f2834197c44c9445d2` on its branch `claude/colibri-issue-137-9swwjt`.
-  colibri pins that commit. Without the flag, a run gives the verdicts it gave before.
+  `31fd7d4e7fbfd944e3dbb4d55baf840227559890` on its main. colibri pins that commit. The step
+  first pinned `ab379e73`, a commit of a branch, which holds the same files. Without the flag, a
+  run gives the verdicts it gave before.
 
 ## The checks
 
