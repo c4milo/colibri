@@ -26,6 +26,18 @@ const wide_table = wide: {
     break :wide routes;
 };
 
+/// A root of 17 static children, so a second compare reads one child and 15 lanes past it. The
+/// tree writes the children of "/0/" next, "x" and "y", whose first bytes no child of the root
+/// holds: the walk of "/x" must not take them for the root's.
+const past_lanes_table = past: {
+    const firsts = "123456789abcdefg";
+    const below = [_][]const u8{ "/0/x", "/0/y" };
+    var routes: [firsts.len + below.len]struct { @TypeOf(.get), []const u8, u8 } = undefined;
+    for (firsts, 0..) |first, index| routes[index] = .{ .get, "/" ++ [_]u8{first}, 0 };
+    for (below, firsts.len..) |pattern, index| routes[index] = .{ .get, pattern, 0 };
+    break :past routes;
+};
+
 /// A few literals of 1 to 40 bytes that share their first bytes, so the tree splits them at each
 /// length and holds prefixes past 8 and 16 bytes. Each byte of each path is changed in the test.
 const long_literals_table = .{
@@ -108,7 +120,7 @@ fn LinesTable(comptime lines: []const u8) type {
 const github_table = lines_table(@embedFile("github_routes"));
 const kubernetes_table = lines_table(@embedFile("kubernetes_sample_routes"));
 
-const tables = .{ wide_table, long_literals_table, branch_table, github_table, kubernetes_table };
+const tables = .{ wide_table, past_lanes_table, long_literals_table, branch_table, github_table, kubernetes_table };
 const methods = [_][]const u8{ "GET", "POST", "PUT", "PATCH", "DELETE" };
 
 /// The bytes that the test writes in place of each byte of a path. Each is a pchar or "/".
@@ -201,4 +213,23 @@ test "decision 122: a node of the radix tree holds more static children than one
     var widest: u32 = 0;
     for (tree.nodes) |node| widest = @max(widest, node.children_count);
     try testing.expect(widest > router_radix.lanes);
+}
+
+test "decision 122: a node of more than 16 children takes no lane past its last child" {
+    @setEvalBranchQuota(comptime router_trie.quota_of(past_lanes_table));
+    const trie = comptime router_trie.trie_of(past_lanes_table);
+    const layout = comptime router_trie_layout.build(u8, past_lanes_table, &trie);
+    const tree = router_radix.Radix(layout);
+    const root = tree.nodes[0];
+    try testing.expect(root.children_count > router_radix.lanes);
+    const children = tree.firsts[root.children_first..][0..root.children_count];
+    const read_end = root.children_first + std.mem.alignForward(usize, root.children_count, router_radix.lanes);
+    var foreign: usize = 0;
+    for (tree.firsts[root.children_first + root.children_count .. read_end]) |first| {
+        if (std.mem.indexOfScalar(u8, children, first) != null) continue;
+        foreign += 1;
+        const path = [_]u8{ router_pattern.separator, first };
+        for (methods) |method| try expect_same_walk(layout, &path, method);
+    }
+    try testing.expect(foreign > 0);
 }
