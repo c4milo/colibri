@@ -48,8 +48,34 @@ bytes.
     `bench/router/competitors/`. The server's test root embeds both files
     (`build/modules_test_roots.zig`).
 - `zig build test-server`: 831 pass, 1 skip.
-- `zig build test` on `4e8d451f`: the result is in progress.
-- Mutations, each against `zig build test-server`: the results are in progress.
+- `zig build test` passed on `ae89071d`, whose code is `4e8d451f`'s. The lint scored 13,633
+  functions, the highest at 15, and the vectors and the graph check passed.
+- Mutations of `2cbffed3`'s radix code, each against `zig build test-server`, and each
+  CAUGHT. Of `router_radix.zig`, the walk:
+  - a frame that never tries its parameter;
+  - a parameter that takes the rest of the path;
+  - a wildcard that takes a path that ends in "/";
+  - a wildcard that serves every method;
+  - a node with a parameter or a wildcard that keeps no frame;
+  - a leaf that does not serve the method, which ends the walk;
+  - a scan of the first bytes that reads past the node's last child;
+  - a short path whose word is read one byte off;
+  - a prefix of 8 bytes or fewer whose mask is ignored;
+  - a long prefix whose middle words are skipped;
+  - a long prefix whose last word is ignored.
+
+  Of `router_radix_build.zig`, the build:
+  - a chain of drafts joined past a leaf;
+  - a split that keeps the whole label;
+  - a parameter whose binding starts at the next segment;
+  - the root's leaf placed before its "/";
+  - each mask set to cover 8 bytes;
+  - each node's first byte written as 0;
+  - a leaf lost from a trie node that has children.
+
+  Four walk mutants did not compile at first, since Zig refuses an unused parameter. Each was
+  written again so that it compiled: the frame that never tries its parameter, the node that
+  keeps no frame, the leaf that ends the walk, and the wildcard that serves every method.
 
 ## The cost
 
