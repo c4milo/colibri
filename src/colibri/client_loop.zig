@@ -45,6 +45,21 @@ pub const Family = enum(u1) { ipv4, ipv6 };
 /// (`datagram_socket.zig`).
 pub const Datagrams = datagram_socket.DatagramSockets(@typeInfo(Family).@"enum".fields.len);
 
+/// What a client with no QUIC connection holds of UDP: no socket and no batch. Its pool offers no
+/// QUIC (decision 124), so `served` is false at comptime, and each use of the sockets behind it is
+/// compiled out. The batches of `Datagrams` are about 1 MiB that such a client never writes.
+pub const NoDatagrams = struct {
+    comptime served: bool = false,
+
+    /// Marks every socket closed: the client has none.
+    pub fn close_all(_: *NoDatagrams) void {}
+
+    /// A pool with no QUIC offers none, so no host opens a UDP socket for its client.
+    pub fn open(_: *NoDatagrams, _: usize, _: host.SocketId) void {
+        unreachable;
+    }
+};
+
 /// The bytes of an IPv4 address (RFC 791 §3.1).
 const ipv4_len = @sizeOf(u32);
 
@@ -265,7 +280,8 @@ fn finish(state: anytype, ended: client.Finished) void {
 /// `set_destination`, or when the host did not open one.
 fn open_quic(run: anytype, asked: client.Open, now_ns: u64) void {
     const state = run;
-    if (!state.udp.sends_to(&asked.to)) return state.pool.transport_closed(asked.connection);
+    // `served` first: a client with no QUIC then compiles none of what follows.
+    if (!state.udp.served or !state.udp.sends_to(&asked.to)) return state.pool.transport_closed(asked.connection);
     @import("client_udp.zig").start(state, now_ns);
 }
 

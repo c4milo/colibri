@@ -116,8 +116,9 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// The pool each QUIC connection holds the server's unread bytes in (decision 61).
         receive_pool: ReceivePool,
         /// The UDP socket of each family that the host opened, which the client has when the pool
-        /// offers QUIC, and whether its host sends segments (decision 156 ruling 13).
-        udp: client_loop.Datagrams,
+        /// offers QUIC, and whether its host sends segments (decision 156 ruling 13). A client with
+        /// no QUIC holds no socket and no batch.
+        udp: if (capacity.quic) client_loop.Datagrams else client_loop.NoDatagrams,
         datagram_segments: bool,
         /// Each TCP slot's socket, the bytes it holds to send (`socket_output.zig`), and what the
         /// client holds for it (`client_tcp.zig`), and the operations in flight.
@@ -413,6 +414,12 @@ test "decision 175: a client's sessions draw from the context in its pool's TLS 
     // The pool keeps the program's context, which its TCP configuration keeps for its sessions.
     try testing.expectEqual(@as(*anyopaque, &counter), tcp_client.pool_config.tls.?.crypto.random.ptr);
     try testing.expectEqual(@as(*anyopaque, &counter), tcp_client.pool.tcp_tls.crypto.random.ptr);
+}
+
+test "decision 124: a client with no QUIC holds no UDP socket and no batch" {
+    // Its pool offers no QUIC, so the batches of a UDP socket are room that it never writes.
+    try testing.expectEqual(0, @sizeOf(@FieldType(Client(.{ .quic = false }, .hosted), "udp")));
+    try testing.expect(@sizeOf(Client(.{ .quic = false }, .hosted)) < @sizeOf(client_loop.Datagrams));
 }
 
 test "decision 124: a client with no QUIC refuses h3" {
