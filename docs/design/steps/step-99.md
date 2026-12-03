@@ -70,5 +70,6 @@ each input stayed within the noise in both jobs:
   children takes no lane past its last child" now walks them, on a table whose root holds 17
   static children. A later compare there reads the first bytes of the children of "/0/", which no
   child of the root holds.
-  - `zig build test-server` with the test: the result is in progress.
-  - On step 98's walk, a later compare that keeps every lane: the result is in progress.
+  - `zig build test-server` passed with the test on `9ba9276c`, whose walk is step 98's.
+  - On that walk, a later compare that keeps every lane, against `zig build test-server`:
+    CAUGHT, by the new test alone.
