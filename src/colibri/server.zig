@@ -110,8 +110,9 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         /// The TCP sockets, the UDP socket and the operations in flight (`server_loop.zig`).
         sockets: [tcp_connections]socket_module.Socket,
         /// The UDP socket, which the server has when it has an identity and QUIC slots (design
-        /// §8 step 37c), and a hosted server when its host opened it.
-        udp: server_loop.Datagrams,
+        /// §8 step 37c), and a hosted server when its host opened it. A server with no QUIC
+        /// connection holds no socket and no batch.
+        udp: if (capacity.quic_connections > 0) server_loop.Datagrams else server_loop.NoDatagrams,
         operations: operation_table.Table(server_loop.slot_count(tcp_connections)),
         /// Whether the server accepts on its listener, and whether its host sends segments.
         listening: bool,
@@ -390,6 +391,13 @@ test "decision 150: no identity serves cleartext" {
     try testing.expect(!test_server.udp.served);
     try testing.expectEqual(null, test_server.engine_config.h3_alternative);
     test_server.deinit();
+}
+
+test "design §8 step 37c: a server with no QUIC connection holds no UDP socket and no batch" {
+    // It serves no h3, so the batches of a UDP socket are room that it never writes.
+    const TcpAlone = Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .hosted);
+    try testing.expectEqual(0, @sizeOf(@FieldType(TcpAlone, "udp")));
+    try testing.expect(@sizeOf(TcpAlone) < @sizeOf(server_loop.Datagrams));
 }
 
 test "decision 159 as amended: each kind of Server names the errors of its init" {

@@ -21,6 +21,10 @@ const datagram_socket = @import("datagram_socket.zig");
 /// A server's one UDP socket (`datagram_socket.zig`).
 pub const Datagrams = datagram_socket.DatagramSockets(1);
 
+/// What a server with no QUIC connection holds of UDP: no socket and no batch. It serves no h3
+/// (`server_udp.served`), so no host opens a UDP socket for it.
+pub const NoDatagrams = datagram_socket.NoDatagramSockets;
+
 /// The slots of the operation table of a server with `tcp_connections` sockets.
 pub fn slot_count(tcp_connections: usize) u32 {
     return accept_slot(tcp_connections) + 1 + Datagrams.slots;
