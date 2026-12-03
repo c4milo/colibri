@@ -72,4 +72,4 @@ each input stayed within the noise in both jobs:
   child of the root holds.
   - `zig build test-server` passed with the test on `9ba9276c`, whose walk is step 98's.
   - On that walk, a later compare that keeps every lane, against `zig build test-server`:
-    CAUGHT, by the new test alone.
+    CAUGHT: the new test failed.
