@@ -46,8 +46,9 @@ pub fn Radix(comptime layout: anytype) type {
 }
 
 /// The first bytes that one compare of `static_child` reads.
-pub const lanes = 16;
-const LaneBits = std.meta.Int(.unsigned, lanes);
+pub const lanes = router_radix_build.lanes;
+const LaneBits = router_radix_build.LaneBits;
+const Lanes = @Vector(lanes, u8);
 
 /// The node of a walk, and the count of parameters that it wrote.
 pub const Walked = struct { node: usize, count: usize };
@@ -172,13 +173,23 @@ fn at_end(comptime layout: anytype, comptime tree: type, at: Position, server: a
     return .{ .node = target, .count = at.count };
 }
 
-/// The static child of `at` whose prefix starts with `octet`, or null. It compares `lanes` first
-/// bytes at once.
+/// The static child of `at` whose prefix starts with `octet`, or null. One vector compare reads
+/// the first bytes of the node's first `lanes` children, under the node's `lanes_mask`.
 inline fn static_child(comptime tree: type, at: *const Node, octet: u8) ?u32 {
-    const Lanes = @Vector(lanes, u8);
     const wanted: Lanes = @splat(octet);
-    var first = at.children_first;
-    var left = at.children_count;
+    const loaded: Lanes = tree.firsts[at.children_first..][0..lanes].*;
+    const hits: LaneBits = @bitCast(loaded == wanted);
+    const kept = hits & at.lanes_mask;
+    if (kept != 0) return at.children_first + @ctz(kept);
+    if (at.children_count <= lanes) return null;
+    return static_child_past_lanes(tree, at, wanted);
+}
+
+/// `static_child` past a node's first `lanes` children, which few nodes hold.
+fn static_child_past_lanes(comptime tree: type, at: *const Node, wanted: Lanes) ?u32 {
+    assert(at.children_count > lanes);
+    var first = at.children_first + lanes;
+    var left = at.children_count - lanes;
     // Bounded: each pass but the last reads `lanes` children, and a node holds fewer children
     // than the tree holds nodes.
     for (0..(tree.nodes.len + lanes - 1) / lanes + 1) |_| {
@@ -186,19 +197,12 @@ inline fn static_child(comptime tree: type, at: *const Node, octet: u8) ?u32 {
         const loaded: Lanes = tree.firsts[first..][0..lanes].*;
         const hits: LaneBits = @bitCast(loaded == wanted);
         const read = @min(left, lanes);
-        const kept = hits & low_bits(read);
+        const kept = hits & router_radix_build.low_bits(read);
         if (kept != 0) return first + @ctz(kept);
         first += read;
         left -= read;
     }
     unreachable;
-}
-
-/// The low `count` bits of a lane mask: `count` is 1 to `lanes`.
-inline fn low_bits(count: u32) LaneBits {
-    assert(count > 0 and count <= lanes);
-    if (count == lanes) return std.math.maxInt(LaneBits);
-    return (@as(LaneBits, 1) << @intCast(count)) - 1;
 }
 
 /// Whether the bytes of `path` at `start` begin with the prefix of node `index`. It compares

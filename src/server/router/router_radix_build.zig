@@ -19,6 +19,18 @@ const router_trie_layout = @import("router_trie_layout.zig");
 /// A value that names no node.
 pub const none = std.math.maxInt(u32);
 
+/// The first bytes of static children that one compare of the walk reads.
+pub const lanes = 16;
+/// One bit for each lane of a compare.
+pub const LaneBits = std.meta.Int(.unsigned, lanes);
+
+/// The low `count` bits of a lane mask: `count` is 0 to `lanes`.
+pub fn low_bits(count: usize) LaneBits {
+    assert(count <= lanes);
+    if (count == lanes) return std.math.maxInt(LaneBits);
+    return (@as(LaneBits, 1) << @intCast(count)) - 1;
+}
+
 /// A node of the tree. Its static children are the nodes `children_first` to `children_first +
 /// children_count`, in the order of their first bytes.
 pub const Node = struct {
@@ -39,6 +51,9 @@ pub const Node = struct {
     tail: u64,
     /// The bits of `head` that the prefix fills.
     mask: u64,
+    /// The lanes of one compare that hold the node's first static children: the low bits, one
+    /// for each child up to `lanes`.
+    lanes_mask: LaneBits,
     /// Whether the node holds a parameter or a wildcard child, which a walk may back up to.
     branches: bool,
 };
@@ -293,6 +308,7 @@ fn write_node(drafts: anytype, built: anytype, pending: []Pending, index: usize)
         .head = router_trie_layout.head_of(prefix),
         .tail = router_trie_layout.tail_of(prefix),
         .mask = head_mask(@min(prefix.len, word_len)),
+        .lanes_mask = low_bits(@min(at.edges_count, lanes)),
         .branches = at.parameter != none or at.wildcard != none,
     };
     add_static_children(drafts, built, pending, at, pending[index].level + 1);
