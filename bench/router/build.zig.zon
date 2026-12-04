@@ -11,7 +11,6 @@
         "build.zig",
         "build.zig.zon",
         "compile_time.zig",
-        "hook.zig",
         "run_time.zig",
         "tables.zig",
     },

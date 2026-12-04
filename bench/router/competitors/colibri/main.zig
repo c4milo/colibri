@@ -7,10 +7,6 @@ const std = @import("std");
 const http = @import("colibri").http;
 const server = @import("colibri").server;
 
-comptime {
-    _ = @import("hook.zig");
-}
-
 fn route(_: *void, _: *server.RequestContext, _: *const server.Request, _: *server.Response) anyerror!void {}
 
 fn on_error(_: *void, _: *server.RequestContext, _: *const server.Request, _: anyerror, _: *server.Response) void {}

@@ -40,7 +40,7 @@ readonly zig17="${BENCH_ZIG_HTTPZ:-/opt/homebrew/Cellar/zig/0.17.0/bin/zig}"
 # colibri, from a copy three levels below the tree: ReleaseSafe, the one mode colibri offers, and
 # ReleaseFast, which only this benchmark builds, to show what the assertions cost.
 rm -rf "${work}/colibri" && mkdir -p "${work}/colibri"
-cp "${here}"/colibri/* "${here}/../hook.zig" "${work}/colibri/"
+cp "${here}"/colibri/* "${work}/colibri/"
 cp "${routes}" "${work}/colibri/routes.txt"
 for mode in safe fast; do
   (cd "${work}/colibri" && zig build -Dtarget="${arch}-linux" -Dfast=$([ "${mode}" = fast ] && echo true || echo false) --prefix "${work}/colibri/${mode}")
