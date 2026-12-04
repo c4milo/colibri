@@ -495,8 +495,23 @@ The judge, the competitor matrix and the memory measurement, under §11's method
         req/s, against about 1% under v0.1.0. From v0.2.0 each of paila's clients held 100
         requests, and colibri's client reads each of its slots at each event
         (https://github.com/c4milo/colibri/issues/175). paila v0.3.1 holds clients of 16 for a run
-        of 16 streams or fewer, and was as late as v0.1.0. The script builds v0.3.1, and the
-        judge's result waits for its run.
+        of 16 streams or fewer, and was as late as v0.1.0. The script builds v0.3.1.
+      - The judge's run 47375919191, under paila v0.3.1, ran both jobs on the Neoverse N2. Each
+        job is compared with the N2 job of the run before the ladder, under paila v0.1.0.
+        - paila named itself the limit at no rate from 20,000 to 80,000 req/s over h11, h2 and
+          h2-tls, and at no rate of 160,000 over h2 and h2-tls. At 80,000 req/s over h11, the
+          p99.9 of its own send lateness was 25 and 35 µs, against 31 µs.
+        - From 20,000 to 80,000 req/s, colibri's share of its core moved by -0.08 to +0.04 in
+          job 1 and by -0.01 to +0.07 in job 2.
+        - Over h3 at 80,000 req/s, colibri's core was 1.00 busy. paila named itself the limit
+          there in 4 and 3 rounds of 5, against none, as 11% and 12% of its sends left late,
+          against 6%.
+        - colibri's highest sustained rates were those of the base in job 1. In job 2 they were
+          80,000 req/s over h11 and 40,000 over h3, against at least 80,000 and 60,000. One round
+          of five at 60,000 over h3 reached 53,549 req/s, with colibri's core 0.97 busy.
+        - At 20,000 and 40,000 req/s the p99.9 of each protocol rose in both jobs. It was 0.35
+          ms at most before, and up to 3.69 ms after. axum's rose at the same steps, from 0.08 to
+          3.42 ms over h2 at 40,000 req/s. So the cause is outside colibri, and it is not known.
 - **13h**, a profile of the server on the judge, which the owner ruled on 2026-10-27, to find
   where colibri spends its time. `bench/run.sh --profile` runs each input once after the
   warm-up, under `perf record` at 1,999 Hz with the call stacks, in place of `perf stat`. Each
