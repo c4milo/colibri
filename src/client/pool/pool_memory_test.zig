@@ -137,4 +137,3 @@ test "https://github.com/c4milo/colibri/issues/175: each walk reads the exchange
     pool.cancel(fourth, support.now_ns);
     try testing.expectEqual(0, pool.entries_used_end);
 }
-
