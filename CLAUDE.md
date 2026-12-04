@@ -568,6 +568,10 @@ Everything below exists. Change this section when a step adds or renames a comma
   builds paila at the commit that `bench/run_latency_paila.sh` pins, unless `BENCH_PAILA` names one
   (design §8 step 13f.10). paila runs a worker on each of its 2 cores. It keeps 512 requests in
   flight over h2, h2-tls and h3, 32 connections of 16 streams, and 128 connections over h11.
+  Each server runs the rates of a protocol as one ladder of paila, each rate a step on the same
+  connections, and a sampler reads the server's threads and the UDP counts beside it each 0.1 s.
+  `bench/report_latency_ladder.py` cuts them by step, so the report reads each step as a load of
+  its rate (design §8 step 13f.11). `--waits` runs a load of each rate.
   The script builds colibri's server with `-Dserver-connections=160`, the connections each worker
   holds, 32 by default (design §8 step 13f.8). paila names the limit of each load itself: a rate
   where it named itself in most rounds measures paila. The report's column `paila the limit` says

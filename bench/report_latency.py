@@ -7,6 +7,11 @@ planned instant. A rate is sustained when the median p99 stays under the bound, 
 answered 200, and paila reached 95% of the rate in every round. The summary gives each server's
 highest sustained rate.
 
+The script runs each server's rates of a protocol as one ladder of paila on the same connections
+(design §8 step 13f.11). bench/report_latency_ladder.py first writes a <rate>.json and a
+<rate>.busy beside each ladder, one for each step, and the report reads each as a load of its rate.
+A run of --waits writes the loads of its rates itself.
+
 paila names the side that was the limit of its load itself (paila's design §9): itself when its
 own sends left late, and the server when requests waited for a stream or a connection. A rate
 where paila named itself in most counted rounds measures paila and not the server (design §8 step
@@ -57,6 +62,7 @@ import struct
 import sys
 import tempfile
 
+import report_latency_ladder
 import report_latency_paila
 
 # The share of a rate that paila must reach for the rate to count as sustained.
@@ -69,7 +75,7 @@ PERCENTILES = ("p50", "p99", "p99.9")
 def read_runs(scratch):
     """{(protocol, server, rate): [measurement of each counted round]}."""
     runs = {}
-    for path in sorted(pathlib.Path(scratch, "runs").glob("*/*/*/*.json")):
+    for path in report_latency_ladder.rate_files(scratch, ".json"):
         round_, protocol, server = path.parts[-4], path.parts[-3], path.parts[-2]
         if round_ == "0":
             continue
@@ -187,6 +193,7 @@ def header(scratch, title):
 
 
 def report(scratch, bound_ms):
+    report_latency_ladder.split(scratch)
     runs = read_runs(scratch)
     protocols = sorted({key[0] for key in runs})
     lines = header(scratch, "Latency at fixed rates (design §8 step 13f)")
@@ -268,6 +275,7 @@ def median_p99(runs, key):
 
 def network_report(scratch):
     """The report of --network: h3's p99 over h2-tls's for each profile, server and rate."""
+    report_latency_ladder.split(scratch)
     runs = read_runs(scratch)
     labels = sorted({key[0] for key in runs})
     profiles = sorted({label.split("@")[1] for label in labels})
@@ -639,6 +647,26 @@ def test_busy():
         assert "| b | 1000 |" in text and "| yes | — | — | — | — | no |" in text, text
 
 
+def test_ladder():
+    """A report of ladders: each step reads as a load of its rate, its middle's samples as its
+    busy share, and round 0 is discarded."""
+    with tempfile.TemporaryDirectory() as scratch:
+        pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
+        step = report_latency_ladder.step
+        samples = [(1000 + second, 200_000_000 * second, (0, 0, 0)) for second in range(12)]
+        for round_ in (0, 1, 2):
+            # The warm-up's p99 passes the bound at 1000 req/s: the report must discard it.
+            first = step(1000, 1000.0, 0.05 if round_ == 0 else 0.001, {"200": 5000})
+            second = step(2000, 1005.0, 0.002 * round_ if round_ else 0.001, {"200": 10000})
+            report_latency_ladder.write_ladder(scratch, round_, "h2", "a", [first, second], samples)
+        text = report(scratch, 3)
+        # 2000 holds with a p99 of 2 and 4 ms, whose median is 3 ms; the server ran a fifth of
+        # each middle.
+        assert "| a | 2000 req/s |" in text, text
+        assert "| a | 2000 | 2000.00 (2000.00–2000.00) | 0.75 (0.50–1.00) | 3.00 (2.00–4.00) |" in text, text
+        assert "| yes | 0.20 | 0.00 | 0.00 | 0 | no |" in text, text
+
+
 def test_limit():
     with tempfile.TemporaryDirectory() as scratch:
         pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
@@ -712,6 +740,9 @@ def test():
     with tempfile.TemporaryDirectory() as scratch:
         report_latency_paila.test(scratch)
     with tempfile.TemporaryDirectory() as scratch:
+        report_latency_ladder.test(scratch)
+    test_ladder()
+    with tempfile.TemporaryDirectory() as scratch:
         pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
         for round_ in (0, 1, 2):
             # The warm-up's numbers are wrong on purpose: the report must discard them.
@@ -738,12 +769,14 @@ def test():
 
 
 def test_network(scratch):
+    step = report_latency_ladder.step
     for round_ in (0, 1, 2):
         warm = round_ == 0
         write_run(scratch, round_, "h3@lossy", "a", 1000, 1000, 99 if warm else 30, {"200": 10})
-        write_run(scratch, round_, "h2-tls@lossy", "a", 1000, 1000, 60, {"200": 10})
         write_run(scratch, round_, "h3@lossy", "a", 2000, 2000, 30, {"200": 9, "503": 1})
-        write_run(scratch, round_, "h2-tls@lossy", "a", 2000, 2000, 60, {"200": 10})
+        # h2-tls ran its rates as one ladder.
+        report_latency_ladder.write_ladder(scratch, round_, "h2-tls@lossy", "a", [
+            step(1000, 1000.0, 0.06, {"200": 10}), step(2000, 1005.0, 0.06, {"200": 10})])
     text = network_report(scratch)
     # At 1000 req/s, h3's p99 is half of h2-tls's; at 2000 one h3 answer was a 503.
     assert "| lossy | a | 0.50 | — |" in text, text

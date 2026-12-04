@@ -452,6 +452,40 @@ The judge, the competitor matrix and the memory measurement, under §11's method
         exited 0. Each rate was all 200 with p99 under 3 ms, and paila named no side the limit.
         Its workers' CPU time was 230 to 250 µs a request, and 424 µs over h3 at 1,000 req/s.
         The chart drew from that report, and its file's method names paila's load.
+    - 13f.11: each server runs the rates of a protocol as one ladder of paila, which the owner
+      ruled on 2026-12-04. Before, the script started paila once for each rate, and each load
+      opened its connections again. paila v0.3.0's ladder (its decision 34 as amended) runs each
+      rate as a step of `seconds` on the connections that it opened once. Each step carries its
+      statuses, its causes, its own figures and its first measured instant on the system's clock.
+      - `bench/run_latency_paila.sh` builds paila v0.3.0, at `1b218950` on its main.
+        `ladder_load` runs the `rates` of a protocol as one ladder with no bound, into
+        `ladder.json`. Beside it a sampler on `capture_core` writes, each 0.1 s, the instant on
+        the system's clock, each thread of the server with the nanoseconds it ran, and the UDP
+        datagrams of every socket, into `ladder.samples`. `--network` runs a ladder too, and
+        `--waits` keeps a load of each rate, since its records start inside one load.
+      - `bench/report_latency_ladder.py` writes a `<rate>.json` and a `<rate>.busy` beside each
+        ladder for each step, in the form of a load of one rate, before the report reads them.
+        So each section of the report stays. A step's middle runs from 1 s after its `started`
+        to 1 s before its plan's end, as a load's does (13s), from the first sample inside it to
+        the last. Its UDP datagrams count from the last sample at or before its start to the
+        first at or after its drain.
+      - The `load=` line names the ladder, and the latency chart's method holds that line. So the
+        first release under the ladder marks no latency change (13u).
+      - **Check:** `python3 bench/report_latency.py --test`, whose ladders hold two steps with
+        samples, a ladder with none, and one with a single sample inside a step's middle. The
+        network report reads a ladder too. Seventeen mutations, each CAUGHT. In the split: the
+        middle from the step's start; the middle to its plan's end; one sample read as a middle;
+        the datagrams from the first sample; to the last sample; without the drain; the cut sample
+        kept; `ladder.json` read as a rate; each step all answered; the statuses all 200; no
+        causes; no `started`; each step under the next rate's name. In the report: no split, in
+        the report and in the network report; `ladder.json` read as a load, in the report and in
+        paila's section.
+      - A run of `bench/run_latency.sh` in a container of 4 cores, on colibri alone at 1,000 and
+        4,000 req/s, 4 s a step and one counted round, ran a ladder over h11, h2, h2-tls and h3
+        and exited 0 in 3 min 18 s. Each rate was all 200 with a p99 under 6 ms, and paila named
+        no side the limit. The server's core was 5 to 9% busy at 1,000 req/s and 13 to 17% at
+        4,000. Over h3 the server took in and sent 3.14 datagrams a request at 1,000 req/s and
+        2.01 at 4,000.
 - **13h**, a profile of the server on the judge, which the owner ruled on 2026-10-27, to find
   where colibri spends its time. `bench/run.sh --profile` runs each input once after the
   warm-up, under `perf record` at 1,999 Hz with the call stacks, in place of `perf stat`. Each

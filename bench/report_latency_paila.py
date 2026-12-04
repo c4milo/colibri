@@ -12,13 +12,15 @@ import json
 import pathlib
 import statistics
 
+import report_latency_ladder
+
 US = 1_000_000.0
 
 
 def read(scratch):
     """{(protocol, server, rate): [the figures of each counted round]}."""
     loads = {}
-    for path in sorted(pathlib.Path(scratch, "runs").glob("*/*/*/*.json")):
+    for path in report_latency_ladder.rate_files(scratch, ".json"):
         round_, protocol, server = path.parts[-4], path.parts[-3], path.parts[-2]
         if round_ == "0":
             continue

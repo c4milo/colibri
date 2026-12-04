@@ -19,14 +19,22 @@ machine() {
   echo "h3=$(awk '$0 == "name = \"h3\"" { getline; gsub(/version = |"/, ""); print; exit }' "$repository_root/bench/competitors/axum/Cargo.lock"), quinn $(awk '$0 == "name = \"quinn\"" { getline; gsub(/version = |"/, ""); print; exit }' "$repository_root/bench/competitors/axum/Cargo.lock")"
   echo "paila=$("$paila" --version), $(paila_source)"
   echo "rounds=$rounds seconds=$seconds p99_bound_ms=$p99_bound_ms"
-  echo "busy=the server's threads' run time from ${busy_delay_seconds} s after each load starts to ${busy_delay_seconds} s before it ends"
+  # --waits runs a load of paila for each rate, and the other runs one ladder of the rates for each
+  # server and protocol (design §8 step 13f.11).
+  local each="each server's rates as one ladder on the connections paila opened once"
+  if [ "$waits" = true ]; then
+    each="a load of paila for each rate"
+    echo "busy=the server's threads' run time from ${busy_delay_seconds} s after each load starts to ${busy_delay_seconds} s before it ends"
+  else
+    echo "busy=the server's threads' run time from ${busy_delay_seconds} s after each step starts to ${busy_delay_seconds} s before its plan ends, read each ${sample_seconds} s"
+  fi
   # bench/chart.py keeps the load in the latency chart's method, so a chart of another load tool or
   # shape marks no change against the previous release (design §8 step 13u).
   if [ "$network" = false ]; then
-    echo "load=paila, h11 ${h11_connections} connections, h2, h2-tls and h3 ${paila_connections} connections of ${paila_streams} streams, a worker on each of cores ${load_cores}"
+    echo "load=paila, ${each}, h11 ${h11_connections} connections, h2, h2-tls and h3 ${paila_connections} connections of ${paila_streams} streams, a worker on each of cores ${load_cores}"
   fi
   if [ "$network" = true ]; then
-    echo "load=paila, h2-tls and h3 ${paila_connections} connections of ${paila_streams} streams, a worker on each of cores ${load_cores}"
+    echo "load=paila, ${each}, h2-tls and h3 ${paila_connections} connections of ${paila_streams} streams, a worker on each of cores ${load_cores}"
     echo "path=loopback, 127.0.0.1, MTU ${network_mtu}, TSO, GSO and GRO off, no GSO in the h3 servers"
     for profile in "${profiles[@]}"; do
       echo "profile ${profile}=netem limit ${netem_limit} $(profile_arguments "$profile") rate ${netem_rate}"
