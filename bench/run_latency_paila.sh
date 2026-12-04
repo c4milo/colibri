@@ -18,14 +18,14 @@
 # bench/report_latency_ladder.py cuts the samples by step.
 
 # The version of github.com/c4milo/paila that the script builds, and the commit on its main that
-# names the version.
-readonly paila_version=v0.3.1
-readonly paila_commit=086f26b1e82766fa2f6b3a4a722222aeb5180c07
+# the version's tag names.
+readonly paila_version=v0.3.2
+readonly paila_commit=8c167f9a73ba67d59999de50a587338aa65b329e
 # paila keeps 512 requests in flight over h2, h2-tls and h3 as 32 connections of 16 streams, as
-# it has since design §8 step 13f.8. From v0.3.1 a run of 16 streams holds clients of 16 requests,
-# since colibri's client reads each of its slots at each event
-# (https://github.com/c4milo/colibri/issues/175). Over h11 it keeps `h11_connections`, each with
-# one request at a time.
+# it has since design §8 step 13f.8. A run of 16 streams holds clients of 16 requests, which map
+# less memory than clients of 100. paila v0.3.2 imports colibri v0.26.3, whose client reads its
+# slots up to the last one held (https://github.com/c4milo/colibri/issues/175), so the two take
+# about the same CPU. Over h11 it keeps `h11_connections`, each with one request at a time.
 readonly paila_connections=32
 readonly paila_streams=16
 # The exit status of a paila whose plan ran and wrote its report, while no request got a response

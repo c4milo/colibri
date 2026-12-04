@@ -457,7 +457,7 @@ The judge, the competitor matrix and the memory measurement, under §11's method
       opened its connections again. paila v0.3.0's ladder (its decision 34 as amended) runs each
       rate as a step of `seconds` on the connections that it opened once. Each step carries its
       statuses, its causes, its own figures and its first measured instant on the system's clock.
-      - `bench/run_latency_paila.sh` builds paila v0.3.1, at `086f26b1` on its main.
+      - `bench/run_latency_paila.sh` builds paila v0.3.2, at `8c167f9a` on its main.
         `ladder_load` runs the `rates` of a protocol as one ladder with no bound, into
         `ladder.json`. Beside it a sampler on `capture_core` writes, each 0.1 s, the instant on
         the system's clock, each thread of the server with the nanoseconds it ran, and the UDP
@@ -512,6 +512,12 @@ The judge, the competitor matrix and the memory measurement, under §11's method
         - At 20,000 and 40,000 req/s the p99.9 of each protocol rose in both jobs. It was 0.35
           ms at most before, and up to 3.69 ms after. axum's rose at the same steps, from 0.08 to
           3.42 ms over h2 at 40,000 req/s. So the cause is outside colibri, and it is not known.
+      - The script builds paila v0.3.2 from 2026-12-04. It imports colibri v0.26.3, whose client
+        reads its slots up to the last one held (https://github.com/c4milo/colibri/issues/175).
+        Under callgrind at 1,000 req/s, a request on a client of 100 took within 3% of the
+        instructions of one on a client of 16 (paila's decision 2). paila still holds clients of 16
+        for a run of 16 streams or fewer, since they map less memory. So that issue no longer sets
+        the width of paila's clients.
 - **13h**, a profile of the server on the judge, which the owner ruled on 2026-10-27, to find
   where colibri spends its time. `bench/run.sh --profile` runs each input once after the
   warm-up, under `perf record` at 1,999 Hz with the call stacks, in place of `perf stat`. Each
