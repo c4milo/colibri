@@ -1435,6 +1435,18 @@ No input loses past the noise in either run. A third change, the pool's live fla
 in 64-bit words, lost on h3-many at 1.0162 and 1.0201 and on h2-many at 1.0128 and 1.0108 in
 [run 40425392749](https://github.com/c4milo/colibri/actions/runs/40425392749), and did not land.
 
+**The live flags as bits again, 2026-12-03.** The owner asked for two scans of free entries to be
+judged again, each change alone against its parent:
+1. The stream pool's live flags as bits in 64-bit words, `d4b030a4`.
+   [Run 47004515962](https://github.com/c4milo/colibri/actions/runs/47004515962) with `--h3`:
+   h3-many lost at 1.0346 and 1.0323, and h3-bbr-many at 1.0272 and 1.0350. The h2 inputs moved
+   about 0.4%, inside the noise. `5a9a85cd` reverted it.
+2. The router pool's used flags as bits in 64-bit words, `37c197ea`.
+   [Run 47010483549](https://github.com/c4milo/colibri/actions/runs/47010483549): h2-routes-many
+   gave 1.0011 and 0.9967, and h2-k8s-routes-many 1.0007 and 0.9970, all inside the noise. No
+   input won, so the admission rule of docs/performance.md kept it out, and `297bbb51` reverted
+   it.
+
 **An h3 response's acknowledged end, and a field section's accounting, 2026-10-27.** Two changes,
 each judged alone against `069366b` with `--h3`:
 1. `settle` reads `acknowledged_end` only when `Pieces.may_release` says a run can go: the first
