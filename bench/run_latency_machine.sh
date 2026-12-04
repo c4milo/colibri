@@ -9,6 +9,7 @@ machine() {
   echo "kernel=$(uname -sr)"
   echo "cpu=$(sed -n 's/^model name\t*: //p;s/^CPU part\t*: //p' /proc/cpuinfo 2>/dev/null | sort -u | paste -sd ' ' -)"
   echo "colibri=$(git -C "$repository_root" rev-parse --short HEAD), zig $(zig version)"
+  echo "version=$(colibri_version "$repository_root")"
   echo "chi=$(sed -n 's|.*go-chi/chi/v5 \(v[0-9.]*\).*|\1|p' "$repository_root/bench/competitors/chi/go.mod" | head -1), $(go version | cut -d' ' -f3)"
   echo "axum=$(awk '$0 == "name = \"axum\"" { getline; gsub(/version = |"/, ""); print; exit }' "$repository_root/bench/competitors/axum/Cargo.lock"), $(cd "$repository_root/bench/competitors/axum" && rustc --version)"
   if [ "$every_server" = true ]; then

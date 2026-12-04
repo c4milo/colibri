@@ -25,7 +25,12 @@ server is better. Two servers tie when their values differ by no more than the l
 spreads, the noise bench/report.py judges a change by.
 
 <run> is the number of the run of bench.yml that wrote the report. The subtitle names it with the
-commit and the machine the report names, as docs/performance.md asks of a published number.
+machine the report names, as docs/performance.md asks of a published number. The first line under
+each title names colibri's version and commit, as `colibri v0.26.3, commit 5e94ced4` (design §8
+step 102). The version is the report's `version`, which bench/run.sh writes from `git describe`
+at the measured commit: a release tag, or a tag and the count of commits after it, as `v0.26.3+4`.
+A report from before step 102 names none, and the chart takes the tag that `--release` names. A
+chart exits when it has no version, or when the report's version and the tag differ.
 
 Each bar chart takes the reports of each job of one run too, joined by commas. It draws the first
 job's report, and its file of values keeps colibri's value of each job.
@@ -46,6 +51,7 @@ import json
 import math
 import pathlib
 import re
+import subprocess
 import sys
 import tempfile
 
@@ -69,6 +75,10 @@ LATENCY_PROTOCOLS = (("h11", "h11"), ("h2", "h2"), ("h2-tls", "h2 over TLS"), ("
 # `change`.
 NAMES = {"change": "colibri", "httpz": "http.zig", "fastify": "Fastify", "nethttp": "net/http",
          "chi": "net/http + chi"}
+# The version a report names: a release tag, or a tag and the count of commits after it. The CPU
+# report writes it as `- version: v0.26.3`, and the other reports as `version=v0.26.3`.
+VERSION = re.compile(r"^(?:- version: |version=)(.*)$", re.M)
+VERSION_FORM = re.compile(r"v\d+\.\d+\.\d+(\+\d+)?")
 # The CPU parts the latency report names by their MIDR part number.
 CPU_PARTS = {"0xd49": "Neoverse-N2"}
 # The share of a rate that the load tool must reach for the rate to count as sustained, as
@@ -323,7 +333,7 @@ def jobs(readings):
     return each
 
 
-def cpu_chart(texts, run, change=None):
+def cpu_chart(texts, run, change=None, release=None):
     """The CPU chart of the first job's report, which records colibri's value in each job."""
     texts = [texts] if isinstance(texts, str) else texts
     change = change or chart_change.Change()
@@ -333,12 +343,30 @@ def cpu_chart(texts, run, change=None):
     facts = {panel: {"jobs": each} for panel, each in jobs(readings).items()}
     change.read(machine, commit)
     title = verdict_title(values, CPU_INPUTS, True, "takes the least CPU time a request")
-    lines = ["The time the server's threads ran, in user space and in the kernel, over the requests of the load. Shorter is better.",
+    lines = [version_line(texts, commit, release),
+             "The time the server's threads ran, in user space and in the kernel, over the requests of the load. Shorter is better.",
              "Each server runs on a core of its own. From two other cores, wrk sends 16 connections, and h2load 16 of 10 streams each.",
              *h3_stacks(values),
-             f"One run of bench.yml measured all: run {run}, commit {commit}, {machine}."]
+             f"One run of bench.yml measured all: run {run}, {machine}."]
     return bars_chart(values, CPU_INPUTS, True, title, lines, microseconds, "µs a request",
                       f"{title}. " + described(values, CPU_INPUTS, microseconds), change=change, facts=facts)
+
+
+def version_line(texts, commit, release):
+    """The first line under a chart's title: colibri's version and commit, as
+    `colibri v0.26.3, commit 5e94ced4` (design §8 step 102). Every job's report must name one
+    version, or none; a report with none takes the tag `release` names."""
+    named = {match.group(1).strip() if match else None for match in (VERSION.search(text) for text in texts)}
+    if len(named) != 1:
+        sys.exit(f"chart.py: the reports name different versions: {sorted(map(str, named))}")
+    version = named.pop()
+    if version is None or version == "unknown":
+        version = release
+    if version is None or not VERSION_FORM.fullmatch(version):
+        sys.exit(f"chart.py: the report names no version of colibri, and no --release names one: {version}")
+    if release is not None and version != release:
+        sys.exit(f"chart.py: the report measured {version}, not the release {release}")
+    return f"colibri {version}, commit {commit}"
 
 
 def require_colibri(values):
@@ -425,7 +453,7 @@ def read_throughput(text):
     return values, at_least, machine, header.get("change", "unknown")
 
 
-def throughput_chart(texts, run, change=None):
+def throughput_chart(texts, run, change=None, release=None):
     """The throughput chart of the first job's report, which records colibri's value in each job,
     and whether the load tool held colibri back in a job."""
     texts = [texts] if isinstance(texts, str) else texts
@@ -441,16 +469,17 @@ def throughput_chart(texts, run, change=None):
     if not load:
         sys.exit("chart.py: the report names no load of --throughput")
     seconds, connections, streams = load.groups()
-    lines = [f"h2load, or wrk for h11, loads each server at full speed for {seconds} s from two other cores, with {connections} connections",
+    lines = [version_line(texts, commit, release),
+             f"h2load, or wrk for h11, loads each server at full speed for {seconds} s from two other cores, with {connections} connections",
              f"and {streams} streams on each h2 or h3 connection. Each server runs on a core of its own. Longer is better. A bar",
              "marked ≥ is a server whose core was not full, so the load tool was the limit.",
              *h3_stacks(values),
-             f"One run of bench.yml measured all: run {run}, commit {commit}, {machine}."]
+             f"One run of bench.yml measured all: run {run}, {machine}."]
     return bars_chart(values, CPU_INPUTS, False, title, lines, requests_a_second, "requests a second",
                       f"{title}. " + described(values, CPU_INPUTS, requests_a_second), at_least, change, facts)
 
 
-def latency_chart(texts, run, change=None):
+def latency_chart(texts, run, change=None, release=None):
     """The latency chart of one report, or of the reports of each job of one run."""
     texts = [texts] if isinstance(texts, str) else texts
     change = change or chart_change.Change()
@@ -477,10 +506,11 @@ def latency_chart(texts, run, change=None):
     _, method_words, limit_note = LOAD_TOOLS[tool]
     title = f"p99 latency at each rate {tool} offers, with the bound of {bound:g} ms"
     head, top = heading(title, [
+        version_line(texts, commit, release),
         f"{tool} sends GET requests over the GitHub API's routes at fixed rates, {method_words}. A filled point is a rate",
         f"the server sustained: every answer 200, 95% of the rate reached, and p99 under {bound:g} ms. chi is a router on Go's",
         f"net/http, and over h3 runs on quic-go, and axum on quinn. Each server runs on a core of its own. One run of bench.yml",
-        f"measured all: run {run}, commit {commit}, {machine}."] + jobs_note(len(texts)) + ([limit_note] if left_out else []))
+        f"measured all: run {run}, {machine}."] + jobs_note(len(texts)) + ([limit_note] if left_out else []))
     plot_h, columns, panel_w, gap_x = 150, 2, 372, 48
     legend_y, top = top + 4, top + 40
     height = top + math.ceil(len(panels) / columns) * (plot_h + 72) + 8
@@ -572,6 +602,7 @@ CPU_REPORT = """## bench/run.sh
 - cpu: Neoverse-N2
 - kernel: Linux 7.0
 - change: 0123abcd
+- version: v0.2.0
 
 | Input | Unit | Variant | Rounds | Instructions | User | Cycles | System calls | CPU ns |
 |---|---|---|---|---|---|---|---|---|
@@ -591,6 +622,7 @@ LATENCY_REPORT = """# Latency at fixed rates (design §8 step 13f)
 kernel=Linux 7.0
 cpu=0xd49
 colibri=0123abcd, zig 0.16.0
+version=v0.2.0
 paila=paila 0.1.0, v0.1.0 97189c2c
 ```
 
@@ -624,6 +656,7 @@ THROUGHPUT_REPORT = """# Throughput at full load (design §8 step 13q)
 cpu=Neoverse-N2
 kernel=Linux 7.0
 change=0123abcd
+version=v0.2.0
 throughput=10 s a load, 32 connections, 100 streams on each h2 or h3 connection, 2 load threads
 ```
 
@@ -648,7 +681,7 @@ def test_cpu():
     assert ">colibri takes the least CPU time a request in h11; another server is better in h2<" in cpu, cpu
     assert ">6.0 µs</text>" in cpu and "9.0 µs, 1.50× colibri<" in cpu and "12.0 µs, 2.00× colibri<" in cpu, cpu
     assert "1.0 µs, 0.50× colibri<" in cpu and "99.0" not in cpu, cpu
-    assert "run 77, commit 0123abcd, Neoverse-N2, Linux 7.0." in cpu and ">http.zig<" in cpu, cpu
+    assert "run 77, Neoverse-N2, Linux 7.0." in cpu and ">http.zig<" in cpu, cpu
     # colibri's bar is first in its panel, and the other servers follow, the best first.
     h11 = cpu[cpu.index(">h11<"):cpu.index(">h2<")]
     assert h11.index(">colibri<") < h11.index(">nginx<") < h11.index(">http.zig<"), h11
@@ -666,7 +699,7 @@ def test_latency():
     # colibri's core was not full, so its bar is a floor; hyper's was.
     assert ">colibri serves the most requests a second on one core in h2, and ties for it in h11<" in throughput, throughput
     assert ">≥ 400,000 req/s<" in throughput and ">190,000 req/s, colibri 2.11×<" in throughput, throughput
-    assert ">nginx<" in throughput and "run 79, commit 0123abcd, Neoverse-N2, Linux 7.0." in throughput, throughput
+    assert ">nginx<" in throughput and "run 79, Neoverse-N2, Linux 7.0." in throughput, throughput
     assert "for 10 s from two other cores, with 32 connections" in throughput and "and 100 streams" in throughput, throughput
     assert requests_a_second(1_000_000, True) == "1M" and requests_a_second(500_000, True) == "500k"
     assert "quinn" not in throughput, throughput
@@ -682,7 +715,7 @@ def test_latency():
     # chi's 2,000 and 4,000 in h2, its 1,000 in h3, which reached 900 in a round, and colibri's 4,000,
     # whose p99 passed the bound.
     assert latency.count('fill="var(--surface)" stroke') == 4 and "net/http + chi sustains no rate" in latency, latency
-    assert ">10 ms<" in latency and "stroke-dasharray" in latency and "commit 0123abcd," in latency, latency
+    assert ">10 ms<" in latency and "stroke-dasharray" in latency and "run 78, Neoverse-N2" in latency, latency
     assert "Neoverse-N2, Linux 7.0." in latency and "jobs" not in latency, latency
     # Two jobs: the second's colibri held 2,000 req/s at a p99 past the bound, so the chart holds
     # 1,000 alone, and says it combined both jobs.
@@ -762,7 +795,8 @@ def drawn_with(kind, report, previous_report, release="v0.1.0"):
     second file of values."""
     with tempfile.TemporaryDirectory() as scratch:
         folder = pathlib.Path(scratch)
-        (folder / "previous.md").write_text(previous_report)
+        # The previous release's report names that release.
+        (folder / "previous.md").write_text(VERSION.sub(lambda line: line.group(0).replace("v0.2.0", release), previous_report))
         reports = [report] if isinstance(report, str) else report
         for index, text in enumerate(reports):
             (folder / f"current-{index}.md").write_text(text)
@@ -869,7 +903,77 @@ def test_limit_change():
     assert '>h2 <tspan class="worse">▼50%</tspan><' in unlimited, unlimited
 
 
+def headings(svg):
+    """The texts of a chart's title and of the lines under it, in order."""
+    return re.findall(r'<text class="(?:title|sub)" [^>]*>([^<]*)</text>', svg)
+
+
+def test_version():
+    # Each chart's first line under its title names the version and the commit it measured, and
+    # the commit shows once (design §8 step 102).
+    label = "colibri v0.2.0, commit 0123abcd"
+    for kind, report in (("cpu", CPU_REPORT), ("throughput", THROUGHPUT_REPORT), ("latency", LATENCY_REPORT)):
+        svg = CHARTS[kind](report, "77")
+        lines = headings(svg)
+        titles = svg.count('<text class="title"')
+        assert lines[titles] == label, (kind, lines)
+        assert svg.count("0123abcd") == 1, (kind, svg)
+        assert CHARTS[kind](report, "77", release="v0.2.0") == svg, kind
+        # A version past a tag, as bench/run.sh writes it.
+        later = CHARTS[kind](report.replace("v0.2.0", "v0.2.0+4"), "77")
+        assert headings(later)[titles] == "colibri v0.2.0+4, commit 0123abcd", (kind, later)
+        # A report from before step 102 takes the tag of --release, and draws the same chart.
+        before = "\n".join(line for line in report.splitlines() if not VERSION.fullmatch(line))
+        assert before != report and CHARTS[kind](before, "77", release="v0.2.0") == svg, kind
+        refused = {"no version": (before, None), "unknown": (report.replace("v0.2.0", "unknown"), None),
+                   "another release": (report, "v0.3.0"), "no tag": (report.replace("v0.2.0", "0123abcd"), None),
+                   "two versions": ([report, report.replace("v0.2.0", "v0.2.1")], None)}
+        for name, (texts, release) in refused.items():
+            try:
+                CHARTS[kind](texts, "77", release=release)
+            except SystemExit as error:
+                assert "version" in str(error) or "release" in str(error), (kind, name, error)
+            else:
+                raise AssertionError(f"{kind}: a report with {name} drew a chart")
+
+
+def checkout_version(folder):
+    """What bench/run_version.sh names as the version of the checkout at `folder`."""
+    script = pathlib.Path(__file__).parent / "run_version.sh"
+    return subprocess.run(["bash", "-c", f'source "{script}"; colibri_version "$0"', str(folder)],
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
+def test_run_version():
+    # bench/run_version.sh names a release tag, a tag and the commits after it, or `unknown`, in
+    # the form version_line takes.
+    with tempfile.TemporaryDirectory() as scratch:
+        folder = pathlib.Path(scratch)
+        assert checkout_version(folder) == "unknown"
+        git = ["git", "-C", scratch, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+               "-c", "tag.gpgsign=false"]
+        subprocess.run(["git", "init", "-q", scratch], check=True)
+        subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "a"], check=True)
+        assert checkout_version(folder) == "unknown"
+        subprocess.run(git + ["tag", "v0.2.0"], check=True)
+        assert checkout_version(folder) == "v0.2.0"
+        for _ in range(3):
+            subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "b"], check=True)
+        assert checkout_version(folder) == "v0.2.0+3" and VERSION_FORM.fullmatch(checkout_version(folder))
+        # A tag that is no release does not name the version.
+        subprocess.run(git + ["tag", "nightly"], check=True)
+        assert checkout_version(folder) == "v0.2.0+3"
+    # bench/run.sh and bench/run_latency.sh write the version into each report's header.
+    bench = pathlib.Path(__file__).parent
+    for script in ("run.sh", "run_latency_machine.sh"):
+        assert 'echo "version=$(colibri_version "$repository_root")"' in (bench / script).read_text(), script
+    for script in ("run.sh", "run_latency.sh"):
+        assert 'source "$repository_root/bench/run_version.sh"' in (bench / script).read_text(), script
+
+
 def test():
+    test_version()
+    test_run_version()
     test_cpu()
     test_latency()
     test_change()
@@ -906,7 +1010,7 @@ def main(argv):
     texts = [pathlib.Path(report).read_text() for report in reports.split(",")]
     out = argv[4] if len(argv) == 5 else f"{kind}.svg"
     change = chart_change.Change(chart_change.load(previous))
-    pathlib.Path(out).write_text(CHARTS[kind](texts, run, change))
+    pathlib.Path(out).write_text(CHARTS[kind](texts, run, change, release))
     change.write(out, kind, run, release)
 
 

@@ -323,6 +323,8 @@ module on Rotor's loop.
 
 - Each release tag runs the benchmarks and draws the charts again (decision 185). Its release
   attaches them, and its notes name each run and what moved.
+- The first line under each chart's title names the version and the commit it measured, as
+  `colibri v0.26.3, commit 5e94ced4` (design §8 step 102).
 - Each bar chart draws a dashed line at colibri's value in the previous release.
 - ▲ or ▼ marks a value of colibri that moved 5% or more since the previous release in every job
   of both runs. In the latency chart, the value is the highest rate at which colibri's p99 stays

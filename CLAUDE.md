@@ -638,7 +638,10 @@ Everything below exists. Change this section when a step adds or renames a comma
   job's value. A value gets a mark only where every job moved, and not where the load tool set it,
   a ≥ bar or a rate where paila, or oha before design §8 step 13f.10, set the latency (decision 185,
   rule 5). The latency chart's method holds the load, which names its tool, so a release under
-  another tool marks no latency change.
+  another tool marks no latency change. The first line under each title names the version and
+  the commit it measured, as `colibri v0.26.3, commit 5e94ced4`, from the report's `version=`,
+  which `bench/run_version.sh` writes, or else from `--release`. A chart exits with no version
+  (design §8 step 102).
   `python3 bench/chart.py --test` checks the three charts, and `tools/ci.sh` runs it.
 - Release charts: each `v*` tag runs `bench.yml`'s three runs of the charts, each on two runners,
   and its job `charts` runs `python3 bench/chart_release.py <reports> <tag> <runs> --publish`
