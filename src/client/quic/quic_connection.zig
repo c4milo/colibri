@@ -264,7 +264,7 @@ pub const QuicConnection = struct {
         // the request's bytes, which QUIC reads until they are acknowledged (RFC 9000 §3.1),
         // after the response ended too.
         if (slot.holds_octets) quic_h3.cancel_stream(connection, slot.stream_id);
-        slots_module.release(slot);
+        connection.slots.release(slot);
     }
 
     /// Reports what the connection owes the caller, then takes `datagram`, which the server sent
@@ -388,7 +388,7 @@ pub const QuicConnection = struct {
         connection.closed = true;
         connection.stopped = true;
         connection.close_resume();
-        for (connection.slots.slots) |*slot| slot.holds_octets = false;
+        for (connection.slots.used()) |*slot| slot.holds_octets = false;
         quic_h3.note_heads(connection);
         connection.slots.end_all(.refused, .closed);
         connection.session.close();

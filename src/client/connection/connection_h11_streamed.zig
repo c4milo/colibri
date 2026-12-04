@@ -31,7 +31,7 @@ comptime {
 /// The written exchange whose content is still going out, or null. h11 writes the next head only
 /// after it, so there is one at most (RFC 9112 §9.3.2).
 pub fn writing(connection: *Connection) ?*Slot {
-    for (connection.slots.slots) |*slot| {
+    for (connection.slots.used()) |*slot| {
         if (slot.stage == .sent and !slot.content_done()) return slot;
     }
     return null;

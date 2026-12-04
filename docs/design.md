@@ -626,6 +626,7 @@ library.
 | <a id="step-98"></a>[98](design/steps/step-98.md) | Step 98 — a seal keeps room for a KeyUpdate only when it writes one, 2026-12-02 |
 | <a id="step-99"></a>[99](design/steps/step-99.md) | Step 99 — the router walks a byte-level radix tree, 2026-12-03 |
 | <a id="step-100"></a>[100](design/steps/step-100.md) | Step 100 — each radix node holds the mask of its first lanes, taken back, 2026-12-03 |
+| <a id="step-101"></a>[101](design/steps/step-101.md) | Step 101 — a client's walks read the slots up to the last one held, 2026-12-04 |
 
 ## 9. Test-only entry points
 

@@ -64,7 +64,7 @@ pub fn owed(pool: anytype) ?Event {
             return .{ .open = .{ .connection = pool_handle.handle_of(pool, slot), .transport = pool_handle.transport_of(pool, slot), .to = link.to } };
         }
     }
-    if (oldest(pool, .ended)) |entry| return .{ .finished = deliver(entry) };
+    if (oldest(pool, .ended)) |entry| return .{ .finished = deliver(pool, entry) };
     if (!pool.shut or pool.closed_reported) return null;
     if (!all_idle(pool)) return null;
     // An exchange waiting with no connection opens one or ends, and a finished one was reported
@@ -216,13 +216,29 @@ fn abandon_other(pool: anytype, transport: choice.Transport) void {
 /// processed it, and `refused` says that no server did (decision 105). A streamed request refused
 /// after a piece was taken ends `closed` too: the program cannot send it again whole (decision 153
 /// ruling 3). So does a streamed response whose head the program had.
-pub fn deliver(entry: *Entry) event.Finished {
+pub fn deliver(pool: anytype, entry: *Entry) event.Finished {
     assert(entry.stage == .carried or entry.stage == .ended);
     const unsendable = entry.resent or entry.taken_any or entry.headers_reported;
     if (unsendable and entry.response.result == .refused) entry.response.result = .closed;
     const reported: event.Finished = .{ .id = entry.id, .request = entry.request, .response = entry.response };
     entry.* = .{};
+    trim_entries(pool);
     return reported;
+}
+
+/// The entries up to `entries_used_end`: every entry that holds an exchange, and the free ones
+/// between them.
+pub fn used_entries(pool: anytype) []Entry {
+    assert(pool.entries_used_end <= pool.entries.len);
+    return pool.entries[0..pool.entries_used_end];
+}
+
+/// Moves `entries_used_end` down past the free entries at the end of `used_entries`.
+pub fn trim_entries(pool: anytype) void {
+    assert(pool.entries_used_end <= pool.entries.len);
+    // Bounded: each pass moves `entries_used_end` down by one.
+    while (pool.entries_used_end > 0 and pool.entries[pool.entries_used_end - 1].stage == .free) pool.entries_used_end -= 1;
+    assert(pool.entries_used_end == 0 or pool.entries[pool.entries_used_end - 1].stage != .free);
 }
 
 /// Hands each waiting exchange, oldest first, to an open connection that takes it (the model's
@@ -288,7 +304,7 @@ fn drain_if_shut(pool: anytype) void {
 /// GiveUp). RFC 9113 §8.7: no server processed it, so the caller may make it again. One the pool
 /// sent again ends `closed` once it is reported (`deliver`).
 fn give_up(pool: anytype) void {
-    for (pool.entries) |*entry| {
+    for (used_entries(pool)) |*entry| {
         if (entry.stage != .waiting) continue;
         entry.response.result = .refused;
         entry.stage = .ended;
@@ -334,8 +350,9 @@ fn all_idle(pool: anytype) bool {
 
 /// The entry at `stage` with the lowest id, or null.
 fn oldest(pool: anytype, stage: Stage) ?*Entry {
+    assert(stage != .free);
     var found: ?*Entry = null;
-    for (pool.entries) |*entry| {
+    for (used_entries(pool)) |*entry| {
         if (entry.stage != stage) continue;
         if (found == null or @intFromEnum(entry.id) < @intFromEnum(found.?.id)) found = entry;
     }
@@ -343,15 +360,16 @@ fn oldest(pool: anytype, stage: Stage) ?*Entry {
 }
 
 pub fn carried(pool: anytype, slot: u32, carried_id: event.RequestId) ?*Entry {
-    for (pool.entries) |*entry| {
+    for (used_entries(pool)) |*entry| {
         if (entry.stage == .carried and entry.carrier == slot and entry.carried_id == carried_id) return entry;
     }
     return null;
 }
 
 fn count(pool: anytype, stage: Stage) u32 {
+    assert(stage != .free);
     var counted: u32 = 0;
-    for (pool.entries) |*entry| counted += @intFromBool(entry.stage == stage);
+    for (used_entries(pool)) |*entry| counted += @intFromBool(entry.stage == stage);
     return counted;
 }
 
@@ -360,7 +378,7 @@ fn any_waiting(pool: anytype) bool {
 }
 
 fn any_entry(pool: anytype) bool {
-    for (pool.entries) |*entry| {
+    for (used_entries(pool)) |*entry| {
         if (entry.stage != .free) return true;
     }
     return false;

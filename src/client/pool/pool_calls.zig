@@ -74,6 +74,7 @@ pub fn init(pool: anytype, memory: []align(pool_module.pool_memory_alignment) u8
     assert(pool.streams.len == @as(usize, @intFromBool(pool.capacity.quic)) * counts.connection_requests);
     @memset(pool.tcp_links, .{});
     @memset(pool.entries, .{});
+    pool.entries_used_end = 0;
     // A connection that has not started holds no exchange: the pool reads its table before a
     // start, as `quic_carries` does, so each has its slots from here on (decision 186).
     for (pool.tcp, 0..) |*connection, index| connection.slots.init(connection_slots(pool, index));
@@ -162,6 +163,7 @@ pub fn cancel(pool: anytype, id: RequestId, now_ns: u64) void {
     const entry = entry_of(pool, id) orelse return;
     if (entry.stage == .carried) pool_connection.cancel(pool, entry.carrier, entry.carried_id, now_ns);
     entry.* = .{};
+    pool_events.trim_entries(pool);
     pool_events.unblock_sends(pool);
 }
 
@@ -308,7 +310,7 @@ fn quic_phase(pool: anytype) Phase {
 /// Whether an exchange that waits for the connection starting now went out on a connection that
 /// failed. The connection then writes the first request alone (RFC 9112 §9.3.2).
 fn retrying(pool: anytype) bool {
-    for (pool.entries) |*entry| {
+    for (pool_events.used_entries(pool)) |*entry| {
         if (entry.stage == .waiting and entry.after_failure) return true;
     }
     return false;
@@ -340,15 +342,21 @@ fn check_fallback(pool: anytype, now_ns: u64) void {
     if (now_ns >= fallback_at) pool.fallback = true;
 }
 
+/// The first free entry, which moves `entries_used_end` up when it is the one at
+/// `entries_used_end`, or null when every entry holds an exchange.
 fn free_entry(pool: anytype) ?*Entry {
-    for (pool.entries) |*entry| {
+    for (pool_events.used_entries(pool)) |*entry| {
         if (entry.stage == .free) return entry;
     }
-    return null;
+    if (pool.entries_used_end == pool.entries.len) return null;
+    const entry = &pool.entries[pool.entries_used_end];
+    assert(entry.stage == .free);
+    pool.entries_used_end += 1;
+    return entry;
 }
 
 fn entry_of(pool: anytype, id: RequestId) ?*Entry {
-    for (pool.entries) |*entry| {
+    for (pool_events.used_entries(pool)) |*entry| {
         if (entry.stage != .free and entry.id == id) return entry;
     }
     return null;

@@ -112,3 +112,29 @@ test "decision 125: receive_events_without_input_max counts each exchange and ea
     try testing.expectEqual(constants.limits.requests_max * per_exchange + per_transport + closed, TcpAlone.receive_events_without_input_max(.{}));
     try testing.expectEqual(@as(usize, few_requests) * per_exchange + (@as(usize, counted_tcp) + 1) * per_transport + closed, ConnectionPool.receive_events_without_input_max(counted));
 }
+
+test "https://github.com/c4milo/colibri/issues/175: each walk reads the exchanges up to the last held" {
+    config = .{ .cpu_features = .none(), .authority = support.authority, .protocols = .{ .h3 = false }, .requests = few.requests };
+    try pool.init(&pool_memory, &config, &.{ .addresses = &addresses, .port = http_port }, null);
+    try testing.expectEqual(0, pool.entries_used_end);
+    var ids: [3]pool_module.RequestId = undefined;
+    for (&ids, exchanges[0..3]) |*id, *exchange| {
+        exchange.* = .{ .request = .{ .method = "GET", .path = "/" } };
+        id.* = try pool.request(&exchange.request, &exchange.response);
+    }
+    try testing.expectEqual(3, pool.entries_used_end);
+    // The last exchange cancelled moves the end down. One cancelled below it leaves a free entry,
+    // which the next exchange takes.
+    pool.cancel(ids[2], support.now_ns);
+    try testing.expectEqual(2, pool.entries_used_end);
+    pool.cancel(ids[0], support.now_ns);
+    try testing.expectEqual(2, pool.entries_used_end);
+    exchanges[3] = .{ .request = .{ .method = "GET", .path = "/" } };
+    const fourth = try pool.request(&exchanges[3].request, &exchanges[3].response);
+    try testing.expectEqual(2, pool.entries_used_end);
+    pool.cancel(ids[1], support.now_ns);
+    try testing.expectEqual(1, pool.entries_used_end);
+    pool.cancel(fourth, support.now_ns);
+    try testing.expectEqual(0, pool.entries_used_end);
+}
+

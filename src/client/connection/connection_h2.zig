@@ -188,7 +188,7 @@ fn on_reset(connection: *Connection, reset: h2.Connection.StreamReset) bool {
 /// exchange on one, and each not yet written, may go on another connection.
 fn on_goaway(connection: *Connection, last_stream_id: u32) bool {
     internal.start_draining(connection);
-    for (connection.slots.slots) |*slot| {
+    for (connection.slots.used()) |*slot| {
         const unprocessed = slot.stage == .sent and slot.stream_id > last_stream_id;
         if (slot.stage == .queued or unprocessed) slots_module.end(slot, .refused);
     }
@@ -223,7 +223,7 @@ fn refuse(connection: *Connection, slot: *Slot, outcome: event.Result) bool {
 pub fn cancel(connection: *Connection, slot: *Slot) void {
     assert(slot.stage == .sent);
     cancel_stream(connection, slot.stream_id);
-    slots_module.release(slot);
+    connection.slots.release(slot);
 }
 
 fn cancel_stream(connection: *Connection, stream_id: u64) void {
@@ -257,7 +257,7 @@ pub fn write_requests(connection: *Connection) void {
         const slot = connection.slots.oldest(.queued) orelse break;
         if (!open(connection, slot)) break;
     }
-    for (connection.slots.slots) |*slot| {
+    for (connection.slots.used()) |*slot| {
         if (slot.stage != .sent) continue;
         // Decision 153: a streamed request's pieces go out with no copy, so none fills a record.
         const fills = !slot.request.streamed.request and !slot.content_done() and !slot.trailers_next();

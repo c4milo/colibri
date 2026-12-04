@@ -79,7 +79,7 @@ pub fn on_finished(pool: anytype, slot: u32, ended: event.Ended) ?Event {
         pool_events.assign_waiting(pool);
         return null;
     }
-    const reported: Event = .{ .finished = pool_events.deliver(entry) };
+    const reported: Event = .{ .finished = pool_events.deliver(pool, entry) };
     pool_events.assign_waiting(pool);
     return reported;
 }

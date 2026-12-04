@@ -51,7 +51,7 @@ fn count_sent(slot: *Slot, consumed: usize) void {
 pub fn send_content(connection: *Connection, output: []u8, now_ns: u64) usize {
     assert(connection.output_len == 0);
     var written: usize = 0;
-    for (connection.slots.slots) |*slot| {
+    for (connection.slots.used()) |*slot| {
         // A record that failed ended every exchange the connection held.
         if (connection.stopped) break;
         // Decision 152: `write_requests` writes a trailer section into the connection's output.

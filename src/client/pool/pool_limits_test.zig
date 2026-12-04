@@ -164,6 +164,8 @@ test "decision 124: Pool.receive_events_without_input_max bounds the events a po
     try testing.expect(run.events <= events_bound);
     try testing.expectEqual(null, pool.receive(.none, support.now_ns).event);
     for (&exchanges) |*exchange| try testing.expectEqual(.refused, exchange.response.result);
+    // Each exchange reported frees its entry (https://github.com/c4milo/colibri/issues/175).
+    try testing.expectEqual(0, pool.entries_used_end);
     // The worst case that a test makes: an `open` of each transport, a `finished` of each exchange,
     // and `closed`. The bound also counts the `close` of each transport and its connection's
     // `connected` and `ticket`. No run that a test makes holds them beside these.
