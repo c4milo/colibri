@@ -1,6 +1,6 @@
 .{
     .name = .colibri,
-    .version = "0.26.1",
+    .version = "0.26.2",
     .fingerprint = 0xa648cb8abe808f5a,
     .minimum_zig_version = "0.16.0",
     .dependencies = .{
@@ -37,8 +37,8 @@
         // is not lazy: a project that depends on colibri fetches it, and stdx fetches chapulin for
         // it.
         .stdx = .{
-            .url = "git+https://github.com/c4milo/stdx#d251ef0f12787afd279a9f22c4d10c989f74da98",
-            .hash = "stdx-0.5.0-BD60tj4WYAAtJ0P8MD_J_pJehlXsf3rktg8OEniDudl4",
+            .url = "git+https://github.com/c4milo/stdx#237b5a21aed75c27ac147550604a6feb24933b10",
+            .hash = "stdx-0.5.0-BD60tl8hYAB2mCV-4e1L8P0MLDzIcphBnoXRl2Rb35ne",
         },
     },
     .paths = .{
