@@ -19,11 +19,13 @@
 
 # The version of github.com/c4milo/paila that the script builds, and the commit on its main that
 # names the version.
-readonly paila_version=v0.3.0
-readonly paila_commit=a541098445f4ffe84c2f8bfe657e4830626a132d
+readonly paila_version=v0.3.1
+readonly paila_commit=086f26b1e82766fa2f6b3a4a722222aeb5180c07
 # paila keeps 512 requests in flight over h2, h2-tls and h3 as 32 connections of 16 streams, as
-# it has since design §8 step 13f.8, though it holds 100 on a connection since v0.2.0. Over h11 it
-# keeps `h11_connections`, each with one request at a time.
+# it has since design §8 step 13f.8. From v0.3.1 a run of 16 streams holds clients of 16 requests,
+# since colibri's client reads each of its slots at each event
+# (https://github.com/c4milo/colibri/issues/175). Over h11 it keeps `h11_connections`, each with
+# one request at a time.
 readonly paila_connections=32
 readonly paila_streams=16
 # The exit status of a paila whose plan ran and wrote its report, while no request got a response

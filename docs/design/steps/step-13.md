@@ -457,7 +457,7 @@ The judge, the competitor matrix and the memory measurement, under §11's method
       opened its connections again. paila v0.3.0's ladder (its decision 34 as amended) runs each
       rate as a step of `seconds` on the connections that it opened once. Each step carries its
       statuses, its causes, its own figures and its first measured instant on the system's clock.
-      - `bench/run_latency_paila.sh` builds paila v0.3.0, at `a5410984` on its main.
+      - `bench/run_latency_paila.sh` builds paila v0.3.1, at `086f26b1` on its main.
         `ladder_load` runs the `rates` of a protocol as one ladder with no bound, into
         `ladder.json`. Beside it a sampler on `capture_core` writes, each 0.1 s, the instant on
         the system's clock, each thread of the server with the nanoseconds it ran, and the UDP
@@ -486,6 +486,17 @@ The judge, the competitor matrix and the memory measurement, under §11's method
         no side the limit. The server's core was 5 to 9% busy at 1,000 req/s and 13 to 17% at
         4,000. Over h3 the server took in and sent 3.14 datagrams a request at 1,000 req/s and
         2.01 at 4,000.
+      - The judge's run 47348588148, under paila v0.3.0, found paila the limit at 80,000 req/s
+        over h11 and at 160,000 over h2, where v0.1.0 had not been. Compared on the same CPU at
+        20,000 to 80,000 req/s, colibri's share of its core moved by 0.05 at most on the Neoverse
+        V3 runner and fell by up to 0.10 on the Neoverse N2. Its p99.9 rose from 0.78 ms at most
+        to up to 5.00 ms. A container of 4 cores found the cause in paila. Its loads
+        of one rate under v0.3.0 were as late as its ladder: 8% to 49% of the sends at 80,000
+        req/s, against about 1% under v0.1.0. From v0.2.0 each of paila's clients held 100
+        requests, and colibri's client reads each of its slots at each event
+        (https://github.com/c4milo/colibri/issues/175). paila v0.3.1 holds clients of 16 for a run
+        of 16 streams or fewer, and was as late as v0.1.0. The script builds v0.3.1, and the
+        judge's result waits for its run.
 - **13h**, a profile of the server on the judge, which the owner ruled on 2026-10-27, to find
   where colibri spends its time. `bench/run.sh --profile` runs each input once after the
   warm-up, under `perf record` at 1,999 Hz with the call stacks, in place of `perf stat`. Each
