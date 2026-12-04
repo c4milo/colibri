@@ -251,7 +251,10 @@ const Pending = struct { draft: u32, prefix: []const u8, level: u32 };
 
 /// The tree of `layout`. Comptime-only.
 pub fn build(comptime layout: anytype) Built(layout) {
-    const drafts = drafts_of(layout);
+    // A var, not a constant: in Zig 0.16, a read through a pointer to a comptime constant of this
+    // size takes time that grows with the whole value, and a read of a comptime var does not. With
+    // a constant, the build of a table of 256 routes took 770 s (design §8 step 99).
+    var drafts = drafts_of(layout);
     var built: Built(layout) = .{};
     var pending: [drafts.drafts_count]Pending = undefined;
     pending[0] = .{ .draft = 0, .prefix = "", .level = 1 };
@@ -301,30 +304,26 @@ fn write_node(drafts: anytype, built: anytype, pending: []Pending, index: usize)
     built.nodes[index] = node;
 }
 
-/// Adds the static children of `at` to `pending`, in the order of their first bytes.
+/// Adds the static children of `at` to `pending`, in the order of their first bytes. No two edges
+/// of one draft node start with the same byte.
 fn add_static_children(drafts: anytype, built: anytype, pending: []Pending, at: Draft, level: u32) void {
-    var edges: [draft_edges_max]u32 = undefined;
+    // Each key holds an edge's first byte above the edge's index, so the keys sort by first byte
+    // with no context: a sort's context may not refer to the comptime var that holds the drafts.
+    var keys: [draft_edges_max]u64 = undefined;
     var edge = at.first_edge;
     for (0..at.edges_count) |position| {
-        edges[position] = edge;
+        keys[position] = @as(u64, drafts.edges[edge].label[0]) << @bitSizeOf(u32) | edge;
         edge = drafts.edges[edge].next;
     }
     assert(edge == none);
-    const sorted = edges[0..at.edges_count];
-    std.sort.insertion(u32, sorted, EdgeOrder{ .edges = &drafts.edges }, EdgeOrder.less);
-    for (sorted) |each| _ = add_pending(built, pending, drafts.edges[each].target, drafts.edges[each].label, level);
-}
-
-/// The order of edges by their first bytes. No two edges of one draft node start with the same
-/// byte.
-const EdgeOrder = struct {
-    edges: []const Edge,
-
-    fn less(order: EdgeOrder, left: u32, right: u32) bool {
-        assert(left != right);
-        return order.edges[left].label[0] < order.edges[right].label[0];
+    const sorted = keys[0..at.edges_count];
+    std.sort.insertion(u64, sorted, {}, std.sort.asc(u64));
+    for (sorted, 0..) |key, position| {
+        assert(position == 0 or key >> @bitSizeOf(u32) != sorted[position - 1] >> @bitSizeOf(u32));
+        const each: u32 = @truncate(key);
+        _ = add_pending(built, pending, drafts.edges[each].target, drafts.edges[each].label, level);
     }
-};
+}
 
 fn add_pending(built: anytype, pending: []Pending, draft: u32, prefix: []const u8, level: u32) u32 {
     const index = built.nodes_count;
