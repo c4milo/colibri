@@ -490,4 +490,3 @@ test "https://github.com/c4milo/colibri/issues/175: each walk reads the slots up
     slots.end_all(.refused, .closed);
     try testing.expectEqual(1, slots.used().len);
 }
-
