@@ -20,7 +20,7 @@
 # The version of github.com/c4milo/paila that the script builds, and the commit on its main that
 # names the version.
 readonly paila_version=v0.3.0
-readonly paila_commit=1b2189508396da9a8e7a2538def2822cbd66631a
+readonly paila_commit=a541098445f4ffe84c2f8bfe657e4830626a132d
 # paila keeps 512 requests in flight over h2, h2-tls and h3 as 32 connections of 16 streams, as
 # it has since design §8 step 13f.8, though it holds 100 on a connection since v0.2.0. Over h11 it
 # keeps `h11_connections`, each with one request at a time.
