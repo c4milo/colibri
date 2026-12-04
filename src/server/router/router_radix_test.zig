@@ -205,6 +205,26 @@ test "decision 122: the radix walk stops where the segment walk stops" {
     inline for (tables) |table| try expect_table(table);
 }
 
+/// Fails unless the static children of each node of `table`'s tree take strictly increasing
+/// first bytes, as `router_radix_build.Node` states.
+fn expect_ordered_children(comptime table: anytype) !void {
+    const trie = comptime router_trie.trie_of(table);
+    const layout = comptime router_trie_layout.build(u8, table, &trie);
+    const tree = router_radix.Radix(layout);
+    for (tree.nodes) |node| {
+        var previous: ?u8 = null;
+        for (tree.firsts[node.children_first..][0..node.children_count]) |first| {
+            if (previous) |before| try testing.expect(before < first);
+            previous = first;
+        }
+    }
+}
+
+test "decision 122: the static children of each node take the order of their first bytes" {
+    @setEvalBranchQuota(comptime tables_quota());
+    inline for (tables) |table| try expect_ordered_children(table);
+}
+
 test "decision 122: a node of the radix tree holds more static children than one compare reads" {
     @setEvalBranchQuota(comptime router_trie.quota_of(wide_table));
     const trie = comptime router_trie.trie_of(wide_table);

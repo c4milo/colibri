@@ -137,3 +137,36 @@ the branch merged into main at `fa9381a1`, against `fa9381a1`. It ran 5 rounds w
 - h2-tls-large-many gave 0.9940 in a noise of 2.30% and 0.9394 in a noise of 7.55%.
 - The merge that main took holds the same code at a later stdx commit, `237b5a21`. That commit
   moves stdx's module root and its writer of fuzz seeds, and changes no codec and no TLS code.
+
+## The compile time, 2026-12-04
+
+On main, the job `zig build test (arm64 Linux)` of CI passed its limit of 45 minutes on `bf34708c`
+and on `0e7f1bea`. Before the merge it took 7 to 15 minutes. `zig build test (arm64 macOS)` went
+from 15 to 20 minutes to 40 and 43.
+
+Each `server.Router` builds its radix tree at compile time. `zig build test-server` with an empty
+cache, on a container of 4 x86-64 cores, Linux 6.18 and Zig 0.16.0:
+
+| Tree | Seconds |
+| --- | ---: |
+| `85d326c2`, main before the merge | 74 |
+| `bf34708c`, main after the merge | 1,108 |
+| The fix | 96 |
+
+- The test "a table of 256 routes of four segments each" in `router_test.zig` took about 770 of
+  those seconds. The build of its tree took 3 s at 32 of its routes, 12 s at 64 and 92 s at 128.
+- In Zig 0.16, a read through a pointer to a comptime constant as large as the drafts took time
+  that grows with the whole value. The second pass read the drafts that way, and its sort read
+  them in each compare.
+- The fix keeps the drafts in a comptime var. A sort's context may not refer to a comptime var,
+  so the sort takes keys that hold an edge's first byte above the edge's index, with no context.
+- With the fix, the build of the table of 256 routes takes about 9 s.
+- A test of `router_radix_test.zig` now requires the static children of each node of each table
+  to take strictly increasing first bytes, as `Node` states.
+
+Mutations of the fix's sort, each against `zig build test-server`:
+
+- the keys hold the edge alone: CAUGHT, the build reaches `unreachable`;
+- the keys hold the first byte alone: CAUGHT, the build writes past the text;
+- the sort runs in descending order: NOT CAUGHT at first, since no test read the order. The test
+  of the order catches it now: CAUGHT.
