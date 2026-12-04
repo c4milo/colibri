@@ -1,0 +1,278 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 678" width="840" height="678" role="img" aria-labelledby="t d">
+<title id="t">The p99 latency of each server at fixed rates, colibri against other servers</title>
+<desc id="d">p99 latency at each rate paila offers, with the bound of 10 ms. h11: colibri sustains 80,000 req/s, net/http + chi sustains at least 60,000 req/s, axum sustains 80,000 req/s, http.zig sustains at least 60,000 req/s, Fastify sustains at least 20,000 req/s; h2: colibri sustains 320,000 req/s, net/http + chi sustains at least 20,000 req/s, axum sustains 80,000 req/s, Fastify sustains 2,000 req/s; h2 over TLS: colibri sustains 320,000 req/s, net/http + chi sustains 20,000 req/s, axum sustains 80,000 req/s, Fastify sustains 2,000 req/s; h3: colibri sustains 40,000 req/s, net/http + chi sustains 20,000 req/s, axum sustains at least 80,000 req/s.</desc>
+<style>
+svg { --surface:#fcfcfb; --ink:#0b0b0b; --ink2:#52514e; --muted:#8a8984; --grid:#e4e3df; --other:#a3a29c;
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4; }
+@media (prefers-color-scheme: dark) {
+  svg { --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --muted:#8f8e86; --grid:#33332f; --other:#6b6a64;
+    --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; }
+}
+text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+.title { font-size: 16px; font-weight: 600; }
+.sub { font-size: 12.5px; fill: var(--ink2); }
+.panel { font-size: 14px; font-weight: 600; }
+.row { font-size: 12.5px; fill: var(--ink2); }
+.val { font-size: 11px; font-weight: 600; }
+.tick { font-size: 11px; fill: var(--muted); }
+.legend { font-size: 12.5px; fill: var(--ink2); }
+.better { fill: #1a7f37; } .worse { fill: #cf222e; }
+@media (prefers-color-scheme: dark) { .better { fill: #3fb950; } .worse { fill: #f85149; } }
+.was { stroke: var(--ink2); stroke-width: 1.5; stroke-dasharray: 2 2; }
+</style>
+<rect width="840" height="678" rx="8" fill="var(--surface)"/>
+<text class="title" x="24" y="34">p99 latency at each rate paila offers, with the bound of 10 ms</text>
+<text class="sub" x="24" y="56">paila sends GET requests over the GitHub API's routes at fixed rates, each timed from its planned instant. A filled point is a rate</text>
+<text class="sub" x="24" y="74">the server sustained: every answer 200, 95% of the rate reached, and p99 under 10 ms. chi is a router on Go's</text>
+<text class="sub" x="24" y="92">net/http, and over h3 runs on quic-go, and axum on quinn. Each server runs on a core of its own. One run of bench.yml</text>
+<text class="sub" x="24" y="110">measured all: run 47410732154, commit 5e94ced4, 0xd84, Linux 7.0.0-1020-azure; Neoverse-N2, Linux 7.0.0-1020-azure.</text>
+<text class="sub" x="24" y="128">Each point is the worse of its 2 jobs, and holds only where each job held it.</text>
+<text class="sub" x="24" y="146">A rate where paila named itself the limit, since its own sends left late, measures paila, and the chart leaves it out.</text>
+<rect x="24" y="168" width="12" height="12" rx="2" fill="var(--s1)"/>
+<text class="legend" x="42" y="178">colibri</text>
+<rect x="115" y="168" width="12" height="12" rx="2" fill="var(--s2)"/>
+<text class="legend" x="133" y="178">net/http + chi</text>
+<rect x="255" y="168" width="12" height="12" rx="2" fill="var(--s3)"/>
+<text class="legend" x="273" y="178">axum</text>
+<rect x="325" y="168" width="12" height="12" rx="2" fill="var(--s4)"/>
+<text class="legend" x="343" y="178">http.zig</text>
+<rect x="423" y="168" width="12" height="12" rx="2" fill="var(--s5)"/>
+<text class="legend" x="441" y="178">Fastify</text>
+<text class="panel" x="24" y="214">h11</text>
+<line x1="64" y1="378.0" x2="396" y2="378.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="58" y="382.0" text-anchor="end">0.01 ms</text>
+<line x1="64" y1="353.0" x2="396" y2="353.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="58" y="357.0" text-anchor="end">0.1 ms</text>
+<line x1="64" y1="328.0" x2="396" y2="328.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="58" y="332.0" text-anchor="end">1 ms</text>
+<line x1="64" y1="303.0" x2="396" y2="303.0" stroke="var(--ink2)" stroke-width="1" stroke-dasharray="4 3"/>
+<text class="tick" x="58" y="307.0" text-anchor="end">10 ms</text>
+<line x1="64" y1="278.0" x2="396" y2="278.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="58" y="282.0" text-anchor="end">100 ms</text>
+<line x1="64" y1="253.0" x2="396" y2="253.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="58" y="257.0" text-anchor="end">1000 ms</text>
+<line x1="64" y1="228.0" x2="396" y2="228.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="58" y="232.0" text-anchor="end">10000 ms</text>
+<text class="tick" x="64.0" y="394" text-anchor="middle">2k</text>
+<text class="tick" x="123.9" y="394" text-anchor="middle">5k</text>
+<text class="tick" x="169.3" y="394" text-anchor="middle">10k</text>
+<text class="tick" x="214.6" y="394" text-anchor="middle">20k</text>
+<text class="tick" x="260.0" y="394" text-anchor="middle">40k</text>
+<text class="tick" x="286.5" y="394" text-anchor="middle">60k</text>
+<text class="tick" x="305.3" y="394" text-anchor="middle">80k</text>
+<text class="tick" x="350.7" y="394" text-anchor="middle">160k</text>
+<text class="tick" x="396.0" y="394" text-anchor="middle">320k</text>
+<text class="tick" x="396" y="410" text-anchor="end">requests a second offered</text>
+<polyline points="64.0,331.0 123.9,307.1 169.3,344.4 214.6,345.5 286.5,235.5 305.3,233.1" fill="none" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="64.0" cy="331.0" r="4" fill="var(--s5)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="123.9" cy="307.1" r="4" fill="var(--s5)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="169.3" cy="344.4" r="4" fill="var(--s5)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="214.6" cy="345.5" r="4" fill="var(--s5)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="286.5" cy="235.5" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="305.3" cy="233.1" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"/>
+<polyline points="64.0,354.1 123.9,356.9 169.3,360.5 214.6,360.5 260.0,360.5 286.5,356.9 350.7,233.1" fill="none" stroke="var(--s4)" stroke-width="2"/>
+<circle cx="64.0" cy="354.1" r="4" fill="var(--s4)" stroke="var(--s4)" stroke-width="2"/>
+<circle cx="123.9" cy="356.9" r="4" fill="var(--s4)" stroke="var(--s4)" stroke-width="2"/>
+<circle cx="169.3" cy="360.5" r="4" fill="var(--s4)" stroke="var(--s4)" stroke-width="2"/>
+<circle cx="214.6" cy="360.5" r="4" fill="var(--s4)" stroke="var(--s4)" stroke-width="2"/>
+<circle cx="260.0" cy="360.5" r="4" fill="var(--s4)" stroke="var(--s4)" stroke-width="2"/>
+<circle cx="286.5" cy="356.9" r="4" fill="var(--s4)" stroke="var(--s4)" stroke-width="2"/>
+<circle cx="350.7" cy="233.1" r="4" fill="var(--surface)" stroke="var(--s4)" stroke-width="2"/>
+<polyline points="64.0,355.4 123.9,356.9 169.3,362.9 214.6,360.5 260.0,362.9 286.5,360.5 305.3,360.5 350.7,242.2" fill="none" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="64.0" cy="355.4" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="123.9" cy="356.9" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="169.3" cy="362.9" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="214.6" cy="360.5" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="260.0" cy="362.9" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="286.5" cy="360.5" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="305.3" cy="360.5" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="350.7" cy="242.2" r="4" fill="var(--surface)" stroke="var(--s3)" stroke-width="2"/>
+<polyline points="64.0,352.0 123.9,353.0 169.3,354.1 214.6,335.5 260.0,326.5 286.5,319.9 350.7,232.9" fill="none" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="64.0" cy="352.0" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="123.9" cy="353.0" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="169.3" cy="354.1" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="214.6" cy="335.5" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="260.0" cy="326.5" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="286.5" cy="319.9" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="350.7" cy="232.9" r="4" fill="var(--surface)" stroke="var(--s2)" stroke-width="2"/>
+<polyline points="64.0,355.4 123.9,358.5 169.3,362.9 214.6,362.9 260.0,360.5 286.5,360.5 305.3,360.5 350.7,252.1" fill="none" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="64.0" cy="355.4" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="123.9" cy="358.5" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="169.3" cy="362.9" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="214.6" cy="362.9" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="260.0" cy="360.5" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="286.5" cy="360.5" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="305.3" cy="360.5" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="350.7" cy="252.1" r="4" fill="var(--surface)" stroke="var(--s1)" stroke-width="2"/>
+<text class="panel" x="444" y="214">h2</text>
+<line x1="484" y1="378.0" x2="816" y2="378.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="478" y="382.0" text-anchor="end">0.01 ms</text>
+<line x1="484" y1="353.0" x2="816" y2="353.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="478" y="357.0" text-anchor="end">0.1 ms</text>
+<line x1="484" y1="328.0" x2="816" y2="328.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="478" y="332.0" text-anchor="end">1 ms</text>
+<line x1="484" y1="303.0" x2="816" y2="303.0" stroke="var(--ink2)" stroke-width="1" stroke-dasharray="4 3"/>
+<text class="tick" x="478" y="307.0" text-anchor="end">10 ms</text>
+<line x1="484" y1="278.0" x2="816" y2="278.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="478" y="282.0" text-anchor="end">100 ms</text>
+<line x1="484" y1="253.0" x2="816" y2="253.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="478" y="257.0" text-anchor="end">1000 ms</text>
+<line x1="484" y1="228.0" x2="816" y2="228.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="478" y="232.0" text-anchor="end">10000 ms</text>
+<text class="tick" x="484.0" y="394" text-anchor="middle">2k</text>
+<text class="tick" x="543.9" y="394" text-anchor="middle">5k</text>
+<text class="tick" x="589.3" y="394" text-anchor="middle">10k</text>
+<text class="tick" x="634.6" y="394" text-anchor="middle">20k</text>
+<text class="tick" x="680.0" y="394" text-anchor="middle">40k</text>
+<text class="tick" x="706.5" y="394" text-anchor="middle">60k</text>
+<text class="tick" x="725.3" y="394" text-anchor="middle">80k</text>
+<text class="tick" x="770.7" y="394" text-anchor="middle">160k</text>
+<text class="tick" x="816.0" y="394" text-anchor="middle">320k</text>
+<text class="tick" x="816" y="410" text-anchor="end">requests a second offered</text>
+<polyline points="484.0,309.3 543.9,288.7 589.3,293.3 634.6,286.6 680.0,241.2 706.5,234.0 725.3,232.4 770.7,230.1 816.0,229.0" fill="none" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="484.0" cy="309.3" r="4" fill="var(--s5)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="543.9" cy="288.7" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="589.3" cy="293.3" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="634.6" cy="286.6" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="680.0" cy="241.2" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="706.5" cy="234.0" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="725.3" cy="232.4" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="770.7" cy="230.1" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="816.0" cy="229.0" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"/>
+<polyline points="484.0,354.1 543.9,356.9 589.3,358.5 634.6,358.5 680.0,358.5 706.5,355.4 725.3,324.7 770.7,265.9" fill="none" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="484.0" cy="354.1" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="543.9" cy="356.9" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="589.3" cy="358.5" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="634.6" cy="358.5" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="680.0" cy="358.5" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="706.5" cy="355.4" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="725.3" cy="324.7" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="770.7" cy="265.9" r="4" fill="var(--surface)" stroke="var(--s3)" stroke-width="2"/>
+<polyline points="484.0,350.2 543.9,350.2 589.3,337.7 634.6,327.0 725.3,233.0 770.7,230.3" fill="none" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="484.0" cy="350.2" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="543.9" cy="350.2" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="589.3" cy="337.7" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="634.6" cy="327.0" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="725.3" cy="233.0" r="4" fill="var(--surface)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="770.7" cy="230.3" r="4" fill="var(--surface)" stroke="var(--s2)" stroke-width="2"/>
+<polyline points="484.0,355.4 543.9,358.5 589.3,362.9 634.6,362.9 680.0,362.9 706.5,360.5 725.3,360.5 770.7,336.0" fill="none" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="484.0" cy="355.4" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="543.9" cy="358.5" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="589.3" cy="362.9" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="634.6" cy="362.9" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="680.0" cy="362.9" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="706.5" cy="360.5" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="725.3" cy="360.5" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="770.7" cy="336.0" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<text class="panel" x="24" y="436">h2 over TLS</text>
+<line x1="64" y1="600.0" x2="396" y2="600.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="58" y="604.0" text-anchor="end">0.01 ms</text>
+<line x1="64" y1="575.0" x2="396" y2="575.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="58" y="579.0" text-anchor="end">0.1 ms</text>
+<line x1="64" y1="550.0" x2="396" y2="550.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="58" y="554.0" text-anchor="end">1 ms</text>
+<line x1="64" y1="525.0" x2="396" y2="525.0" stroke="var(--ink2)" stroke-width="1" stroke-dasharray="4 3"/>
+<text class="tick" x="58" y="529.0" text-anchor="end">10 ms</text>
+<line x1="64" y1="500.0" x2="396" y2="500.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="58" y="504.0" text-anchor="end">100 ms</text>
+<line x1="64" y1="475.0" x2="396" y2="475.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="58" y="479.0" text-anchor="end">1000 ms</text>
+<line x1="64" y1="450.0" x2="396" y2="450.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="58" y="454.0" text-anchor="end">10000 ms</text>
+<text class="tick" x="64.0" y="616" text-anchor="middle">2k</text>
+<text class="tick" x="123.9" y="616" text-anchor="middle">5k</text>
+<text class="tick" x="169.3" y="616" text-anchor="middle">10k</text>
+<text class="tick" x="214.6" y="616" text-anchor="middle">20k</text>
+<text class="tick" x="260.0" y="616" text-anchor="middle">40k</text>
+<text class="tick" x="286.5" y="616" text-anchor="middle">60k</text>
+<text class="tick" x="305.3" y="616" text-anchor="middle">80k</text>
+<text class="tick" x="350.7" y="616" text-anchor="middle">160k</text>
+<text class="tick" x="396.0" y="616" text-anchor="middle">320k</text>
+<text class="tick" x="396" y="632" text-anchor="end">requests a second offered</text>
+<polyline points="64.0,529.5 123.9,507.0 169.3,511.0 214.6,502.4 260.0,457.0 286.5,454.9 305.3,453.2 350.7,451.7" fill="none" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="64.0" cy="529.5" r="4" fill="var(--s5)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="123.9" cy="507.0" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="169.3" cy="511.0" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="214.6" cy="502.4" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="260.0" cy="457.0" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="286.5" cy="454.9" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="305.3" cy="453.2" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"/>
+<circle cx="350.7" cy="451.7" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"/>
+<polyline points="64.0,576.1 123.9,577.4 169.3,580.5 214.6,580.5 260.0,580.5 286.5,574.0 305.3,543.6 350.7,479.1" fill="none" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="64.0" cy="576.1" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="123.9" cy="577.4" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="169.3" cy="580.5" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="214.6" cy="580.5" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="260.0" cy="580.5" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="286.5" cy="574.0" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="305.3" cy="543.6" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="350.7" cy="479.1" r="4" fill="var(--surface)" stroke="var(--s3)" stroke-width="2"/>
+<polyline points="64.0,571.3 123.9,570.6 169.3,557.3 214.6,547.0 260.0,468.4 305.3,454.8 350.7,452.2" fill="none" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="64.0" cy="571.3" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="123.9" cy="570.6" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="169.3" cy="557.3" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="214.6" cy="547.0" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="260.0" cy="468.4" r="4" fill="var(--surface)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="305.3" cy="454.8" r="4" fill="var(--surface)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="350.7" cy="452.2" r="4" fill="var(--surface)" stroke="var(--s2)" stroke-width="2"/>
+<polyline points="64.0,577.4 123.9,578.9 169.3,584.9 214.6,584.9 260.0,584.9 286.5,582.5 305.3,580.5 350.7,556.3" fill="none" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="64.0" cy="577.4" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="123.9" cy="578.9" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="169.3" cy="584.9" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="214.6" cy="584.9" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="260.0" cy="584.9" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="286.5" cy="582.5" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="305.3" cy="580.5" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="350.7" cy="556.3" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<text class="panel" x="444" y="436">h3</text>
+<line x1="484" y1="600.0" x2="816" y2="600.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="478" y="604.0" text-anchor="end">0.01 ms</text>
+<line x1="484" y1="575.0" x2="816" y2="575.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="478" y="579.0" text-anchor="end">0.1 ms</text>
+<line x1="484" y1="550.0" x2="816" y2="550.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="478" y="554.0" text-anchor="end">1 ms</text>
+<line x1="484" y1="525.0" x2="816" y2="525.0" stroke="var(--ink2)" stroke-width="1" stroke-dasharray="4 3"/>
+<text class="tick" x="478" y="529.0" text-anchor="end">10 ms</text>
+<line x1="484" y1="500.0" x2="816" y2="500.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="478" y="504.0" text-anchor="end">100 ms</text>
+<line x1="484" y1="475.0" x2="816" y2="475.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="478" y="479.0" text-anchor="end">1000 ms</text>
+<line x1="484" y1="450.0" x2="816" y2="450.0" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="478" y="454.0" text-anchor="end">10000 ms</text>
+<text class="tick" x="484.0" y="616" text-anchor="middle">2k</text>
+<text class="tick" x="543.9" y="616" text-anchor="middle">5k</text>
+<text class="tick" x="589.3" y="616" text-anchor="middle">10k</text>
+<text class="tick" x="634.6" y="616" text-anchor="middle">20k</text>
+<text class="tick" x="680.0" y="616" text-anchor="middle">40k</text>
+<text class="tick" x="706.5" y="616" text-anchor="middle">60k</text>
+<text class="tick" x="725.3" y="616" text-anchor="middle">80k</text>
+<text class="tick" x="770.7" y="616" text-anchor="middle">160k</text>
+<text class="tick" x="816.0" y="616" text-anchor="middle">320k</text>
+<text class="tick" x="816" y="632" text-anchor="end">requests a second offered</text>
+<polyline points="484.0,572.2 543.9,574.0 589.3,577.4 634.6,577.4 680.0,553.1 706.5,498.8 725.3,526.0" fill="none" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="484.0" cy="572.2" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="543.9" cy="574.0" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="589.3" cy="577.4" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="634.6" cy="577.4" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="680.0" cy="553.1" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="706.5" cy="498.8" r="4" fill="var(--surface)" stroke="var(--s3)" stroke-width="2"/>
+<circle cx="725.3" cy="526.0" r="4" fill="var(--s3)" stroke="var(--s3)" stroke-width="2"/>
+<polyline points="484.0,562.4 543.9,550.4 589.3,544.8 634.6,532.8 680.0,494.0 706.5,463.3 725.3,456.9 770.7,453.0" fill="none" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="484.0" cy="562.4" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="543.9" cy="550.4" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="589.3" cy="544.8" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="634.6" cy="532.8" r="4" fill="var(--s2)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="680.0" cy="494.0" r="4" fill="var(--surface)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="706.5" cy="463.3" r="4" fill="var(--surface)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="725.3" cy="456.9" r="4" fill="var(--surface)" stroke="var(--s2)" stroke-width="2"/>
+<circle cx="770.7" cy="453.0" r="4" fill="var(--surface)" stroke="var(--s2)" stroke-width="2"/>
+<polyline points="484.0,574.0 543.9,576.1 589.3,580.5 634.6,578.9 680.0,576.1 706.5,482.2 725.3,470.6" fill="none" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="484.0" cy="574.0" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="543.9" cy="576.1" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="589.3" cy="580.5" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="634.6" cy="578.9" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="680.0" cy="576.1" r="4" fill="var(--s1)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="706.5" cy="482.2" r="4" fill="var(--surface)" stroke="var(--s1)" stroke-width="2"/>
+<circle cx="725.3" cy="470.6" r="4" fill="var(--surface)" stroke="var(--s1)" stroke-width="2"/>
+<text class="sub" x="24" y="666">v0.26.2's chart offered other rates or another load, or read another count of jobs, so this chart marks no change since it.</text>
+</svg>
