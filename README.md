@@ -42,7 +42,7 @@ colibri needs Zig 0.16.0. Add colibri, and stdx at the commit colibri pins, to y
 
 ```sh
 zig fetch --save git+https://github.com/c4milo/colibri#v0.26.2
-zig fetch --save=stdx git+https://github.com/c4milo/stdx#237b5a21aed75c27ac147550604a6feb24933b10
+zig fetch --save=stdx git+https://github.com/c4milo/stdx#v0.6.0
 ```
 
 stdx is colibri's one library dependency. Its `stdx.crypto` holds the TLS stack, and its
