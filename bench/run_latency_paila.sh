@@ -9,15 +9,21 @@
 #
 # BENCH_PAILA names a paila that is built already, and otherwise the script builds paila at
 # `paila_commit` with this tree's Zig, from github.com, which needs no token. paila's stderr goes
-# to `<rate>.stderr` beside its JSON.
+# to `<rate>.stderr` or `ladder.stderr` beside its JSON.
+#
+# Each server runs the rates of a protocol as one ladder (design §8 step 13f.11, paila's decision
+# 34 as amended): each rate is a step of `seconds` on the connections that paila opened once, with
+# no bound, so each step runs. Each step names its first instant on the system's clock, and a
+# sampler reads the server's threads and the UDP counts each `sample_seconds` beside it.
+# bench/report_latency_ladder.py cuts the samples by step.
 
 # The version of github.com/c4milo/paila that the script builds, and the commit on its main that
 # names the version.
-readonly paila_version=v0.1.0
-readonly paila_commit=97189c2c1e60e87f370196ec5b837239a6457427
-# paila holds 16 requests on a connection, the count of colibri v0.25.0's client (paila's decision
-# 2). So its 512 requests in flight over h2, h2-tls and h3 are 32 connections of 16 streams. Over
-# h11 it keeps `h11_connections`, each with one request at a time.
+readonly paila_version=v0.3.0
+readonly paila_commit=1b2189508396da9a8e7a2538def2822cbd66631a
+# paila keeps 512 requests in flight over h2, h2-tls and h3 as 32 connections of 16 streams, as
+# it has since design §8 step 13f.8, though it holds 100 on a connection since v0.2.0. Over h11 it
+# keeps `h11_connections`, each with one request at a time.
 readonly paila_connections=32
 readonly paila_streams=16
 # The exit status of a paila whose plan ran and wrote its report, while no request got a response
@@ -54,23 +60,68 @@ paila_pin() {
     openssl pkey -pubin -outform der | sha256sum | cut -d' ' -f1
 }
 
-# paila's load at <rate> for <protocol>, into <out.json>, as JSON, through timed_load. A load in
-# which no request got a response is named in the job's log, and the run goes on. Any other status
-# other than 0 stops the run, as a plan that did not start measures nothing.
-load() {  # load <protocol> <rate> <out.json>
-  local shape=(-c "$h11_connections") trust=() status=0
+# The seconds between two samples of a ladder: a step's middle of 3 s holds about 30.
+readonly sample_seconds=0.1
+
+# paila's arguments for <protocol>, into the array `paila_arguments`: its connections, its streams,
+# and over TLS the pin of the test identity's key.
+paila_shape() {  # paila_shape <protocol>
+  paila_arguments=(-c "$h11_connections")
   case "$1" in
-    h2 | h2-tls) shape=(--http-version 2 -c "$paila_connections" -s "$paila_streams") ;;
-    h3) shape=(--http-version 3 -c "$paila_connections" -s "$paila_streams") ;;
+    h2 | h2-tls) paila_arguments=(--http-version 2 -c "$paila_connections" -s "$paila_streams") ;;
+    h3) paila_arguments=(--http-version 3 -c "$paila_connections" -s "$paila_streams") ;;
   esac
-  if [ "$1" = h2-tls ] || [ "$1" = h3 ]; then trust=(--pin-only --pin "$(paila_pin)"); fi
-  timed_load "$3" "$paila" --urls "$scratch/urls.txt" -d "${seconds}s" -r "$2" --cpus "$load_cores" \
-    "${shape[@]}" "${trust[@]}" --format json 2>"${3%.json}.stderr" || status=$?
-  if [ "$status" -eq "$paila_no_response" ]; then
-    echo "run_latency.sh: no request got a response at $2 req/s over $1" >&2
-  elif [ "$status" -ne 0 ]; then
-    echo "run_latency.sh: paila ended with status $status at $2 req/s over $1" >&2
-    cat "${3%.json}.stderr" >&2
-    return "$status"
+  if [ "$1" = h2-tls ] || [ "$1" = h3 ]; then paila_arguments+=(--pin-only --pin "$(paila_pin)"); fi
+}
+
+# What paila's exit <status> means for a load of <what>: a load in which no request got a response
+# is named in the job's log, and the run goes on. Any other status other than 0 stops the run, as a
+# plan that did not start measures nothing.
+paila_status() {  # paila_status <status> <what> <stderr>
+  if [ "$1" -eq "$paila_no_response" ]; then
+    echo "run_latency.sh: no request got a response in $2" >&2
+  elif [ "$1" -ne 0 ]; then
+    echo "run_latency.sh: paila ended with status $1 in $2" >&2
+    cat "$3" >&2
+    return "$1"
   fi
+}
+
+# paila's load at <rate> for <protocol>, into <out.json>, as JSON, through timed_load. --waits runs
+# it, whose records start inside one load.
+load() {  # load <protocol> <rate> <out.json>
+  local status=0
+  paila_shape "$1"
+  timed_load "$3" "$paila" --urls "$scratch/urls.txt" -d "${seconds}s" -r "$2" --cpus "$load_cores" \
+    "${paila_arguments[@]}" --format json 2>"${3%.json}.stderr" || status=$?
+  paila_status "$status" "the load of $2 req/s over $1" "${3%.json}.stderr"
+}
+
+# Each `sample_seconds` until it is stopped: the instant on the system's clock, each thread of
+# <server pid> with the nanoseconds it has run, and the UDP datagrams of every socket, into <out>.
+sample_load() {  # sample_load <server pid> <out>
+  while true; do
+    {
+      echo "at $(date +%s%N)"
+      thread_nanoseconds "$1" | sed "s/^/server /"
+      echo "udp $(udp_counts)"
+    } >>"$2"
+    sleep "$sample_seconds"
+  done
+}
+
+# paila's ladder of `rates` for <protocol>, into <folder>/ladder.json, with the samples of the
+# server beside it in <folder>/ladder.samples. The sampler runs on `capture_core`, a core apart
+# from the server's and paila's.
+ladder_load() {  # ladder_load <protocol> <folder>
+  local status=0 sampler
+  paila_shape "$1"
+  sample_load "$server_pid" "$2/ladder.samples" &
+  sampler=$!
+  taskset -cp "$capture_core" "$sampler" >/dev/null
+  taskset -c "$load_cores" "$paila" --urls "$scratch/urls.txt" -d "${seconds}s" -r "$(IFS=,; echo "${rates[*]}")" \
+    --cpus "$load_cores" "${paila_arguments[@]}" --format json >"$2/ladder.json" 2>"$2/ladder.stderr" || status=$?
+  kill "$sampler"
+  wait "$sampler" 2>/dev/null || true
+  paila_status "$status" "the ladder over $1" "$2/ladder.stderr"
 }

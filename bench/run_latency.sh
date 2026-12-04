@@ -417,11 +417,13 @@ measure_round() {  # measure_round <round> <label suffix>
       server="${serving[(round + place) % ${#serving[@]}]}"
       echo "run_latency.sh: round $round, $protocol$suffix, $server" >&2
       start_server "$server" "$protocol" && note_backend "$server" "$scratch/server.log"
-      mkdir -p "$scratch/runs/$round/$protocol$suffix/$server"
-      for rate in "${rates[@]}"; do
-        local out="$scratch/runs/$round/$protocol$suffix/$server/$rate"
-        if [ "$waits" = true ]; then load_with_waits "$protocol" "$rate" "$out"; else load "$protocol" "$rate" "$out.json"; fi
-      done
+      local folder="$scratch/runs/$round/$protocol$suffix/$server"
+      mkdir -p "$folder"
+      if [ "$waits" = true ]; then
+        for rate in "${rates[@]}"; do load_with_waits "$protocol" "$rate" "$folder/$rate"; done
+      else
+        ladder_load "$protocol" "$folder"
+      fi
       stop_server
     done
   done
