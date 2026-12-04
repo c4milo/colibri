@@ -43,7 +43,7 @@ pub fn client_test_root(b: *std.Build, packaged: *std.Build.Module, testdata: *s
 }
 
 /// The server's root: `test_root`'s, with the route tables of `bench/router/competitors/` that the
-/// test of the radix tree walks (`src/server/router/router_radix_test.zig`, design §8 step 98).
+/// test of the radix tree walks (`src/server/router/router_radix_test.zig`, design §8 step 99).
 /// The packaged server reads no route table.
 pub fn server_test_root(b: *std.Build, packaged: *std.Build.Module, testdata: *std.Build.Module) *std.Build.Module {
     const module = test_root(b, packaged, testdata);

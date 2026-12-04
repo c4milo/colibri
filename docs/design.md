@@ -623,8 +623,8 @@ library.
 | <a id="step-95"></a>[95](design/steps/step-95.md) | Step 95 — h11 reads a request's method and field values without a search for each byte, 2026-12-01 |
 | <a id="step-96"></a>[96](design/steps/step-96.md) | Step 96 — the deadline heap moves a slot in place, 2026-12-02 |
 | <a id="step-97"></a>[97](design/steps/step-97.md) | Step 97 — a pool's configuration names the requests of each connection, 2026-12-02 |
-| <a id="step-98"></a>[98](design/steps/step-98.md) | Step 98 — the router walks a byte-level radix tree, 2026-12-03 |
-| <a id="step-99"></a>[99](design/steps/step-99.md) | Step 99 — each radix node holds the mask of its first lanes, taken back, 2026-12-03 |
+| <a id="step-99"></a>[99](design/steps/step-99.md) | Step 99 — the router walks a byte-level radix tree, 2026-12-03 |
+| <a id="step-100"></a>[100](design/steps/step-100.md) | Step 100 — each radix node holds the mask of its first lanes, taken back, 2026-12-03 |
 
 ## 9. Test-only entry points
 

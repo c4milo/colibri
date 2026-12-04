@@ -1,4 +1,4 @@
-//! A byte-level radix tree of a route table, and its walk (design §8 step 98). The compiler builds
+//! A byte-level radix tree of a route table, and its walk (design §8 step 99). The compiler builds
 //! the tree from the segment trie's layout (`router_radix_build.zig`). A node holds a run of
 //! bytes, its prefix. Its static children follow it, one for each next byte. A node whose bytes
 //! end in "/" may hold a parameter child and a wildcard child.

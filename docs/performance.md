@@ -142,7 +142,7 @@ The rule's verdict and the gain:
   with spreads of 0.04% or less.
 
 The owner admitted a second change that loses by the rule, on 2026-12-03: the byte-level radix
-tree of routes (design §8 step 98).
+tree of routes (design §8 step 99).
 
 - **The rule's verdict.** In [47025364746](https://github.com/c4milo/colibri/actions/runs/47025364746),
   h2-tls-large-many lost 0.95% of its instructions per request in one job, past a noise of 0.68%.
