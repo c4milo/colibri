@@ -2,7 +2,7 @@
 
 [Design §8, the build plan](../../design.md#8-build-plan)
 
-Step 98's walk compares 16 first bytes of a node's static children at once. Before it keeps a
+Step 99's walk compares 16 first bytes of a node's static children at once. Before it keeps a
 hit, it builds the mask of the lanes that hold the node's children from their count: a branch and
 a shift for each node it passes. Callgrind put that mask at about 2% of a match on the GitHub and
 Kubernetes tables. The owner asked to try a mask that each node holds. The judge put the change
@@ -27,7 +27,7 @@ of h2-k8s-routes-many's 13,754 user instructions, and under the judge's floor of
 Callgrind counted one match over each route of a table, in `bench/router/competitors/`'s probe
 built for x86-64-v3, on the cloud machine of step 99. The counts are instructions a match:
 
-| Table | Step 98 | Mask in each node | Change |
+| Table | Step 99 | Mask in each node | Change |
 | --- | ---: | ---: | ---: |
 | GitHub | 1,331 | 1,212 | −8.9% |
 | Stripe | 1,262 | 1,173 | −7.1% |
@@ -66,7 +66,7 @@ each input stayed within the noise in both jobs:
   - The mask covers every lane: CAUGHT.
   - The mask leaves out the last child: CAUGHT.
 - The mutation NOT CAUGHT showed that no test walked a byte that a later compare reads past a
-  node's last child. Step 98's walk reads those lanes too. The test "a node of more than 16
+  node's last child. Step 99's walk reads those lanes too. The test "a node of more than 16
   children takes no lane past its last child" now walks them, on a table whose root holds 17
   static children. A later compare there reads the first bytes of the children of "/0/", which no
   child of the root holds.
