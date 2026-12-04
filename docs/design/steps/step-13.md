@@ -457,7 +457,7 @@ The judge, the competitor matrix and the memory measurement, under §11's method
       opened its connections again. paila v0.3.0's ladder (its decision 34 as amended) runs each
       rate as a step of `seconds` on the connections that it opened once. Each step carries its
       statuses, its causes, its own figures and its first measured instant on the system's clock.
-      - `bench/run_latency_paila.sh` builds paila v0.3.0, at `1b218950` on its main.
+      - `bench/run_latency_paila.sh` builds paila v0.3.0, at `a5410984` on its main.
         `ladder_load` runs the `rates` of a protocol as one ladder with no bound, into
         `ladder.json`. Beside it a sampler on `capture_core` writes, each 0.1 s, the instant on
         the system's clock, each thread of the server with the nanoseconds it ran, and the UDP
