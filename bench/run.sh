@@ -136,6 +136,8 @@ source "$repository_root/bench/run_h3.sh"
 source "$repository_root/bench/run_profile.sh"
 # shellcheck source-path=SCRIPTDIR source=run_servers.sh
 source "$repository_root/bench/run_servers.sh"
+# shellcheck source-path=SCRIPTDIR source=run_version.sh
+source "$repository_root/bench/run_version.sh"
 check_profile
 
 scratch="$(mktemp -d)"
@@ -373,6 +375,7 @@ machine() {
   echo "kernel=$(uname -sr)"
   echo "runner=${RUNNER_LABEL:-none}"
   echo "change=${BENCH_SERVER:-$(git -C "$repository_root" rev-parse --short HEAD 2>/dev/null || echo unknown)}"
+  echo "version=$(colibri_version "$repository_root")"
   [ -n "$base" ] && echo "base=${BENCH_BASE_SERVER:-$(git -C "$base" rev-parse --short HEAD 2>/dev/null || echo unknown)}"
   echo "zig=$(zig version 2>/dev/null || echo none)"
   echo "memset, change=$(memset_of "$change_server")"

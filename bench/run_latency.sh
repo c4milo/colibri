@@ -94,6 +94,8 @@ readonly busy_delay_seconds=1
 source "$repository_root/bench/run_latency_busy.sh"
 # shellcheck source-path=SCRIPTDIR source=run_backend.sh
 source "$repository_root/bench/run_backend.sh"
+# shellcheck source-path=SCRIPTDIR source=run_version.sh
+source "$repository_root/bench/run_version.sh"
 # shellcheck source-path=SCRIPTDIR source=run_latency_machine.sh
 source "$repository_root/bench/run_latency_machine.sh"
 # shellcheck source-path=SCRIPTDIR source=run_latency_paila.sh

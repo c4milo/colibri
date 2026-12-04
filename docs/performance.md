@@ -309,7 +309,9 @@ Each release tag runs the three runs of `bench.yml` that draw the charts, on Git
 `bench/chart_release.py` (design §8 step 94). It attaches each chart and its file of values to the
 tag's GitHub release, and writes them to the branch `charts`, which the README shows them from. The
 release's notes name each run, and say which values of colibri moved 5% or more since the previous
-release.
+release. The first line under each chart's title names the version and the commit it measured, as
+`colibri v0.26.3, commit 5e94ced4`. A run past a tag names the tag and the count of commits after
+it, as `v0.26.3+4` (design §8 step 102).
 
 Each bar chart gives the first of its run's two jobs, and the latency chart the worse of both. Each
 server runs on a core of its own, and the load generator runs on two other cores. colibri's numbers
