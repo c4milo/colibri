@@ -52,7 +52,7 @@ pub const Owed = struct {
         }
         if (slots.oldest_reportable()) |slot| {
             const ended: event.Ended = .{ .id = slot.id, .request = slot.request, .response = slot.response, .response_began = slot.response_began };
-            slots_module.release(slot);
+            slots.release(slot);
             return .{ .finished = ended };
         }
         if (owed.draining) {

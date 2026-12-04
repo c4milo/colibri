@@ -226,7 +226,7 @@ pub fn on_instant(connection: *Connection, now_ns: u64) void {
 /// The response to `slot` ended. Returns whether the caller is owed an event.
 fn finish(connection: *Connection, slot: *Slot) bool {
     if (slot.stage == .dropping) {
-        slots_module.settle_drop(slot);
+        connection.slots.settle_drop(slot);
     } else {
         // Decision 101: coded content ends with its stream, or the exchange ends malformed.
         const outcome: event.Result = if (response_write.end_body(slot)) .response else |failure| response_write.outcome_of(failure);
@@ -264,7 +264,7 @@ fn close(connection: *Connection) void {
 fn fail(connection: *Connection) void {
     const slot = connection.slots.oldest_awaiting();
     if (slot) |reading| {
-        if (reading.stage == .sent) slots_module.end(reading, .malformed) else slots_module.settle_drop(reading);
+        if (reading.stage == .sent) slots_module.end(reading, .malformed) else connection.slots.settle_drop(reading);
     }
     internal.fail(connection);
 }
@@ -296,7 +296,7 @@ pub fn cancel(connection: *Connection, slot: *Slot, now_ns: u64) void {
         _ = end_drop_past_bound(connection, slot);
         return;
     }
-    slots_module.release(slot);
+    connection.slots.release(slot);
     internal.fail(connection);
 }
 

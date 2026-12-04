@@ -247,7 +247,7 @@ pub const Connection = struct {
     pub fn cancel(connection: *Connection, id: RequestId, now_ns: u64) void {
         const slot = connection.slots.of_id(id) orelse return;
         switch (slot.stage) {
-            .queued, .ended => slots_module.release(slot),
+            .queued, .ended => connection.slots.release(slot),
             .dropping => slot.report_after_drop = false,
             .sent => switch (connection.session) {
                 .h2 => connection_h2.cancel(connection, slot),

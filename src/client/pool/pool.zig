@@ -242,6 +242,11 @@ pub fn ConnectionPool(comptime capacity: Capacity) type {
         tcp: []connection_module.Connection,
         tcp_links: []Link,
         entries: []Entry,
+        /// The index past the last entry that holds an exchange: each entry from it on is free.
+        /// `request` takes the first free entry, so the exchanges stay at the start of the table,
+        /// and each walk of the table reads the entries up to it alone
+        /// (https://github.com/c4milo/colibri/issues/175).
+        entries_used_end: u32,
         /// The slots of each connection's exchanges, `counts.connection_requests` for each TCP
         /// connection and then as many for the QUIC connection, and the request streams of the
         /// QUIC connection (decision 186). Both are parts of the caller's memory.

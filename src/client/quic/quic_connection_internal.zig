@@ -33,7 +33,7 @@ pub fn fail(connection: *QuicConnection) void {
     }
     // RFC 9000 §10.2.1: a connection that closes sends only its CONNECTION_CLOSE from here on,
     // so no stream reads an exchange's bytes again.
-    for (connection.slots.slots) |*slot| slot.holds_octets = false;
+    for (connection.slots.used()) |*slot| slot.holds_octets = false;
     quic_h3.note_heads(connection);
     connection.slots.end_all(.refused, .closed);
     assert(connection.slots.idle());
