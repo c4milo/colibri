@@ -512,6 +512,7 @@ The judge, the competitor matrix and the memory measurement, under §11's method
         - At 20,000 and 40,000 req/s the p99.9 of each protocol rose in both jobs. It was 0.35
           ms at most before, and up to 3.69 ms after. axum's rose at the same steps, from 0.08 to
           3.42 ms over h2 at 40,000 req/s. So the cause is outside colibri, and it is not known.
+          https://github.com/c4milo/colibri/issues/176 tracks it.
       - The script builds paila v0.3.2 from 2026-12-04. It imports colibri v0.26.3, whose client
         reads its slots up to the last one held (https://github.com/c4milo/colibri/issues/175).
         Under callgrind at 1,000 req/s, a request on a client of 100 took within 3% of the
