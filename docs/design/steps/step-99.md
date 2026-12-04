@@ -117,3 +117,23 @@ against `42204b71`, in 5 rounds. The ratios are of instructions a request, chang
   The admission rule of docs/performance.md counts it as a loss.
 - The owner admitted the change on 2026-12-03, and docs/performance.md records the ruling beside
   the rule.
+
+## The judge on main's tree, 2026-12-04
+
+[Run 47238526281](https://github.com/c4milo/colibri/actions/runs/47238526281) measured `4b4ad7e4`,
+the branch merged into main at `fa9381a1`, against `fa9381a1`. It ran 5 rounds with `--h11` and
+`--h3`. The ratios are of instructions a request, change over base:
+
+| Input | Job 1 | Job 2 |
+| --- | --- | --- |
+| h2-k8s-routes-many | 0.9746, wins | 0.9752, wins |
+| h2-routes-many | 0.9931, wins | 0.9933, wins |
+| h2-routes-post-many | 0.9923, wins | 0.9921, wins |
+
+- No input lost in either job. Each other input stayed within the noise, and each h11 input
+  stayed within the noise by both counts.
+- In job 1, a request to the GitHub table took 12,825 user instructions against 12,925. A request
+  to the Kubernetes sample took 13,754 against 14,171, and a POST took 16,632 against 16,768.
+- h2-tls-large-many gave 0.9940 in a noise of 2.30% and 0.9394 in a noise of 7.55%.
+- The merge that main took holds the same code at a later stdx commit, `237b5a21`. That commit
+  moves stdx's module root and its writer of fuzz seeds, and changes no codec and no TLS code.
