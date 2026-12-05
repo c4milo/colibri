@@ -519,6 +519,20 @@ The judge, the competitor matrix and the memory measurement, under §11's method
         instructions of one on a client of 16 (paila's decision 2). paila still holds clients of 16
         for a run of 16 streams or fewer, since they map less memory. So that issue no longer sets
         the width of paila's clients.
+      - The judge's run 47436579902, under paila v0.3.2, ran job 1 on the Neoverse N2 and job 2
+        on the Neoverse V3. Job 1 is compared with run 47375919191, and job 2 with the V3 job of
+        run 47291516726, under paila v0.1.0.
+        - Over h3 at 80,000 req/s on the N2, paila named the server the limit in 5 rounds of 5.
+          colibri's core was 1.00 busy. It reached 56,989 req/s at 1.95 datagrams in a request,
+          against 66,887 to 68,891 req/s at 1.40 to 1.59 datagrams under v0.3.1. 4% of paila's
+          sends left late, against 11% and 12%. So the limit of
+          https://github.com/c4milo/colibri/issues/174 is the server's.
+        - On the V3, colibri held 80,000 req/s over h3 with its core 0.94 busy. At 160,000 req/s
+          over h3, paila named itself the limit in 5 rounds of 5 and reached 117,354 req/s. Under
+          v0.1.0 it reached 144,281 req/s and named the server in 4 rounds of 5.
+        - The p99.9 at 20,000 and 40,000 req/s stayed above the base on both CPUs. paila's own
+          lateness was near the base in almost each row, so it does not explain the rise
+          (https://github.com/c4milo/colibri/issues/176).
 - **13h**, a profile of the server on the judge, which the owner ruled on 2026-10-27, to find
   where colibri spends its time. `bench/run.sh --profile` runs each input once after the
   warm-up, under `perf record` at 1,999 Hz with the call stacks, in place of `perf stat`. Each
