@@ -628,6 +628,7 @@ library.
 | <a id="step-100"></a>[100](design/steps/step-100.md) | Step 100 — each radix node holds the mask of its first lanes, taken back, 2026-12-03 |
 | <a id="step-101"></a>[101](design/steps/step-101.md) | Step 101 — a client's walks read the slots up to the last one held, 2026-12-04 |
 | <a id="step-102"></a>[102](design/steps/step-102.md) | Step 102 — each chart names the version and the commit it measured, ruled 2026-12-04 |
+| <a id="step-103"></a>[103](design/steps/step-103.md) | Step 103 — a pool keeps a receive that found nothing, 2026-12-06 |
 
 ## 9. Test-only entry points
 

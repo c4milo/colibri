@@ -409,8 +409,8 @@ With chapulin's host objects:
 | `std.meta.Elem(@FieldType(client.ConnectionPool(.{}), "tcp_links"))` | 56 | what a pool tracks of each TCP slot's connection |
 | `std.meta.Elem(@FieldType(client.ConnectionPool(.{}), "entries"))` | 72 | each exchange a pool holds at once |
 | `@FieldType(client.ConnectionPool(.{}), "quic")` | 556984 | a pool's QUIC connection, without its receive pool |
-| `client.ConnectionPool(.{})` | 575456 | a pool's fixed part: its QUIC connection and link, and its TLS configurations |
-| `client.ConnectionPool(.{ .quic = false })` | 9592 | the fixed part of a pool with no QUIC state |
+| `client.ConnectionPool(.{})` | 575480 | a pool's fixed part: its QUIC connection and link, and its TLS configurations |
+| `client.ConnectionPool(.{ .quic = false })` | 9616 | the fixed part of a pool with no QUIC state |
 | `client.ConnectionPool(.{}).memory_bytes(.{})` | 492072 | the memory a pool takes at the default counts: one TCP connection, its link, 16 requests, each connection's 16 slots and the QUIC connection's 16 request streams |
 | `client.ReceivePool(.{})` | 1507848 | the receive pool a program passes to a pool, at its default capacity |
 | `h11.Connection` | 35088 | the h11 state inside a TCP connection |
