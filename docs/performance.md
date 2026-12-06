@@ -477,6 +477,15 @@ With chapulin's host objects:
   went to its socket inside its step was read once more with no bytes, and the server tried
   to write each 256 KiB response 17 times where 8 tries write it. Rule: count each input on
   16 connections too, as the judge's client sends it. Design §8 step 80 has the counts.
+- **A runner core that stdx does not list.** Symptom: in the bench run of `v0.26.4`
+  ([run 47671887140](https://github.com/c4milo/colibri/actions/runs/47671887140)), two of four
+  jobs failed `h2-tls-many` with "answered no request". Cause: those runners had a core other than
+  the Neoverse N2, and the hypervisor hid HWCAP_DIT. stdx states data-independent timing there
+  only for a core on its list, which holds the N2 alone. So the server held
+  TLS_CHACHA20_POLY1305_SHA256 alone, and the bench offers TLS_AES_256_GCM_SHA384 alone (decision
+  175). Rule: `bench/run.sh` starts the server once with TLS before it builds the competitors.
+  When the server holds no AES suite, the run stops and prints the core's MIDR_EL1
+  (`bench/run_timing.sh`).
 
 ## Commands
 

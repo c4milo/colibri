@@ -410,6 +410,14 @@ if [ -z "$base_server" ] && [ -n "$base" ]; then
   build "$base" "$scratch/base"
   base_server="$scratch/base/bin/http-server"
 fi
+identity="${BENCH_IDENTITY:-}"
+if [ -z "$identity" ]; then
+  (cd "$repository_root" && go run tools/h2_interop/tls_identity.go "$scratch/identity")
+  identity="$scratch/identity"
+fi
+# shellcheck source-path=SCRIPTDIR source=run_timing.sh
+source "$repository_root/bench/run_timing.sh"
+check_timing "$change_server" "$identity"
 # shellcheck source-path=SCRIPTDIR source=run_competitors.sh
 source "$repository_root/bench/run_competitors.sh"
 # shellcheck source-path=SCRIPTDIR source=run_backend.sh
@@ -417,11 +425,6 @@ source "$repository_root/bench/run_backend.sh"
 # shellcheck source-path=SCRIPTDIR source=run_throughput.sh
 if [ -n "$throughput" ]; then source "$repository_root/bench/run_throughput.sh"; fi
 
-identity="${BENCH_IDENTITY:-}"
-if [ -z "$identity" ]; then
-  (cd "$repository_root" && go run tools/h2_interop/tls_identity.go "$scratch/identity")
-  identity="$scratch/identity"
-fi
 prepare_h3
 # The GET routes of the routed input, each parameter given a value, as bench/run_latency.sh writes
 # them.
