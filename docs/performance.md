@@ -485,7 +485,8 @@ With chapulin's host objects:
   TLS_CHACHA20_POLY1305_SHA256 alone, and the bench offers TLS_AES_256_GCM_SHA384 alone (decision
   175). Rule: `bench/run.sh` starts the server once with TLS before it builds the competitors.
   When the server holds no AES suite, the run stops and prints the core's MIDR_EL1
-  (`bench/run_timing.sh`).
+  (`bench/run_timing.sh`). The core was a Neoverse V3, MIDR_EL1 0x410fd841. stdx 0.6.1 lists it
+  beside the N2, after a probe on two V3 runners (stdx decision 40 as amended on 2026-12-06).
 
 ## Commands
 
