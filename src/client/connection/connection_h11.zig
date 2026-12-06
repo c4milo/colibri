@@ -86,7 +86,7 @@ fn record(connection: *Connection, h11_event: h11.Connection.Event, now_ns: u64)
             if (slot.stage == .sent) slot.response.interims += 1;
             return false;
         },
-        .response => |head| return on_response(connection, slot, @intFromEnum(head.line.status), now_ns),
+        .response => |head| return on_response(connection, slot, @intFromEnum(head.line.status), head.body.length, now_ns),
         .data => |octets| {
             if (slot.stage == .dropping) {
                 slot.dropped_len += octets.len;
@@ -122,10 +122,10 @@ fn hold(connection: *Connection, slot: *Slot, octets: []const u8) bool {
     return true;
 }
 
-fn on_response(connection: *Connection, slot: *Slot, status: u16, now_ns: u64) bool {
+fn on_response(connection: *Connection, slot: *Slot, status: u16, length: h11.message.Length, now_ns: u64) bool {
     internal.note_alt_svc(connection, &connection.session.h11.section, 0);
     if (slot.stage == .sent) {
-        if (record_final(connection, slot, status, now_ns)) return true;
+        if (record_final(connection, slot, status, length, now_ns)) return true;
     }
     // A response without a body is read whole with its head (RFC 9112 §6.3).
     if (connection.session.h11.phase == .body) {
@@ -138,7 +138,7 @@ fn on_response(connection: *Connection, slot: *Slot, status: u16, now_ns: u64) b
 
 /// Records the final head of `slot`'s response. Returns whether the connection ended, which owes
 /// the caller an event.
-fn record_final(connection: *Connection, slot: *Slot, status: u16, now_ns: u64) bool {
+fn record_final(connection: *Connection, slot: *Slot, status: u16, length: h11.message.Length, now_ns: u64) bool {
     const section = &connection.session.h11.section;
     response_write.record_head(slot, status, section, 0, connection.config.cpu_features) catch |failure| {
         return start_dropping(connection, slot, response_write.outcome_of(failure), now_ns);
@@ -151,12 +151,22 @@ fn record_final(connection: *Connection, slot: *Slot, status: u16, now_ns: u64) 
     // RFC 9112 §9.3.1: "Connections can be closed at any time", so a content that cannot fit
     // ends the exchange and the connection at its head, and is never read
     // (https://github.com/c4milo/colibri/issues/106).
-    if (connection.session.h11.phase == .body and response_write.too_large_at_head(slot, status, section)) {
+    if (connection.session.h11.phase == .body and response_write.declares_too_large(slot, status, declared(length))) {
         slots_module.end(slot, .too_large);
         internal.fail(connection);
         return true;
     }
     return false;
+}
+
+/// The Content-Length of a final head whose body h11 reads next. h11 reads the value into a
+/// `fixed` length (RFC 9112 §6.3 rule 6). It refuses a head with Transfer-Encoding and
+/// Content-Length (RFC 9112 §6.3 rule 3), so a chunked or close-delimited body has none.
+fn declared(length: h11.message.Length) ?u64 {
+    return switch (length) {
+        .fixed => |octets| octets,
+        .none, .chunked, .close_delimited, .tunnel => null,
+    };
 }
 
 /// The content did not fit the caller's memory, or its coding is corrupt: the exchange ends with
