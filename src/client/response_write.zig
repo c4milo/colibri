@@ -103,13 +103,30 @@ pub fn release_piece(slot: *Slot) usize {
 /// head (https://github.com/c4milo/colibri/issues/106). Decoded content has a length no head
 /// gives (decision 101), so a response the client decodes is judged as its content arrives.
 pub fn too_large_at_head(slot: *const Slot, status: u16, section: *const FieldSection) bool {
-    if (coding.active(slot)) return false;
-    // RFC 9110 §8.6: the Content-Length of a response to HEAD, or of a 304, counts content that
-    // the response does not carry.
-    if (http.method.standard(slot.request.method) == .head or status == not_modified) return false;
+    if (!length_counts(slot, status)) return false;
     // The protocol checked the value before the head was an event (RFC 9112 §6.3, RFC 9113
     // §8.1.1, RFC 9114 §4.1.2), so a value it refused never reaches here.
     const declared = http.content_length.from_section(section) catch return false;
+    return past_room(slot, declared);
+}
+
+/// `too_large_at_head` for a Content-Length that the protocol read from the head already, or null
+/// for a head with none. h11 reads it into its `fixed` length (RFC 9112 §6.3 rule 6).
+pub fn declares_too_large(slot: *const Slot, status: u16, declared: ?u64) bool {
+    if (!length_counts(slot, status)) return false;
+    return past_room(slot, declared);
+}
+
+/// Whether the Content-Length of `slot`'s final head counts the content that the client writes.
+fn length_counts(slot: *const Slot, status: u16) bool {
+    if (coding.active(slot)) return false;
+    // RFC 9110 §8.6: the Content-Length of a response to HEAD, or of a 304, counts content that
+    // the response does not carry.
+    return !(http.method.standard(slot.request.method) == .head or status == not_modified);
+}
+
+/// Whether `declared` content is more than the room left in the caller's `body`.
+fn past_room(slot: *const Slot, declared: ?u64) bool {
     const response = slot.response;
     return (declared orelse return false) > response.body.len - response.body_len;
 }
