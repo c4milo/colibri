@@ -325,7 +325,7 @@ fn write_request(connection: *Connection, slot: *Slot) bool {
 /// Writes the head of `slot`'s request. Returns false when it must wait: for room, or for
 /// decision 88 to let it follow the requests outstanding.
 fn write_head(connection: *Connection, slot: *Slot) bool {
-    var lines: [constants.limits.request_fields_max]Header = undefined;
+    var lines: [constants.limits.request_fields_max]Header = unfilled_lines();
     var digits: [constants.limits.content_length_digits_max]u8 = undefined;
     var offer: [coding.offer_len_max]u8 = undefined;
     const fields = request_fields(connection, slot, &lines, &digits, &offer) orelse {
@@ -338,6 +338,14 @@ fn write_head(connection: *Connection, slot: *Slot) bool {
     connection.output_len += written;
     slot.stage = .sent;
     return true;
+}
+
+/// The array `write_head` gives `request_fields`, with its bytes left as they are. ReleaseSafe
+/// would fill all 4,096 bytes with 0xAA on each request. `request_fields` writes each line it
+/// returns, and code reads no other line. The owner ruled for this on 2026-12-06.
+fn unfilled_lines() [constants.limits.request_fields_max]Header {
+    @setRuntimeSafety(false);
+    return undefined;
 }
 
 /// What a refused head means for its exchange. Returns whether the exchange was settled.
