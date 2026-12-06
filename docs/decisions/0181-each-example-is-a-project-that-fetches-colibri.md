@@ -43,6 +43,21 @@ points:
 - rotor-import reads colibri's build alone. An example's build is its own project's, which asks
   for Rotor with `dependency`, as a user's project does.
 
+## One push for a bump
+
+Amended by the owner on 2026-12-06, as "One push, two commits". CI on `582466ab` failed "Examples
+as a user fetches them". That commit took stdx 0.6.1, and five examples pinned stdx 0.6.1 too.
+They still fetched colibri at `1a64cd38`, which pins stdx 0.6.0, so `colibri_server` held two
+stdx packages. `b5811831` moved each example's colibri pin to `582466ab`, but in a later push.
+The owner ruled:
+
+- A commit that moves a dependency of the root, or of an example, goes in one push with the
+  commit that moves each example's colibri pin to it. CI checks the newest commit of a push, so
+  it checks the examples at their new pins.
+- The second commit takes the hash of the first before that commit is on GitHub. Run
+  `git archive <commit> | tar -x -C <dir>`, then `zig fetch <dir>` inside a Zig project. On
+  2026-12-06 this gave the hash that `zig fetch` gave from GitHub for `38871322`.
+
 ## Alternatives that lost
 
 - One folder, as decision 96 kept it. A reader never saw the `build.zig` and the `build.zig.zon`
@@ -55,3 +70,5 @@ points:
   only where Go is installed.
 - One identity that the examples share in the harness. The owner asked for one per example, as
   a program has its own.
+- A push for each commit of a bump, as before 2026-12-06. CI then checks the commit that moves
+  the root, while the examples still fetch the older colibri, and the check fails.
