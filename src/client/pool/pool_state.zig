@@ -106,6 +106,13 @@ pub const Link = struct {
     };
 };
 
+/// A `receive` with no input that reported nothing.
+pub const Quiet = struct {
+    now_ns: u64,
+    /// The instant from which a later `receive` reads the connections again.
+    until_ns: u64,
+};
+
 /// What a pool holds, set at run time (decision 125, decision 35 as amended). `memory_bytes`
 /// gives the bytes the counts need, and `init` takes them from the caller.
 pub const Counts = struct {

@@ -90,6 +90,7 @@ pub fn init(pool: anytype, memory: []align(pool_module.pool_memory_alignment) u8
     pool.fallback_at_ns = null;
     pool.shut = false;
     pool.closed_reported = false;
+    pool.quiet = null;
 }
 
 /// The slots of the connection at `index`: a TCP connection's slot in the pool, or the count of
@@ -101,6 +102,7 @@ fn connection_slots(pool: anytype, index: usize) []slots_module.Slot {
 }
 
 pub fn set_destination(pool: anytype, values: *const Destination) void {
+    pool.quiet = null;
     assert(values.addresses.len > 0);
     // RFC 9110 §4.3.1: the port is part of the origin, and a pool carries one origin's exchanges.
     assert(values.port == pool.values.port);
@@ -113,6 +115,7 @@ pub fn set_destination(pool: anytype, values: *const Destination) void {
 }
 
 pub fn request(pool: anytype, message: *const Request, response: *Response) RequestError!RequestId {
+    pool.quiet = null;
     assert(!pool.shut);
     try connection_module.check_request(message);
     const entry = free_entry(pool) orelse return error.Full;
@@ -125,6 +128,7 @@ pub fn request(pool: anytype, message: *const Request, response: *Response) Requ
 }
 
 pub fn write_body(pool: anytype, id: RequestId, piece: []const u8, end: bool) pool_module.WriteBodyError!void {
+    pool.quiet = null;
     // RFC 9110 §3.4: content belongs to a request message, so a piece needs an exchange the pool
     // holds.
     const entry = entry_of(pool, id) orelse return error.UnknownRequest;
@@ -150,6 +154,7 @@ pub fn write_body(pool: anytype, id: RequestId, piece: []const u8, end: bool) po
 }
 
 pub fn release_body(pool: anytype, id: RequestId) void {
+    pool.quiet = null;
     const entry = entry_of(pool, id) orelse return;
     // Decision 153 ruling 7: a connection reported the piece, and the exchange waits for its
     // release before it ends, so a connection carries it.
@@ -160,6 +165,7 @@ pub fn release_body(pool: anytype, id: RequestId) void {
 }
 
 pub fn cancel(pool: anytype, id: RequestId, now_ns: u64) void {
+    pool.quiet = null;
     const entry = entry_of(pool, id) orelse return;
     if (entry.stage == .carried) pool_connection.cancel(pool, entry.carrier, entry.carried_id, now_ns);
     entry.* = .{};
@@ -172,6 +178,7 @@ pub fn receive(pool: anytype, input: Input, now_ns: u64) ReceiveResult {
     // what the program held for it, as a program sends once it drained `receive`.
     const sends = input != .stream or input.stream.bytes.len == 0;
     if (report(pool, now_ns, sends)) |owed| return .{ .consumed = 0, .event = owed };
+    if (input != .none) pool.quiet = null;
     const fed = pool_events.feed(pool, input, now_ns);
     return .{ .consumed = fed.len, .event = fed.event };
 }
@@ -187,7 +194,15 @@ pub fn send_stream(pool: anytype, connection: ConnectionHandle, output: []u8, no
     assert(pool_handle.transport_of(pool, slot) == .tcp);
     const link = &pool.tcp_links[slot];
     if (link.state != .running) return 0;
-    const written = pool.tcp[slot].send(output, now_ns);
+    const tcp = &pool.tcp[slot];
+    // Past its handshake, a connection that may write no byte now writes none. It then changes
+    // nothing the pool reports, so `quiet` stays. During the handshake, `send` stages the
+    // ClientHello itself.
+    var written: usize = 0;
+    if (tcp.phase == .handshake or tcp.should_send()) {
+        pool.quiet = null;
+        written = tcp.send(output, now_ns);
+    }
     // Decision 125: a call that leaves room in `output` wrote everything the connection could, and
     // one that writes nothing into the least output finds the connection blocked.
     if (written < output.len) link.send_outstanding = false;
@@ -212,6 +227,7 @@ pub fn deadline_ns(pool: anytype) ?u64 {
 }
 
 pub fn on_instant(pool: anytype, now_ns: u64) void {
+    pool.quiet = null;
     if (pool.capacity.quic and pool.quic_link.state == .running) pool.quic.on_instant(now_ns);
     for (pool.tcp, pool.tcp_links) |*connection, link| {
         if (link.state == .running) connection.on_instant(now_ns);
@@ -219,6 +235,7 @@ pub fn on_instant(pool: anytype, now_ns: u64) void {
 }
 
 pub fn start_quic(pool: anytype, now_seconds: u64, now_ns: u64, resumption: ?tls.Resumption) StartError!void {
+    pool.quiet = null;
     if (!pool.capacity.quic) @compileError("a pool with no QUIC never asks for QUIC, so it has no start_quic");
     // RFC 9001 §4: QUIC's keys come from a TLS handshake, so a pool offers QUIC only with TLS
     // values, whose context holds the program's source (decision 175).
@@ -251,6 +268,7 @@ pub fn start_quic(pool: anytype, now_seconds: u64, now_ns: u64, resumption: ?tls
 }
 
 pub fn start_tcp(pool: anytype, connection: ConnectionHandle, now_seconds: u64, resumption: ?tls.Resumption) StartError!void {
+    pool.quiet = null;
     const slot = pool_handle.resolve(pool, connection) orelse return;
     if (pool_handle.transport_of(pool, slot) != .tcp) return;
     const link = &pool.tcp_links[slot];
@@ -267,6 +285,7 @@ pub fn start_tcp(pool: anytype, connection: ConnectionHandle, now_seconds: u64, 
 }
 
 pub fn transport_closed(pool: anytype, connection: ConnectionHandle) void {
+    pool.quiet = null;
     const slot = pool_handle.resolve(pool, connection) orelse return;
     const link = pool_handle.link(pool, slot);
     switch (link.state) {
@@ -319,6 +338,7 @@ fn retrying(pool: anytype) bool {
 /// The first event the pool owes, after it has read what its connections owe and chosen what
 /// to open, or null.
 fn report(pool: anytype, now_ns: u64, sends: bool) ?Event {
+    if (still_quiet(pool, now_ns)) return null;
     check_fallback(pool, now_ns);
     // Bounded: each pass reads a connection's event, or plans and stops. Each connection reports
     // at most `pool_events_per_poll_max / 2` events in one call.
@@ -330,9 +350,42 @@ fn report(pool: anytype, now_ns: u64, sends: bool) ?Event {
             if (read.event) |reported| return reported;
             continue;
         }
-        return if (sends) pool_events.owed_send(pool) else null;
+        return last_pass(pool, now_ns, sends);
     }
     unreachable;
+}
+
+/// Whether the last `receive` had no input and reported nothing, and since then no call changed
+/// the pool and no deadline passed. The steps of `report` then change nothing again, and each
+/// connection has read all it could.
+fn still_quiet(pool: anytype, now_ns: u64) bool {
+    const last = pool.quiet orelse return false;
+    // The program's `now_ns` never goes back (docs/usage.md).
+    assert(now_ns >= last.now_ns);
+    return now_ns < last.until_ns;
+}
+
+/// The end of a pass in which no connection reported an event: a `send` the pool owes, or null.
+/// Each step of `plan` either shows in the rest of its pass or owes an event, so a pass that
+/// reports nothing keeps the call as `quiet`. `receive` drops the record when the call had input.
+/// With a running QUIC connection the pool keeps no record, and each `receive` reads the
+/// connections again, as before the record existed: design §8 step 103 measured TCP alone.
+fn last_pass(pool: anytype, now_ns: u64, sends: bool) ?Event {
+    if (sends) {
+        if (pool_events.owed_send(pool)) |send| return send;
+    }
+    const quic_running = pool.capacity.quic and pool.quic_link.state == .running;
+    if (!quic_running) pool.quiet = .{ .now_ns = now_ns, .until_ns = quiet_until(pool, now_ns) };
+    return null;
+}
+
+/// The instant from which a `receive` after one that reported nothing at `now_ns` reads the
+/// connections again. No deadline ends the record, because `on_instant` drops it. An exchange
+/// that waits may open a connection once an Alt-Svc alternative goes stale (RFC 7838 §2.2), so
+/// with one the next instant reads them again.
+fn quiet_until(pool: anytype, now_ns: u64) u64 {
+    if (pool_events.any_waiting(pool)) return now_ns + 1;
+    return std.math.maxInt(u64);
 }
 
 /// The fallback delay passed while QUIC's handshake runs, and TCP may open beside it.

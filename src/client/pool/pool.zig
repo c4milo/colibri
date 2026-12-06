@@ -196,6 +196,7 @@ pub const ReceiveResult = struct {
 pub const Stage = pool_state.Stage;
 pub const Entry = pool_state.Entry;
 pub const Link = pool_state.Link;
+pub const Quiet = pool_state.Quiet;
 
 /// What a pool holds, fixed at build time (decision 124): whether it holds a QUIC connection. A
 /// pool with no QUIC holds no QUIC connection and no QUIC TLS configuration, and speaks h11 and
@@ -268,6 +269,10 @@ pub fn ConnectionPool(comptime capacity: Capacity) type {
         /// The caller shut the pool down, and the `closed` event went out.
         shut: bool,
         closed_reported: bool,
+        /// The last `receive`, if it had no input and reported nothing, and the program made no
+        /// other call that changes the pool since. A `receive` before its `until_ns` then reports
+        /// nothing too, so it reads no connection again.
+        quiet: ?Quiet,
         /// The receive pool of each QUIC connection, which the caller placed, or null when it
         /// gave none.
         receive_pool: QuicField(capacity, ?ReceiveStorage),
@@ -368,6 +373,7 @@ pub fn ConnectionPool(comptime capacity: Capacity) type {
         /// Takes no new exchange, and ends every connection once the exchanges it holds have
         /// finished.
         pub fn shutdown(pool: *Self) void {
+            pool.quiet = null;
             pool.shut = true;
         }
 

@@ -373,7 +373,7 @@ fn count(pool: anytype, stage: Stage) u32 {
     return counted;
 }
 
-fn any_waiting(pool: anytype) bool {
+pub fn any_waiting(pool: anytype) bool {
     return count(pool, .waiting) > 0;
 }
 
