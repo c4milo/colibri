@@ -131,7 +131,14 @@ until the owner rules on it (decision 115).
 
 ## Result
 
-The step is open. 104a is done. In 104b the judge admitted cut 1, and the probe refused cut 2.
+The step is closed. 104a is done. In 104b the judge admitted cut 1, and the probe refused cut 2.
+The owner ruled on 2026-12-08 to release cut 1 as v0.26.6 and to close the step. connect-zig takes
+the cut with that release.
+
+The probe's profile leaves no spot like cut 1's. In a wrk request, the engine and the connection
+take 3,585 of 9,014 instructions, in many small calls: `Ready.touch` runs about 14 times. Each
+other spot takes less than 2%. A cut of the engine's calls changes its design, so no step plans
+one yet.
 
 ### 104a, the probe
 
