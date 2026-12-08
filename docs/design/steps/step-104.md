@@ -131,7 +131,7 @@ until the owner rules on it (decision 115).
 
 ## Result
 
-The step is open. 104a is done, and 104b has its first cut. No judge run has measured a cut.
+The step is open. 104a is done. In 104b the judge admitted cut 1, and the probe refused cut 2.
 
 ### 104a, the probe
 
@@ -180,6 +180,12 @@ the same lines and the same errors as before.
   loses the byte before it; the line keeps its CR; the rest keeps the LF; a lone LF ends its line;
   a lone LF gives no line; an LF at the first byte reads the byte before it.
 - `zig build test` passed on macOS arm64.
+- The judge, [48055354966](https://github.com/c4milo/colibri/actions/runs/48055354966), measured
+  the cut against colibri `dbcc8906` in two jobs. h11-one's user instructions a connection fell
+  from 17,847 to 17,614 and from 17,872 to 17,651, past noises of 0.65% and 0.50%.
+- h11-many's user instructions a request fell from 10,463 to 10,357 and from 10,379 to 10,277,
+  within noises of 1.62% and 2.63%. No input lost past the noise in either job.
+- So the cut stays, by the admission rule as the owner amended it on 2026-10-21.
 
 ### 104b, cut 2, dropped: field names compared a word at a time
 
