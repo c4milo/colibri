@@ -57,7 +57,7 @@ pub fn parse(role: Role, octets: []const u8, section: *FieldSection) Error!void 
     section.init();
     var rest = octets;
     for (0..lines_max) |index| {
-        const line, rest = std.mem.cut(u8, rest, line_end) orelse unreachable;
+        const line, rest = cut_line(rest) orelse unreachable;
         if (line.len == 0) {
             assert(rest.len == 0);
             return;
@@ -74,6 +74,23 @@ pub fn parse(role: Role, octets: []const u8, section: *FieldSection) Error!void 
         try join_fold(section, line);
     }
     unreachable;
+}
+
+/// A line without its CRLF, and the bytes after the CRLF.
+const LineCut = struct { []const u8, []const u8 };
+
+/// The bytes of `octets` before its first CRLF, and the bytes after it, as `std.mem.cut` gives
+/// them (RFC 9112 §2.1). It finds the first LF with one scan. A CR before that LF makes the first
+/// CRLF, because no LF comes earlier. `std.mem.cut` searches a two-byte needle with a compare at
+/// each position, which cost a POST of four fields about 1,700 instructions (design §8 step
+/// 104). A lone LF, which no head that `message_scan` read holds, takes `std.mem.cut`'s search.
+pub fn cut_line(octets: []const u8) ?LineCut {
+    const line_feed = std.mem.findScalar(u8, octets, line_end[1]) orelse return null;
+    if (line_feed > 0 and octets[line_feed - 1] == line_end[0]) {
+        return .{ octets[0 .. line_feed - 1], octets[line_feed + 1 ..] };
+    }
+    const line, const rest = std.mem.cut(u8, octets, line_end) orelse return null;
+    return .{ line, rest };
 }
 
 /// `field-line = field-name ":" OWS field-value OWS` (RFC 9112 §5).
@@ -179,6 +196,25 @@ test "a line with no colon, an empty or non-token name, or a control in the valu
     try expect_refused(.request, "Host: a\x00b\r\n\r\n", error.FieldValueInvalid);
     try expect_refused(.response, "Host: a\x0bb\r\n\r\n", error.FieldValueInvalid);
     try expect_fields(.request, "X: a\x80\xff\tb\r\n\r\n", &.{.{ .name = "X", .value = "a\x80\xff\tb" }});
+}
+
+test "RFC 9112 §2.2: a lone LF in a section that no scan read is refused as a CRLF search refuses it" {
+    // `cut_line` gives a lone LF to `std.mem.cut`, so the LF stays in the value or the name of the
+    // line, which RFC 9110 §5.5 and §5.1 refuse.
+    try expect_refused(.request, "a: b\nc\r\n\r\n", error.FieldValueInvalid);
+    try expect_refused(.request, "a\nb: c\r\n\r\n", error.FieldNameInvalid);
+}
+
+test "design §8 step 104: cut_line gives what std.mem.cut gives" {
+    const cases = [_][]const u8{ "", "\r\n", "a\r\nb", "a\nb\r\nc", "a\rb\r\nc", "\n", "a\r", "a\n\r\nb", "\r\r\n" };
+    for (cases) |octets| {
+        const want = std.mem.cut(u8, octets, line_end);
+        const got = cut_line(octets);
+        try testing.expectEqual(want == null, got == null);
+        const line, const rest = want orelse continue;
+        try testing.expectEqualStrings(line, got.?[0]);
+        try testing.expectEqualStrings(rest, got.?[1]);
+    }
 }
 
 test "RFC 9112 §2.2: whitespace before the first field line is refused in either role" {

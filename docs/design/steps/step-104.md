@@ -131,4 +131,52 @@ until the owner rules on it (decision 115).
 
 ## Result
 
-No probe has run. The step is planned.
+The step is open. 104a is done, and 104b has its first cut. No judge run has measured a cut.
+
+### 104a, the probe
+
+callgrind 3.22 counted the probe in a Linux arm64 container on an Apple M1 Pro. The probe was
+built ReleaseSafe for aarch64 Linux. Each count is callgrind's count for 20,000 requests less its
+count for none, divided by 20,000.
+
+The check of the probe compares the first response of each input with its expected bytes.
+Mutations of it, 4, each `CAUGHT`: a body one byte short; no byte of a response kept; a POST one
+byte past its Content-Length; a route that wants another body length.
+
+The files with the most instructions of a POST at colibri `c6dca418`, by the innermost colibri
+frame of each instruction:
+
+| File | Instructions a request |
+| --- | ---: |
+| `src/h11/message/message_fields.zig` | 1,636 |
+| `src/http/field.zig` | 1,002 |
+| `src/server/engine/engine_state_tcp.zig` | 852 |
+| `src/http/field_section.zig` | 791 |
+| `src/server/engine/engine_state.zig` | 777 |
+| `src/h11/message/message_scan.zig` | 715 |
+
+`std.mem.cut` found each CRLF of the head with a two-byte search, which has no vector path. In a
+POST it cost 1,216 instructions in `message_fields.parse` and 513 in `message.read_request`.
+
+### 104b, cut 1: each line end found at its LF
+
+`message_fields.cut_line` finds the first LF with `std.mem.findScalar`, and a CR before that LF
+ends the line. `message_fields.parse` and `message.read_request` call it in place of
+`std.mem.cut`. A lone LF still takes `std.mem.cut`'s search, so a section that no scan read gets
+the same lines and the same errors as before.
+
+| Build | wrk | get | post |
+| --- | ---: | ---: | ---: |
+| Base, colibri `c6dca418` | 9,138 | 11,557 | 17,456 |
+| Cut 1 | 9,014 | 10,925 | 16,378 |
+| Change | -1.4% | -5.5% | -6.2% |
+
+- In a POST, `message_fields.zig` fell from 1,636 to 758 instructions, and std's `mem.zig` rose
+  from 588 to 875.
+- Under valgrind, `std.mem.findScalar` reads one byte a pass (docs/performance.md, "std's scalar
+  search under valgrind"). The judge's build takes the vector path, so it can save more than the
+  probe shows.
+- Mutations of the cut, 6, each `CAUGHT` against `zig build test-h11`: an LF with no CR before it
+  loses the byte before it; the line keeps its CR; the rest keeps the LF; a lone LF ends its line;
+  a lone LF gives no line; an LF at the first byte reads the byte before it.
+- `zig build test` passed on macOS arm64.

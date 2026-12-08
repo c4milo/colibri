@@ -71,15 +71,12 @@ pub const Response = struct {
     body: Body,
 };
 
-/// The CR and LF that end every line (RFC 9112 §2.1).
-const line_end = "\r\n";
-
 /// Reads one request head from the start of `input` into `line` and `section`. Returns null while
 /// `input` holds no whole head; the caller calls again with the same bytes and more. Once a head
 /// is returned, or an error, `scanner` is ready for the next head.
 pub fn read_request(scanner: *Scanner, input: []const u8, section: *FieldSection) Error!?Request {
     const head, const head_len = try read_head(scanner, .request, input) orelse return null;
-    const start_line, const fields = std.mem.cut(u8, head, line_end) orelse unreachable;
+    const start_line, const fields = message_fields.cut_line(head) orelse unreachable;
     const line = try message_start.parse_request_line(start_line);
     try message_fields.parse(.request, fields, section);
     const form = try message_target.check(line, section);
@@ -94,7 +91,7 @@ pub fn read_request(scanner: *Scanner, input: []const u8, section: *FieldSection
 /// §6.3).
 pub fn read_response(scanner: *Scanner, asked: Asked, input: []const u8, section: *FieldSection) Error!?Response {
     const head, const head_len = try read_head(scanner, .response, input) orelse return null;
-    const start_line, const fields = std.mem.cut(u8, head, line_end) orelse unreachable;
+    const start_line, const fields = message_fields.cut_line(head) orelse unreachable;
     const line = try message_start.parse_status_line(start_line);
     try message_fields.parse(.response, fields, section);
     const body = try message_body.response_body(asked, line.status, line.version, section);
