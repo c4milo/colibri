@@ -629,6 +629,7 @@ library.
 | <a id="step-101"></a>[101](design/steps/step-101.md) | Step 101 — a client's walks read the slots up to the last one held, 2026-12-04 |
 | <a id="step-102"></a>[102](design/steps/step-102.md) | Step 102 — each chart names the version and the commit it measured, ruled 2026-12-04 |
 | <a id="step-103"></a>[103](design/steps/step-103.md) | Step 103 — a pool keeps a receive that found nothing, 2026-12-06 |
+| <a id="step-104"></a>[104](design/steps/step-104.md) | Step 104 — the instructions of an h11 call through the engine, 2026-12-08 |
 
 ## 9. Test-only entry points
 
