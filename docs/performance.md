@@ -86,6 +86,11 @@ Performance section states the rules, and design §11 holds the method's numbers
 - A laptop run is a filter: it orders candidates and never lands in a document.
   `bench/run.sh --filter` needs neither perf nor taskset, and reads the server's CPU time from
   each thread's `/proc` schedstat.
+- A probe counts the instructions of one call under callgrind, with no socket, in a Linux
+  container. `bench/router/run_time.sh` counts one `match` of `server.Router` (design §8 step
+  21e). `bench/call/run_time.sh` counts one h11 request through `server.Engine` and
+  `server.Router` (design §8 step 104). A probe is a filter too: it orders the cuts, and the judge
+  decides each one.
 - `tools/h3load.sh [requests] [port]` runs `h2load --h3` from an image built from pinned tags; the
   QUIC Interop Runner (`tools/interop.sh`) and Go's h2 server over TLS are peers for conformance,
   and a load's peer where a number says so.
@@ -487,6 +492,11 @@ With chapulin's host objects:
   When the server holds no AES suite, the run stops and prints the core's MIDR_EL1
   (`bench/run_timing.sh`). The core was a Neoverse V3, MIDR_EL1 0x410fd841. stdx 0.6.1 lists it
   beside the N2, after a probe on two V3 runners (stdx decision 40 as amended on 2026-12-06).
+- **std's scalar search under valgrind.** Symptom: in the probe of design §8 step 104,
+  `std.mem.findScalar` ran its loop of one byte a pass. Cause: Zig 0.16's `std.mem.findScalarPos`
+  skips its vector path when `std.debug.inValgrind()` is true
+  (https://github.com/ziglang/zig/issues/17717). Rule: a probe counts too many instructions for
+  each std search with a vector path, so the judge decides each cut that adds or removes one.
 
 ## Commands
 

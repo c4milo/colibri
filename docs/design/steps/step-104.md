@@ -65,18 +65,19 @@ order the parts and no more.
   Rotor.
   - It passes the bytes of each request to `receive`, one request at a time, as the judge's
     h11-many sends them.
-  - A route answers each request with `respond` and `write_body`.
-  - `send_stream` writes each response into a buffer that the probe drops.
+  - A route answers each request with `header`, `body().writeAll` and `end`.
+  - `output_stream` gives the bytes that the connection owes its socket (decision 176). The probe
+    copies them into a buffer and calls `sent_stream`, as a socket's send takes all of them.
   - Each request gets an instant 1 µs after the one before it, so each deadline moves as it does
     under a load.
 - **The inputs.** Each input sends one request again and again:
   - `wrk`: `GET /` with one `Host` field, the request of the judge's h11-many.
-  - `get`: a GET of a path with two parameters, with `Host`, `User-Agent` and `Accept`, as
-    connect-zig's get call sends it.
-  - `post`: a POST with `Host`, `User-Agent`, `Content-Type` and `Content-Length`, and a body of
-    75 bytes that the route reads whole, as connect-zig's create call sends it.
+  - `get`: a GET of a path with two parameters, with `Host` and `user-agent`, as h2load sends
+    connect-zig's get call.
+  - `post`: a POST with `Host`, `user-agent`, `content-type` and `Content-Length`, and a body of
+    75 bytes that the route reads whole, as h2load sends connect-zig's create call.
 
-  Each route answers 200 with `content-type: application/json` and a body of about 100 bytes.
+  Each route answers 200 with `content-type: application/json` and a body of 107 bytes.
 - **The check of the probe.** Before the counted requests, the probe compares the first response
   of each input with its expected bytes. It exits with an error when they differ. So a count never
   measures a request that failed.

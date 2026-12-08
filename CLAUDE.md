@@ -668,6 +668,12 @@ Everything below exists. Change this section when a step adds or renames a comma
   `bench/router/competitors/convert_routes.py` wrote from published API descriptions, each pinned
   in its `<table>_routes.LICENSE` (design §8 step 13h). It needs Docker, and Zig 0.17 for http.zig; it is not part of `tools/ci.sh`, and its
   numbers are never published.
+- Call probe: `bench/call/run_time.sh [--tree <tree>] [count]` counts the instructions of one h11
+  request through `server.Engine` and `server.Router`, with no socket, under callgrind in the
+  router probes' container. It prints one line for each input, `wrk`, `get` and `post`, and keeps
+  each input's `callgrind.<input>.out` in its copy of `bench/call/` in the tree's `.zig-cache`
+  (design §8 step 104). It needs Docker. It is not part of `tools/ci.sh`, and its numbers are
+  never published (decision 32).
 - chapulin: stdx pins it, and colibri reads it as `stdx.crypto` (decision 174). colibri's build
   gives stdx `.crypto = true`, and stdx asks chapulin once, for
   `TRANSPORT=nonblocking RAND=session ROLE=both TRUST=webpki` (decision 172). That one module holds

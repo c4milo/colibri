@@ -1,0 +1,15 @@
+.{
+    .name = .colibri_call_bench,
+    .version = "0.0.0",
+    .fingerprint = 0x7b0058bc1d137420,
+    .minimum_zig_version = "0.16.0",
+    // The script copies this directory into the tree's `.zig-cache`, two levels below the tree.
+    .dependencies = .{
+        .colibri = .{ .path = "../.." },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "call.zig",
+    },
+}
