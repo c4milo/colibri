@@ -180,3 +180,22 @@ the same lines and the same errors as before.
   loses the byte before it; the line keeps its CR; the rest keeps the LF; a lone LF ends its line;
   a lone LF gives no line; an LF at the first byte reads the byte before it.
 - `zig build test` passed on macOS arm64.
+
+### 104b, cut 2, dropped: field names compared a word at a time
+
+`names_equal` compared two names of eight bytes or more eight bytes a step, with the letters of
+each word lowered at once. Ten mutations of it were each `CAUGHT`. The probe counted it against
+cut 1:
+
+| Build | wrk | get | post |
+| --- | ---: | ---: | ---: |
+| Cut 1 | 9,014 | 10,925 | 16,378 |
+| Cut 2 | 9,113 | 11,075 | 16,575 |
+| Cut 2, with `names_equal` an `inline fn` | 8,970 | 10,918 | 16,295 |
+
+- In a wrk request, the compares took 23 fewer instructions. `names_equal` no longer inlined into
+  its callers, and the callers took about 100 more.
+- With `names_equal` inline, the cut saved 0.06% to 0.51%. The judge's count also holds the loop
+  and the pump, so a gain of this size stays under its floor of 0.5%.
+- The cut needed a fourth file whose name starts with `field_`, so it also moved three files into
+  a subdirectory. The byte compare stays, and the move was dropped with the cut.
