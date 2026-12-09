@@ -58,6 +58,9 @@ pub fn read_data(connection: *Connection, transport: *QuicConnection, request: *
 /// `peek_data` straight into its own memory (decision 153 ruling 12).
 pub fn hold_arrived(connection: *Connection, transport: *QuicConnection, request: *RequestStream) Error!Step {
     assert(request.hold_data and request.held_len == 0);
+    // §7.1: the stream ended inside the DATA frame while the caller held bytes of it, and
+    // `release_data` read that end.
+    if (request.fin_read) return connection.fail(transport, constants.protocol.error_frame_error);
     const found = arrived(transport, .{ .value = request.id }) orelse return connection_request.on_closed(connection, request);
     // §7.1: a stream that ended inside a DATA frame is H3_FRAME_ERROR.
     if (found.fin and found.len < request.data_left) return connection.fail(transport, constants.protocol.error_frame_error);
@@ -117,9 +120,9 @@ pub fn release_data(connection: *Connection, transport: *QuicConnection, stream_
     if (quic.Connection.reset_code(transport, id) != null) return;
     const taken = quic.Connection.consume(transport, id, @intCast(len)) catch return;
     request.data_left -= len;
+    // The peer may end the stream inside the DATA frame after `hold_arrived` judged it, while the
+    // caller holds the bytes. This call returns no error, so `hold_arrived` refuses it next.
     request.fin_read = taken.fin;
-    // `peek_data` refused a stream that ended inside the DATA frame.
-    assert(!taken.fin or request.data_left == 0);
 }
 
 pub fn start_skip(connection: *Connection, transport: *QuicConnection, request: *RequestStream, header: frame.Header, header_len: usize) Step {
@@ -270,6 +273,31 @@ test "§7.1: a held stream that ends inside a DATA frame is H3_FRAME_ERROR" {
     try server.commit(id, answer.written(), true);
     try exchange();
     _ = (try next(client)).?.response;
+    try testing.expectError(error.ConnectionFailed, next(client));
+    try testing.expectEqual(constants.protocol.error_frame_error, client.h3.failure.?);
+}
+
+test "§7.1: a stream that ends inside a DATA frame while its bytes are held is H3_FRAME_ERROR after the release" {
+    try harness.pair(.{ .role = .client }, .{ .role = .server });
+    const section = try harness.section_of(&harness.test_section, &harness.get_lines);
+    var writer = client.writer_for(0);
+    const id = try client.h3.write_request(&client.transport, &.{ .section = section, .hold_data = true }, &writer, harness.test_now_ns);
+    try client.commit(id, writer.written(), true);
+    try exchange();
+    var answer = server.writer_for(id);
+    try server.h3.write_response(&server.transport, id, try harness.section_of(&harness.test_section, &harness.ok_lines), &.{}, &answer, harness.test_now_ns);
+    // A DATA frame whose header promises five bytes, and two of them, with no end yet.
+    try answer.write_bytes(&.{ constants.protocol.frame_data, 0x05, 'a', 'b' });
+    try server.commit(id, answer.written(), false);
+    try exchange();
+    _ = (try next(client)).?.response;
+    const held = (try next(client)).?.data_available;
+    try testing.expectEqual(2, held.len);
+    // The stream's end arrives while the caller holds the two bytes.
+    try server.commit(id, &.{}, true);
+    try exchange();
+    try testing.expectEqual(null, try next(client));
+    client.h3.release_data(&client.transport, id, held.len);
     try testing.expectError(error.ConnectionFailed, next(client));
     try testing.expectEqual(constants.protocol.error_frame_error, client.h3.failure.?);
 }
