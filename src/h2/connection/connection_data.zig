@@ -73,6 +73,12 @@ fn count_connection_window(target: *Connection, payload_len: u32, now_ns: u64) E
     // RFC 9113 §6.9.1: the receiver gives the space back with a WINDOW_UPDATE once enough has been
     // consumed to be worth a frame, which `window.Receiver` decides.
     const increment = target.receive_window.release(payload_len, target.round_trip.timing(now_ns)) orelse return;
+    // RFC 9113 §6.9.1: "A sender MUST NOT allow a flow-control window to exceed 2^31-1 octets." The
+    // increments colibri owes are in no frame yet, so a peer that sent more than that many bytes
+    // sent more than its window, which is a connection error of FLOW_CONTROL_ERROR.
+    if (increment > constants.protocol.window_max - target.replies.connection_increment) {
+        return target.fail(constants.protocol.error_flow_control_error);
+    }
     target.replies.add_connection_increment(increment);
 }
 

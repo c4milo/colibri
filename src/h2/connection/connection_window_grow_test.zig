@@ -234,3 +234,19 @@ test "decision 179 as amended: widen_stream_window does nothing on a stream the 
     try testing.expect(!test_connection.has_pending());
     try testing.expectEqual(constants.policy.window_initial, test_connection.streams.lookup(1).live.receive.size);
 }
+
+test "RFC 9113 §6.9.1: DATA past 2^31-1 bytes while no WINDOW_UPDATE is written is FLOW_CONTROL_ERROR" {
+    try support.start_server();
+    _ = try support.feed_request(1, "/", false);
+    // The program resets the stream, so colibri discards its DATA and counts the connection window.
+    try test_connection.reset_stream(1, constants.protocol.error_protocol_error);
+    const bytes = try support.frame_bytes(test_input, constants.protocol.frame_type_data, 0, 1, &full_payload);
+    // The program writes nothing colibri owes, as when the peer reads nothing.
+    const frames_under_max = constants.protocol.window_max / constants.limits.frame_size_max;
+    for (0..frames_under_max - frames_per_update) |_| {
+        try testing.expectEqual(bytes.len, (try test_connection.receive(bytes, 0)).consumed);
+    }
+    try testing.expectEqual(null, test_connection.failure);
+    for (0..frames_per_update * 2) |_| _ = test_connection.receive(bytes, 0) catch break;
+    try testing.expectEqual(constants.protocol.error_flow_control_error, test_connection.failure.?);
+}

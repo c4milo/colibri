@@ -109,7 +109,7 @@ pub const Replies = struct {
     }
 
     /// Adds `increment` to the WINDOW_UPDATE colibri owes on the connection (RFC 9113 §6.9). The
-    /// sum stays at or below `window_max`, because it never exceeds what the peer has sent.
+    /// sum stays at or below `window_max`: the caller refuses the peer's bytes that would pass it.
     pub fn add_connection_increment(replies: *Replies, increment: u32) void {
         assert(increment > 0 and increment <= constants.protocol.window_max);
         assert(replies.connection_increment <= constants.protocol.window_max - increment);
