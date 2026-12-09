@@ -108,6 +108,26 @@ test "RFC 9000 §13.4.2.1: the increase is measured from the last frame that pas
     try testing.expectEqual(Verdict.passed, recovery_ecn.validate(&test_state, counts_of(4, 0, 0), acknowledged(2, 0), true));
 }
 
+test "RFC 9000 §19.3.2: a count lower than the last frame's fails, whatever the other counts add" {
+    marked(4, 0);
+    const first = counts_of(2, 0, 5);
+    try testing.expectEqual(Verdict.passed, recovery_ecn.validate(&test_state, first, acknowledged(2, 0), true));
+    test_state.accept(first);
+    // The ECN-CE total fell from 5 to 0. The rise in ECT(0) covers the two packets newly
+    // acknowledged, so §13.4.2.1's sums refuse nothing here.
+    try testing.expectEqual(Verdict.failed, recovery_ecn.validate(&test_state, counts_of(4, 0, 0), acknowledged(2, 0), true));
+    // The ECT(0) total fell, and the rise in ECN-CE covers the packet newly acknowledged.
+    try testing.expectEqual(Verdict.failed, recovery_ecn.validate(&test_state, counts_of(1, 0, 6), acknowledged(1, 0), true));
+    marked(0, 4);
+    const second = counts_of(0, 2, 0);
+    try testing.expectEqual(Verdict.passed, recovery_ecn.validate(&test_state, second, acknowledged(0, 2), true));
+    test_state.accept(second);
+    // The ECT(1) total fell the same way.
+    try testing.expectEqual(Verdict.failed, recovery_ecn.validate(&test_state, counts_of(0, 1, 1), acknowledged(0, 1), true));
+    // Totals that stay or rise pass.
+    try testing.expectEqual(Verdict.passed, recovery_ecn.validate(&test_state, counts_of(0, 3, 0), acknowledged(0, 1), true));
+}
+
 test "RFC 9000 §13.4.2.1: counts larger than what was acknowledged are permitted" {
     marked(4, 0);
     // "It is therefore possible for the total increase in ECT(0), ECT(1), and ECN-CE counts to be

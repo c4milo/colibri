@@ -67,7 +67,9 @@ pub const State = struct {
     }
 
     /// Records the counts of a frame that passed, which the next frame is measured against.
+    /// `validate` fails a frame whose count fell, so no count here is lower than the one held.
     pub fn accept(state: *State, counts: EcnCounts) void {
+        assert(counts.ect_0 >= state.reported.ect_0 and counts.ect_1 >= state.reported.ect_1);
         assert(counts.ecn_ce >= state.reported.ecn_ce);
         state.reported = counts;
     }
@@ -94,7 +96,17 @@ pub fn validate(state: *const State, counts: ?EcnCounts, removed: Removed, large
     // corresponding to an ECT codepoint that it never applied."
     if (held.ect_0 > state.sent_ect_0) return .failed;
     if (held.ect_1 > state.sent_ect_1) return .failed;
+    if (fell(state.reported, held)) return .failed;
     return remarking_verdict(state, held, removed);
+}
+
+/// Whether a count of `held` is lower than the count of `reported`, the frame taken before it.
+/// This frame raised the largest acknowledged, so its sender made it after that one. Both sums
+/// of `remarking_verdict` read a count that fell as an increase of 0, so neither refuses it.
+fn fell(reported: EcnCounts, held: EcnCounts) bool {
+    // RFC 9000 §19.3.2: each count is "the total number of packets received" with its codepoint
+    // "in the packet number space of the ACK frame". A total does not fall, so validation fails.
+    return held.ect_0 < reported.ect_0 or held.ect_1 < reported.ect_1 or held.ecn_ce < reported.ecn_ce;
 }
 
 /// §13.4.2.1's two sums, which "can detect remarking of ECN-CE markings by the network". The rise
