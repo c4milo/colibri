@@ -378,3 +378,25 @@ test "decision 169: over h11 and h2, a response's decoder runs on the configurat
         }
     }
 }
+
+test "decision 101: a coded response that fails before its request's content went out ends once, and the close finds no exchange" {
+    try support.start_coding(.h11);
+    var exchange: Exchange = .{
+        .request = .{ .method = "POST", .path = "/upload", .streamed = .{ .request = true, .request_len = 100 } },
+        .response = .{ .body = &body },
+    };
+    const coded = try gzip_of(text);
+    coded[coded.len - gzip_trailer_len] +%= 1;
+    var digits: [8]u8 = undefined;
+    const answer = [_]Header{ .{ .name = "Content-Encoding", .value = "gzip" }, .{ .name = "Content-Length", .value = length_of(coded, &digits) } };
+    // The head goes out, and the server answers before the content does.
+    _ = try connection.request(&exchange.request, &exchange.response);
+    support.client_send();
+    try support.peer_h11_read();
+    try support.peer_h11_answer(ok, &answer, coded);
+    try support.client_receive();
+    try testing.expect(connection.failed);
+    // h11 still holds the end of the response that failed the connection.
+    connection.transport_closed();
+    try testing.expect(connection.slots.idle());
+}

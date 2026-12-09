@@ -284,12 +284,15 @@ fn fail(connection: *Connection) void {
 /// read whole, whose end a held piece kept back, ended before the close (decision 153).
 pub fn transport_closed(connection: *Connection) void {
     const session = &connection.session.h11;
-    if (session.end_owed and !connection.tail.pending()) {
+    // A connection that failed ended every exchange, and h11 may still hold the end of the
+    // response that failed it: a coded body that did not decode. No exchange awaits that end.
+    const awaiting_end = if (session.end_owed and !connection.tail.pending()) connection.slots.oldest_awaiting() else null;
+    if (awaiting_end) |slot| {
         // RFC 9112 §6.3: the body's last byte arrived, and the caller has every byte of it, so
         // the response is whole. h11 reports its end with no bytes.
         const received = session.receive(&.{}, &.{}) catch unreachable;
         assert(received.event.? == .end);
-        _ = on_end(connection, connection.slots.oldest_awaiting().?);
+        _ = on_end(connection, slot);
     }
     const closed = session.transport_closed();
     const slot = connection.slots.oldest_awaiting() orelse return;
