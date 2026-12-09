@@ -64,11 +64,13 @@ pub fn ensure_free_slot(streams: *Streams) bool {
 }
 
 /// Drops the record with the lowest `closed_at` among the closed streams the pool holds that owe no
-/// RST_STREAM, and, when colibri reset that stream, records the reset for `lookup`. False when the
-/// pool holds no such stream. The closed records wait in close order, so the oldest is the first
-/// of them that owes nothing, and the pool closes it at its slot: no record is searched for.
+/// RST_STREAM and have no field block open, and, when colibri reset that stream, records the reset
+/// for `lookup`. False when the pool holds no such stream. The closed records wait in close order,
+/// so the oldest is the first of them that owes nothing, and the pool closes it at its slot: no
+/// record is searched for.
 fn drop_oldest_closed(streams: *Streams) bool {
-    // Bounded by the closed records, and it passes one only when that one owes a RST_STREAM.
+    // Bounded by the closed records. It passes one that owes a RST_STREAM, and the one whose
+    // field block is open.
     for (0..streams.closed_len) |position| {
         const index = closed_slot(streams, @intCast(position));
         const record = streams.pool.at(index);
@@ -76,6 +78,9 @@ fn drop_oldest_closed(streams: *Streams) bool {
         assert(record.closed_at < streams.sequence);
         // Decision 113: the record holds the RST_STREAM the caller asked for until it is written.
         if (record.reset_owed != null) continue;
+        // A client opens streams while the peer's field block is open, and the section that block
+        // decodes to needs this record (`Streams.block_open_id`).
+        if (record.id == streams.block_open_id) continue;
         assert(record.id <= constants.protocol.stream_id_max);
         // RFC 9113 §5.1: frames are discarded after the record is gone only for a stream colibri
         // reset.

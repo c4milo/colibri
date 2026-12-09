@@ -68,6 +68,8 @@ pub fn on_headers(target: *Connection, header: frame.Header, payload: frame.Head
     }
     target.block.begin(id, .headers, payload.end_stream);
     target.block_discarded = dropped;
+    // The table keeps the stream's record until the block ends, for `finish`.
+    target.streams.block_open_id = if (dropped) constants.protocol.connection_stream_id else id;
     const done = try feed_fragment(target, payload.fragment, payload.end_headers);
     const event = try finish(target, done, now_ns);
     // The stream's refusal is the event the caller gets; the block was read for the decoder.
@@ -145,6 +147,7 @@ fn feed_fragment(target: *Connection, fragment: []const u8, end_headers: bool) E
 /// Turns a finished block into the event its section means, or nothing while the block goes on.
 fn finish(target: *Connection, done: ?field_block.Done, now_ns: u64) Error!?Event {
     const block = done orelse return null;
+    target.streams.block_open_id = constants.protocol.connection_stream_id;
     if (target.block_discarded) return null;
     if (block.too_large) {
         // RFC 9113 §10.5.1: a field section larger than the endpoint is willing to handle may be
@@ -152,9 +155,9 @@ fn finish(target: *Connection, done: ?field_block.Done, now_ns: u64) Error!?Even
         // more work than it should.
         return try stream_frames.reset_stream(target, block.stream_id, constants.protocol.error_enhance_your_calm, now_ns);
     }
-    // The block was not dropped, so the table held its stream when the block opened, and nothing
-    // between then and now removes a record: only an open drops one, and §4.3 admits no frame in
-    // the middle of a field block.
+    // The block was not dropped, so the table held its stream when the block opened. An open drops
+    // a closed record, and a client opens streams in the middle of the peer's field block, so the
+    // table kept this record for the block (`Streams.block_open_id`).
     const record = target.streams.lookup(block.stream_id).live;
     // RFC 9113 §8.1: a trailer section is the one that follows the final field section. An interim
     // response is not the final one, so the section after it is still the response.

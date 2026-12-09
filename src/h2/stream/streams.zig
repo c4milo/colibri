@@ -163,6 +163,10 @@ pub const Streams = struct {
     closed_slots: [constants.limits.concurrent_streams_max]u8,
     closed_first: u32,
     closed_len: u32,
+    /// The stream whose field block the connection reads, from the frame that began it to the one
+    /// that carries END_HEADERS, or `connection_stream_id` for none. The table keeps this stream's
+    /// record: the section the block decodes to is this stream's (RFC 9113 §4.3).
+    block_open_id: u32,
 
     /// Empties the table for an endpoint in `role`.
     pub fn init(streams: *Streams, role: Role) void {
@@ -179,6 +183,7 @@ pub const Streams = struct {
         streams.goaway_received_last_id = null;
         streams.sequence = 0;
         streams.resets_owed = 0;
+        streams.block_open_id = constants.protocol.connection_stream_id;
         slot.forget_all_closed(streams);
         assert(streams.len() == 0);
         assert(!open.initiated_by_peer(streams, streams.next_local_id));
@@ -213,11 +218,7 @@ pub const Streams = struct {
     /// Opens the next stream colibri initiates, under the peer's SETTINGS_MAX_CONCURRENT_STREAMS
     /// (null is unlimited) and with a send window of `initial_send_window`, the peer's
     /// SETTINGS_INITIAL_WINDOW_SIZE. A client's operation. See `streams_open.zig`.
-    pub fn open_local(
-        streams: *Streams,
-        peer_max_concurrent_streams: ?u32,
-        initial_send_window: u32,
-    ) OpenLocalError!*Stream {
+    pub fn open_local(streams: *Streams, peer_max_concurrent_streams: ?u32, initial_send_window: u32) OpenLocalError!*Stream {
         return open.open_local(streams, peer_max_concurrent_streams, initial_send_window);
     }
 

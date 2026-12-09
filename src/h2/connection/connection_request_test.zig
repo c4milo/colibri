@@ -110,3 +110,27 @@ test "RFC 7541 §4.2: a table-size change is declared once and not repeated on t
     // The first block reached the peer, so the second owes nothing.
     try std.testing.expect(output[constants.protocol.frame_header_len] != 0x3f);
 }
+
+test "RFC 9113 §4.3: the table keeps a closed stream's record while its field block is open" {
+    try support.start_client();
+    const request: connection_request.Request = .{ .method = "GET", .scheme = "https", .path = "/", .authority = "example.com" };
+    const output = &support.test_output;
+    const first = try support.test_connection.write_request(output, &request, &.{}, &.{}, true);
+    // The response's HEADERS frame ends the stream and not the block, so the stream is closed.
+    var block: [constants.limits.frame_size_max]u8 = undefined;
+    const fragment = try support.response_block(&block, "200");
+    const headers = try support.frame_bytes(&support.test_input, constants.protocol.frame_type_headers, constants.protocol.flag_end_stream, first.stream_id, fragment);
+    try std.testing.expectEqual(null, try support.feed(headers));
+    // The program opens and cancels more streams than the table holds records. Each open drops
+    // the oldest closed record but the one of the open block.
+    for (0..constants.limits.concurrent_streams_max * 2) |_| {
+        const next = try support.test_connection.write_request(output, &request, &.{}, &.{}, true);
+        try support.test_connection.reset_stream(next.stream_id, constants.protocol.error_cancel);
+        _ = support.write_queued();
+    }
+    try std.testing.expectEqual(first.stream_id, support.test_connection.streams.block_open_id);
+    const continuation = try support.frame_bytes(&support.test_input, constants.protocol.frame_type_continuation, constants.protocol.flag_end_headers, first.stream_id, "");
+    const event = (try support.feed(continuation)).?;
+    try std.testing.expectEqual(first.stream_id, event.response.stream_id);
+    try std.testing.expectEqual(constants.protocol.connection_stream_id, support.test_connection.streams.block_open_id);
+}
