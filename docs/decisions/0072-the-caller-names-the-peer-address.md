@@ -51,3 +51,12 @@ PATH_RESPONSE. Each challenge also repeats the latest ACK, whether or not anythi
 for one: `spec/tla/path_validation/` found that if the first challenge's packet carried the
 ACK and was lost, a client whose window that ACK would have freed could not answer the
 resends. The cost is a pause of about one round trip in data on each move.
+
+Amended on 2026-12-09, after a review found a halt. The rule above let a path frame into a
+packet while the application space's table of sent packets was full. A path frame elicits an
+acknowledgment, so its packet needs a record (RFC 9002 Appendix A.1), and the table had none
+to give: `record_all` reached `unreachable`. A peer that stopped its acknowledgments and then
+sent one packet from a new port could halt the process, and so could a NAT that rebound
+during a large download. So a full table holds the path frames back, as it holds every other
+frame that needs a record. An ACK that is due still goes, in a packet that needs no record.
+The challenge goes once an acknowledgment or a loss takes a record out of the table.

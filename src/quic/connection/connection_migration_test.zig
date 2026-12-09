@@ -427,3 +427,33 @@ test "quic-events §4.7: the server's log numbers the client's new address, and 
     _ = try send_into(&server, 1, test_now_ns);
     try expect_record("\"name\":\"quic:packet_sent\",\"tuple\":\"1\",");
 }
+
+test "decision 72: a new path's challenge waits while the application table is full, and goes once a record leaves" {
+    open_pair(true);
+    // The server sends packets that elicit an acknowledgment until its table holds no more.
+    send.owe_probes(&server, .application, 1);
+    const oldest = try send_into(&server, 1, test_now_ns);
+    // Bounded by the table: each datagram adds one record.
+    for (0..constants.limits.sent_packets_max) |_| {
+        if (server.recovery.table_of(.application).is_full()) break;
+        send.owe_probes(&server, .application, 1);
+        _ = try send_into(&server, 0, test_now_ns);
+    }
+    try testing.expect(server.recovery.table_of(.application).is_full());
+    try move_server(rebound_address);
+    try testing.expect(server.migration.awaiting_validation);
+    // The previous path's probe has no record. Then nothing goes to the new path: its challenge
+    // needs a record, and no ACK is due yet.
+    const probe = try send_into(&server, 0, test_now_ns);
+    try testing.expect(probe.to.eql(&client_address));
+    try testing.expectError(error.NothingSent, send_into(&server, 0, test_now_ns));
+    try testing.expectEqual(null, server.path.challenge);
+    try testing.expect(server.recovery.table_of(.application).is_full());
+    // The client acknowledges the oldest packet from its new address, and a record leaves.
+    _ = try deliver(&client, oldest, 1, server_address, test_now_ns);
+    _ = try deliver(&server, try client_ping(1), 1, rebound_address, test_now_ns);
+    try testing.expect(!server.recovery.table_of(.application).is_full());
+    const challenged = try send_into(&server, 0, test_now_ns);
+    try testing.expect(challenged.to.eql(&rebound_address));
+    try testing.expect(server.path.challenge != null);
+}

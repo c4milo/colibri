@@ -256,6 +256,10 @@ fn note_handshake_complete(connection: *Connection, provider: tls_provider.QuicP
 /// PATH_CHALLENGE frames §13.3 sends until one is answered need those bytes more than data.
 fn room_on_path(connection: *const Connection, level: Level, window_len: u64, room: usize) ?packet_build.Room {
     if (!connection.migration.awaiting_validation or level != .application) return room_at(connection, level, window_len, room);
+    // `constants.limits.sent_packets_max`: a path frame elicits an acknowledgment, so RFC 9002
+    // Appendix A.1 tracks its packet, and a full table holds no record for it. The path frames
+    // wait for an acknowledgment, as `room_at` makes every other frame wait, and an ACK goes.
+    if (connection.recovery.tables[@intFromEnum(space_module.Kind.application)].is_full()) return .{ .len = room, .in_flight_allowed = false };
     // RFC 9000 §9.4: "Packets sent on the old path MUST NOT contribute to congestion control or
     // RTT estimation for the new path", and "A sender can make exceptions for probe packets". So
     // the bytes still in flight to the old address hold back nothing here: the packet carries ACK
@@ -330,7 +334,8 @@ fn record_all(connection: *Connection, plans: []const packet_build.Planned, sent
             connection.recovery.on_packet_sent_unrecorded(kind, sent.ecn, now_ns);
             continue;
         }
-        // `room_at` framed nothing at a level whose table was full, so the record fits.
+        // `room_at` and `room_on_path` let no frame that needs a record into a packet of a level
+        // whose table was full, so the record fits.
         connection.recovery.on_packet_sent(kind, record_of(packet, sent.ecn, now_ns), now_ns) catch unreachable;
         recorded = true;
     }
