@@ -462,7 +462,10 @@ Everything below exists. Change this section when a step adds or renames a comma
   `--h11-hostile-seed` and `--h11-hostile-check`. The pool hostile check,
   `src/sim/pool_hostile_check.zig`, does the same for one `client.ConnectionPool` and its
   servers over TCP in cleartext (design §8 step 110), with `--pool-hostile-seed` and
-  `--pool-hostile-check`.
+  `--pool-hostile-check`. The pool secure hostile check,
+  `src/sim/pool_secure_hostile_check.zig`, does the same for one `client.ConnectionPool` over
+  TLS on TCP and over QUIC, with its choice between the two (design §8 step 111), with
+  `--pool-secure-hostile-seed` and `--pool-secure-hostile-check`.
 - Conformance: `tools/h2spec.sh [--tls]`, `tools/h3spec.sh`, `tools/interop.sh` —
   each starts the test-only endpoint of design §9 and runs the pinned suite version.
   `tools/h2spec.sh` runs the suite in cleartext twice: against the server with `--h2`, which

@@ -11,7 +11,6 @@ const pool_hostile_world = @import("pool_hostile_world.zig");
 const pool_hostile_peer = @import("pool_hostile_peer.zig");
 
 const limits = sim.constants.pool_hostile;
-const World = pool_hostile_world.World;
 const Server = pool_hostile_world.Server;
 const Connection = pool_hostile_world.Connection;
 const Out = pool_hostile_peer.Out;
@@ -55,7 +54,7 @@ const Shape = struct {
 
 /// Writes the response to the next request the pool sent. An honest server waits for the whole
 /// request. One that is not answers early, and now and then answers no request.
-pub fn write(world: *World, server: *Server, connection: *Connection) void {
+pub fn write(world: anytype, server: *Server, connection: *Connection) void {
     const shape = draw(world);
     const slot = pool_hostile_peer.next_request(world, server, connection) orelse {
         if (shape.false_value != null) unasked(world, server, &shape);
@@ -72,7 +71,7 @@ pub fn write(world: *World, server: *Server, connection: *Connection) void {
     pool_hostile_peer.expect(world, slot, shape.status, shape.len, @intFromBool(shape.interim));
 }
 
-fn draw(world: *World) Shape {
+fn draw(world: anytype) Shape {
     var shape: Shape = .{
         .status = world.pick(u16, &statuses),
         .len = world.pick(u32, &limits.reply_lens),
@@ -88,16 +87,17 @@ fn draw(world: *World) Shape {
 }
 
 /// A response to no request (RFC 9112 §9.3).
-fn unasked(world: *World, server: *Server, shape: *const Shape) void {
+fn unasked(world: anytype, server: *Server, shape: *const Shape) void {
     var out = Out.init(server);
     response(&out, world, shape);
     if (out.commit(world, server)) world.counts.false_values += 1;
 }
 
-fn response(out: *Out, world: *World, shape: *const Shape) void {
+fn response(out: *Out, world: anytype, shape: *const Shape) void {
     if (shape.interim) out.bytes("HTTP/1.1 100 Continue\r\n\r\n");
     status_line(out, world, shape);
     out.bytes("x-a: 1\r\n");
+    if (pool_hostile_peer.alternative_named(world)) out.bytes(alt_svc_line);
     if (shape.status == status_no_content and shape.false_value == null) {
         out.bytes("\r\n");
         return;
@@ -105,7 +105,7 @@ fn response(out: *Out, world: *World, shape: *const Shape) void {
     if (shape.chunked) chunked(out, world, shape) else sized(out, shape);
 }
 
-fn status_line(out: *Out, world: *World, shape: *const Shape) void {
+fn status_line(out: *Out, world: anytype, shape: *const Shape) void {
     const false_value = shape.false_value orelse {
         out.print("HTTP/1.1 {d} Reason\r\n", .{shape.status});
         return;
@@ -137,9 +137,11 @@ fn sized(out: *Out, shape: *const Shape) void {
 }
 
 const half: usize = 2;
+/// RFC 7838 §3: h3 on the origin's host, at the port `constants_pool_secure_hostile.zig` names.
+const alt_svc_line = std.fmt.comptimePrint("alt-svc: h3=\":{d}\"\r\n", .{sim.constants.pool_secure_hostile.port_alternative});
 
 /// The content in chunks, then the last chunk and the trailer section (RFC 9112 §7.1).
-fn chunked(out: *Out, world: *World, shape: *const Shape) void {
+fn chunked(out: *Out, world: anytype, shape: *const Shape) void {
     out.bytes("transfer-encoding: chunked\r\n\r\n");
     const false_value = shape.false_value orelse .status_line;
     const len: usize = if (false_value == .past_room) limits.piece_past_room else shape.len;

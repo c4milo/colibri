@@ -3,7 +3,8 @@
 //! and of the exchanges it started, as a program does. An event must name one the ledger holds,
 //! in the order the pool's documentation gives, and must leave each room and each guard as the
 //! documentation says. In an honest seed a `finished` event must also report what the
-//! exchange's server wrote.
+//! exchange's server wrote. The checks of an exchange's events take their driver as `anytype`, so
+//! the pool secure hostile check (`pool_secure_hostile_events.zig`) makes them too.
 const std = @import("std");
 const assert = std.debug.assert;
 const sim = @import("sim");
@@ -93,7 +94,7 @@ fn on_connected(world: *World, connected: client.Connected) Violation!void {
 }
 
 /// `Event.body_taken`: the pool reads the piece the program handed no more.
-fn on_body_taken(world: *World, id: client.RequestId) Violation!void {
+pub fn on_body_taken(world: anytype, id: client.RequestId) Violation!void {
     const exchange = world.exchange_of(id) orelse return error.EventUnknownExchange;
     if (!exchange.piece_held) return error.BodyTakenUnexpected;
     exchange.piece_held = false;
@@ -101,7 +102,7 @@ fn on_body_taken(world: *World, id: client.RequestId) Violation!void {
 }
 
 /// `Event.headers`: once, for a streamed response, with its final status.
-fn on_headers(world: *World, id: client.RequestId) Violation!void {
+pub fn on_headers(world: anytype, id: client.RequestId) Violation!void {
     const exchange = world.exchange_of(id) orelse return error.EventUnknownExchange;
     if (!exchange.request.streamed.response or exchange.headers_seen) return error.HeadersUnexpected;
     if (@intFromEnum(exchange.response.status) < status_final_first) return error.HeadersUnexpected;
@@ -114,7 +115,7 @@ fn on_headers(world: *World, id: client.RequestId) Violation!void {
 }
 
 /// `Event.body`: a piece of a streamed response, after its `headers`, with no other piece held.
-fn on_body(world: *World, piece: client.Event.Piece) Violation!void {
+pub fn on_body(world: anytype, piece: client.Event.Piece) Violation!void {
     const exchange = world.exchange_of(piece.id) orelse return error.EventUnknownExchange;
     if (!exchange.request.streamed.response or !exchange.headers_seen) return error.BodyUnexpected;
     if (exchange.body_held or piece.len == 0) return error.BodyUnexpected;
@@ -144,7 +145,7 @@ fn rooms_kept(exchange: *const Exchange) Violation!void {
 }
 
 /// `Event.finished`: once for an exchange, with the memory the program placed and a result.
-fn on_finished(world: *World, finished: *const client.Finished) Violation!void {
+pub fn on_finished(world: anytype, finished: *const client.Finished) Violation!void {
     const exchange = world.exchange_of(finished.id) orelse return error.EventUnknownExchange;
     if (finished.request != &exchange.request or finished.response != &exchange.response) return error.FinishedWrong;
     const response = &exchange.response;
@@ -184,10 +185,11 @@ fn walk(iterator: client.Headers.Iterator, len: usize) Violation!void {
 
 /// An honest server answered the exchange, so it ends with the response the server wrote. The
 /// one exception is an exchange that shares an h11 connection with one the program cancelled.
-fn finished_honest(world: *const World, exchange: *const Exchange) Violation!void {
+fn finished_honest(world: anytype, exchange: *const Exchange) Violation!void {
     const response = &exchange.response;
     if (response.result != .response) {
-        if (world.cancel_cut and world.protocol == .h11) return;
+        // Only a cancel in a life that speaks h11 sets `cancel_cut`.
+        if (world.cancel_cut) return;
         return error.HonestExchangeFailed;
     }
     const expected = exchange.expected orelse return error.HonestResponseWrong;

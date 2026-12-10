@@ -3,6 +3,9 @@
 //! of h11 (`pool_hostile_peer_h11.zig`) or of h2 (`pool_hostile_peer_h2.zig`), passes the pool
 //! some of the bytes it wrote, or closes its socket.
 //!
+//! Each call takes its driver as `anytype`, so the pool secure hostile check
+//! (`pool_secure_hostile_tcp.zig`) writes the same messages under TLS.
+//!
 //! A server parses no byte the pool writes. It learns which requests the pool sent from the
 //! fields of the pool's connection, which a real server learns from the bytes: the slots whose
 //! head is written, and for h2 the stream of each.
@@ -15,7 +18,6 @@ const pool_hostile_peer_h11 = @import("pool_hostile_peer_h11.zig");
 const pool_hostile_peer_h2 = @import("pool_hostile_peer_h2.zig");
 
 const limits = sim.constants.pool_hostile;
-const World = pool_hostile_world.World;
 const Violation = pool_hostile_world.Violation;
 const Server = pool_hostile_world.Server;
 const Connection = pool_hostile_world.Connection;
@@ -32,7 +34,7 @@ const tag_delivered: u8 = 0xd1;
 const Action = enum { write, deliver, close };
 const actions = [_]Action{ .write, .write, .deliver, .deliver, .deliver, .close };
 
-pub fn step(world: *World) Violation!Kind {
+pub fn step(world: anytype) Violation!Kind {
     const index = drawn_server(world);
     const server = &world.servers[index];
     const kind = switch (server.socket) {
@@ -45,7 +47,7 @@ pub fn step(world: *World) Violation!Kind {
 }
 
 /// The index of a server the seed draws among those with a socket, or of any server with none.
-fn drawn_server(world: *World) usize {
+fn drawn_server(world: anytype) usize {
     const drawn = world.random.below(world.config.tcp_connections);
     const holding = world.holding();
     if (holding == 0) return drawn;
@@ -60,7 +62,7 @@ fn drawn_server(world: *World) usize {
 
 /// The program's connect ends: the socket opens and the program starts the connection, or the
 /// server refuses and the program reports the transport closed (`Event.open`).
-fn connect(world: *World, server: *Server) Violation!Kind {
+fn connect(world: anytype, server: *Server) Violation!Kind {
     const refuses = world.one_in(limits.refuse_one_in);
     const waits = world.one_in(limits.wait_one_in);
     if (!world.honest() and refuses) {
@@ -76,7 +78,7 @@ fn connect(world: *World, server: *Server) Violation!Kind {
     return .connect;
 }
 
-fn act(world: *World, server: *Server, connection: *Connection) Violation!Kind {
+fn act(world: anytype, server: *Server, connection: *Connection) Violation!Kind {
     switch (world.pick(Action, &actions)) {
         .write => {
             if (world.protocol == .h11) pool_hostile_peer_h11.write(world, server, connection) else pool_hostile_peer_h2.write(world, server, connection);
@@ -97,7 +99,7 @@ fn act(world: *World, server: *Server, connection: *Connection) Violation!Kind {
 /// The program read bytes from its socket and passes them to the pool: all the socket held, or
 /// a part. It offers again each byte it offered before that the pool did not consume
 /// (`ConnectionPool.release_body`).
-fn deliver(world: *World, server: *Server) Violation!Kind {
+fn deliver(world: anytype, server: *Server) Violation!Kind {
     if (server.wire_len == 0) return .idle;
     const part = world.one_in(limits.deliver_part_one_in);
     const none = world.one_in(limits.deliver_none_one_in);
@@ -116,7 +118,7 @@ fn deliver(world: *World, server: *Server) Violation!Kind {
 
 /// The slot of the request a server answers next: the one with the least id past the last it
 /// answered, among those whose head the connection wrote.
-pub fn next_request(world: *const World, server: *const Server, connection: *Connection) ?*Slot {
+pub fn next_request(world: anytype, server: *const Server, connection: *Connection) ?*Slot {
     var next: ?*Slot = null;
     for (connection.slots.used()) |*slot| {
         if (slot.stage != .sent and slot.stage != .dropping) continue;
@@ -128,7 +130,7 @@ pub fn next_request(world: *const World, server: *const Server, connection: *Con
 
 /// What orders the requests of a connection: the stream over h2 (RFC 9113 §5.1.1), and over h11
 /// the connection's own id, which counts in the order it took them.
-pub fn order_of(world: *const World, slot: *const Slot) u64 {
+pub fn order_of(world: anytype, slot: *const Slot) u64 {
     if (world.protocol == .h2) return slot.stream_id;
     return @intFromEnum(slot.id);
 }
@@ -142,15 +144,23 @@ pub fn request_whole(connection: *const Connection, slot: *const Slot) bool {
 
 /// Notes what an honest server wrote for the exchange of `slot`, which its `finished` event
 /// must report.
-pub fn expect(world: *World, slot: *const Slot, status: u16, len: u32, interims: u32) void {
+pub fn expect(world: anytype, slot: *const Slot, status: u16, len: u32, interims: u32) void {
     if (!world.honest() or slot.stage != .sent) return;
     const exchange = world.exchange_at(slot.request) orelse return;
     assert(exchange.live);
     exchange.expected = .{ .status = status, .len = len, .interims = interims };
 }
 
+/// Whether the response a server writes now names an h3 alternative in Alt-Svc (RFC 7838 §3).
+/// Only a driver whose pool runs over TLS names one, with `names_alternative`: the pool hostile
+/// check runs in cleartext, where a pool reads none.
+pub fn alternative_named(world: anytype) bool {
+    if (@hasDecl(@TypeOf(world.*), "names_alternative")) return world.names_alternative();
+    return false;
+}
+
 /// Changes one bit of a message a server wrote, which no honest server does.
-pub fn falsify(world: *World, message: []u8) void {
+pub fn falsify(world: anytype, message: []u8) void {
     if (message.len == 0) return;
     const index = world.random.below(message.len);
     message[index] ^= @as(u8, 1) << @intCast(world.random.below(@bitSizeOf(u8)));
@@ -180,7 +190,7 @@ pub const Out = struct {
 
     /// Adds the message to the bytes the server's socket holds, when all of it fit. A seed that
     /// is not honest changes a bit of one message in `hostile_one_in`.
-    pub fn commit(out: *const Out, world: *World, server: *Server) bool {
+    pub fn commit(out: *const Out, world: anytype, server: *Server) bool {
         const flips = world.hostile();
         if (!out.fits) return false;
         const len = out.writer.written().len;

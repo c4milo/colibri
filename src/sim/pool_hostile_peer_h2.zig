@@ -16,7 +16,6 @@ const pool_hostile_peer = @import("pool_hostile_peer.zig");
 
 const limits = sim.constants.pool_hostile;
 const protocol = h2.constants.protocol;
-const World = pool_hostile_world.World;
 const Server = pool_hostile_world.Server;
 const Connection = pool_hostile_world.Connection;
 const Slot = pool_hostile_world.Slot;
@@ -42,6 +41,10 @@ const statuses = [_]Status{
 const interim_block = "\x08\x03100";
 const header_block = "\x00\x03x-a\x011";
 const trailer_block = "\x00\x03x-t\x011";
+/// An Alt-Svc line that names h3 at `port_alternative` (RFC 7838 §3), a literal with a new name
+/// (RFC 7541 §6.2.2).
+const alt_svc_value = std.fmt.comptimePrint("h3=\":{d}\"", .{sim.constants.pool_secure_hostile.port_alternative});
+const alt_svc_block = "\x00\x07alt-svc" ++ [_]u8{alt_svc_value.len} ++ alt_svc_value;
 /// A field block with no `:status`, which RFC 9113 §8.3.2 calls malformed.
 const malformed_block = "\x00\x03x-a\x011";
 /// The name of a Content-Length line, a literal with the static table's name (RFC 7541 §6.2.2).
@@ -97,7 +100,7 @@ fn int_bytes(value: u32) [@sizeOf(u32)]u8 {
     return octets;
 }
 
-pub fn write(world: *World, server: *Server, connection: *Connection) void {
+pub fn write(world: anytype, server: *Server, connection: *Connection) void {
     if (!server.greeted) return greet(world, server);
     const hostile = world.hostile();
     const drawn = world.pick(False, std.enums.values(False));
@@ -115,7 +118,7 @@ const action_control: u64 = 1;
 
 /// The server's SETTINGS, and its acknowledgment of the client's (RFC 9113 §3.4, §6.5.3). A
 /// false start leaves one of the two out.
-fn greet(world: *World, server: *Server) void {
+fn greet(world: anytype, server: *Server) void {
     var out = Out.init(server);
     const left_out: ?bool = if (world.hostile()) world.coin() else null;
     if (left_out != true) frame(&out, .settings, 0, protocol.connection_stream_id, &.{}, &.{});
@@ -133,7 +136,7 @@ const Head = struct {
     len: u32,
 };
 
-fn draw_head(world: *World) Head {
+fn draw_head(world: anytype) Head {
     return .{
         .status = world.pick(Status, &statuses),
         .interim = world.one_in(limits.interim_one_in),
@@ -146,15 +149,18 @@ fn draw_head(world: *World) Head {
 
 /// The head of the response to the next request the pool sent: an interim response now and
 /// then, the status, a header, and a Content-Length when the content has one.
-fn head(world: *World, server: *Server, connection: *Connection) void {
+fn head(world: anytype, server: *Server, connection: *Connection) void {
     var drawn = draw_head(world);
     const slot = pool_hostile_peer.next_request(world, server, connection) orelse return;
     const reply = free_reply(server) orelse return;
     if (world.honest() and !pool_hostile_peer.request_whole(connection, slot)) return;
     drawn.len = if (drawn.status.code == status_no_content) 0 else @min(drawn.len, server.data_budget);
     const id: u32 = @intCast(slot.stream_id);
+    // An Alt-Svc line goes in the HEADERS frame, and the lines after it in a CONTINUATION.
+    const alt_svc: []const u8 = if (pool_hostile_peer.alternative_named(world)) alt_svc_block else "";
+    drawn.continues = drawn.continues or alt_svc.len > 0;
     var out = Out.init(server);
-    write_head(&out, id, &drawn);
+    write_head(&out, id, &drawn, alt_svc);
     if (!out.commit(world, server)) return;
     server.answered = id;
     server.data_budget -= drawn.len;
@@ -165,13 +171,13 @@ fn head(world: *World, server: *Server, connection: *Connection) void {
 
 /// The frames of a response's head. A response with no content ends with its head, or with its
 /// trailer section (RFC 9113 §8.1).
-fn write_head(out: *Out, id: u32, drawn: *const Head) void {
+fn write_head(out: *Out, id: u32, drawn: *const Head, alt_svc: []const u8) void {
     if (drawn.interim) frame(out, .headers, protocol.flag_end_headers, id, interim_block, &.{});
     var length: [length_line_len]u8 = undefined;
     const line = if (drawn.declares) length_line(&length, drawn.len) else "";
     const ends: u8 = if (drawn.len == 0 and !drawn.trailers) protocol.flag_end_stream else 0;
     if (drawn.continues) {
-        frame(out, .headers, ends, id, drawn.status.block, &.{});
+        frame(out, .headers, ends, id, drawn.status.block, alt_svc);
         frame(out, .continuation, protocol.flag_end_headers, id, header_block, line);
     } else {
         frame(out, .headers, ends | protocol.flag_end_headers, id, drawn.status.block, line);
@@ -196,7 +202,7 @@ fn free_reply(server: *Server) ?*Reply {
 }
 
 /// A reply the server still writes, drawn among them, or null with none.
-fn open_reply(world: *World, server: *Server) ?*Reply {
+fn open_reply(world: anytype, server: *Server) ?*Reply {
     var open: usize = 0;
     for (&server.replies) |*reply| open += @intFromBool(reply.open);
     if (open == 0) return null;
@@ -219,7 +225,7 @@ fn awaited(connection: *Connection, id: u32) bool {
 
 /// A DATA frame of one response, now and then padded (RFC 9113 §6.1), and after the last one
 /// the trailer section when the response has one (§8.1).
-fn data(world: *World, server: *Server, connection: *Connection) void {
+fn data(world: anytype, server: *Server, connection: *Connection) void {
     const piece_drawn = world.pick(u32, &limits.server_pieces);
     // RFC 9113 §6.9.1: the Pad Length byte counts against the window, as the content does.
     const padded = world.one_in(limits.padded_one_in) and server.data_budget > 0;
@@ -249,7 +255,7 @@ fn data(world: *World, server: *Server, connection: *Connection) void {
     reply.open = !last;
 }
 
-fn control(world: *World, server: *Server) void {
+fn control(world: anytype, server: *Server) void {
     var out = Out.init(server);
     switch (world.pick(Control, std.enums.values(Control))) {
         .ping => frame(&out, .ping, 0, protocol.connection_stream_id, "colibri!", &.{}),
@@ -268,7 +274,7 @@ fn setting(out: *Out, drawn: [setting_parts]u32) void {
 }
 
 /// A frame no honest server sends.
-fn false_frame(world: *World, server: *Server, drawn: False) void {
+fn false_frame(world: anytype, server: *Server, drawn: False) void {
     var out = Out.init(server);
     const content = pool_hostile_world.payload[0..limits.piece_short];
     const opened: u32 = @intCast(server.answered);
@@ -301,7 +307,7 @@ const reset_codes = [_]u32{ protocol.error_no_error, protocol.error_refused_stre
 
 /// A setting RFC 9113 §6.5.2 refuses, a WINDOW_UPDATE of 0 or past the bound (§6.9), or a
 /// response whose Content-Length differs from its content (§8.1.1).
-fn false_control(world: *World, out: *Out, known: u32) void {
+fn false_control(world: anytype, out: *Out, known: u32) void {
     switch (world.random.below(false_controls)) {
         0 => setting(out, world.pick([setting_parts]u32, &settings_false)),
         1 => frame(out, .window_update, 0, if (world.coin()) protocol.connection_stream_id else known, &int_bytes(world.pick(u32, &increments_false)), &.{}),

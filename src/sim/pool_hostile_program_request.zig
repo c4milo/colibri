@@ -11,7 +11,6 @@ const client = @import("client");
 const pool_hostile_world = @import("pool_hostile_world.zig");
 
 const limits = sim.constants.pool_hostile;
-const World = pool_hostile_world.World;
 const Violation = pool_hostile_world.Violation;
 const Exchange = pool_hostile_world.Exchange;
 const Header = client.Header;
@@ -63,7 +62,7 @@ const shapes_false = [_]Shape{
 
 /// Starts one exchange in memory no exchange uses. Returns false when the program may make no
 /// request: it shut the pool down, or each exchange it placed is live.
-pub fn request(world: *World) Violation!bool {
+pub fn request(world: anytype) Violation!bool {
     // `ConnectionPool.request`: the caller makes no request after `shutdown`.
     if (world.shut_down) return false;
     const exchange = world.free_exchange() orelse return false;
@@ -91,7 +90,7 @@ pub fn request(world: *World) Violation!bool {
 }
 
 /// Sets every field of the exchange's request and response from the seed's draws.
-fn draw(world: *World, exchange: *Exchange) *const Shape {
+fn draw(world: anytype, exchange: *Exchange) *const Shape {
     const false_shape = world.one_in(limits.refused_shape_one_in) and !world.honest();
     const shape = if (false_shape) &shapes_false[world.random.below(shapes_false.len)] else &shapes[world.random.below(shapes.len)];
     const pieces = world.one_in(limits.streamed_request_one_in) and shape.content;
@@ -121,7 +120,7 @@ fn draw(world: *World, exchange: *Exchange) *const Shape {
 
 /// The rooms of the response. An honest seed gives rooms that hold each response its servers
 /// write, or no room for a section, which drops it (`Response.headers`).
-fn rooms(world: *World, exchange: *Exchange, streamed: bool) void {
+fn rooms(world: anytype, exchange: *Exchange, streamed: bool) void {
     var body_room = world.pick(usize, if (streamed) &limits.body_rooms_streamed else &limits.body_rooms);
     var headers_room = world.pick(usize, &limits.lines_rooms);
     var trailers_room = world.pick(usize, &limits.lines_rooms);
@@ -153,7 +152,7 @@ fn streams_request(exchange: *const Exchange) bool {
 
 /// Hands a streamed request its next piece: of any length the stated length allows, none
 /// included, the last one or not. Returns false with no streamed request.
-pub fn body(world: *World) Violation!bool {
+pub fn body(world: anytype) Violation!bool {
     const exchange = world.live_exchange(streams_request) orelse return false;
     var len: u64 = world.pick(u32, &limits.request_pieces);
     var last = world.one_in(limits.piece_end_one_in);

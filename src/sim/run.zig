@@ -54,6 +54,7 @@ pub const h2_hostile_check = @import("h2_hostile_check.zig");
 pub const h3_hostile_check = @import("h3_hostile_check.zig");
 pub const engine_hostile_check = @import("engine_hostile_check.zig");
 pub const pool_hostile_check = @import("pool_hostile_check.zig");
+pub const pool_secure_hostile_check = @import("pool_secure_hostile_check.zig");
 pub const h11_hostile_check = @import("h11_hostile_check.zig");
 pub const endpoint_check = @import("endpoint/endpoint_check.zig");
 const run_main = @import("run_main.zig");
@@ -109,6 +110,7 @@ test {
     _ = h3_hostile_check;
     _ = engine_hostile_check;
     _ = pool_hostile_check;
+    _ = pool_secure_hostile_check;
     _ = @import("h3_hostile_wire.zig");
     _ = h11_hostile_check;
     _ = endpoint_check;
