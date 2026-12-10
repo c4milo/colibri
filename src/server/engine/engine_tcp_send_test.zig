@@ -212,3 +212,26 @@ test "decision 119: an engine that serves no TCP version accepts nothing" {
     try testing.expectEqual(null, engine.accept(.{}, support.now_ns));
     try testing.expectEqual(null, engine.accept(.{ .tls = false }, support.now_ns));
 }
+
+test "decision 119: a TCP call by the handle of a QUIC connection returns nothing and changes nothing" {
+    try support.start(null, .{});
+    // The engine's QUIC slots follow its TCP slots. The test takes the QUIC slot as a datagram
+    // of a new connection does, so the handle names a slot that holds a connection.
+    const datagram_handle = engine.state.slots.take(.quic).?;
+    try testing.expectEqual(support.tcp_slots, datagram_handle.slot);
+    const before = support.seen_len;
+    var bytes = get_kept.*;
+    var received: event.ReceiveResult = undefined;
+    engine.receive(.{ .stream = .{ .connection = datagram_handle, .bytes = &bytes } }, support.now_ns, &received);
+    // The bytes are consumed and dropped, as those of a handle that names no connection are.
+    try testing.expectEqual(bytes.len, received.consumed);
+    try testing.expectEqual(null, received.event);
+    var output: [get_kept.len]u8 = undefined;
+    try testing.expectEqual(0, engine.send_stream(datagram_handle, &output, support.now_ns));
+    try testing.expectEqual(0, engine.output_stream(datagram_handle, support.now_ns).len);
+    engine.sent_stream(datagram_handle, 0, support.now_ns);
+    engine.transport_closed(datagram_handle);
+    try testing.expectEqual(before, support.seen_len);
+    // The slot holds no connection that the engine could poll, so the test frees it.
+    engine.state.slots.release(datagram_handle);
+}

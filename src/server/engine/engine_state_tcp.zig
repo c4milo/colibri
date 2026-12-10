@@ -83,8 +83,10 @@ pub fn accept(state: *State, socket: Accepted, now_ns: u64) ?ConnectionHandle {
 /// connection, or of a connection that reads no more, are consumed and dropped, as a read that
 /// finished after `close` is.
 pub fn take_stream(state: *State, input: StreamBytes, now_ns: u64) Taken {
-    assert(input.connection.slot < state.slots.tcp_count);
     const dropped: Taken = .{ .consumed = input.bytes.len, .reported = false };
+    // A program may hold one loop for each handle that an event named. A QUIC connection has no
+    // socket of its own, so its handle names no TCP connection here.
+    if (input.connection.slot >= state.slots.tcp_count) return dropped;
     const slot = state.slots.resolve(input.connection) orelse return dropped;
     if (state.transports[slot] != .open) return dropped;
     const table = table_of(state, slot);
@@ -235,7 +237,7 @@ fn end(state: *State, slot: u32, connection: *Connection) Event {
 /// written: 0 for a handle that names none, or a socket that closed. A call that leaves room in
 /// `output` ends the `send`, and the next poll reports another while the connection owes more.
 pub fn send_stream(state: *State, handle: ConnectionHandle, output: []u8, now_ns: u64) usize {
-    assert(handle.slot < state.slots.tcp_count);
+    if (handle.slot >= state.slots.tcp_count) return 0;
     const slot = state.slots.resolve(handle) orelse return 0;
     if (state.transports[slot] != .open) return 0;
     // Decision 176: a socket sends from the output in place or from a copy, never from both, so
@@ -255,7 +257,7 @@ pub fn send_stream(state: *State, handle: ConnectionHandle, output: []u8, now_ns
 /// in flight now, so the next poll reports a `send` for the bytes written after this call, as
 /// for a `send_stream` that left room.
 pub fn output_stream(state: *State, handle: ConnectionHandle, now_ns: u64) []const u8 {
-    assert(handle.slot < state.slots.tcp_count);
+    if (handle.slot >= state.slots.tcp_count) return &.{};
     const slot = state.slots.resolve(handle) orelse return &.{};
     if (state.transports[slot] != .open) return &.{};
     const connection = &state.tcp[slot];
@@ -288,7 +290,8 @@ fn room_brings_event(state: *State, slot: u32, connection: *const Connection) bo
 /// next poll reports a `send` while the connection owes bytes. After the socket closed, the
 /// slot frees once this call came (decision 176).
 pub fn sent_stream(state: *State, handle: ConnectionHandle, sent: usize, now_ns: u64) void {
-    assert(handle.slot < state.slots.tcp_count);
+    // `output_stream` returned nothing for the handle of a QUIC connection, so nothing was sent.
+    if (handle.slot >= state.slots.tcp_count) return;
     // The slot of a connection with bytes in flight frees only after this call, so only a call
     // for no bytes can name a connection that has ended.
     const slot = state.slots.resolve(handle) orelse return assert(sent == 0);
@@ -320,7 +323,7 @@ pub fn sent_stream(state: *State, handle: ConnectionHandle, sent: usize, now_ns:
 /// read or written. The `done` of each response written whole, the `cancelled` of each other
 /// request and the connection's `ended` follow, and no `close`.
 pub fn transport_closed(state: *State, handle: ConnectionHandle) void {
-    assert(handle.slot < state.slots.tcp_count);
+    if (handle.slot >= state.slots.tcp_count) return;
     const slot = state.slots.resolve(handle) orelse return;
     if (state.transports[slot] != .open) return;
     connection_internal.close_transport(&state.tcp[slot]);

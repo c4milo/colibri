@@ -186,7 +186,9 @@ pub fn Engine(comptime capacity: Capacity) type {
         /// and calls with `.none` after every call that changes a connection, until a call reports
         /// nothing: an answer, `cancel`, `send_stream`, `transport_closed`, `shutdown` and
         /// `on_instant`. Each leaves what follows it, a slot's release included, to the next
-        /// `receive`. A TCP connection may consume less than it was given: the
+        /// `receive`. Bytes for a handle that names no TCP connection are consumed and dropped,
+        /// and so are those of a QUIC connection's handle. A TCP connection may consume less than
+        /// it was given: the
         /// caller holds the rest and passes it again, with what the socket reads next, and after
         /// each event that names the connection, which may say it reads again, such as the `done`
         /// of an h11 response a pipelined request waited for. An event's slices stay
@@ -253,7 +255,8 @@ pub fn Engine(comptime capacity: Capacity) type {
         }
 
         /// Writes into `output` what the TCP connection `connection` owes its socket, and returns
-        /// the bytes written: 0 for a handle that names no connection. The engine reports a
+        /// the bytes written: 0 for a handle that names no connection, or a QUIC connection, which
+        /// has no socket of its own. The engine reports a
         /// `send` when a connection owes bytes no call has taken. A program may also call this
         /// for an open connection at any time, such as straight after it writes a response, which
         /// sends before the connection is read again. A call that fills `output` leaves more
@@ -270,7 +273,8 @@ pub fn Engine(comptime capacity: Capacity) type {
         /// engine keeps the bytes in place, takes no `send_stream` of the connection, and reports
         /// no `ended` of it, whatever ended the connection. A call before the send starts returns
         /// the same bytes from the same front, and those written since. Empty for a handle that
-        /// names no connection, and for a connection whose socket closed. The engine reports a
+        /// names no connection or a QUIC connection, and for a connection whose socket closed. The
+        /// engine reports a
         /// `send` for bytes no call returned yet.
         ///
         /// A program calls this once for each send. After a call the engine may report a `send`
@@ -306,7 +310,8 @@ pub fn Engine(comptime capacity: Capacity) type {
         /// `close`: the peer closed it, or it failed. The `done` of each response written whole,
         /// the `cancelled` of each other request, and the connection's `ended` follow. After a
         /// `close` the program closes the socket and owes no call: `ended` follows by itself, and
-        /// this call changes nothing.
+        /// this call changes nothing. It changes nothing for the handle of a QUIC connection
+        /// either, and so does `sent_stream`.
         pub fn transport_closed(engine: *Self, connection: ConnectionHandle) void {
             engine.state.transport_closed(connection);
         }
