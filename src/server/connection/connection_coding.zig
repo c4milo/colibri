@@ -305,11 +305,19 @@ fn write_head(connection: *Connection, id: Number, status: u16, fields: []const 
         .h11 => {
             // Decision 160 ruling 5 as amended: h11's final head says the close for a request
             // body that the program reads no more of.
-            connection.session.h11.request_body = switch (request_body) {
+            const session = &connection.session.h11;
+            const before = session.request_body;
+            const output_before = connection.output_len;
+            session.request_body = switch (request_body) {
                 .discard => .discard,
                 .keep_reading => .keep_reading,
             };
-            try connection_h11.respond(connection, id, status, fields, end);
+            connection_h11.respond(connection, id, status, fields, end) catch |failure| {
+                // A head that h11 refused wrote nothing, and changes nothing that an earlier
+                // head said of the request body.
+                if (connection.output_len == output_before) session.request_body = before;
+                return failure;
+            };
         },
         // RFC 9110 §3.4: a response answers a request, and none arrives before the handshake
         // completes.
