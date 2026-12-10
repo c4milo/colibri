@@ -63,8 +63,10 @@ Run on x86-64 Linux, Zig 0.16.0, on 2026-12-10.
   88,850 events. The program made 1,091,175 calls that can refuse, and 621,379 refused. The census
   CRC-32 is `0x687fb4e9` in Debug.
 - `zig build test-sim-run` runs the same seeds and pins that CRC-32.
-- `zig build sim -Drelease -- --h2-hostile-check 16384`: no halt and no violation over 397,263
-  connections and 55,575,399 frames.
+- `zig build sim -Drelease -- --h2-hostile-check 16384`: no halt and no violation over 396,927
+  connections and 56,581,110 frames. Its first run failed at seed `0x2367`, where two runs of
+  the seed differed: the driver read known streams that it never set. The driver now sets them
+  on each life.
 
 Mutations, each against `zig build sim -- --h2-hostile-check`:
 
