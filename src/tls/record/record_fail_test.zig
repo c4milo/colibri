@@ -92,3 +92,14 @@ test "RFC 9846 §6: fail sends nothing before the handshake completes or after c
     to_server.len += try closer.send_close_notify(to_server.free());
     try testing.expectError(error.NotConnected, client.fail(.internal_error, to_server.free()));
 }
+
+test "RFC 9846 §6.1: send_close_notify before the handshake completes sends nothing, and changes nothing" {
+    try support.configure(support.web_pki, .{});
+    to_server.* = .{};
+    try client.start(&support.client_config, support.now_seconds, null);
+    try testing.expectEqual(0, try client.provider().send_close_notify(to_server.free()));
+    // The session is as it was: the handshake completes, and the close_notify then goes out.
+    try support.handshake_both(null);
+    to_server.* = .{};
+    try testing.expect(try client.provider().send_close_notify(to_server.free()) > 0);
+}

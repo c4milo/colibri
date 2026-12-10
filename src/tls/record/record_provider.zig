@@ -300,11 +300,23 @@ fn next_alert(role: anytype) ?tls_provider.AlertReport {
 }
 
 /// RFC 9846 §6.1's close_notify, once. chapulin's `end` wipes the keys whether or not the alert
-/// fits, so an output too short for it is refused before chapulin is called.
+/// fits, so an output too short for it is refused before chapulin is called. A session that is
+/// not connected sends none, and returns 0.
 fn close_notify(role: anytype, output: []u8) provider_module.CloseError!usize {
     if (role.state.closed) return 0;
     if (output.len < chapulin.alert_record_len) return error.NoSpaceLeft;
-    const written = role.session.end(output) catch unreachable;
+    const written = role.session.end(output) catch |failure| switch (failure) {
+        // The output holds `alert_record_len` bytes, which the line above checked.
+        error.Invalid => unreachable,
+        // RFC 9846 §6: no alert is sent before the handshake completes or after the session
+        // failed. The session is as it was.
+        error.Proto => return 0,
+        // RFC 9846 §5.5: a key past its limit seals nothing more, and chapulin closed the session.
+        error.Cap => {
+            role.state.closed = true;
+            return 0;
+        },
+    };
     role.state.closed = true;
     return written;
 }
