@@ -68,6 +68,9 @@ pub fn stop_reading(connection: *Connection, transport: *QuicConnection, stream_
     request.data_left = 0;
     request.skip_left = 0;
     request.blocked_at = null;
+    // The content a `data_available` event reported is held no more: the stream reads on and
+    // drops it, and a `release_data` that follows takes none.
+    request.held_len = 0;
 }
 
 const testing = std.testing;
