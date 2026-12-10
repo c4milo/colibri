@@ -43,7 +43,7 @@ those of both.
 | `h2.Connection` | `attach_tls`, `decrypt`, `encrypt`, `encrypt_parts`, `writable_len`, `close_notify` | Left out: the h2 check runs with no TLS provider. The engine and the pool make them over TLS in their secure checks |
 | `h11.Connection` | `attach_tls`, `decrypt`, `encrypt`, `close_notify` | Left out, for the same reason |
 | `quic.Connection` | `send_credit`, `resets_acknowledged`, `resume_state`, `addressed_by` | The driver's `query` step makes each one |
-| `quic.Connection` | `write_stream_frame`, `write_stream_endings` | Left out: the connection's `send` makes them, and no file outside `quic` does |
+| `quic.Connection` | `write_stream_frame`, `write_stream_endings` | Removed from the type on 2026-12-10, by the owner's ruling: no program calls them. The tests of `h3` call them as `quic.connection_stream_send.write` and `write_endings` |
 | `quic.Connection` | `attach_log` | Left out: the check runs with no qlog |
 | `h3.Connection`, `server.Engine`, `client.ConnectionPool` | None | |
 
@@ -63,14 +63,17 @@ replay of step 112. It needs no Java.
 
 ## Public names
 
-None. The test reads public declarations, and adds none.
+The test reads public declarations, and adds none. The owner ruled on 2026-12-10 that a function
+no program calls is not public:
+
+- `quic.Connection` loses `write_stream_frame` and `write_stream_endings`. A program calls `send`.
+- The root of `quic` gains the namespace `connection_stream_send`, with `write` and
+  `write_endings`, for the tests of `h3`, which move frames between two connections with no keys.
 
 ## What it does not cover
 
 - The TLS calls of `h2.Connection` and `h11.Connection` in an order of the driver's own. The
   engine and the pool make them in the order those two fix.
-- `write_stream_frame` and `write_stream_endings` are public, and only `quic`'s own files call
-  them. Whether they stay on the public list is the owner's to rule (decision 115).
 - Whether a seed reaches a call: the census of each check counts its steps by kind, and not by
   function.
 - A halt that a seed of the nightly run finds is found the next morning, and not at its commit.

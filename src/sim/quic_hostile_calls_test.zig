@@ -17,12 +17,7 @@ const sources = [_][]const u8{
     @embedFile("quic_endpoint.zig"),
 };
 
-/// `send` writes each packet's frames with these two, and no file outside `quic` calls either.
-const inside_send = "the connection's `send` makes it, and no program does";
-
 const left_out = [_]hostile_calls.LeftOut{
-    .{ .name = "write_stream_frame", .why = inside_send },
-    .{ .name = "write_stream_endings", .why = inside_send },
     .{ .name = "attach_log", .why = "the check runs with no qlog, which the qlog checks of `zig build test-sim-run` write" },
 };
 

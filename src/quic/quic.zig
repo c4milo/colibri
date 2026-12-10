@@ -182,6 +182,14 @@ pub const connection_stream_frames = struct {
     pub const apply = files.connection_stream_frames.apply;
 };
 
+/// The frames of a connection's streams, with no packet around them. The tests of `h3` move them
+/// between two connections that hold no keys (`src/h3/connection/connection_test.zig`). A program
+/// calls `Connection.send`, which writes them into a packet.
+pub const connection_stream_send = struct {
+    pub const write = files.connection_stream_send.write;
+    pub const write_endings = files.connection_stream_send.write_endings;
+};
+
 pub const connection_stream_recovery = struct {
     pub const on_packets_acknowledged = files.connection_stream_recovery.on_packets_acknowledged;
 };
@@ -264,19 +272,20 @@ pub const stream = struct {
 
 test "decision 115: the root exports the names code outside the module uses" {
     try core.public_names.expect(@This(), &.{
-        "core",                 "wire",                     "crypto",
-        "tls_provider",         "qlog",                     "constants",
-        "error_code",           "Connection",               "PeerAddress",
-        "CongestionController", "ResumeState",              "ResumeBounds",
-        "ResumeProvider",       "Space",                    "Recovery",
-        "Ecn",                  "ConnectionClose",          "Stream",
-        "StreamId",             "StreamProvider",           "Frame",
-        "ReceivePool",          "ReceivePoolOptions",       "ReceiveStorage",
-        "version",              "retry",                    "connection",
-        "connection_receive",   "connection_recovery",      "connection_frames",
-        "connection_keys",      "connection_stream_frames", "connection_stream_recovery",
-        "recovery_ack",         "recovery_sent",            "packet",
-        "frame",                "transport_parameters",     "stream",
+        "core",                       "wire",                     "crypto",
+        "tls_provider",               "qlog",                     "constants",
+        "error_code",                 "Connection",               "PeerAddress",
+        "CongestionController",       "ResumeState",              "ResumeBounds",
+        "ResumeProvider",             "Space",                    "Recovery",
+        "Ecn",                        "ConnectionClose",          "Stream",
+        "StreamId",                   "StreamProvider",           "Frame",
+        "ReceivePool",                "ReceivePoolOptions",       "ReceiveStorage",
+        "version",                    "retry",                    "connection",
+        "connection_receive",         "connection_recovery",      "connection_frames",
+        "connection_keys",            "connection_stream_frames", "connection_stream_send",
+        "connection_stream_recovery", "recovery_ack",             "recovery_sent",
+        "packet",                     "frame",                    "transport_parameters",
+        "stream",
     });
 }
 

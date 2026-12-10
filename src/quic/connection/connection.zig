@@ -219,8 +219,6 @@ pub const Connection = struct {
     pub const reset_stream = stream_send.reset;
     pub const stop_sending = stream_send.stop_sending;
     pub const set_stream_priority = stream_send.set_priority;
-    pub const write_stream_frame = stream_send.write;
-    pub const write_stream_endings = stream_send.write_endings;
     pub const StreamSendError = stream_send.Error;
     pub const read = stream_read.read;
     pub const peek = stream_read.peek;
@@ -446,19 +444,19 @@ test "decision 115: the connection's public functions are the calls a program ma
     // exports only the ones the simulator and the corpus call. Decision 158 rulings 6 and 8 add
     // the options and each call a program makes.
     try core.public_names.expect(Connection, &.{
-        "Options",              "IdentityOptions",      "receive",             "Received",
-        "ReceiveScratch",       "ReceiveError",         "receive_error_code",  "send",
-        "Sent",                 "SendError",            "SendScratch",         "SendScratchOptions",
-        "deadline",             "on_instant",           "resume_state",        "idle_deadline_ns",
-        "idle_timeout_ns",      "probe_timeout_ns",     "owe_keep_alive",      "keep_alive_owed",
-        "owe_close",            "close_due",            "open_stream",         "OpenStreamError",
-        "supply",               "reset_stream",         "stop_sending",        "set_stream_priority",
-        "write_stream_frame",   "write_stream_endings", "StreamSendError",     "read",
-        "peek",                 "consume",              "reset_code",          "StreamRead",
-        "StreamReadError",      "acknowledged_end",     "resets_acknowledged", "credit_owed",
-        "count_credit_owed",    "data_credit_owed",     "send_credit",         "version_chooser",
-        "issue_connection_ids", "challenge_path",       "ChallengeData",       "initiate_key_update",
-        "attach_log",           "init",                 "addressed_by",
+        "Options",             "IdentityOptions",     "receive",              "Received",
+        "ReceiveScratch",      "ReceiveError",        "receive_error_code",   "send",
+        "Sent",                "SendError",           "SendScratch",          "SendScratchOptions",
+        "deadline",            "on_instant",          "resume_state",         "idle_deadline_ns",
+        "idle_timeout_ns",     "probe_timeout_ns",    "owe_keep_alive",       "keep_alive_owed",
+        "owe_close",           "close_due",           "open_stream",          "OpenStreamError",
+        "supply",              "reset_stream",        "stop_sending",         "set_stream_priority",
+        "StreamSendError",     "read",                "peek",                 "consume",
+        "reset_code",          "StreamRead",          "StreamReadError",      "acknowledged_end",
+        "resets_acknowledged", "credit_owed",         "count_credit_owed",    "data_credit_owed",
+        "send_credit",         "version_chooser",     "issue_connection_ids", "challenge_path",
+        "ChallengeData",       "initiate_key_update", "attach_log",           "init",
+        "addressed_by",
     });
 }
 

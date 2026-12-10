@@ -162,7 +162,7 @@ pub fn transfer_frames(from: *Endpoint, to: *Endpoint, count: usize) !void {
     const stream_provider = from.provider();
     // Bounded by `count`.
     for (0..count) |_| {
-        const written = quic.Connection.write_stream_frame(&from.transport, stream_provider, &frame_octets);
+        const written = quic.connection_stream_send.write(&from.transport, stream_provider, &frame_octets);
         if (written.len == 0) break;
         try apply_all(to, frame_octets[0..written.len]);
         acknowledge(from, .{
@@ -179,7 +179,7 @@ pub fn transfer_frames(from: *Endpoint, to: *Endpoint, count: usize) !void {
     }
     var writer = Writer.init(&frame_octets);
     const number = next_packet();
-    if (quic.Connection.write_stream_endings(&from.transport, .application, &writer, number)) {
+    if (quic.connection_stream_send.write_endings(&from.transport, .application, &writer, number)) {
         try apply_all(to, writer.written());
         acknowledge(from, .{ .number = number, .sent_at_ns = test_now_ns, .sent_len = @intCast(writer.written().len), .ack_eliciting = true, .in_flight = true });
     }
