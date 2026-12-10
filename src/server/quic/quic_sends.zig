@@ -114,11 +114,13 @@ pub fn look(connection: *QuicConnection, record: *const Request, stream: *const 
 pub fn forget(connection: *QuicConnection, record: *const Request) void {
     const sends = &connection.sends;
     const index = connection.requests.index_of(record);
-    // A stream closes only after a `look` found its response holding nothing, and the walk that
-    // followed stopped the meter and cleared the mark (design §8 step 29d.19).
-    assert(!sends.may_meter.isSet(index));
+    assert(connection.requests.holds(record));
     sends.set(index, false, false);
+    // The entry's meter stops here. A stream can close before the walk of `observe` stops it: a
+    // reset of a bound response, and the peer's acknowledgment of the reset, can arrive with no
+    // `receive` between them (design §8 step 29d.19).
     sends.entries[index] = .{};
+    sends.may_meter.unset(index);
 }
 
 /// Starts or stops each meter at `now_ns`, as `look` last found the responses.

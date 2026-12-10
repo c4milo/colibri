@@ -72,17 +72,14 @@ fn live_stream(connection: *QuicConnection, record: *Request) ?*quic.Stream {
 fn settle_one(connection: *QuicConnection, record: *Request) void {
     const id: StreamId = .{ .value = record.stream_id };
     const stream = live_stream(connection, record) orelse {
-        // RFC 9000 §3: a stream closes once each part is finished. `settle` runs after every
-        // datagram, and saw any reset of the response first, so one not over was acknowledged
-        // whole.
-        if (!record.over) {
-            assert(record.finished);
-            end(connection, record, .done);
-        }
-        // Each way a request ends gave its encoder back, and each way its stream's receiving part
-        // ends stopped the wait for its content.
+        // RFC 9000 §3: a stream closes once each part is finished.
+        if (!record.over) end_closed(connection, record);
+        // Each way a request ends gave its encoder back.
         assert(record.coded == null);
-        assert(!quic_body.waits(connection, record));
+        // h3 can read the last byte of the request's content, which closes the stream, before a
+        // `receive` reads h3's event for the content's end, which stops the wait. No content
+        // comes on a closed stream, so the wait stops here.
+        quic_body.remove(connection, record);
         quic_sends.forget(connection, record);
         connection.requests.free(record);
         return;
@@ -104,6 +101,21 @@ fn settle_one(connection: *QuicConnection, record: *Request) void {
     if (record.response.may_release(stream.outgoing.acknowledged_len)) release(connection, record, id);
     quic_coding.go_on(connection, record);
     quic_continue.write(connection, record, stream);
+}
+
+/// Ends the request of `record`, whose stream closed before a `settle` saw how its response ended.
+fn end_closed(connection: *QuicConnection, record: *Request) void {
+    assert(!record.over);
+    // RFC 9000 §3.1: a sending part closes at "Data Recvd" or at "Reset Recvd". A response whose
+    // end was written was acknowledged whole.
+    if (record.finished) return end(connection, record, .done);
+    // RFC 9000 §3.5: a response with no end closes only by a reset, which the peer's STOP_SENDING
+    // asked for. A STOP_SENDING that arrives before `receive` reports the request resets the
+    // stream before this record exists, so no `settle` saw the stream in "Reset Sent".
+    // RFC 9114 §4.1.1: that is the client cancelling its request, which the limit counts. Past
+    // the limit the connection closes, and the record is freed either way.
+    end(connection, record, .{ .cancelled = .peer_reset });
+    _ = resets.count_peer_reset(connection);
 }
 
 /// Drops the runs of `record`'s response that the peer acknowledged.

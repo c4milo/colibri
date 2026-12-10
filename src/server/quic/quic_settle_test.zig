@@ -1,12 +1,14 @@
 //! The tests of a QUIC connection's `receive` at the instant it settled at (design §8 step 29d.6):
 //! it fires the deadlines and settles each request again only after a call that changed what
 //! they read. Each test reads the server's events itself, one `receive` at a time, and moves no
-//! datagram between them.
+//! datagram between them. Its last tests close a request's stream between two `receive` calls.
 const std = @import("std");
 const http = @import("http");
+const quic = @import("quic");
 const support = @import("quic_test_support.zig");
 const constants = @import("../constants.zig");
 const Timeout = @import("../deadline.zig").Timeout;
+const CancelReason = @import("../event.zig").CancelReason;
 
 const testing = std.testing;
 const connection = &support.connection;
@@ -38,6 +40,18 @@ fn reported_get(stream_window: u64) !*support.Fetch {
     try support.pump(rounds_few);
     try testing.expect(connection.requests.of(fetch.id) != null);
     return fetch;
+}
+
+/// Rounds that carry the server's datagrams to the client, and the client's acknowledgments back,
+/// with no `receive` between them.
+const rounds_unread: usize = 3;
+
+/// Moves the server's datagrams and the client's answers, and reads no event of the server's.
+fn cross_unread() !void {
+    for (0..rounds_unread) |_| {
+        try support.server_to_client();
+        try support.deliver_unread();
+    }
 }
 
 /// A `receive` at the test's instant, which reports nothing.
@@ -118,4 +132,40 @@ test "design §8 step 29d.7: each response written at the instant the connection
     try testing.expectEqual(0, connection.requests.changed.count());
     // Design §8 step 29d.11: each record keeps its live stream's slot, which later settles read.
     for ([_]u64{ first.id, second.id }) |id| try testing.expect(connection.requests.of(id).?.stream_slot != null);
+}
+
+test "RFC 9000 §3.5: a STOP_SENDING that arrives before the request is read ends it as the peer's reset" {
+    try support.start();
+    try support.connect();
+    const fetch = try support.request("GET", "/", "");
+    try support.stop_fetch(fetch);
+    // The request and the STOP_SENDING arrive, and the stream is reset before a record exists.
+    try support.deliver_unread();
+    const reported = (try connection.receive(support.now_ns)).event.?;
+    try testing.expectEqual(fetch.id, reported.request.id.number);
+    try testing.expect(connection.requests.of(fetch.id) != null);
+    // The client acknowledges the RESET_STREAM, and the stream closes with no response written.
+    try cross_unread();
+    try testing.expectEqual(null, connection.requests.of(fetch.id));
+    try testing.expectEqual(1, connection.peer_resets);
+    support.collect();
+    try testing.expectEqual(CancelReason.peer_reset, support.nth(.cancelled, 0).?.reason.?);
+}
+
+test "RFC 9000 §3: a stream that closes before the request's content is read stops the wait for it" {
+    try support.start();
+    try support.connect();
+    const fetch = try support.request("POST", "/", &content);
+    try support.deliver_unread();
+    const reported = (try connection.receive(support.now_ns)).event.?;
+    try testing.expect(!reported.request.end);
+    try testing.expectEqual(1, connection.bodies.waiting);
+    // The caller reads the content, which the client sent whole, and not yet its end.
+    const body = (try connection.receive(support.now_ns)).event.?;
+    try testing.expect(!body.body.end);
+    // The response ends, and the client acknowledges it, before the caller reads that end.
+    try connection.respond(fetch.id, .{ .status = ok, .end = true });
+    try cross_unread();
+    try testing.expectEqual(null, connection.requests.of(fetch.id));
+    try testing.expectEqual(0, connection.bodies.waiting);
 }

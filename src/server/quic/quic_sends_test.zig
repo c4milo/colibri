@@ -17,6 +17,8 @@ const connection = &support.connection;
 const ok: http.Status = .ok;
 /// Rounds that carry a request to the server, and its answer back.
 const rounds_few: usize = 2;
+/// Rounds that carry a reset to the client and its acknowledgment back, with no `receive`.
+const rounds_unread: usize = 3;
 /// What a window owes at the default rate, and a response's content for four windows.
 const quota: usize = 10_240;
 const windows: usize = 4;
@@ -284,6 +286,26 @@ test "decision 110: a response the caller cancels runs no send deadline, before 
     try testing.expect(connection.requests.of(fetch.id) != null);
     try testing.expect(!connection.sends.metered);
     try testing.expectEqual(0, connection.sends.bound);
+}
+
+test "design §8 step 29d.19: a bound response whose stream closes between two receives stops its meter" {
+    try connected(window_small, support.window_default);
+    support.client_reads = false;
+    const fetch = try answered_get();
+    try support.pump(support.rounds_default);
+    const index = connection.requests.index_of(connection.requests.of(fetch.id).?);
+    try testing.expect(connection.sends.may_meter.isSet(index));
+    connection.cancel(fetch.id);
+    // The reset and the client's acknowledgment of it cross with no `receive` between them.
+    for (0..rounds_unread) |_| {
+        try support.server_to_client();
+        try support.deliver_unread();
+    }
+    try testing.expectEqual(null, connection.requests.of(fetch.id));
+    try testing.expect(!connection.sends.may_meter.isSet(index));
+    try testing.expectEqual(0, connection.sends.bound);
+    server_at(support.now_ns);
+    try testing.expect(!connection.sends.metered);
 }
 
 test "decision 110: octets acknowledged after a window's end do not count in it" {
