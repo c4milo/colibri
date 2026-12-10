@@ -48,12 +48,8 @@ one field, `Connection.failure`, to count the error code of each failure.
 
 ## What it does not cover
 
-- `release_stream` and `write_data_header`. Each has a contract over what the program read
-  before, which the driver does not track.
-- A program that names stream 0. `Streams.lookup` asserts that a caller names none, and
-  `write_trailers`, `reset_stream` and `widen_stream_window` reach that assertion. Their doc
-  comments do not state the rule. The owner decides whether the calls state it or return
-  `error.StreamNotSendable`.
+- `release_stream` on a stream the peer opened, and `write_data_header`. Each has a contract
+  over what the program read before, which the driver does not track.
 - Bytes that are not well-formed frames, which `h2_input_check.zig` draws.
 - h2 over TLS, `server.Engine` and `client.ConnectionPool`, which hold state of their own above
   the connection.
@@ -62,10 +58,10 @@ one field, `Connection.failure`, to count the error code of each failure.
 
 Run on x86-64 Linux, Zig 0.16.0, on 2026-12-10.
 
-- `zig build sim -- --h2-hostile-check` over seeds 0 to 255: no halt and no violation. 6,377
-  connections started and 6,162 failed. `receive` took 742,702 frames of 806,166 and returned
-  81,073 events. The program made 1,118,715 calls that can refuse, and 619,738 refused. The census
-  CRC-32 is `0x9ac4ea00` in Debug and with `-Drelease`.
+- `zig build sim -- --h2-hostile-check` over seeds 0 to 255: no halt and no violation. 6,393
+  connections started and 6,184 failed. `receive` took 637,462 frames of 700,859 and returned
+  88,850 events. The program made 1,091,175 calls that can refuse, and 621,379 refused. The census
+  CRC-32 is `0x687fb4e9` in Debug.
 - `zig build test-sim-run` runs the same seeds and pins that CRC-32.
 - `zig build sim -Drelease -- --h2-hostile-check 16384`: no halt and no violation over 397,263
   connections and 55,575,399 frames.

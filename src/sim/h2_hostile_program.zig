@@ -4,10 +4,10 @@
 //! two frames of the peer, on any stream, on a connection that failed, and no write of what
 //! colibri owes for as long as the seed says (decision 187 rulings 4 and 5).
 //!
-//! `release_stream` and `write_data_header` are not called: each has a contract over what the
-//! program read before, which this driver does not track. No call names stream 0: it is the
-//! connection's and no stream (RFC 9113 §5.1.1), and the stream table asserts that a caller names
-//! none.
+//! `release_stream` and `write_data_header` are not called with a stream the peer opened: each has
+//! a contract over what the program read before, which this driver does not track. A call may
+//! name stream 0 and an identifier past 31 bits, which name no stream (RFC 9113 §5.1.1): colibri
+//! refuses each, and `release_stream` is called with those alone.
 const std = @import("std");
 const sim = @import("sim");
 const h2 = @import("h2");
@@ -61,10 +61,16 @@ const request_post: h2.Connection.RequestHead = .{ .method = "POST", .scheme = "
 /// The Alt-Svc field value a server advertises (RFC 7838 §3).
 const alt_svc_value = "h3=\":443\"";
 
-/// A stream identifier for a call: any the driver aims a frame at, but stream 0.
+/// A stream identifier for a call: any the driver aims a frame at, stream 0 among them, and
+/// now and then one past 31 bits.
 fn stream_of(world: *World) u32 {
     const id = world.stream_id();
-    return if (id == protocol.connection_stream_id) world.pick(u32, &world.known) else id;
+    return if (world.one_in(limits.hostile_one_in)) id | ~protocol.stream_id_max else id;
+}
+
+/// An identifier that names no stream: stream 0, or one past 31 bits.
+fn no_stream(world: *World) u32 {
+    return if (world.coin()) protocol.connection_stream_id else world.stream_id() | ~protocol.stream_id_max;
 }
 
 /// Takes one step of the program and returns its kind.
@@ -110,7 +116,10 @@ fn call(world: *World, kind: Kind) Violation!void {
         .trailers => try sent(world, connection.write_trailers(&world.output, stream_of(world), &.{.{ .name = "x-t", .value = "1" }})),
         .alt_svc => try alt_svc(world),
         .reset => refusable(world, connection.reset_stream(stream_of(world), @intCast(world.random.below(error_code_bound)))),
-        .widen => connection.widen_stream_window(stream_of(world), world.pick(u64, &window_lens)),
+        .widen => {
+            connection.widen_stream_window(stream_of(world), world.pick(u64, &window_lens));
+            connection.release_stream(no_stream(world), 1);
+        },
         .shutdown => connection.shutdown(protocol.error_no_error),
         .fail => {
             if (!connection.has_failed()) world.count_failure(protocol.error_internal_error);
