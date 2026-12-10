@@ -2,9 +2,10 @@
 //! design §8 step 80). The records lie at the front of the connection's output, where the
 //! protocol wrote their plaintext (decision 182). A send that took them all is out, as a copy's
 //! bytes were, so the engine asks for no poll after it. Split off `engine_tcp_output_test.zig`
-//! for length.
+//! for length. Its last test cuts a record at an h11 connection that reads no more.
 const std = @import("std");
 const http = @import("http");
+const tls_provider = @import("tls_provider");
 const event = @import("../event.zig");
 const support = @import("engine_tcp_test_support.zig");
 const tcp_support = @import("../connection/connection_test_support.zig");
@@ -15,6 +16,10 @@ const engine = &support.engine;
 const ok: http.Status = .ok;
 /// A request h11 keeps the connection open after.
 const get_kept = "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n";
+/// A request h11 closes the connection after.
+const get_closing = "GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n";
+/// The calls of `receive` that one part of a record takes, at most: an event comes first.
+const receives_max: usize = 8;
 /// h11 content longer than a connection's output, by one byte.
 const long_content: [@import("../constants.zig").limits.output_len + 1]u8 = @splat('c');
 
@@ -145,4 +150,41 @@ test "decision 101: over TLS a coded response past the output leaves in sends, e
     try testing.expect(begun > 1 and to_send.len == 0);
     support.collect();
     try testing.expect(support.nth(.done, 0) != null);
+}
+
+/// Passes `bytes` to the connection `handle` names until the engine consumes them, and returns
+/// how many it consumed. The events it reports before are not answered.
+fn give_part(handle: event.ConnectionHandle, bytes: []u8) usize {
+    for (0..receives_max) |_| {
+        var received: event.ReceiveResult = undefined;
+        engine.receive(.{ .stream = .{ .connection = handle, .bytes = bytes } }, support.now_ns, &received);
+        if (received.consumed > 0) return received.consumed;
+    }
+    return 0;
+}
+
+test "RFC 9112 §9.6: a record cut at an h11 connection that closed is dropped, and the response leaves whole" {
+    try support.start(support.identity(), .{ .h2 = false });
+    const handle = engine.accept(.{}, support.now_ns).?;
+    try support.start_client(&tcp_support.protocols_both);
+    try testing.expect(try support.handshake(handle));
+    support.flushing = false;
+    _ = try support.give_sealed(handle, get_closing);
+    const request = support.nth(.request, 0).?;
+    try engine.respond(support.id_of(handle, request.number), .{ .status = ok, .end = true });
+    // The client cannot know that the connection reads no more. It writes one more record,
+    // which two reads of the socket carry.
+    var record: [tcp_support.input_len]u8 = undefined;
+    const header_len = tls_provider.constants.protocol.record_header_len;
+    @memcpy(record[header_len..][0..get_closing.len], get_closing);
+    const record_len = try tcp_support.client.provider().encrypt_record(&record, get_closing.len);
+    const first_len = record_len / 2;
+    try testing.expectEqual(first_len, give_part(handle, record[0..first_len]));
+    try testing.expectEqual(record_len - first_len, give_part(handle, record[first_len..record_len]));
+    support.flush(handle);
+    support.flushing = true;
+    support.collect();
+    // RFC 9846 §6: the record layer did not fail, so the response and the close_notify leave.
+    try testing.expect(!support.nth(.ended, 0).?.failed);
+    try testing.expect(std.mem.startsWith(u8, try support.open_sent(handle.slot), "HTTP/1.1 200"));
 }
