@@ -75,7 +75,8 @@ Run on x86-64 Linux, Zig 0.16.0, on 2026-12-10.
   seeds were busy, 55 honest and 25 deaf. 4,344 connections started, 470 failed and 1,333 were
   closed by the peer. `receive` ran 62,563 times, consumed 1,032,935 bytes and reported 14,714
   events. The program made 101,201 calls that can refuse, and 81,322 refused. The census CRC-32
-  is `0x9fca1acb`.
+  is `0x9fca1acb`. Step 112 changed three rules of the server connection, and the census
+  CRC-32 over the same seeds is `0x9446e53b` since then.
 - `zig build test-sim-run` runs the same seeds and pins that CRC-32.
 
 Mutations, each against `zig build test-h11`:

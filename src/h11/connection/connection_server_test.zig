@@ -422,3 +422,24 @@ test "RFC 9112 §9.6: write_end after the transport closed is refused" {
     _ = target.transport_closed();
     try testing.expectError(error.ConnectionClosed, target.write_end(&test_output, &.{}));
 }
+
+test "RFC 9931 §8: a refusal of CONNECT that the output does not hold leaves the connection as it was" {
+    const target = server();
+    _ = try expect_request(target, "CONNECT a:443 HTTP/1.1\r\nHost: a:443\r\n\r\n", "CONNECT");
+    try testing.expectError(error.OutputTooSmall, target.write_response(&.{}, 403, "", &.{.{ .name = "Content-Length", .value = "0" }}));
+    try testing.expect(!target.close_after);
+    // RFC 9112 §9.6: the 2xx that follows opens the tunnel, and its head names no close.
+    const written = try target.write_response(&test_output, 200, "", &.{});
+    try testing.expectEqual(null, std.mem.indexOf(u8, test_output[0..written], "Connection: close\r\n"));
+    try testing.expectEqual(connection.Phase.tunnel, target.phase);
+}
+
+test "decision 92: a server whose transport closed owes no error response" {
+    const target = server();
+    try testing.expectError(error.ConnectionFailed, target.receive("GET / HTTP/1.1\r\n\r\n", &.{}));
+    try testing.expect(target.has_pending());
+    _ = target.transport_closed();
+    try testing.expect(!target.has_pending());
+    try testing.expectEqual(0, try target.write_pending(&test_output));
+    try testing.expect(target.should_close());
+}

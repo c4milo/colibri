@@ -339,3 +339,14 @@ test "decision 160: a bound under the bytes searched of a chunk-size line closes
     try testing.expectEqual(@as(usize, 0), received.consumed);
     try testing.expect(target.should_close());
 }
+
+test "RFC 9112 §9.3: request_body set to discard after a head that said nothing closes after the response" {
+    const target = server(test_bound);
+    _ = try read_head(target, chunked_head);
+    try testing.expect(!says_close(try answer_reading(target)));
+    // No head judged the chunked rest, which is not known to fit the bound.
+    target.request_body = .discard;
+    try end_response(target);
+    try testing.expectEqual(connection.Phase.closed, target.phase);
+    try testing.expect(target.should_close());
+}

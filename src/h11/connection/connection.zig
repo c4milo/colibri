@@ -97,7 +97,8 @@ pub const Connection = struct {
     discard_left: u64,
     /// A server: what its program does with the rest of the current request's body after the
     /// final response head (decision 160 ruling 5 as amended). The program sets `.keep_reading`
-    /// before `write_response`, and each request starts at `.discard`.
+    /// before `write_response`, and each request starts at `.discard`. A `.discard` set after
+    /// that head closes the connection after the response, unless the rest is known to fit.
     request_body: RequestBody,
     /// Why the connection failed, once it has.
     failure: ?Failure,
@@ -404,6 +405,8 @@ pub const Connection = struct {
         const unanswered = if (ended) connection.outstanding_len - 1 else connection.outstanding_len;
         connection.phase = .closed;
         connection.reader = .{};
+        // No transport is left to write the error response on, so the server owes it no more.
+        connection.reply_status = null;
         return .{ .ended_body = ended, .incomplete = mid_message, .unanswered = if (connection.role == .client) unanswered else 0 };
     }
 

@@ -144,12 +144,12 @@ pub fn write_response(target: *Connection, output: []u8, status: u16, reason: []
     // Each rule below reads this one pass over the lines, and none reads the lines again.
     var checked: message.Checked = .{};
     checked.add(fields);
-    if (target.asked == .connect) try answer_connect(target, code, &checked);
+    const refuses_connect = target.asked == .connect and try answer_connect(target, code, &checked);
     const writer = try response_body(target, code, &checked);
     // RFC 9112 §6.3 rule 8: a response with no declared length ends with the connection. RFC 9112
     // §9.6: a server that sends the close option closes after this response.
     const close_after = target.close_after or writer.kind == .close_delimited or checked.close or
-        leaves_body(target);
+        leaves_body(target) or refuses_connect;
     const written = try write_final_head(close_after, output, status, reason, fields, &checked);
     // The head is written, so the response's state changes now and not on a refusal.
     target.close_after = close_after;
@@ -174,18 +174,18 @@ fn leaves_body(target: *const Connection) bool {
 }
 
 /// What a final response to CONNECT decides besides its framing (decision 109): a 2xx opens the
-/// tunnel and names no framing field, and any other status ends the connection.
-fn answer_connect(target: *Connection, code: http.Status, checked: *const message.Checked) connection.Connection.SendError!void {
+/// tunnel and names no framing field, and any other status ends the connection. Returns whether
+/// the response refuses the CONNECT. It changes nothing, so a head that `output` does not hold
+/// leaves the connection as it was.
+fn answer_connect(target: *const Connection, code: http.Status, checked: *const message.Checked) connection.Connection.SendError!bool {
     assert(target.asked == .connect and code.class() != .informational);
-    if (code.class() != .successful) {
-        // RFC 9931 §8: a server that refuses a CONNECT closes the connection and processes no
-        // further request on it, whether or not the request carried the close option.
-        target.close_after = true;
-        return;
-    }
+    // RFC 9931 §8: a server that refuses a CONNECT closes the connection and processes no further
+    // request on it, whether or not the request carried the close option.
+    if (code.class() != .successful) return true;
     // RFC 9110 §8.6 and RFC 9112 §6.1: a server MUST NOT send Content-Length or Transfer-Encoding
     // in a 2xx to CONNECT.
     if (checked.names_framing()) return error.FramingInvalid;
+    return false;
 }
 
 /// How the final response's body is framed (RFC 9112 §6.3 rules 1 and 2, then its own fields).
@@ -255,8 +255,10 @@ pub fn finish_response(target: *Connection) void {
 fn start_discard(target: *Connection) void {
     assert(target.phase == .body and target.reader.open());
     // The head went out while the body was open, and a fixed rest only shrinks. So the head of a
-    // program that reads no more said the close for each rest that is not known to fit.
-    assert(target.close_after or target.request_body == .keep_reading or rest_fits(target));
+    // program that reads no more said the close for each rest that is not known to fit. A program
+    // that set `request_body` to `.discard` after a head that said nothing left a rest that no
+    // head judged, and RFC 9112 §9.3 then closes the connection.
+    if (target.request_body == .discard and !rest_fits(target)) target.close_after = true;
     // Decision 160: nothing reads what the body decodes to, so its decoder goes back now.
     connection.release_decoding(target);
     // RFC 9112 §9.3: a server MUST read the whole request body or close after its response. A

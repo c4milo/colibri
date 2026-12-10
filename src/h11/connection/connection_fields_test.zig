@@ -38,10 +38,10 @@ const reference = struct {
         // RFC 9110 §15: a status code is three digits from 100 to 599.
         const code = http.Status.from_code(status) catch return error.StatusInvalid;
         if (code.class() == .informational) return message_reference.write_response_head(output, status, reason, fields);
-        if (target.asked == .connect) try answer_connect(target, code, fields);
+        const refuses_connect = target.asked == .connect and try answer_connect(code, fields);
         const writer = try response_body(target, code, fields);
         const close_after = target.close_after or writer.kind == .close_delimited or fields_ask_close(fields) or
-            (target.phase == .body and !discard_fits(target));
+            (target.phase == .body and !discard_fits(target)) or refuses_connect;
         const written = try write_final_head(close_after, output, status, reason, fields);
         target.close_after = close_after;
         target.answered = true;
@@ -61,14 +61,14 @@ const reference = struct {
         };
     }
 
-    fn answer_connect(target: *Connection, code: http.Status, fields: []const Field) SendError!void {
-        if (code.class() != .successful) {
-            target.close_after = true;
-            return;
-        }
+    /// Whether the response refuses the CONNECT. A refused write changes nothing (design §8
+    /// step 112).
+    fn answer_connect(code: http.Status, fields: []const Field) SendError!bool {
+        if (code.class() != .successful) return true;
         const framed = message_reference.find(fields, "Content-Length") != null or message_reference.find(fields, "Transfer-Encoding") != null;
         // RFC 9110 §8.6 and RFC 9112 §6.1: no Content-Length or Transfer-Encoding in a 2xx to CONNECT.
         if (framed) return error.FramingInvalid;
+        return false;
     }
 
     fn response_body(target: *const Connection, code: http.Status, fields: []const Field) error{FramingInvalid}!connection_body.Writer {
