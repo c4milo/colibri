@@ -62,6 +62,8 @@
 //!     sim --pool-trace-write <directory> each seed's trace as TLA+, for tools/pool_trace.sh
 //!     sim --h11-calls-replay <file>    the walks of spec/tla/h11_server_calls against one h11
 //!                                      connection, for tools/h11_calls_replay.sh (step 112)
+//!     sim --hostile-from <hex>         each hostile check from one first seed, for
+//!                                      tools/hostile_seeds.sh (step 114)
 //!
 //! `run_main.zig` runs the command `parse` returns.
 const std = @import("std");
@@ -99,6 +101,7 @@ pub const usage = "usage: sim --chunk-seed <hex> | --chunk-check [seeds]" ++
     " | --pool-hostile-seed <hex> | --pool-hostile-check [seeds]" ++
     " | --pool-secure-hostile-seed <hex> | --pool-secure-hostile-check [seeds]" ++
     " | --h11-hostile-seed <hex> | --h11-hostile-check [seeds]" ++
+    " | --hostile-from <hex>" ++
     " | --tcp-trace-check [seeds] | --tcp-trace-write <directory>" ++
     " | --endpoint-seed <hex> | --endpoint-check [seeds]" ++
     " | --pool-trace-seed <hex> | --pool-trace-check [seeds] | --pool-trace-write <directory>" ++
@@ -165,6 +168,7 @@ pub const Command = union(enum) {
     pool_trace_check: u64,
     pool_trace_write: []const u8,
     h11_calls_replay: []const u8,
+    hostile_from: u64,
 };
 
 /// The command `arguments`, the program name left out, asks for.
@@ -333,6 +337,8 @@ fn parse_pool_trace(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
 /// The command of the h11 calls replay (design §8 step 112).
 fn parse_h11_calls(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
     if (std.mem.eql(u8, flag, "--h11-calls-replay")) return .{ .h11_calls_replay = value orelse return error.Usage };
+    // Design §8 step 114: each hostile check from one first seed.
+    if (std.mem.eql(u8, flag, "--hostile-from")) return .{ .hostile_from = try parse_seed(value) };
     return error.Usage;
 }
 
@@ -387,6 +393,11 @@ test "the endpoint check runs the seeds its census test pins when given no count
     try testing.expectEqual(default, try parse(&.{"--endpoint-check"}));
     try testing.expectEqual(Command{ .endpoint_seed = 0x2a }, try parse(&.{ "--endpoint-seed", "0x2a" }));
     try testing.expectEqual(Command{ .endpoint_check = 4 }, try parse(&.{ "--endpoint-check", "4" }));
+}
+
+test "design §8 step 114: the first seed of each hostile check parses as a seed does" {
+    try testing.expectEqual(Command{ .hostile_from = 0x6935c0de }, try parse(&.{ "--hostile-from", "0x6935c0de" }));
+    try testing.expectError(error.Usage, parse(&.{"--hostile-from"}));
 }
 
 test "anything else is a usage error" {

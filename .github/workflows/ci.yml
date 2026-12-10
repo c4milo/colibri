@@ -455,6 +455,9 @@ jobs:
       - name: Replay random walks of the h11 server calls model against the code
         if: always()
         run: tools/h11_calls_replay.sh --nightly
+      - name: Run each hostile check from new seeds
+        if: always()
+        run: tools/hostile_seeds.sh
       - name: Keep the Zig cache from growing without bound
         if: always()
         run: |

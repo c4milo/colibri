@@ -118,6 +118,8 @@ test {
     _ = pool_secure_hostile_check;
     _ = @import("h3_hostile_wire.zig");
     _ = h11_hostile_check;
+    _ = @import("hostile_calls.zig");
+    _ = @import("hostile_calls_test.zig");
     _ = h11_calls_replay;
     _ = @import("h11_calls_walk.zig");
     _ = endpoint_check;

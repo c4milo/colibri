@@ -24,6 +24,11 @@ pub const chunk_delay_ns_max: u64 = 1_000_000;
 /// Seeds `zig build sim -- --<check>-check` runs when no count is given, and the seeds each check's
 /// test runs.
 pub const check_seeds_default: u64 = 256;
+/// The seeds of each hostile check that `--hostile-from` runs from its first seed (design §8
+/// step 114). `tools/hostile_seeds.sh` names the first seed from the clock in seconds, so the
+/// seeds of two nights do not overlap while this is under the seconds of a day.
+pub const hostile_from_seeds: u64 = 4096;
+const seconds_per_day: u64 = 86_400;
 
 /// Most values one chunk-check stream carries before its refused tail, if it has one.
 pub const chunk_check_values_max: u32 = 16;
@@ -202,6 +207,7 @@ comptime {
     // The first line holds its fixed words, the check name and a 64-bit seed in hexadecimal.
     assert(trace_record_len_max > check_name_len_max + 64);
     assert(check_seeds_default > 0);
+    assert(hostile_from_seeds > 0 and hostile_from_seeds < seconds_per_day);
     assert(connection_check_frames_max > 0);
     assert(connection_check_fragments_min > 1);
     assert(connection_check_fragments_max >= connection_check_fragments_min);

@@ -55,6 +55,10 @@ pub const end_stream_one_in: u64 = 4;
 /// One DATA frame in this many is as long as the largest frame.
 pub const full_frame_one_in: u64 = 4;
 
+/// One DATA frame of the program in this many is written as its header alone, with
+/// `write_data_header`.
+pub const data_header_one_in: u64 = 4;
+
 /// One HEADERS frame of a server's peer in this many is on a stream the driver knows, where the
 /// others open one.
 pub const known_stream_one_in: u64 = 4;
@@ -94,5 +98,6 @@ comptime {
     assert(stalled_one_in > 0 and flood_one_in > 0 and hostile_one_in > 0);
     assert(burst_one_in > 0 and burst_short_max > 1 and burst_long_one_in > 0);
     assert(write_rooms[write_rooms.len - 1] == output_len);
+    assert(data_header_one_in > 0);
     assert(end_stream_one_in > 0 and full_frame_one_in > 0 and known_stream_one_in > 0 and ending_one_in > 0);
 }

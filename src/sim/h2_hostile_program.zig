@@ -4,8 +4,8 @@
 //! two frames of the peer, on any stream, on a connection that failed, and no write of what
 //! colibri owes for as long as the seed says (decision 187 rulings 1 and 2).
 //!
-//! `release_stream` and `write_data_header` are not called with a stream the peer opened: each has
-//! a contract over what the program read before, which this driver does not track. A call may
+//! `release_stream` is not called with a stream the peer opened: it has a contract over what the
+//! program read before, which this driver does not track. A call may
 //! name stream 0 and an identifier past 31 bits, which name no stream (RFC 9113 §5.1.1): colibri
 //! refuses each, and `release_stream` is called with those alone.
 const std = @import("std");
@@ -162,10 +162,24 @@ fn data(world: *World) Violation!void {
     const max = h2.constants.limits.frame_size_max;
     const len = if (world.one_in(limits.full_frame_one_in)) max else world.pick(u32, &limits.data_lens);
     const id = stream_of(world);
+    if (world.one_in(limits.data_header_one_in)) return data_header(world, id, len);
     const result = world.connection.write_data(&world.output, id, h2_hostile_world.payload[0..len], world.one_in(limits.end_stream_one_in)) catch return refusable(world, error.Refused);
     refusable(world, {});
     _ = world.connection.sendable_len(id, world.output.len, len);
     _ = try world.written(result.written, world.output.len);
+}
+
+/// Writes the header of a DATA frame alone, as a program that sends the content from its own
+/// memory does (decision 138), and copies the content after it.
+fn data_header(world: *World, id: u32, len: u32) Violation!void {
+    const header = world.output[0..protocol.frame_header_len];
+    const end = world.one_in(limits.end_stream_one_in);
+    const result = world.connection.write_data_header(header, world.output.len, id, len, end) catch return refusable(world, error.Refused);
+    refusable(world, {});
+    // The header states the bytes the caller sends after it, which fit the room.
+    if (result.consumed > len or result.written > header.len) return error.WrittenPastRoom;
+    const frame_len = try world.written(result.written + result.consumed, world.output.len);
+    @memcpy(world.output[result.written..frame_len], h2_hostile_world.payload[0..result.consumed]);
 }
 
 fn alt_svc(world: *World) Violation!void {

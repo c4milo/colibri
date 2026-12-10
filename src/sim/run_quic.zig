@@ -36,5 +36,7 @@ test {
     _ = quic_connection_qlog_check;
     _ = quic_input_check;
     _ = quic_hostile_check;
+    _ = @import("hostile_calls.zig");
+    _ = @import("quic_hostile_calls_test.zig");
     _ = qlog_records;
 }

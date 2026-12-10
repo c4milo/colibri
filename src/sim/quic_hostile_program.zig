@@ -235,6 +235,14 @@ fn query(world: *World) void {
     const id: quic.StreamId = .{ .value = world.stream_id() orelse 0 };
     world.fold(tag_query, Connection.reset_code(connection, id) orelse 0);
     world.fold(tag_query, Connection.acknowledged_end(connection, id) orelse 0);
+    world.fold(tag_query, Connection.send_credit(connection, id) orelse 0);
+    world.fold(tag_query, @intFromBool(Connection.resets_acknowledged(connection)));
+    world.fold(tag_query, @intFromBool(Connection.resume_state(connection, world.now_ns) != null));
+    // RFC 9000 §5.2: an endpoint asks each connection whether a packet's Destination Connection
+    // ID is one of its own, also for an ID of no connection and for one of no bytes.
+    const issued: [issued_id_len]u8 = @splat(issued_octet);
+    world.fold(tag_query, @intFromBool(connection.addressed_by(&issued)));
+    world.fold(tag_query, @intFromBool(connection.addressed_by(&.{})));
 }
 
 /// The bytes of a connection ID the program issues: the length of the subject's first

@@ -58,3 +58,5 @@ The hostile check started with h2 (design §8 step 105), and QUIC and h3 followe
 TLS and QUIC (step 113). A model in TLA+
 whose walks a replay drives against the code reaches the orders that a seed finds only by
 chance. `spec/tla/h11_server_calls` is the first, for the h11 server connection (step 112).
+A test fails while a driver does not call a public function of its type, and the nightly job
+runs each check from new seeds (step 114).
