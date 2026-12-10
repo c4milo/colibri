@@ -255,3 +255,20 @@ test "decision 169: a connection starts its decoder, and each gzip member, on it
         }
     }
 }
+
+test "decision 98: a coded body's bytes wait while the room to decode into is empty" {
+    var coded: [test_output_len]u8 = undefined;
+    const message_bytes = try chunked_message(request_head, try gzip_of(test_text, &coded));
+    test_connection.init(.{ .cpu_features = .none(), .role = .server, .decoders = pool() });
+    const head = try test_connection.receive(message_bytes, &.{});
+    try testing.expect(head.event.? == .request);
+    // With no room the call takes no byte and reports nothing, and the connection has not failed.
+    const waited = try test_connection.receive(message_bytes[head.consumed..], &.{});
+    try testing.expectEqual(0, waited.consumed);
+    try testing.expectEqual(null, waited.event);
+    // The same bytes with room decode whole.
+    var body: [test_text.len]u8 = undefined;
+    const whole = try read_all(&test_connection, message_bytes[head.consumed..], test_text.len, &body);
+    try testing.expectEqualStrings(test_text, whole.body);
+    try testing.expect(whole.ended);
+}
