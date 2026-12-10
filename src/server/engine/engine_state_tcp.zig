@@ -238,6 +238,9 @@ pub fn send_stream(state: *State, handle: ConnectionHandle, output: []u8, now_ns
     assert(handle.slot < state.slots.tcp_count);
     const slot = state.slots.resolve(handle) orelse return 0;
     if (state.transports[slot] != .open) return 0;
+    // Decision 176: a socket sends from the output in place or from a copy, never from both, so
+    // a call between `output_stream` and its `sent_stream` takes nothing.
+    if (state.tcp[slot].in_flight_len != 0) return 0;
     const written = state.tcp[slot].send(output, now_ns);
     // A send writes a coded ring's bytes out, which frees room for more of the response.
     state.room[slot] +%= 1;
