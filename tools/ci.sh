@@ -290,6 +290,9 @@ elif command -v java >/dev/null 2>&1; then
   # client modules, against the h2 model.
   section "TCP traces against the TLA+ model" tools/tcp_trace.sh
   tla_lines="${tla_lines}"$'\n'"$(grep -E "^tcp_trace.sh: " "${scratch}/last.log")"
+  # Design §8 step 112: random walks of the h11 server calls model, replayed against the code.
+  section "h11 call walks against the TLA+ model" tools/h11_calls_replay.sh --nightly
+  tla_lines="${tla_lines}"$'\n'"$(grep -E "^h11_calls_replay.sh: " "${scratch}/last.log")"
 else
   # CI_TLA=all asks for every TLC check, so a run with no Java to start TLC fails.
   section "TLA+ models and trace checks" sh -c 'echo "CI_TLA is all, but no Java runtime is on PATH"; exit 1'

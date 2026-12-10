@@ -637,6 +637,7 @@ library.
 | <a id="step-109"></a>[109](design/steps/step-109.md) | Step 109 — the h11 hostile check, 2026-12-10 |
 | <a id="step-110"></a>[110](design/steps/step-110.md) | Step 110 — the pool hostile check, 2026-12-10 |
 | <a id="step-111"></a>[111](design/steps/step-111.md) | Step 111 — the pool secure hostile check, 2026-12-10 |
+| <a id="step-112"></a>[112](design/steps/step-112.md) | Step 112 — a model of the h11 server's calls, and its replay, 2026-12-10 |
 
 ## 9. Test-only entry points
 

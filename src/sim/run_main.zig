@@ -32,6 +32,7 @@ const run_main_client_trace = @import("run_main_client_trace.zig");
 const run_main_tcp_trace = @import("run_main_tcp_trace.zig");
 const run_main_endpoint = @import("run_main_endpoint.zig");
 const run_main_pool_trace = @import("run_main_pool_trace.zig");
+const run_main_h11_calls = @import("run_main_h11_calls.zig");
 const connection_check = @import("connection_check.zig");
 const tls_check = @import("tls_check.zig");
 const h2_input_check = @import("h2_input_check.zig");
@@ -52,6 +53,17 @@ var tls_storage: tls_check.Storage align(@alignOf(tls_check.Storage)) = .zeroed;
 var h2_input_storage: h2_input_check.Storage align(@alignOf(h2_input_check.Storage)) = undefined;
 var h3_trace_storage: h3_trace_check.Storage align(@alignOf(h3_trace_check.Storage)) = undefined;
 var h3_trace_module: [constants.h3_trace.module_len_max]u8 = undefined;
+/// The buffer one line of a file of walks is read through.
+var h11_calls_line: [constants.h11_calls.line_len_max]u8 = undefined;
+
+/// A halt during the h11 calls replay prints the walk that reached it, then halts as each
+/// other halt does (design §8 step 111).
+pub const panic = std.debug.FullPanic(halt);
+
+fn halt(message: []const u8, first_trace_address: ?usize) noreturn {
+    run_main_h11_calls.halted();
+    std.debug.defaultPanic(message, first_trace_address);
+}
 
 pub fn main(init: std.process.Init) !void {
     var arguments: [run_main_command.arguments_max][]const u8 = @splat("");
@@ -125,6 +137,7 @@ pub fn main(init: std.process.Init) !void {
         .pool_trace_seed => |seed| try run_main_pool_trace.seed_trace(seed),
         .pool_trace_check => |seeds| try run_main_pool_trace.check(seeds),
         .pool_trace_write => |directory| try pool_trace_write(init.io, directory),
+        .h11_calls_replay => |path| try h11_calls_replay(init.io, path),
     }
 }
 
@@ -346,6 +359,18 @@ fn pool_trace_write(io: std.Io, directory: []const u8) !void {
 }
 
 var client_trace_seeds: [constants.client_trace.written_seeds + constants.client_trace.idle_seeds_written_max]u64 = undefined;
+
+/// Reads the file of walks at `path` a line at a time, and replays each walk against one h11
+/// connection (design §8 step 111, `tools/h11_calls_replay.sh`).
+fn h11_calls_replay(io: std.Io, path: []const u8) !void {
+    const file = try std.Io.Dir.cwd().openFile(io, path, .{});
+    defer file.close(io);
+    var reader = file.reader(io, &h11_calls_line);
+    run_main_h11_calls.start();
+    // Bounded by the lines of the file.
+    while (try reader.interface.takeDelimiter('\n')) |line| try run_main_h11_calls.line(line);
+    run_main_h11_calls.report();
+}
 
 fn write_file(io: std.Io, directory: []const u8, name: []const u8, extension: []const u8, data: []const u8) !void {
     var path_storage: [std.fs.max_path_bytes]u8 = undefined;

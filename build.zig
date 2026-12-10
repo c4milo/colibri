@@ -61,6 +61,7 @@ const tool_test_roots = [_][]const u8{
     "tools/lint/main.zig",
     "tools/cognitive_complexity.zig",
     "tools/commit_lint.zig",
+    "tools/tla.zig",
 };
 
 /// The git revision range `zig build lint-commits` checks.

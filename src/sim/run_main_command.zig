@@ -58,6 +58,8 @@
 //!     sim --pool-trace-seed <hex>      one seed's pool of several TCP slots in the client
 //!     sim --pool-trace-check [seeds]   model's terms (design §8 step 22)
 //!     sim --pool-trace-write <directory> each seed's trace as TLA+, for tools/pool_trace.sh
+//!     sim --h11-calls-replay <file>    the walks of spec/tla/h11_server_calls against one h11
+//!                                      connection, for tools/h11_calls_replay.sh (step 111)
 //!
 //! `run_main.zig` runs the command `parse` returns.
 const std = @import("std");
@@ -96,7 +98,8 @@ pub const usage = "usage: sim --chunk-seed <hex> | --chunk-check [seeds]" ++
     " | --h11-hostile-seed <hex> | --h11-hostile-check [seeds]" ++
     " | --tcp-trace-check [seeds] | --tcp-trace-write <directory>" ++
     " | --endpoint-seed <hex> | --endpoint-check [seeds]" ++
-    " | --pool-trace-seed <hex> | --pool-trace-check [seeds] | --pool-trace-write <directory>\n";
+    " | --pool-trace-seed <hex> | --pool-trace-check [seeds] | --pool-trace-write <directory>" ++
+    " | --h11-calls-replay <file>\n";
 
 pub const Command = union(enum) {
     chunk_seed: u64,
@@ -156,6 +159,7 @@ pub const Command = union(enum) {
     pool_trace_seed: u64,
     pool_trace_check: u64,
     pool_trace_write: []const u8,
+    h11_calls_replay: []const u8,
 };
 
 /// The command `arguments`, the program name left out, asks for.
@@ -311,6 +315,12 @@ fn parse_pool_trace(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
     if (std.mem.eql(u8, flag, "--pool-trace-seed")) return .{ .pool_trace_seed = try parse_seed(value) };
     if (std.mem.eql(u8, flag, "--pool-trace-check")) return .{ .pool_trace_check = if (value == null) constants.pool_trace.written_seeds else try parse_seeds(value) };
     if (std.mem.eql(u8, flag, "--pool-trace-write")) return .{ .pool_trace_write = value orelse return error.Usage };
+    return parse_h11_calls(flag, value);
+}
+
+/// The command of the h11 calls replay (design §8 step 111).
+fn parse_h11_calls(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
+    if (std.mem.eql(u8, flag, "--h11-calls-replay")) return .{ .h11_calls_replay = value orelse return error.Usage };
     return error.Usage;
 }
 

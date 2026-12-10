@@ -900,6 +900,18 @@ Everything below exists. Change this section when a step adds or renames a comma
   that map one to one onto colibri (design §8 step 20d). Each needs Java. The job `zig build tla
   and tools/*_trace.sh (x86-64 Linux, nightly)` runs all seven every night and when a person
   starts the workflow, and `tools/ci.sh` runs them only with `CI_TLA=all`.
+- Call walks: `spec/tla/h11_server_calls` models one h11 server connection as its program and
+  its peer see it: each public call in each state, with the result class it returns (design §8
+  step 112). `zig build tla -- walks <seed> <walks> <depth>` writes random walks of the model
+  with TLC's simulation mode (`tools/tla_walks.zig`), each step with its event, its result and
+  the model's state. `zig build sim -- --h11-calls-replay <file>` makes each walk's calls on a
+  real `h11.Connection` and compares each result and each state
+  (`src/sim/h11_calls_replay.zig`). A step that differs or halts prints its walk.
+  `tools/h11_calls_replay.sh [seed [walks [depth]]]` runs both, and needs Java. With `--write`
+  it writes the 64 walks of `src/sim/h11_calls_walks.txt` again, which a unit test of
+  `zig build test-sim-run` replays with no Java, beside the one walk of
+  `src/sim/h11_calls_walks_pinned.txt`. With `--nightly` it replays 26,000 walks of a seed from
+  the clock: the nightly job runs that, and `tools/ci.sh` runs it only with `CI_TLA=all`.
 - Proofs: `zig build lean` builds the Lean proofs in `spec/lean/` with lake, through pepegrillo's
   `lean` tool, and checks that the vector files the Zig tests read (such as
   `src/qpack/insert_count_vectors.txt` and the files beside `src/wire/varint.zig`) are what the

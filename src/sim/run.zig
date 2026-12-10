@@ -56,10 +56,13 @@ pub const engine_hostile_check = @import("engine_hostile_check.zig");
 pub const pool_hostile_check = @import("pool_hostile_check.zig");
 pub const pool_secure_hostile_check = @import("pool_secure_hostile_check.zig");
 pub const h11_hostile_check = @import("h11_hostile_check.zig");
+pub const h11_calls_replay = @import("h11_calls_replay.zig");
 pub const endpoint_check = @import("endpoint/endpoint_check.zig");
 const run_main = @import("run_main.zig");
 
 pub const main = run_main.main;
+/// The process's panic handler, which prints the walk of an h11 calls replay that halted.
+pub const panic = run_main.panic;
 
 test {
     std.testing.refAllDecls(@This());
@@ -113,6 +116,8 @@ test {
     _ = pool_secure_hostile_check;
     _ = @import("h3_hostile_wire.zig");
     _ = h11_hostile_check;
+    _ = h11_calls_replay;
+    _ = @import("h11_calls_walk.zig");
     _ = endpoint_check;
     _ = @import("endpoint/endpoint_plan.zig");
     _ = @import("endpoint/endpoint_ledger.zig");
