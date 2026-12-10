@@ -362,6 +362,8 @@ pub const Connection = struct {
 
     /// Ends the body the caller is writing, with `trailers` for a chunked one.
     pub fn write_end(connection: *Connection, output: []u8, trailers: []const http.Field) SendError!usize {
+        // RFC 9112 §9.6: a server that closes the connection sends nothing after its last response.
+        if (connection.phase == .closed and connection.role == .server) return error.ConnectionClosed;
         // RFC 9112 §6: a message has a body only where its head declared one.
         if (!connection.writer.open()) return error.NoBody;
         const written = try connection_body.end(&connection.writer, output, trailers);

@@ -399,3 +399,26 @@ test "RFC 9110 §5.4: a head of field_count_max lines has no room for the close 
         try testing.expect(failure != error.TooManyFields);
     }
 }
+
+test "RFC 9112 §7.1: a body piece of no bytes writes nothing, in each framing" {
+    for ([_]Field{ .{ .name = "Content-Length", .value = "2" }, .{ .name = "Transfer-Encoding", .value = "chunked" } }) |framing| {
+        const target = server();
+        _ = try expect_request(target, "GET / HTTP/1.1\r\nHost: h\r\n\r\n", "GET");
+        _ = try target.write_response(&test_output, 200, "", &.{framing});
+        try testing.expectEqual(@as(usize, 0), try target.write_body(&test_output, ""));
+        try target.count_body(0);
+        const piece = try target.write_body(&test_output, "hi");
+        const chunked = std.mem.eql(u8, framing.name, "Transfer-Encoding");
+        try testing.expectEqualStrings(if (chunked) "2\r\nhi\r\n" else "hi", test_output[0..piece]);
+        _ = try target.write_end(&test_output, &.{});
+        try testing.expectEqual(connection.Phase.head, target.phase);
+    }
+}
+
+test "RFC 9112 §9.6: write_end after the transport closed is refused" {
+    const target = server();
+    _ = try expect_request(target, "GET / HTTP/1.1\r\nHost: h\r\n\r\n", "GET");
+    _ = try target.write_response(&test_output, 200, "", &.{.{ .name = "Content-Length", .value = "2" }});
+    _ = target.transport_closed();
+    try testing.expectError(error.ConnectionClosed, target.write_end(&test_output, &.{}));
+}

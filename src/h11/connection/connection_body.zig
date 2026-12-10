@@ -152,7 +152,8 @@ const chunk_data_end = "\r\n";
 /// Writes `data` framed as the body declared. Returns the bytes written into `output`.
 pub fn write(writer: *Writer, output: []u8, data: []const u8) WriteError!usize {
     assert(writer.open());
-    assert(data.len > 0);
+    // RFC 9112 §7.1: a chunk of no bytes is the last-chunk, so a piece of no bytes writes nothing.
+    if (data.len == 0) return 0;
     switch (writer.kind) {
         .none => unreachable,
         .fixed => {
@@ -178,7 +179,8 @@ pub fn write(writer: *Writer, output: []u8, data: []const u8) WriteError!usize {
 /// In a chunked body, they are the data of the chunk whose head `write_chunk_head` wrote.
 pub fn count(writer: *Writer, len: u64) WriteError!void {
     assert(writer.open());
-    assert(len > 0);
+    // RFC 9112 §7.1: a chunk of no bytes is the last-chunk, so a piece of no bytes counts nothing.
+    if (len == 0) return;
     switch (writer.kind) {
         .none => unreachable,
         .fixed => {
