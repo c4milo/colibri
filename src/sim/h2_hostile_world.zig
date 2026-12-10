@@ -110,6 +110,8 @@ pub const World = struct {
         world.known_next = 0;
         // RFC 9113 §5.1.1: the peer of a server is a client, whose streams are odd.
         world.peer_next_id = if (world.plan.role == .server) protocol.stream_id_client_first else protocol.stream_id_server_first;
+        // A life whose preface the seed breaks opens no stream, and still aims at one.
+        world.known = @splat(world.peer_next_id);
         world.block_stream = protocol.connection_stream_id;
         world.block_rest = &.{};
         world.failed_steps = 0;
