@@ -37,6 +37,7 @@ const canary_rules = [_][]const u8{
     "type-function-suffix",
     "kept-options-pointer",
     "slow-std",
+    "halt-site",
 };
 
 /// The most lines a hand-written file may hold (tools/lint/file_length.zig).
@@ -60,6 +61,7 @@ const canary_source =
     \\var memory: Memory = undefined;
     \\pub fn parse(reader: *Reader, buffer: []u8) !void {
     \\    _ = buffer[0..try reader.take_int_big(u16)];
+    \\    _ = reader.peek().?;
     \\}
     \\pub fn BlockOf(comptime count: usize) type {
     \\    return [count]u8;

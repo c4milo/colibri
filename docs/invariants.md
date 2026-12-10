@@ -549,7 +549,12 @@ the build-plan step (design §8) that lands its check.
 - **Mechanism.** Parsers return error unions. Assertions run at function entry and exit on values
   colibri computed, never on values it just read off the wire.
 - **Check.** Fuzzing every parser to exhaustion with abort-on-panic, which is the direct test of
-  this claim, plus convention on where an assert may be written. Steps 1, 4, 9.
+  this claim, plus convention on where an assert may be written. Steps 1, 4, 9. The lint rule
+  `halt-site` holds each library file to the `unreachable` and `.?` that
+  `tools/lint/halt_site_baseline.zig` records for it, so a new one is a change a commit names
+  ([decision 187](decisions/0187-a-baseline-holds-each-files-halt-sites.md)). The hostile check
+  of the simulator calls a connection as its peer and as its program at once, and each call must
+  return (design §8 step 105).
 - **Violation.** `assert(frame_len <= max_frame_size)` on a value read from the wire, which turns
   a conformance test into a crash.
 
