@@ -371,6 +371,9 @@ pub fn drop(slot: *Slot, report: bool) void {
     slot.headers_owed = false;
     slot.body_held = false;
     slot.body_owed = false;
+    // A cancelled exchange reports nothing, so the `body_taken` of a piece that went out is owed
+    // no more. The caller has the piece's memory back with the exchange.
+    if (!report) slot.taken_owed = false;
     slot.stage = .dropping;
     slot.report_after_drop = report;
 }

@@ -390,3 +390,18 @@ test "decision 125: release_body gives a connection that found nothing to send i
     try collect();
     try testing.expectEqual(1, count(.send));
 }
+
+test "decision 153: cancel after the last piece went out reports no body_taken for it" {
+    try start();
+    var put = streamed_put();
+    const id = try pool.request(&put.request, &put.response);
+    try pool.write_body(id, first_piece, .last);
+    try collect();
+    // The connection writes the head and the whole piece, and the program cancels before it
+    // receives again, as a timeout does.
+    support.to_peer_len += pool.send_stream(pool_support.connection_of(&pool, .tcp), support.to_peer[support.to_peer_len..], support.now_ns);
+    pool.cancel(id, support.now_ns);
+    try collect();
+    try testing.expectEqual(0, count(.body_taken));
+    try testing.expectEqual(0, count(.finished));
+}
