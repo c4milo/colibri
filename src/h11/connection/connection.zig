@@ -299,7 +299,8 @@ pub const Connection = struct {
 
     /// Consumes the bytes of at most one event from the start of `input`. The bytes of a body
     /// carrying `gzip` or `deflate` are decoded into `decoded`, which a caller that placed no
-    /// decoder pool passes empty (decision 98). A coded body's bytes wait while it is empty.
+    /// decoder pool passes empty (decision 98). A coded body's bytes wait while the
+    /// `decoded` buffer is empty.
     pub fn receive(connection: *Connection, input: []const u8, decoded: []u8) Error!Received {
         if (connection.end_owed) {
             connection.end_owed = false;
@@ -437,8 +438,8 @@ pub fn read_body(connection: *Connection, role: message.Role, input: []const u8,
     if (!connection.decoding.active()) {
         return connection_body.read(&connection.reader, role, input, &connection.trailers);
     }
-    // Decision 98: a caller that placed a decoder pool passes room for what it decodes. With no
-    // room the read takes nothing, and the caller passes the bytes again.
+    // Decision 98: a caller that placed a decoder pool passes room for what it decodes. With an
+    // empty `decoded` buffer the read takes nothing, and the caller passes the bytes again.
     if (decoded.len == 0) return .{ .consumed = 0, .data = &.{}, .ended = false };
     return connection_body.read_coded(&connection.reader, &connection.decoding, connection.decoders.?, role, input, &connection.trailers, decoded, connection.cpu_features);
 }
