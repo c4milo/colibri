@@ -15,7 +15,7 @@ pub const steps: u32 = 1024;
 pub const known_streams_max: u32 = 8;
 
 /// The steps the driver goes on calling a connection that failed, before it starts a new one
-/// (decision 187 ruling 5).
+/// (decision 187 ruling 2).
 pub const after_failure_steps: u32 = 8;
 
 /// One seed in this many has a program that writes nothing colibri owes once its preface is

@@ -101,7 +101,7 @@ fn run_once(world: *World, plan: Plan, random: Random) Violation!Record {
     return record;
 }
 
-/// Starts a new connection once the failed one took its steps (decision 187 ruling 5).
+/// Starts a new connection once the failed one took its steps (decision 187 ruling 2).
 fn after_step(world: *World) Violation!void {
     if (!world.connection.has_failed()) return;
     world.failed_steps += 1;

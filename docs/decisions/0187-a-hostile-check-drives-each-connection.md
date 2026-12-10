@@ -1,12 +1,12 @@
-# Decision 187: a baseline holds each file's halt sites, and a hostile check drives each connection
+# Decision 187: a hostile check drives each connection as its peer and its program
 
 [All decisions](../decisions.md) · Section: [Correctness](../decisions.md#correctness)
 
 A review of 2026-12-09 found six ways for a peer, or for a program's order of calls, to halt a
 process that runs colibri. Each is fixed, with its test. The owner asked on 2026-12-10 for two
 checks that keep the class out: a lint rule on halt sites, and a simulator check whose program and
-whose peer are hostile. The points below are how this step does it. The owner has not ruled on
-them, and reviews them on the step's branch.
+whose peer are hostile. Both were built. The owner ruled the same day to remove the lint rule, and
+to keep the hostile check.
 
 ## What the six halts shared
 
@@ -22,29 +22,27 @@ fuzzing of each parser, and a convention.
 
 ## The rulings
 
-1. **A halt site is an `unreachable` or a `.?` outside a `test` block.** The lint rule
-   `halt-site` counts them in each library file. It reads no file of the simulator, of
-   `src/testing/` or of the corpus, and no test file.
-2. **`tools/lint/halt_site_baseline.zig` records each file's count.** A file whose count differs
-   is a finding. So a commit that adds a site changes the baseline, and says why the site cannot
-   fail. A site that a peer's bytes or a program's calls reach is an error path instead. A count
-   that falls is a finding too, so the baseline stays exact.
-3. **The rule counts no `assert`.** Each function holds about two, so a baseline of them changes
-   in each commit, and a count that always changes tells a reviewer nothing. The hostile check
-   covers them.
-4. **The hostile check runs one connection against a driver that is both its peer and its
+1. **The hostile check runs one connection against a driver that is both its peer and its
    program** (design §8 step 105). A seed chooses each step: a call of the program, or a
    well-formed frame with values the seed draws, under a header that colibri's writer wrote. The
    program of some seeds writes nothing that colibri owes. The check requires that each call
    returns, and that a seed's second run does what its first did (invariant 6). A halt stops the
    run, and the command prints each seed before it runs it.
-5. **The check keeps calling a connection that failed.** A program learns of a failure from an
+2. **The check keeps calling a connection that failed.** A program learns of a failure from an
    error value, and may call again before it acts on it. Each later call must return.
 
 ## What it beat
 
-- **A reason on each site, as a comment the rule requires.** The tree holds 562 sites. A rule
-  cannot judge a reason, so a comment that says nothing would pass.
+- **A lint rule that counts halt sites.** The rule `halt-site` held each library file to a
+  recorded count of its `unreachable` and `.?` outside tests: 562 sites in 198 files. It was
+  built and removed on 2026-12-10, for these reasons:
+  - It would have flagged two of the six halts. It counted no `assert`, no access of a union's
+    field, no `@intCast` and no overflow, which halt the same way.
+  - It could not tell a site that a peer reaches from one that nothing reaches. It told a
+    reviewer only that a count changed.
+  - A function that moved between two files changed two counts.
+  - An author could pass it with an `assert` in place of a `.?`.
+  - It found no halt. The hostile check found one on its first run.
 - **A rule that follows a peer's value to an `assert`.** The `peer-index` rule follows names
   inside one function. The three assertions of the review read a parameter or a field, which that
   reading does not see.
@@ -53,6 +51,7 @@ fuzzing of each parser, and a convention.
 
 ## What it leaves open
 
+The 562 sites are read once, by a person, and a site that a peer reaches becomes an error path.
 The hostile check starts with h2. The h3, QUIC and h11 connections, and the client's and the
 server's own state above them, each need a driver of their own. A model in TLA+ whose walks a
 replay drives against the code would reach the orders that a seed finds only by chance.

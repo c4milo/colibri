@@ -17,8 +17,8 @@
 //! 2 on a usage error.
 //!
 //! Fourteen rules are pepegrillo's, configured in the file named after each. `module-graph`,
-//! `rfc-citation`, `peer-index`, `root-exports`, `rotor-import` and `halt-site` are colibri's own,
-//! written against pepegrillo's readers.
+//! `rfc-citation`, `peer-index`, `root-exports` and `rotor-import` are colibri's own, written
+//! against pepegrillo's readers.
 //!
 //! This tool is developer tooling. It is never linked into the library, so it allocates, reads the
 //! filesystem, and is exempt from the rules it enforces over `src/` (CLAUDE.md, Layout).
@@ -48,7 +48,6 @@ const rules = .{
     @import("type_function_suffix.zig"),
     @import("kept_options_pointer.zig"),
     @import("slow_std.zig"),
-    @import("halt_site.zig"),
 };
 
 const Linter = pepegrillo.lint.Linter(rules);
@@ -82,7 +81,6 @@ test "the registered rules are exactly the rules CLAUDE.md names" {
         "type-function-suffix",
         "kept-options-pointer",
         "slow-std",
-        "halt-site",
     };
     try testing.expectEqual(expected.len, Linter.count);
     inline for (rules, 0..) |rule, index| {

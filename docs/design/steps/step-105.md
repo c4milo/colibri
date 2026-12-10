@@ -4,7 +4,7 @@
 
 A review of 2026-12-09 found six ways to halt a process that runs colibri, and two of them were in
 `h2`. No check ran the order of calls that five of the six needed
-([decision 187](../../decisions/0187-a-baseline-holds-each-files-halt-sites.md)). This step adds
+([decision 187](../../decisions/0187-a-hostile-check-drives-each-connection.md)). This step adds
 the check for `h2`. The other connections follow, each in a step of its own.
 
 ## Goal

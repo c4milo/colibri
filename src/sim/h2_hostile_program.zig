@@ -2,7 +2,7 @@
 //! one. Each call keeps the contract its doc comment states, since a program that breaks one is
 //! in error and colibri may halt on it. What the seed chooses is the order: a call between any
 //! two frames of the peer, on any stream, on a connection that failed, and no write of what
-//! colibri owes for as long as the seed says (decision 187 rulings 4 and 5).
+//! colibri owes for as long as the seed says (decision 187 rulings 1 and 2).
 //!
 //! `release_stream` and `write_data_header` are not called with a stream the peer opened: each has
 //! a contract over what the program read before, which this driver does not track. A call may

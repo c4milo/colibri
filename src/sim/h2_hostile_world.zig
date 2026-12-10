@@ -1,5 +1,5 @@
 //! The state of one run of the h2 hostile check (`h2_hostile_check.zig`): one colibri h2
-//! connection, and the driver that is both its peer and its program (decision 187 ruling 4).
+//! connection, and the driver that is both its peer and its program (decision 187 ruling 1).
 //!
 //! The driver holds the few stream identifiers it aims at, the rest of a field block it has begun,
 //! and the instant it passes to each call. `feed` gives the connection one frame, and `written`
