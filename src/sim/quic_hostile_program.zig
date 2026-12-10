@@ -113,7 +113,7 @@ fn send_burst(world: *World) Violation!void {
     const long = world.one_in(limits.burst_long_one_in);
     const count = if (long) quic.constants.limits.sent_packets_max + world.random.below(limits.burst_long_more) else 1 + world.random.below(limits.burst_short_max);
     for (0..count) |_| {
-        if (long and may_keep_alive(world)) Connection.owe_keep_alive(&world.subject.connection);
+        if (long) Connection.owe_keep_alive(&world.subject.connection);
         if (try send_one(world, limits.datagram_len)) continue;
         if (!long) break;
         // RFC 9002 §7.7: the pacer holds a datagram back until an instant, which a program
@@ -124,13 +124,6 @@ fn send_burst(world: *World) Violation!void {
     }
     const table = &world.subject.connection.recovery.tables[@intFromEnum(quic.core.Level.application)];
     world.counts.tables_filled += @intFromBool(table.is_full());
-}
-
-/// `owe_keep_alive` asserts an active connection whose handshake completed. Its doc comment
-/// does not state either, so the program asks only then.
-fn may_keep_alive(world: *const World) bool {
-    const connection = &world.subject.connection;
-    return connection.termination.state == .active and connection.handshake_complete;
 }
 
 /// Calls `on_instant` at the deadline the subject names, or long after it once in `late_one_in`.
@@ -210,7 +203,6 @@ fn key_update(world: *World) void {
 }
 
 fn keep_alive(world: *World) void {
-    if (!may_keep_alive(world)) return;
     Connection.owe_keep_alive(&world.subject.connection);
     world.fold(tag_keep_alive, 0);
 }

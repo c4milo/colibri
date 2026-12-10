@@ -68,8 +68,6 @@ Two halts, each from an order of the program's calls. Both are fixed in this ste
 - A packet that fails authentication, and a frame that is not well-formed, which
   `quic_input_check.zig` draws.
 - STREAM frames that give one offset two different bytes.
-- `owe_keep_alive` on a connection whose handshake is not complete. The call asserts it, and its
-  doc comment does not state it. The driver keeps the rule.
 
 ## Checks met
 
@@ -82,6 +80,9 @@ Run on x86-64 Linux, Zig 0.16.0, on 2026-12-10.
   `0x3f1666ec`.
 - `zig build test-sim-run-quic` runs the same seeds and pins that CRC-32, in a module with no
   HTTP module in its graph (decision 5).
+- Later on 2026-12-10, `owe_keep_alive` stopped asserting an active connection whose handshake
+  completed: such a call now changes nothing, and its doc comment says so. The driver makes the
+  call at any time since then, and the census CRC-32 over the same seeds is `0x574dc067`.
 - Before the two fixes, with neither case in the program: seeds 0 to 4,095 ran with no halt.
 
 Mutations, each against `zig build sim -- --quic-hostile-check`:

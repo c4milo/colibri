@@ -32,12 +32,13 @@ pub fn probe_timeout_ns(connection: *const Connection) u64 {
 /// nothing else in it does. RFC 9000 §10.1.2: "An endpoint might need to send ack-eliciting
 /// packets to avoid an idle timeout if it is expecting response data but does not have or is
 /// unable to send application data." The packet waits for the congestion window as any other
-/// does (RFC 9002 §7), and any ack-eliciting packet at the level answers the call.
+/// does (RFC 9002 §7), and any ack-eliciting packet at the level answers the call. A call on a
+/// connection that is closing, or whose handshake has not completed, changes nothing.
 pub fn owe_keep_alive(connection: *Connection) void {
     // RFC 9000 §10.1: only an active connection has an idle timer to restart.
-    assert(connection.termination.state == .active);
+    if (connection.termination.state != .active) return;
     // RFC 9001 §5.7: the application level carries nothing before the handshake completes.
-    assert(connection.handshake_complete);
+    if (!connection.handshake_complete) return;
     connection.keep_alive_pending = true;
 }
 

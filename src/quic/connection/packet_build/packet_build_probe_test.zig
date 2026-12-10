@@ -254,3 +254,15 @@ test "decision 107: an Initial probe does not repeat an ACK already sent" {
     _ = try read_back(probe);
     try testing.expectEqual(null, connection_module.space_at(&fixture.peer_connection, .initial).largest_acknowledged);
 }
+
+test "RFC 9001 §5.7: owe_keep_alive before the handshake completes, or on a closed connection, owes nothing" {
+    fixture.open_connection();
+    try testing.expect(!fixture.test_connection.handshake_complete);
+    idle.owe_keep_alive(&fixture.test_connection);
+    try testing.expect(!idle.keep_alive_owed(&fixture.test_connection));
+    open_application();
+    // RFC 9000 §10.1: a connection that is no longer active has no idle timer to restart.
+    fixture.test_connection.termination.state = .closed;
+    idle.owe_keep_alive(&fixture.test_connection);
+    try testing.expect(!idle.keep_alive_owed(&fixture.test_connection));
+}

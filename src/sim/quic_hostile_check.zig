@@ -35,7 +35,7 @@ pub const Violation = quic_hostile_world.Violation || error{
 
 /// The CRC-32 of the runs of seeds `[0, check_seeds_default)`, in order. It changes when the
 /// connection, a frame of the driver or a draw changes.
-pub const census_crc32_expected: u32 = 0x3f1666ec;
+pub const census_crc32_expected: u32 = 0x574dc067;
 
 /// The storage one seed runs in, outside any stack frame (decision 35).
 pub const Storage = struct {
