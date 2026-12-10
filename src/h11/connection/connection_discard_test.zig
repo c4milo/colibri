@@ -319,3 +319,23 @@ test "decision 160: a malformed chunk in a discarded body fails the connection, 
     try testing.expect(!target.has_pending());
     try testing.expect(target.should_close());
 }
+
+/// A bound shorter than the half of a chunk-size line that `test "... searched ..."` delivers.
+const test_bound_short: u64 = 4;
+
+test "decision 160: a bound under the bytes searched of a chunk-size line closes the connection" {
+    const target = server(test_bound_short);
+    const at = try read_head(target, chunked_head);
+    try testing.expectEqual(chunked_head.len, at);
+    // RFC 9112 §7.1.1: the line has no CRLF yet, so the read searches it and consumes nothing.
+    const half_line = "1;extension=value";
+    const searched = try target.receive(half_line, &.{});
+    try testing.expectEqual(@as(usize, 0), searched.consumed);
+    _ = try answer_reading(target);
+    try end_response(target);
+    try testing.expectEqual(connection.Phase.discard, target.phase);
+    // RFC 9112 §9.3: the body cannot end within the bound, so the server closes.
+    const received = try target.receive(half_line ++ "\r\nx\r\n0\r\n\r\n", &.{});
+    try testing.expectEqual(@as(usize, 0), received.consumed);
+    try testing.expect(target.should_close());
+}

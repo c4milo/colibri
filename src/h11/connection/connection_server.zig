@@ -98,6 +98,13 @@ fn discard_body(target: *Connection, input: []const u8) connection.Connection.Er
     assert(target.phase == .discard and target.answered and target.responded);
     // Decision 160: the body must end within the bytes left, so no read takes more of them.
     const allowed = input[0..@intCast(@min(input.len, target.discard_left))];
+    // RFC 9112 §9.3: the search for a line's end read these bytes while the program read the body.
+    // A bound under them cannot hold the body's end, so the connection closes.
+    if (target.reader.kind == .chunked and target.reader.decoder.search.scanned > allowed.len) {
+        target.close_after = true;
+        target.phase = .closed;
+        return .{ .consumed = 0, .event = null };
+    }
     // A decoder was given back when the phase began, so the bytes are read as they came.
     const read = connection_body.read(&target.reader, .request, allowed, &target.trailers) catch |failure| {
         return target.fail(failure, null);
