@@ -633,6 +633,7 @@ library.
 | <a id="step-105"></a>[105](design/steps/step-105.md) | Step 105 — the h2 hostile check, 2026-12-10 |
 | <a id="step-106"></a>[106](design/steps/step-106.md) | Step 106 — the QUIC hostile check, 2026-12-10 |
 | <a id="step-107"></a>[107](design/steps/step-107.md) | Step 107 — the h3 hostile check, 2026-12-10 |
+| <a id="step-108"></a>[108](design/steps/step-108.md) | Step 108 — the engine hostile check, 2026-12-10 |
 
 ## 9. Test-only entry points
 

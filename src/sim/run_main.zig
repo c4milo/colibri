@@ -24,6 +24,7 @@ const run_main_h2_stall = @import("run_main_h2_stall.zig");
 const run_main_h2_hostile = @import("run_main_h2_hostile.zig");
 const run_main_quic_hostile = @import("run_main_quic_hostile.zig");
 const run_main_h3_hostile = @import("run_main_h3_hostile.zig");
+const run_main_engine_hostile = @import("run_main_engine_hostile.zig");
 const run_main_client_trace = @import("run_main_client_trace.zig");
 const run_main_tcp_trace = @import("run_main_tcp_trace.zig");
 const run_main_endpoint = @import("run_main_endpoint.zig");
@@ -106,6 +107,8 @@ pub fn main(init: std.process.Init) !void {
         .quic_hostile_check => |range| try run_main_quic_hostile.check(range),
         .h3_hostile_seed => |seed| try run_main_h3_hostile.seed(seed),
         .h3_hostile_check => |seeds| try run_main_h3_hostile.check(seeds),
+        .engine_hostile_seed => |seed| try run_main_engine_hostile.seed(seed),
+        .engine_hostile_check => |seeds| try run_main_engine_hostile.check(seeds),
         .tcp_trace_check => |seeds| try run_main_tcp_trace.check(seeds),
         .tcp_trace_write => |directory| try tcp_trace_write(init.io, directory),
         .endpoint_seed => |seed| try run_main_endpoint.seed(seed),
