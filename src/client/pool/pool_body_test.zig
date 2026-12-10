@@ -405,3 +405,51 @@ test "decision 153: cancel after the last piece went out reports no body_taken f
     try testing.expectEqual(0, count(.body_taken));
     try testing.expectEqual(0, count(.finished));
 }
+
+test "decision 153 ruling 7: release_body with no piece reported changes nothing" {
+    try start_speaking(.h2);
+    var get: Exchange = .{ .request = .{ .method = "GET", .path = "/stream", .streamed = .{ .response = true } }, .response = .{ .body = &frame_piece } };
+    const id = try pool.request(&get.request, &get.response);
+    // No connection carries the exchange yet.
+    pool.release_body(id);
+    try collect();
+    for (0..rounds) |_| {
+        try send();
+        try support.peer_h2_read();
+        try collect();
+    }
+    // A connection carries it, and no `body` event reported a piece.
+    pool.release_body(id);
+    support.to_client_len += try support.peer_h2.write_response(support.to_client[support.to_client_len..], 1, 200, &.{}, false);
+    try peer_frame();
+    try peer_frame();
+    try collect();
+    try testing.expectEqual(1, count(.body));
+    // The second release of one piece gives back nothing, so the next piece is still reported.
+    pool.release_body(id);
+    try collect();
+    try testing.expectEqual(2, count(.body));
+    // The piece is reported. Each clause of the pool's own check is set false by hand in turn,
+    // and the release then gives nothing back.
+    try peer_frame();
+    const entry = &pool.entries[0];
+    try testing.expectEqual(id, entry.id);
+    entry.stage = .waiting;
+    pool.release_body(id);
+    entry.stage = .carried;
+    get.request.streamed.response = false;
+    pool.release_body(id);
+    get.request.streamed.response = true;
+    try collect();
+    try testing.expectEqual(2, count(.body));
+    pool.release_body(id);
+    pool.release_body(id);
+    try collect();
+    try testing.expectEqual(3, count(.body));
+    // An exchange whose response is not streamed holds no piece.
+    var plain: Exchange = .{ .request = .{ .method = "GET", .path = "/plain" }, .response = .{ .body = &body } };
+    const plain_id = try pool.request(&plain.request, &plain.response);
+    pool.release_body(plain_id);
+    try collect();
+    try testing.expectEqual(3, count(.body));
+}

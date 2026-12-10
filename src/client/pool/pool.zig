@@ -357,7 +357,8 @@ pub fn ConnectionPool(comptime capacity: Capacity) type {
         /// holds, which a `body` event reported (decision 153 ruling 7). The pool reads the
         /// response on: the caller then calls `receive` again, with the bytes it still holds of a
         /// TCP connection. Over h2 and h3 the server gets the flow credit for the piece back (RFC
-        /// 9113 §6.9, RFC 9000 §4.1). An id the pool does not hold changes nothing.
+        /// 9113 §6.9, RFC 9000 §4.1). An id the pool does not hold changes nothing, and so does a
+        /// call for an exchange with no piece reported.
         pub fn release_body(pool: *Self, id: RequestId) void {
             pool_calls.release_body(pool, id);
         }

@@ -466,3 +466,24 @@ test "decision 153 ruling 7: each release starts a new run of the receive calls 
     try testing.expectEqual(std.hash.Crc32.hash(&bound_content), crc.final());
     try testing.expectEqual(.response, get.response.result);
 }
+
+test "decision 153 ruling 7: over h3 a second release_body of one piece changes nothing" {
+    for (&bound_content, 0..) |*octet, index| octet.* = @truncate(index);
+    var given = fixture.configured(true);
+    given.protocols = .{ .h11 = false, .h2 = false };
+    try fixture.start_configured(&quic_support.alpn_h3, fixture.values_at(fixture.https_port), given, fixture.receive_storage());
+    quic_support.answer_content = &bound_content;
+    var get: connection_support.Exchange = .{ .request = .{ .method = "GET", .path = "/stream", .streamed = .{ .response = true } }, .response = .{ .body = &small_piece } };
+    const id = try pool.request(&get.request, &get.response);
+    try pump(quic_support.rounds_default);
+    var crc: std.hash.Crc32 = .init();
+    crc.update(&small_piece);
+    for (0..bound_content.len) |_| {
+        // The first call gives the piece back. The second finds none reported, and drops none.
+        pool.release_body(id);
+        const reported = try next_after_release(id);
+        if (reported == .finished) break;
+        crc.update(small_piece[0..reported.body.len]);
+    }
+    try testing.expectEqual(std.hash.Crc32.hash(&bound_content), crc.final());
+}

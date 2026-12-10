@@ -100,8 +100,9 @@ fn end_content(connection: *Connection, slot: ?*Slot) void {
 /// The caller gave back the piece of exchange `id` its `Response.body` held. Over h2 the stream's
 /// credit for it goes back (RFC 9113 §6.9), and the connection reads on.
 pub fn release(connection: *Connection, id: event.RequestId) void {
-    // The pool releases only a piece the connection reported.
-    const slot = connection.slots.of_id(id).?;
+    // Decision 153 ruling 7: a release with no piece reported, or a second one, changes nothing.
+    const slot = connection.slots.of_id(id) orelse return;
+    if (!response_write.piece_reported(slot)) return;
     const len = response_write.release_piece(slot);
     // RFC 9113 §5.4.1: a connection that failed sends nothing more.
     if (connection.stopped or connection.session != .h2) return;

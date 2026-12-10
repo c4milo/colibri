@@ -157,8 +157,8 @@ pub fn release_body(pool: anytype, id: RequestId) void {
     pool.quiet = null;
     const entry = entry_of(pool, id) orelse return;
     // Decision 153 ruling 7: a connection reported the piece, and the exchange waits for its
-    // release before it ends, so a connection carries it.
-    assert(entry.request.streamed.response and entry.stage == .carried);
+    // release before it ends, so a connection carries it. A release of no piece changes nothing.
+    if (!entry.request.streamed.response or entry.stage != .carried) return;
     pool_connection.release_body(pool, entry.carrier, entry.carried_id);
     // Over h2 the connection then owes a WINDOW_UPDATE (RFC 9113 §6.9).
     pool_events.unblock_sends(pool);

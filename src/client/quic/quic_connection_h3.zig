@@ -293,8 +293,9 @@ fn on_piece(connection: *QuicConnection, stream_id: u64, len: u64) void {
 /// The caller gave back the piece of exchange `id` its `Response.body` held: QUIC takes its
 /// bytes, which gives the server credit for them (RFC 9000 §4.1), and h3 reads the stream on.
 pub fn release_body(connection: *QuicConnection, id: event.RequestId) void {
-    // The pool releases only a piece the connection reported.
-    const slot = connection.slots.of_id(id).?;
+    // Decision 153 ruling 7: a release with no piece reported, or a second one, changes nothing.
+    const slot = connection.slots.of_id(id) orelse return;
+    if (!response_write.piece_reported(slot)) return;
     const len = response_write.release_piece(slot);
     // A connection that ended holds no content for the piece.
     if (connection.stopped) return;

@@ -88,6 +88,12 @@ pub fn hold_len(slot: *Slot, len: usize) void {
     slot.body_owed = true;
 }
 
+/// Whether `body` holds a piece that a `body` event reported, which the caller may give back
+/// (decision 153 ruling 7).
+pub fn piece_reported(slot: *const Slot) bool {
+    return slot.body_held and !slot.body_owed;
+}
+
 /// The caller gave back the piece `body` held. Returns its bytes, the flow credit the connection
 /// gives back for it (RFC 9113 §6.9, RFC 9000 §4.1).
 pub fn release_piece(slot: *Slot) usize {
