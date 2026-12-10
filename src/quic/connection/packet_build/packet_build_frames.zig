@@ -275,6 +275,9 @@ fn write_data(
     level: Level,
     output: []u8,
 ) Error!DataFrame {
+    // The frames before the data can fill a short room to its last byte. No CRYPTO or STREAM
+    // frame fits in none, and the packet goes without one.
+    if (output.len == 0) return .{};
     // RFC 9001 §4.1.3: the handshake's bytes, which `connection_crypto` puts in CRYPTO frames.
     const crypto = connection_crypto.write_crypto(connection, provider, level, output) catch
         return Error.Crypto;
