@@ -376,10 +376,11 @@ pub const h2_hostile = @import("constants_h2_hostile.zig");
 pub const quic_hostile = @import("constants_quic_hostile.zig");
 pub const h3_hostile = @import("constants_h3_hostile.zig");
 pub const engine_hostile = @import("constants_engine_hostile.zig");
+pub const engine_secure_hostile = @import("constants_engine_secure_hostile.zig");
 pub const pool_hostile = @import("constants_pool_hostile.zig");
 pub const pool_secure_hostile = @import("constants_pool_secure_hostile.zig");
 pub const h11_hostile = @import("constants_h11_hostile.zig");
-/// The h11 calls replay's limits (design §8 step 111).
+/// The h11 calls replay's limits (design §8 step 112).
 pub const h11_calls = @import("constants_h11_calls.zig");
 /// The h2 window check's limits (decision 179 as amended, design §8 step 84).
 pub const h2_window = @import("constants_h2_window.zig");

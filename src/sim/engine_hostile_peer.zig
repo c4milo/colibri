@@ -83,7 +83,9 @@ fn rare_kind(world: *World, drawn: Kind) Kind {
     };
 }
 
-fn write(world: *World, peer: *Peer, kind: Kind) void {
+/// Writes one message of `kind` into the peer's socket, and falsifies it once in
+/// `hostile_one_in` messages.
+pub fn write(world: *World, peer: *Peer, kind: Kind) void {
     const before = peer.wire_len;
     switch (peer.protocol) {
         .h11 => engine_hostile_peer_h11.write(world, peer, kind),
@@ -101,11 +103,16 @@ fn falsify(world: *World, peer: *Peer, before: usize) void {
     written[world.random.below(written.len)] ^= @as(u8, 1) << bit;
 }
 
+/// Asks the engine for a connection in cleartext.
+fn connect(world: *World, peer: *Peer) Violation!void {
+    return connect_as(world, peer, .{ .tls = false });
+}
+
 /// Asks the engine for a connection. `accept` gives none after `shutdown`, and while each slot
 /// holds a connection whose `ended` has not come.
-fn connect(world: *World, peer: *Peer) Violation!void {
+pub fn connect_as(world: *World, peer: *Peer, socket: engine_hostile_world.Engine.Accepted) Violation!void {
     assert(peer.socket == .none);
-    const handle = world.engine.accept(.{ .tls = false }, world.now_ns) orelse {
+    const handle = world.engine.accept(socket, world.now_ns) orelse {
         if (!world.shut_down and world.holding() < limits.slots) return error.AcceptWrong;
         world.counts.accepts_refused += 1;
         world.fold(tag_accept, 0);
@@ -159,7 +166,7 @@ fn deliver(world: *World, peer: *Peer) Violation!void {
 }
 
 /// The peer's socket closed or failed: the program says so, at any step.
-fn close(world: *World, peer: *Peer) void {
+pub fn close(world: *World, peer: *Peer) void {
     assert(peer.socket == .open);
     world.engine.transport_closed(peer.handle);
     peer.socket = .closed;

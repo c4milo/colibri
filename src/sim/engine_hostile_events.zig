@@ -61,6 +61,9 @@ pub fn on_event(world: *World, reported: *const server.Event) Violation!void {
         .ended => |*ended| try on_ended(world, ended),
         .closed => {
             if (!world.shut_down or world.closed or world.holding() > 0) return error.ClosedWrong;
+            if (world.secure) |secure| {
+                if (secure.datagram_holding(world) > 0) return error.ClosedWrong;
+            }
             world.closed = true;
             world.ending_steps = 0;
             world.counts.closed += 1;
@@ -91,7 +94,7 @@ fn fold_id(world: *World, id: RequestId) void {
 }
 
 fn on_request(world: *World, request: *const server.Request) Violation!void {
-    if (world.peer_of(request.id.connection) == null) return error.EventOfNoConnection;
+    if (world.peer_of(request.id.connection) == null and !datagram_connection(world, request.id.connection)) return error.EventOfNoConnection;
     // A connection never gives two requests one number (decision 119).
     if (world.request_of(request.id) != null or world.has_ended(request.id)) return error.RequestTwice;
     // RFC 9110 §9.3.6: a CONNECT has no content, and after a 2xx the bytes of its tunnel come as
@@ -135,7 +138,7 @@ fn on_finished(world: *World, finished: *const server.Finished) Violation!void {
         },
         .cancelled => |reason| {
             if (request.cancelled and reason != .program) return error.CancelNotReported;
-            if (world.honest() and reason != .program) return error.HonestFailed;
+            if (world.honest() and reason != .program and !excused(world, finished.id, reason == .peer_reset)) return error.HonestFailed;
             world.counts.cancelled += 1;
             world.fold(tag_reason, @intFromEnum(std.meta.activeTag(reason)));
         },
@@ -145,10 +148,25 @@ fn on_finished(world: *World, finished: *const server.Finished) Violation!void {
     fold_id(world, finished.id);
 }
 
+/// Whether the secure check's peer reset the request `id` for a cause the program gave it.
+fn excused(world: *World, id: RequestId, peer_reset: bool) bool {
+    const secure = world.secure orelse return false;
+    return peer_reset and secure.excuses_reset(world, id);
+}
+
+/// Whether `handle` names a QUIC connection that has not ended, which the secure check alone has.
+fn datagram_connection(world: *World, handle: ConnectionHandle) bool {
+    const secure = world.secure orelse return false;
+    return secure.datagram_connection(world, handle);
+}
+
 fn on_ended(world: *World, ended: *const server.Ended) Violation!void {
-    const peer = world.peer_of(ended.connection) orelse return error.EventOfNoConnection;
-    if (peer.socket == .open) return error.EndedWhileOpen;
-    if (peer.in_flight_len > 0) return error.EndedWhileSending;
+    const peer = world.peer_of(ended.connection);
+    if (peer == null and !datagram_connection(world, ended.connection)) return error.EventOfNoConnection;
+    if (peer) |held| {
+        if (held.socket == .open) return error.EndedWhileOpen;
+        if (held.in_flight_len > 0) return error.EndedWhileSending;
+    }
     for (&world.requests) |*request| {
         if (request.open and request.id.connection == ended.connection) return error.EndedBeforeRequests;
     }
@@ -158,7 +176,8 @@ fn on_ended(world: *World, ended: *const server.Ended) Violation!void {
     world.counts.cut += @intFromBool(ended.reason != null);
     world.fold(tag_ended, @as(u64, @bitCast(ended.connection)));
     world.fold(tag_ended, @intFromBool(ended.failed));
-    peer.socket = .none;
+    const held = peer orelse return world.secure.?.datagram_ended(world, ended.connection);
+    held.socket = .none;
     world.note_ended_connection(ended.connection);
 }
 

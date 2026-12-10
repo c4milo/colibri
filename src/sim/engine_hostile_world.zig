@@ -1,6 +1,7 @@
 //! The state of one run of the engine hostile check (`engine_hostile_check.zig`): one
 //! `server.Engine` of `slots` TCP slots in cleartext, and the driver that is both its peers and
-//! its program (decision 187 ruling 1).
+//! its program (decision 187 ruling 1). The engine secure hostile check places this state
+//! inside its own (`engine_secure_hostile_world.zig`) and sets `secure`.
 //!
 //! The driver holds what a program holds: each peer's socket and the bytes it wrote that the
 //! engine has not consumed, the requests the engine reported open, and the ids and handles of
@@ -16,7 +17,7 @@ const engine_hostile_events = @import("engine_hostile_events.zig");
 const Random = sim.Random;
 const limits = sim.constants.engine_hostile;
 
-pub const Engine = server.Engine(.{ .tcp_connections = limits.slots, .quic_connections = 0 });
+pub const Engine = server.Engine(.{ .tcp_connections = limits.slots, .quic_connections = limits.datagram_slots });
 pub const ConnectionHandle = server.ConnectionHandle;
 pub const RequestId = server.RequestId;
 
@@ -67,7 +68,7 @@ pub const Violation = error{
     OutputWrong,
     /// `deadline_ns` is not the soonest deadline of the connections (INV-31).
     DeadlineWrong,
-    /// In cleartext `server_name` returned a name.
+    /// `server_name` returned a name in cleartext, or a name no peer sent.
     ServerNameWrong,
     /// In an honest seed a connection failed, was cut for a deadline or a limit, or lost a
     /// request for another reason than the program's `cancel`.
@@ -209,6 +210,31 @@ pub const Request = struct {
     word: usize,
 };
 
+/// What the engine secure hostile check adds to the driver (`engine_secure_hostile_world.zig`):
+/// the peers' TLS sessions, which read the bytes the program takes, and the QUIC connections,
+/// which the program learns of from events alone. The cleartext check sets none.
+pub const SecureHooks = struct {
+    /// The server_name each peer's ClientHello carries (RFC 9846 §9.2).
+    server_name: []const u8,
+    /// `send_stream` copied `bytes` of the output of `peer`'s connection.
+    took: *const fn (world: *World, peer: *Peer, bytes: []const u8) void,
+    /// `output_stream` returned `owed` for `peer`'s connection.
+    output: *const fn (world: *World, peer: *Peer, owed: []const u8) void,
+    /// The program is about to call `sent_stream` with `len` for `peer`'s connection.
+    sent: *const fn (world: *World, peer: *Peer, len: usize) void,
+    /// Whether `handle` names a QUIC connection whose `ended` has not come. The first event
+    /// that names a connection makes it known.
+    datagram_connection: *const fn (world: *World, handle: ConnectionHandle) bool,
+    /// The engine reported the `ended` of the QUIC connection `handle`.
+    datagram_ended: *const fn (world: *World, handle: ConnectionHandle) void,
+    /// How many QUIC connections the program knows whose `ended` has not come.
+    datagram_holding: *const fn (world: *const World) usize,
+    /// Whether a peer reset the request `id` because the program's response was malformed.
+    excuses_reset: *const fn (world: *World, id: RequestId) bool,
+    /// Whether `peer` changed a byte it wrote, so its ClientHello may carry another name.
+    changed_name: *const fn (world: *World, peer: *Peer) bool,
+};
+
 /// What the peers' bodies and the program's carry.
 pub const payload: [limits.piece_past_output]u8 = @splat('x');
 
@@ -238,6 +264,8 @@ pub const World = struct {
     output: [limits.output_len + limits.guard_len]u8,
     crc32: std.hash.Crc32,
     counts: Counts,
+    /// Null in the cleartext check.
+    secure: ?*const SecureHooks,
 
     /// Sets every field of the driver, so a run reads nothing of the run before it.
     pub fn init(world: *World, plan: Plan, random: Random) void {
@@ -246,6 +274,7 @@ pub const World = struct {
         world.now_ns = limits.start_ns;
         world.crc32 = .init();
         world.counts = .{};
+        world.secure = null;
         world.result = .{ .consumed = 0, .event = null };
         world.output = @splat(guard_byte);
         for (&world.peers) |*peer| {
@@ -255,7 +284,7 @@ pub const World = struct {
         world.reset_ledger();
     }
 
-    fn reset_ledger(world: *World) void {
+    pub fn reset_ledger(world: *World) void {
         for (&world.peers) |*peer| peer.reset();
         world.requests = @splat(.{ .id = no_request, .open = false, .cancelled = false, .body_ended = false, .word = 0 });
         world.ended_requests = @splat(no_request);
@@ -393,7 +422,8 @@ pub const World = struct {
     pub fn receive(world: *World, input: server.Input) Violation!usize {
         const given: usize = switch (input) {
             .stream => |stream| stream.bytes.len,
-            .none, .datagram => 0,
+            .none => 0,
+            .datagram => |datagram| datagram.bytes.len,
         };
         world.engine.receive(input, world.now_ns, &world.result);
         const consumed = world.result.consumed;
@@ -417,7 +447,7 @@ pub const World = struct {
     /// reads the engine's state, which a program does not.
     pub fn check_deadline(world: *World) Violation!void {
         var soonest: ?u64 = null;
-        for (0..limits.slots) |slot| {
+        for (0..limits.slots + limits.datagram_slots) |slot| {
             const at_ns = world.engine.state.deadline_of(@intCast(slot)) orelse continue;
             soonest = @min(soonest orelse at_ns, at_ns);
         }

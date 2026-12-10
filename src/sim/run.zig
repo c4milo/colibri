@@ -53,6 +53,7 @@ pub const h2_window_check = @import("h2_window_check.zig");
 pub const h2_hostile_check = @import("h2_hostile_check.zig");
 pub const h3_hostile_check = @import("h3_hostile_check.zig");
 pub const engine_hostile_check = @import("engine_hostile_check.zig");
+pub const engine_secure_hostile_check = @import("engine_secure_hostile_check.zig");
 pub const pool_hostile_check = @import("pool_hostile_check.zig");
 pub const pool_secure_hostile_check = @import("pool_secure_hostile_check.zig");
 pub const h11_hostile_check = @import("h11_hostile_check.zig");
@@ -112,6 +113,7 @@ test {
     _ = h2_hostile_check;
     _ = h3_hostile_check;
     _ = engine_hostile_check;
+    _ = engine_secure_hostile_check;
     _ = pool_hostile_check;
     _ = pool_secure_hostile_check;
     _ = @import("h3_hostile_wire.zig");

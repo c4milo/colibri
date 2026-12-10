@@ -167,7 +167,8 @@ fn head(world: *World, status: server.Status) Violation!void {
 fn body(world: *World) Violation!void {
     const id = target(world);
     const bytes = engine_hostile_world.payload[0..world.pick(u32, &limits.program_pieces)];
-    const taken = world.engine.write_body(id, .{ .bytes = bytes, .end = world.one_in(limits.body_end_one_in) }) catch |refused| {
+    const end = world.one_in(limits.body_end_one_in);
+    const taken = world.engine.write_body(id, .{ .bytes = bytes, .end = end }) catch |refused| {
         return answered(world, id, refused);
     };
     if (taken > bytes.len) return error.TakenPastContent;
@@ -221,11 +222,12 @@ fn send(world: *World) Violation!void {
     }
     // `send_stream` writes nothing for a socket that closed.
     if (peer.socket != .open and written != 0) return error.StaleCallTaken;
-    took(world, world.output[0..written]);
+    took(world, peer, world.output[0..written]);
     @memset(world.output[0..written], engine_hostile_world.guard_byte);
 }
 
-fn took(world: *World, bytes: []const u8) void {
+fn took(world: *World, peer: *Peer, bytes: []const u8) void {
+    if (world.secure) |secure| secure.took(world, peer, bytes);
     world.counts.bytes_out += bytes.len;
     world.fold(tag_sent, bytes.len);
     world.fold(tag_sent, std.hash.Crc32.hash(bytes));
@@ -242,6 +244,7 @@ fn output(world: *World, peer: *Peer) Violation!void {
     if (peer.socket != .open) return if (owed.len == 0) {} else error.StaleCallTaken;
     if (owed.len < peer.in_flight_len) return error.OutputWrong;
     peer.in_flight_len = owed.len;
+    if (world.secure) |secure| secure.output(world, peer, owed);
 }
 
 /// The send of the bytes `output_stream` returned took some of them, all, or none.
@@ -252,6 +255,7 @@ fn sent(world: *World) void {
         if (peer.socket == .none or peer.in_flight_len == 0) continue;
         var len = peer.in_flight_len;
         if (world.coin()) len = @intCast(world.random.below(peer.in_flight_len + 1));
+        if (world.secure) |secure| secure.sent(world, peer, len);
         world.engine.sent_stream(peer.handle, len, world.now_ns);
         peer.in_flight_len = 0;
         world.counts.bytes_out += len;
@@ -280,8 +284,10 @@ fn timer(world: *World) void {
 fn query(world: *World) Violation!void {
     try world.check_deadline();
     const peer = connected(world) orelse return;
-    // RFC 9846 §9.2: a client names the server over TLS alone.
-    if (world.engine.server_name(peer.handle) != null) return error.ServerNameWrong;
+    // RFC 9846 §9.2: a client names the server over TLS alone, and each peer sends one name.
+    const name = world.engine.server_name(peer.handle) orelse return;
+    const secure = world.secure orelse return error.ServerNameWrong;
+    if (!std.mem.eql(u8, name, secure.server_name) and !secure.changed_name(world, peer)) return error.ServerNameWrong;
 }
 
 fn timeouts(world: *World) Violation!void {

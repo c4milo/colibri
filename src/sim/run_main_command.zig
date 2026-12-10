@@ -45,6 +45,8 @@
 //!     sim --h3-hostile-check [seeds]   (decision 187)
 //!     sim --engine-hostile-seed <hex>  one seed's hostile peers and program against one server engine
 //!     sim --engine-hostile-check [seeds] (decision 187)
+//!     sim --engine-secure-hostile-seed <hex>  the same against one server engine over TLS and
+//!     sim --engine-secure-hostile-check [seeds] QUIC (decision 187)
 //!     sim --pool-hostile-seed <hex>    one seed's hostile servers and program against one client pool
 //!     sim --pool-hostile-check [seeds] (decision 187)
 //!     sim --pool-secure-hostile-seed <hex>  one seed's hostile servers and program against one client
@@ -59,7 +61,7 @@
 //!     sim --pool-trace-check [seeds]   model's terms (design §8 step 22)
 //!     sim --pool-trace-write <directory> each seed's trace as TLA+, for tools/pool_trace.sh
 //!     sim --h11-calls-replay <file>    the walks of spec/tla/h11_server_calls against one h11
-//!                                      connection, for tools/h11_calls_replay.sh (step 111)
+//!                                      connection, for tools/h11_calls_replay.sh (step 112)
 //!
 //! `run_main.zig` runs the command `parse` returns.
 const std = @import("std");
@@ -93,6 +95,7 @@ pub const usage = "usage: sim --chunk-seed <hex> | --chunk-check [seeds]" ++
     " | --quic-hostile-seed <hex> | --quic-hostile-check [seeds]" ++
     " | --h3-hostile-seed <hex> | --h3-hostile-check [seeds]" ++
     " | --engine-hostile-seed <hex> | --engine-hostile-check [seeds]" ++
+    " | --engine-secure-hostile-seed <hex> | --engine-secure-hostile-check [seeds]" ++
     " | --pool-hostile-seed <hex> | --pool-hostile-check [seeds]" ++
     " | --pool-secure-hostile-seed <hex> | --pool-secure-hostile-check [seeds]" ++
     " | --h11-hostile-seed <hex> | --h11-hostile-check [seeds]" ++
@@ -146,6 +149,8 @@ pub const Command = union(enum) {
     h3_hostile_check: u64,
     engine_hostile_seed: u64,
     engine_hostile_check: u64,
+    engine_secure_hostile_seed: u64,
+    engine_secure_hostile_check: u64,
     pool_hostile_seed: u64,
     pool_hostile_check: u64,
     pool_secure_hostile_seed: u64,
@@ -272,6 +277,13 @@ fn parse_h3_hostile(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
 fn parse_engine_hostile(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
     if (std.mem.eql(u8, flag, "--engine-hostile-seed")) return .{ .engine_hostile_seed = try parse_seed(value) };
     if (std.mem.eql(u8, flag, "--engine-hostile-check")) return .{ .engine_hostile_check = if (value == null) constants.engine_hostile.check_seeds_default else try parse_seeds(value) };
+    return parse_engine_secure_hostile(flag, value);
+}
+
+/// The commands of the engine secure hostile check, decision 187.
+fn parse_engine_secure_hostile(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
+    if (std.mem.eql(u8, flag, "--engine-secure-hostile-seed")) return .{ .engine_secure_hostile_seed = try parse_seed(value) };
+    if (std.mem.eql(u8, flag, "--engine-secure-hostile-check")) return .{ .engine_secure_hostile_check = if (value == null) constants.engine_secure_hostile.check_seeds_default else try parse_seeds(value) };
     return parse_pool_hostile(flag, value);
 }
 
@@ -318,7 +330,7 @@ fn parse_pool_trace(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
     return parse_h11_calls(flag, value);
 }
 
-/// The command of the h11 calls replay (design §8 step 111).
+/// The command of the h11 calls replay (design §8 step 112).
 fn parse_h11_calls(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
     if (std.mem.eql(u8, flag, "--h11-calls-replay")) return .{ .h11_calls_replay = value orelse return error.Usage };
     return error.Usage;

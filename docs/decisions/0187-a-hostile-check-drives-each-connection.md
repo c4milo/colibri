@@ -54,6 +54,7 @@ fuzzing of each parser, and a convention.
 The 562 sites are read once, by a person, and a site that a peer reaches becomes an error path.
 The hostile check started with h2 (design §8 step 105), and QUIC and h3 followed (steps 106 and
 107), then `server.Engine` (step 108), the h11 connection (step 109) and
-`client.ConnectionPool` (step 110), and that pool over TLS and QUIC (step 111). A model in TLA+
+`client.ConnectionPool` (step 110), that pool over TLS and QUIC (step 111), and the engine over
+TLS and QUIC (step 113). A model in TLA+
 whose walks a replay drives against the code reaches the orders that a seed finds only by
 chance. `spec/tla/h11_server_calls` is the first, for the h11 server connection (step 112).

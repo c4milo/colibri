@@ -25,6 +25,7 @@ const run_main_h2_hostile = @import("run_main_h2_hostile.zig");
 const run_main_quic_hostile = @import("run_main_quic_hostile.zig");
 const run_main_h3_hostile = @import("run_main_h3_hostile.zig");
 const run_main_engine_hostile = @import("run_main_engine_hostile.zig");
+const run_main_engine_secure_hostile = @import("run_main_engine_secure_hostile.zig");
 const run_main_pool_hostile = @import("run_main_pool_hostile.zig");
 const run_main_pool_secure_hostile = @import("run_main_pool_secure_hostile.zig");
 const run_main_h11_hostile = @import("run_main_h11_hostile.zig");
@@ -57,7 +58,7 @@ var h3_trace_module: [constants.h3_trace.module_len_max]u8 = undefined;
 var h11_calls_line: [constants.h11_calls.line_len_max]u8 = undefined;
 
 /// A halt during the h11 calls replay prints the walk that reached it, then halts as each
-/// other halt does (design §8 step 111).
+/// other halt does (design §8 step 112).
 pub const panic = std.debug.FullPanic(halt);
 
 fn halt(message: []const u8, first_trace_address: ?usize) noreturn {
@@ -124,6 +125,8 @@ pub fn main(init: std.process.Init) !void {
         .h3_hostile_check => |seeds| try run_main_h3_hostile.check(seeds),
         .engine_hostile_seed => |seed| try run_main_engine_hostile.seed(seed),
         .engine_hostile_check => |seeds| try run_main_engine_hostile.check(seeds),
+        .engine_secure_hostile_seed => |seed| try run_main_engine_secure_hostile.seed(seed),
+        .engine_secure_hostile_check => |seeds| try run_main_engine_secure_hostile.check(seeds),
         .pool_hostile_seed => |seed| try run_main_pool_hostile.seed(seed),
         .pool_hostile_check => |seeds| try run_main_pool_hostile.check(seeds),
         .pool_secure_hostile_seed => |seed| try run_main_pool_secure_hostile.seed(seed),
@@ -361,7 +364,7 @@ fn pool_trace_write(io: std.Io, directory: []const u8) !void {
 var client_trace_seeds: [constants.client_trace.written_seeds + constants.client_trace.idle_seeds_written_max]u64 = undefined;
 
 /// Reads the file of walks at `path` a line at a time, and replays each walk against one h11
-/// connection (design §8 step 111, `tools/h11_calls_replay.sh`).
+/// connection (design §8 step 112, `tools/h11_calls_replay.sh`).
 fn h11_calls_replay(io: std.Io, path: []const u8) !void {
     const file = try std.Io.Dir.cwd().openFile(io, path, .{});
     defer file.close(io);

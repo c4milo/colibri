@@ -14,6 +14,11 @@ pub const steps: u32 = 2048;
 /// The TCP slots of the engine under test.
 pub const slots: usize = 3;
 
+/// The QUIC slots of the engine under test. In cleartext the engine has no TLS identity, so it
+/// starts no QUIC connection (RFC 9001 §3), and these slots stay free. The engine secure hostile
+/// check (`engine_secure_hostile_check.zig`) drives them, and both checks share one driver.
+pub const datagram_slots: usize = 2;
+
 /// The peers the driver holds. More than `slots`, so a peer asks for a connection while each
 /// slot holds one.
 pub const peers: usize = 5;
