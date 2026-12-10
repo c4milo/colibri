@@ -94,6 +94,9 @@ fn readable(connection: *Connection, id: StreamId) Error!*Stream {
         _ = stream_close.close_if_finished(connection, stream);
         return Error.StreamReset;
     }
+    // RFC 9000 §3.2: "Reset Read" is terminal. The reset released the stream's bytes, so a later
+    // read finds none, and a `consume` of bytes copied before the reset has none to take.
+    if (stream.receiving.state == .reset_read) return Error.NotReadable;
     return stream;
 }
 
