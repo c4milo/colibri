@@ -39,6 +39,8 @@ pub fn FormReader(comptime Fields: type) type {
         /// Where the part's name and value begin in the storage.
         name_start: usize,
         value_start: usize,
+        /// Why `next` refused the body, which each later `next` returns again.
+        refusal: ?ReadError,
 
         const Self = @This();
 
@@ -85,8 +87,14 @@ pub fn FormReader(comptime Fields: type) type {
 
         /// Reads the front of `input`, the body's bytes that no call read yet, and returns how
         /// many it read and one event. The program passes the bytes after them in its next call.
+        /// A reader that refused a body reads no more of it: each later call returns that error.
         pub fn next(reader: *Self, input: []const u8) ReadError!Step {
-            return read(Fields, reader, input);
+            // Decision 180: a refusal leaves a part half read, so no call reads on from it.
+            if (reader.refusal) |refusal| return refusal;
+            return read(Fields, reader, input) catch |refusal| {
+                reader.refusal = refusal;
+                return refusal;
+            };
         }
 
         /// The fields, once the body's last byte passed through `next`.
@@ -111,6 +119,7 @@ fn start(comptime Fields: type, reader: *FormReader(Fields), content_type: []con
     reader.part = .none;
     reader.name_start = 0;
     reader.value_start = 0;
+    reader.refusal = null;
     const essence = media_essence(content_type);
     // RFC 9110 §8.3.1: the type and the subtype match in any case.
     if (std.ascii.eqlIgnoreCase(essence, pairs_media_type)) {

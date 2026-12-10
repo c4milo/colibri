@@ -214,6 +214,25 @@ test "decision 180: http.QueryParameters refuses a part past query_parameters_ma
     try testing.expectError(error.Full, read_in_pieces(QueryParameters, &test_pairs_reader, body, part.len, &read));
 }
 
+test "decision 180: a reader that refused a body refuses each later call the same way" {
+    const part = "--XYZ\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nvalue\r\n";
+    const body = part ** (constants.limits.query_parameters_max + 1) ++ "--XYZ--\r\n";
+    try test_pairs_reader.init(parts_type, &test_storage);
+    var offset: usize = 0;
+    // Bounded: each call reads a byte or reports an event.
+    const refusal = for (0..body.len * calls_per_byte) |_| {
+        const step = test_pairs_reader.next(body[offset..]) catch |failure| break failure;
+        offset += step.consumed;
+    } else return error.TestUnexpectedResult;
+    // The storage or the table is full, whichever the values reach first.
+    try testing.expect(refusal == error.Full or refusal == error.NoSpaceLeft);
+    // The program calls on, with the bytes that follow and with others.
+    try testing.expectError(refusal, test_pairs_reader.next(body[offset..]));
+    try testing.expectError(refusal, test_pairs_reader.next("value\r\n--XYZ--\r\n"));
+    // RFC 7578 §4.1: the body's last delimiter did not pass, so `finish` gives no fields.
+    try testing.expectError(error.BodyCut, test_pairs_reader.finish());
+}
+
 /// Most bytes of a body of pairs that the fuzzer writes.
 const fuzz_body_len_max = 128;
 
