@@ -449,6 +449,10 @@ Everything below exists. Change this section when a step adds or renames a comma
   The h2 window check, `src/sim/h2_window_check.zig`, moves 32 MiB between a colibri client and
   server over a simulated round trip of 50 ms at 1 Gbit/s, on its own clock, and each transfer
   must end within its count of round trips (design §8 step 84).
+  The h2 hostile check, `src/sim/h2_hostile_check.zig`, calls one h2 connection as its peer and
+  as its program at once, and each call must return (decision 187, design §8 step 105).
+  `--h2-hostile-check` prints each seed before it runs it, so the last line before a halt names
+  the seed.
 - Conformance: `tools/h2spec.sh [--tls]`, `tools/h3spec.sh`, `tools/interop.sh` —
   each starts the test-only endpoint of design §9 and runs the pinned suite version.
   `tools/h2spec.sh` runs the suite in cleartext twice: against the server with `--h2`, which

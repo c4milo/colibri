@@ -33,10 +33,11 @@ fuzzing of each parser, and a convention.
    in each commit, and a count that always changes tells a reviewer nothing. The hostile check
    covers them.
 4. **The hostile check runs one connection against a driver that is both its peer and its
-   program** (design §8 step 105). A seed chooses each step: a frame that colibri's own writers
-   made, with values the seed draws, a call of the program, a write of what colibri owes or none,
-   and the close of the transport. The check requires no result but these: each call returns, and
-   a seed's second run does what its first did (invariant 6). A halt stops the test with the seed.
+   program** (design §8 step 105). A seed chooses each step: a call of the program, or a
+   well-formed frame with values the seed draws, under a header that colibri's writer wrote. The
+   program of some seeds writes nothing that colibri owes. The check requires that each call
+   returns, and that a seed's second run does what its first did (invariant 6). A halt stops the
+   run, and the command prints each seed before it runs it.
 5. **The check keeps calling a connection that failed.** A program learns of a failure from an
    error value, and may call again before it acts on it. Each later call must return.
 
