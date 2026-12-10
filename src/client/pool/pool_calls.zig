@@ -190,8 +190,9 @@ pub fn send_datagram(pool: anytype, output: []u8, now_ns: u64) ?Sent {
 
 pub fn send_stream(pool: anytype, connection: ConnectionHandle, output: []u8, now_ns: u64) usize {
     const slot = pool_handle.resolve(pool, connection) orelse return 0;
-    // The program sends datagrams through `send_datagram`.
-    assert(pool_handle.transport_of(pool, slot) == .tcp);
+    // The program sends datagrams through `send_datagram`, so the QUIC connection owes no bytes
+    // here.
+    if (pool_handle.transport_of(pool, slot) != .tcp) return 0;
     const link = &pool.tcp_links[slot];
     if (link.state != .running) return 0;
     const tcp = &pool.tcp[slot];

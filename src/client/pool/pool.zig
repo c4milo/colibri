@@ -390,7 +390,7 @@ pub fn ConnectionPool(comptime capacity: Capacity) type {
         }
 
         /// The bytes the TCP connection `connection` names owes, written into `output`: 0 for a
-        /// handle that names no running connection.
+        /// handle that names no running TCP connection, the QUIC connection's included.
         pub fn send_stream(pool: *Self, connection: ConnectionHandle, output: []u8, now_ns: u64) usize {
             return pool_calls.send_stream(pool, connection, output, now_ns);
         }

@@ -270,6 +270,7 @@ test {
     _ = @import("pool/pool_handle.zig");
     _ = @import("pool/pool_quic_test.zig");
     _ = @import("pool/pool_quic_flow_test.zig");
+    _ = @import("pool/pool_quic_handle_test.zig");
     _ = @import("pool/pool_quiet_test.zig");
     _ = @import("quic/quic_connection_test.zig");
     _ = @import("quic/quic_connection_flow_test.zig");
