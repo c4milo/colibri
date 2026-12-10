@@ -189,6 +189,12 @@ is added to the root and to the list in its test, which prints the name that dif
 - Operational errors — bad peer input, short buffers, a limit reached — return error values and
   fail closed. Assertions are for programmer error only, placed at contract points, never in a
   per-byte path that parses hostile input.
+- An assertion states what colibri's own code checked before it. An order of a program's calls,
+  and an order of a peer's bytes, are not that: each one returns an error value, or the call does
+  nothing. A halt that either one reaches is a bug of colibri (decision 187). The exceptions are
+  the halts a decision rules, such as the nine of decision 159. An assertion on the path of a
+  public call that rests on an earlier call names that call in a comment, and a hostile check's
+  driver makes the two in the other order.
 - Write all prose in active voice with plain words, following Google's Technical Writing One and
   Two: short sentences with one idea each, terms defined before use, lists for list-like content,
   strong verbs, no rhetorical flourishes or metaphors. Write it in ASD-STE100 Simplified Technical
