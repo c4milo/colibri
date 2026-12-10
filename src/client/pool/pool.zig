@@ -427,6 +427,7 @@ pub fn ConnectionPool(comptime capacity: Capacity) type {
         /// Every exchange the connection held ends, as the connection's own `transport_closed`
         /// rules. A program may also close a transport itself at any time, and then calls this. A
         /// handle whose `close` went out names nothing, and the call changes nothing.
+        /// For a handle whose `close` the pool still owes, the pool reports no `close`.
         pub fn transport_closed(pool: *Self, connection: ConnectionHandle) void {
             pool_calls.transport_closed(pool, connection);
         }

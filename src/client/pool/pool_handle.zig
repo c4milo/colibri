@@ -54,6 +54,14 @@ pub fn closing_handle(pool: anytype, slot: u32) ConnectionHandle {
     return .{ .slot = slot, .generation = held.close_generation };
 }
 
+/// The link that owes the `close` of the connection `handle` names, or null.
+pub fn owed_close(pool: anytype, handle: ConnectionHandle) ?*@TypeOf(pool.quic_link) {
+    if (handle.slot >= slots_count(pool)) return null;
+    const held = link(pool, handle.slot);
+    if (!held.close_owed or held.close_generation != handle.generation) return null;
+    return held;
+}
+
 /// The slot whose current connection `handle` names, or null: the handle names a slot the pool
 /// does not hold, an earlier connection of its slot, or one that is over.
 pub fn resolve(pool: anytype, handle: ConnectionHandle) ?u32 {

@@ -287,6 +287,9 @@ pub fn start_tcp(pool: anytype, connection: ConnectionHandle, now_seconds: u64, 
 
 pub fn transport_closed(pool: anytype, connection: ConnectionHandle) void {
     pool.quiet = null;
+    // The program closed a transport whose `close` the pool still owed, so that event is not
+    // reported (decision 125).
+    if (pool_handle.owed_close(pool, connection)) |over| over.close_owed = false;
     const slot = pool_handle.resolve(pool, connection) orelse return;
     const link = pool_handle.link(pool, slot);
     switch (link.state) {
