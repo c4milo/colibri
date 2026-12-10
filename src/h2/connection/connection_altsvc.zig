@@ -53,7 +53,8 @@ fn opened_by_client(target: *const Connection, id: u32) bool {
 /// a stream it has not ended.
 pub fn write_alt_svc(target: *Connection, output: []u8, stream_id: u32, value: []const u8) connection_send.Error!usize {
     assert(target.role == .server);
-    assert(stream_id != constants.protocol.connection_stream_id);
+    // RFC 9113 §5.1.1: stream 0 is the connection's, and an identifier has 31 bits.
+    if (!connection_send.names_stream(stream_id)) return error.StreamNotSendable;
     // RFC 9113 §4.2 and §6.5.2: no peer's SETTINGS_MAX_FRAME_SIZE is below `max_frame_size_min`.
     assert(constants.protocol.altsvc_origin_len_len + value.len <= constants.protocol.max_frame_size_min);
     const found = target.streams.lookup(stream_id);
@@ -145,4 +146,21 @@ test "RFC 7838 §4: a server writes ALTSVC with no Origin on a request's stream 
     _ = try support.feed_request(idle, "/", false);
     var small: [constants.protocol.frame_header_len]u8 = undefined;
     try testing.expectError(error.OutputTooSmall, write_alt_svc(test_connection, &small, idle, test_value));
+}
+
+test "RFC 9113 §5.1.1: a call that names stream 0, or an identifier past 31 bits, is refused" {
+    try support.start_server();
+    _ = try support.feed_request(constants.protocol.stream_id_client_first, "/", false);
+    const no_streams = [_]u32{ constants.protocol.connection_stream_id, constants.protocol.stream_id_max + 1 };
+    for (no_streams) |id| {
+        try testing.expectError(error.StreamNotSendable, test_connection.write_response(test_output, id, 200, &.{}, true));
+        try testing.expectError(error.StreamNotSendable, test_connection.write_trailers(test_output, id, &.{}));
+        try testing.expectError(error.StreamNotSendable, test_connection.write_alt_svc(test_output, id, test_value));
+        try testing.expectError(error.StreamNotSendable, test_connection.reset_stream(id, constants.protocol.error_cancel));
+        try testing.expectEqual(0, test_connection.sendable_len(id, test_output.len, 1));
+        test_connection.widen_stream_window(id, constants.policy.window_grown_max);
+        test_connection.release_stream(id, 1);
+    }
+    try testing.expectEqual(0, support.write_queued().len);
+    try testing.expect(!test_connection.has_failed());
 }

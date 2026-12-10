@@ -65,6 +65,7 @@ pub fn sendable(target: *const Connection, record: *const Stream, room_len: usiz
 /// The bytes of `payload_len` that `write_data` sends now on `stream_id` into a buffer of
 /// `room_len` bytes, or 0 for a stream that takes no DATA frame now.
 pub fn sendable_len(target: *Connection, stream_id: u32, room_len: usize, payload_len: usize) usize {
+    if (!connection_send.names_stream(stream_id)) return 0;
     const found = target.streams.lookup(stream_id);
     // RFC 9113 §5.1: a stream the table holds no record for is idle or closed, and takes nothing.
     if (found != .live) return 0;

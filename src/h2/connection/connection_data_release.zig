@@ -14,6 +14,7 @@ const assert = std.debug.assert;
 const constants = @import("../constants.zig");
 const streams_table = @import("../stream/streams.zig");
 const connection = @import("connection.zig");
+const connection_send = @import("connection_send.zig");
 
 const Connection = connection.Connection;
 const Stream = streams_table.Stream;
@@ -22,6 +23,7 @@ const Stream = streams_table.Stream;
 /// table no longer holds, and queues no WINDOW_UPDATE on a stream the peer can send no more on
 /// (RFC 9113 §5.1).
 pub fn release_stream(target: *Connection, stream_id: u32, len: u32) void {
+    if (!connection_send.names_stream(stream_id)) return;
     const record = switch (target.streams.lookup(stream_id)) {
         .live => |record| record,
         // RFC 9113 §5.1: the stream is closed, so no WINDOW_UPDATE may go out on it.
@@ -74,6 +76,7 @@ pub fn queue_waiting(target: *Connection) void {
 /// does nothing on a stream the peer can send no more on (RFC 9113 §5.1), on one already as wide,
 /// and while the reply queue is full: the window then grows as its credit comes back.
 pub fn widen_stream(target: *Connection, stream_id: u32, len: u64) void {
+    if (!connection_send.names_stream(stream_id)) return;
     const record = switch (target.streams.lookup(stream_id)) {
         .live => |record| record,
         .idle, .reset_and_dropped, .forgotten => return,

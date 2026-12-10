@@ -181,8 +181,16 @@ pub fn shutdown(target: *Connection, error_code: u32) void {
     target.replies.set_goaway(.{ .last_stream_id = last_stream_id, .error_code = error_code });
 }
 
+/// Whether a program's `stream_id` can name a stream: 0 is the connection's, and an identifier
+/// has 31 bits (RFC 9113 §5.1.1). The table's `lookup` takes no other identifier.
+pub fn names_stream(stream_id: u32) bool {
+    return stream_id != constants.protocol.connection_stream_id and stream_id <= constants.protocol.stream_id_max;
+}
+
 /// The record of `stream_id`, when RFC 9113 §5.1 lets colibri send a frame of `kind` on it.
 pub fn sendable(target: *Connection, stream_id: u32, kind: stream.Kind, end_stream: bool) Error!*Stream {
+    // RFC 9113 §5.1.1: stream 0 is the connection's, and an identifier has 31 bits.
+    if (!names_stream(stream_id)) return error.StreamNotSendable;
     const found = target.streams.lookup(stream_id);
     // RFC 9113 §5.1: a stream the table holds no record for is idle or closed, and colibri sends
     // nothing on either; a stream it opens goes through the table first.
