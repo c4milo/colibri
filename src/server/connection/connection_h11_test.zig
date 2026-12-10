@@ -447,3 +447,15 @@ test "a response's section holds the lines complete wrote, whatever its array he
         }
     }
 }
+
+test "RFC 9112 §6.2: a respond that ends with a Content-Length above 0 writes the head, and the content is still owed" {
+    try support.start_cleartext(.h11);
+    _ = try expect_request(get_request, 1);
+    const length = [_]support.Field{.{ .name = "content-length", .value = "5" }};
+    try testing.expectError(error.ContentLengthMismatch, connection.respond(1, .{ .status = ok, .headers = &length, .end = true }));
+    // The head went out, so a second head is refused, and the content it states is taken.
+    try testing.expectError(error.SectionOutOfOrder, connection.respond(1, .{ .status = ok, .end = true }));
+    try testing.expectEqual(5, try connection.write_body(1, .{ .bytes = "hello", .end = true }));
+    try testing.expectEqualStrings("HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhello", support.drain());
+    try support.expect_done(1);
+}
