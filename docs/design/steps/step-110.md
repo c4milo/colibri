@@ -87,6 +87,9 @@ Run on x86-64 Linux, Zig 0.16.0, on 2026-12-10.
 - Before the fix, with no release of an unreported piece in the program: `zig build sim
   -Drelease -- --pool-hostile-check 4096` ran with no halt and no violation.
 
+- After the fixes of steps 105 to 110: `zig build sim -Drelease -- --<check>-hostile-check 4096`
+  for each of `h2`, `quic`, `h3`, `engine`, `h11` and `pool` ran with no halt and no violation.
+
 Mutations of the fix, each against `zig build test-client`:
 
 | Mutation | Result |
