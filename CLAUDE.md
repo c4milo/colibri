@@ -457,7 +457,9 @@ Everything below exists. Change this section when a step adds or renames a comma
   `--h3-hostile-seed` and `--h3-hostile-check`. The engine hostile check,
   `src/sim/engine_hostile_check.zig`, does the same for one `server.Engine` and several peers
   over TCP in cleartext (design §8 step 108), with `--engine-hostile-seed` and
-  `--engine-hostile-check`.
+  `--engine-hostile-check`. The h11 hostile check, `src/sim/h11_hostile_check.zig`, does the same
+  for one h11 connection, a server's or a client's (design §8 step 109), with
+  `--h11-hostile-seed` and `--h11-hostile-check`.
 - Conformance: `tools/h2spec.sh [--tls]`, `tools/h3spec.sh`, `tools/interop.sh` —
   each starts the test-only endpoint of design §9 and runs the pinned suite version.
   `tools/h2spec.sh` runs the suite in cleartext twice: against the server with `--h2`, which

@@ -366,7 +366,7 @@ pub const h3_check_sends_per_step_max: u32 = 64;
 pub const h3_check_drop_max: u64 = 100;
 pub const h3_check_duplicate_max: u64 = 100;
 
-/// Sixteen checks' limits, each in a file of its own whose header names its check.
+/// Eighteen checks' limits, each in a file of its own whose header names its check.
 pub const h11_coding = @import("constants_h11.zig");
 pub const tcp_trace = @import("constants_tcp_trace.zig");
 pub const h3_trace = @import("constants_h3_trace.zig");
@@ -376,6 +376,7 @@ pub const h2_hostile = @import("constants_h2_hostile.zig");
 pub const quic_hostile = @import("constants_quic_hostile.zig");
 pub const h3_hostile = @import("constants_h3_hostile.zig");
 pub const engine_hostile = @import("constants_engine_hostile.zig");
+pub const h11_hostile = @import("constants_h11_hostile.zig");
 /// The h2 window check's limits (decision 179 as amended, design §8 step 84).
 pub const h2_window = @import("constants_h2_window.zig");
 pub const client_trace = @import("constants_client_trace.zig");

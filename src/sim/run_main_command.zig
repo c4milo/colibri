@@ -45,6 +45,8 @@
 //!     sim --h3-hostile-check [seeds]   (decision 187)
 //!     sim --engine-hostile-seed <hex>  one seed's hostile peers and program against one server engine
 //!     sim --engine-hostile-check [seeds] (decision 187)
+//!     sim --h11-hostile-seed <hex>     one seed's hostile peer and program against one h11
+//!     sim --h11-hostile-check [seeds]  connection (decision 187)
 //!     sim --tcp-trace-check [seeds]    a client and a server connection in the h2 model's terms (#79)
 //!     sim --tcp-trace-write <directory> each seed's trace as TLA+, for tools/tcp_trace.sh
 //!     sim --endpoint-seed <hex>        one seed's TCP and QUIC peers through one endpoint
@@ -85,6 +87,7 @@ pub const usage = "usage: sim --chunk-seed <hex> | --chunk-check [seeds]" ++
     " | --quic-hostile-seed <hex> | --quic-hostile-check [seeds]" ++
     " | --h3-hostile-seed <hex> | --h3-hostile-check [seeds]" ++
     " | --engine-hostile-seed <hex> | --engine-hostile-check [seeds]" ++
+    " | --h11-hostile-seed <hex> | --h11-hostile-check [seeds]" ++
     " | --tcp-trace-check [seeds] | --tcp-trace-write <directory>" ++
     " | --endpoint-seed <hex> | --endpoint-check [seeds]" ++
     " | --pool-trace-seed <hex> | --pool-trace-check [seeds] | --pool-trace-write <directory>\n";
@@ -134,6 +137,8 @@ pub const Command = union(enum) {
     h3_hostile_check: u64,
     engine_hostile_seed: u64,
     engine_hostile_check: u64,
+    h11_hostile_seed: u64,
+    h11_hostile_check: u64,
     tcp_trace_check: u64,
     tcp_trace_write: []const u8,
     endpoint_seed: u64,
@@ -253,6 +258,13 @@ fn parse_h3_hostile(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
 fn parse_engine_hostile(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
     if (std.mem.eql(u8, flag, "--engine-hostile-seed")) return .{ .engine_hostile_seed = try parse_seed(value) };
     if (std.mem.eql(u8, flag, "--engine-hostile-check")) return .{ .engine_hostile_check = if (value == null) constants.engine_hostile.check_seeds_default else try parse_seeds(value) };
+    return parse_h11_hostile(flag, value);
+}
+
+/// The commands of the h11 hostile check, decision 187.
+fn parse_h11_hostile(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
+    if (std.mem.eql(u8, flag, "--h11-hostile-seed")) return .{ .h11_hostile_seed = try parse_seed(value) };
+    if (std.mem.eql(u8, flag, "--h11-hostile-check")) return .{ .h11_hostile_check = if (value == null) constants.h11_hostile.check_seeds_default else try parse_seeds(value) };
     return parse_tcp_trace(flag, value);
 }
 

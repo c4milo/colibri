@@ -53,6 +53,6 @@ fuzzing of each parser, and a convention.
 
 The 562 sites are read once, by a person, and a site that a peer reaches becomes an error path.
 The hostile check started with h2 (design §8 step 105), and QUIC and h3 followed (steps 106 and
-107), and then `server.Engine` (step 108). The h11 connection and `client.ConnectionPool` each
-need a driver of their own. A model in TLA+ whose walks a
+107), then `server.Engine` (step 108) and the h11 connection (step 109).
+`client.ConnectionPool` needs a driver of its own. A model in TLA+ whose walks a
 replay drives against the code would reach the orders that a seed finds only by chance.
