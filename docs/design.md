@@ -632,6 +632,7 @@ library.
 | <a id="step-104"></a>[104](design/steps/step-104.md) | Step 104 — the instructions of an h11 call through the engine, 2026-12-08 |
 | <a id="step-105"></a>[105](design/steps/step-105.md) | Step 105 — the h2 hostile check, 2026-12-10 |
 | <a id="step-106"></a>[106](design/steps/step-106.md) | Step 106 — the QUIC hostile check, 2026-12-10 |
+| <a id="step-107"></a>[107](design/steps/step-107.md) | Step 107 — the h3 hostile check, 2026-12-10 |
 
 ## 9. Test-only entry points
 

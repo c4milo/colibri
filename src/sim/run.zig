@@ -51,6 +51,7 @@ pub const tcp_trace_check = @import("tcp_trace_check.zig");
 pub const h2_stall_check = @import("h2_stall_check.zig");
 pub const h2_window_check = @import("h2_window_check.zig");
 pub const h2_hostile_check = @import("h2_hostile_check.zig");
+pub const h3_hostile_check = @import("h3_hostile_check.zig");
 pub const endpoint_check = @import("endpoint/endpoint_check.zig");
 const run_main = @import("run_main.zig");
 
@@ -102,6 +103,8 @@ test {
     _ = @import("h2_stall_plan.zig");
     _ = h2_window_check;
     _ = h2_hostile_check;
+    _ = h3_hostile_check;
+    _ = @import("h3_hostile_wire.zig");
     _ = endpoint_check;
     _ = @import("endpoint/endpoint_plan.zig");
     _ = @import("endpoint/endpoint_ledger.zig");

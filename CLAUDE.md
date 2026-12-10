@@ -452,7 +452,9 @@ Everything below exists. Change this section when a step adds or renames a comma
   the seed. The QUIC hostile check, `src/sim/quic_hostile_check.zig`, does the same for one QUIC
   connection, whose peer's packets the driver seals itself (design §8 step 106).
   `--quic-hostile-seed` and `--quic-hostile-check` run it from `sim`, and its test runs in
-  `zig build test-sim-run-quic`.
+  `zig build test-sim-run-quic`. The h3 hostile check, `src/sim/h3_hostile_check.zig`, does the
+  same for one h3 connection over an honest QUIC layer (design §8 step 107), with
+  `--h3-hostile-seed` and `--h3-hostile-check`.
 - Conformance: `tools/h2spec.sh [--tls]`, `tools/h3spec.sh`, `tools/interop.sh` —
   each starts the test-only endpoint of design §9 and runs the pinned suite version.
   `tools/h2spec.sh` runs the suite in cleartext twice: against the server with `--h2`, which

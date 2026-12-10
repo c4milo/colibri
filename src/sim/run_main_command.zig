@@ -41,6 +41,8 @@
 //!     sim --h2-hostile-check [seeds]   (step 105)
 //!     sim --quic-hostile-seed <hex>    one seed's hostile peer and program against one QUIC
 //!     sim --quic-hostile-check [seeds] connection (decision 187)
+//!     sim --h3-hostile-seed <hex>      one seed's hostile peer and program against one h3 connection
+//!     sim --h3-hostile-check [seeds]   (decision 187)
 //!     sim --tcp-trace-check [seeds]    a client and a server connection in the h2 model's terms (#79)
 //!     sim --tcp-trace-write <directory> each seed's trace as TLA+, for tools/tcp_trace.sh
 //!     sim --endpoint-seed <hex>        one seed's TCP and QUIC peers through one endpoint
@@ -79,6 +81,7 @@ pub const usage = "usage: sim --chunk-seed <hex> | --chunk-check [seeds]" ++
     " | --h2-stall-seed <hex> | --h2-stall-check [seeds]" ++
     " | --h2-hostile-seed <hex> | --h2-hostile-check [seeds]" ++
     " | --quic-hostile-seed <hex> | --quic-hostile-check [seeds]" ++
+    " | --h3-hostile-seed <hex> | --h3-hostile-check [seeds]" ++
     " | --tcp-trace-check [seeds] | --tcp-trace-write <directory>" ++
     " | --endpoint-seed <hex> | --endpoint-check [seeds]" ++
     " | --pool-trace-seed <hex> | --pool-trace-check [seeds] | --pool-trace-write <directory>\n";
@@ -124,6 +127,8 @@ pub const Command = union(enum) {
     h2_hostile_check: u64,
     quic_hostile_seed: u64,
     quic_hostile_check: u64,
+    h3_hostile_seed: u64,
+    h3_hostile_check: u64,
     tcp_trace_check: u64,
     tcp_trace_write: []const u8,
     endpoint_seed: u64,
@@ -225,10 +230,17 @@ fn parse_h2_hostile(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
     return parse_quic_hostile(flag, value);
 }
 
-/// The commands of the QUIC hostile check, decision 187.
+/// The commands of the QUIC hostile check, decision 187 (design §8 step 106).
 fn parse_quic_hostile(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
     if (std.mem.eql(u8, flag, "--quic-hostile-seed")) return .{ .quic_hostile_seed = try parse_seed(value) };
     if (std.mem.eql(u8, flag, "--quic-hostile-check")) return .{ .quic_hostile_check = if (value == null) constants.quic_hostile.check_seeds_default else try parse_seeds(value) };
+    return parse_h3_hostile(flag, value);
+}
+
+/// The commands of the h3 hostile check, decision 187 (design §8 step 107).
+fn parse_h3_hostile(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
+    if (std.mem.eql(u8, flag, "--h3-hostile-seed")) return .{ .h3_hostile_seed = try parse_seed(value) };
+    if (std.mem.eql(u8, flag, "--h3-hostile-check")) return .{ .h3_hostile_check = if (value == null) constants.h3_hostile.check_seeds_default else try parse_seeds(value) };
     return parse_tcp_trace(flag, value);
 }
 
