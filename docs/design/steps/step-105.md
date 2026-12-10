@@ -32,7 +32,8 @@ one. One burst in 4 is longer than the stream table.
   an increment of 0, a setting past its bound. A field block may end in a later CONTINUATION
   frame, or in none.
 - **The program** (`h2_hostile_program.zig`) keeps each call's contract, and chooses only the
-  order: a call between any two frames, on any stream but 0, and on a connection that failed.
+  order: a call between any two frames, on any stream, stream 0 among them, and on a connection that
+  failed.
 - **A connection that failed** takes 8 more steps. Then the driver starts a new one in the same
   run.
 

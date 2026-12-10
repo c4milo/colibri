@@ -19,6 +19,7 @@ pub const quic_connection_resume_check = @import("quic_connection_resume_check.z
 pub const quic_connection_early_check = @import("quic_connection_early_check.zig");
 pub const quic_connection_qlog_check = @import("quic_connection_qlog_check.zig");
 pub const quic_input_check = @import("quic_input_check.zig");
+pub const quic_hostile_check = @import("quic_hostile_check.zig");
 pub const qlog_records = @import("qlog_records.zig");
 
 test {
@@ -34,5 +35,6 @@ test {
     _ = quic_connection_early_check;
     _ = quic_connection_qlog_check;
     _ = quic_input_check;
+    _ = quic_hostile_check;
     _ = qlog_records;
 }

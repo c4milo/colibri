@@ -52,6 +52,7 @@ fuzzing of each parser, and a convention.
 ## What it leaves open
 
 The 562 sites are read once, by a person, and a site that a peer reaches becomes an error path.
-The hostile check starts with h2. The h3, QUIC and h11 connections, and the client's and the
+The hostile check started with h2 (design §8 step 105), and QUIC followed (step 106). The h3 and
+h11 connections, and the client's and the
 server's own state above them, each need a driver of their own. A model in TLA+ whose walks a
 replay drives against the code would reach the orders that a seed finds only by chance.

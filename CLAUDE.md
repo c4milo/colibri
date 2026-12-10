@@ -441,7 +441,7 @@ Everything below exists. Change this section when a step adds or renames a comma
 - Simulator: `zig build sim -- --<check>-seed <hex>` runs one seed and prints its trace;
   `zig build sim -- --<check>-check [seeds]` runs the check over `[0, seeds)` and prints the census.
   Every check is also a test inside its module, so `zig build test` runs them, silently. The QUIC
-  checks have no command line of their own: `zig build test-sim-run-quic` runs them, in a module
+  checks but the hostile one have no command line of their own: `zig build test-sim-run-quic` runs them, in a module
   with no HTTP module in its graph (decision 5), and each one's census is pinned in its test.
   The h2 window check, `src/sim/h2_window_check.zig`, moves 32 MiB between a colibri client and
   server over a simulated round trip of 50 ms at 1 Gbit/s, on its own clock, and each transfer
@@ -449,7 +449,10 @@ Everything below exists. Change this section when a step adds or renames a comma
   The h2 hostile check, `src/sim/h2_hostile_check.zig`, calls one h2 connection as its peer and
   as its program at once, and each call must return (decision 187, design §8 step 105).
   `--h2-hostile-check` prints each seed before it runs it, so the last line before a halt names
-  the seed.
+  the seed. The QUIC hostile check, `src/sim/quic_hostile_check.zig`, does the same for one QUIC
+  connection, whose peer's packets the driver seals itself (design §8 step 106).
+  `--quic-hostile-seed` and `--quic-hostile-check` run it from `sim`, and its test runs in
+  `zig build test-sim-run-quic`.
 - Conformance: `tools/h2spec.sh [--tls]`, `tools/h3spec.sh`, `tools/interop.sh` —
   each starts the test-only endpoint of design §9 and runs the pinned suite version.
   `tools/h2spec.sh` runs the suite in cleartext twice: against the server with `--h2`, which
