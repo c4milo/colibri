@@ -403,29 +403,29 @@ With chapulin's host objects:
 
 | Struct | Bytes | What it holds |
 | --- | ---: | --- |
-| `server.Engine(.{})` | 49743920 | a server's connections at the default capacity: 16 over TCP, and 16 over QUIC with their receive pools |
-| `server.Engine(.{ .tcp_connections = 1, .quic_connections = 0 })` | 171728 | an engine that holds one TCP connection |
-| `server.Engine(.{ .tcp_connections = 0, .quic_connections = 1 })` | 2962528 | an engine that holds one QUIC connection, with its receive pool |
+| `server.Engine(.{})` | 49798176 | a server's connections at the default capacity: 16 over TCP, and 16 over QUIC with their receive pools |
+| `server.Engine(.{ .tcp_connections = 1, .quic_connections = 0 })` | 171968 | an engine that holds one TCP connection |
+| `server.Engine(.{ .tcp_connections = 0, .quic_connections = 1 })` | 2966144 | an engine that holds one QUIC connection, with its receive pool |
 | `std.meta.Elem(@FieldType(server.Engine(.{}), "tcp"))` | 154368 | the connection each TCP slot of an engine holds: h11 or h2, in cleartext or over TLS, with no TLS session |
-| `server.Config.tls_buffer_len(1)` | 69103 | the bytes of `Config.tls_buffer` that hold the TLS session of one TCP connection over TLS (decision 167) |
-| `std.meta.Elem(@FieldType(server.Engine(.{}), "quic"))` | 1437912 | the connection each QUIC slot of an engine holds, without its receive pool |
+| `server.Config.tls_buffer_len(1)` | 72367 | the bytes of `Config.tls_buffer` that hold the TLS session of one TCP connection over TLS (decision 167) |
+| `std.meta.Elem(@FieldType(server.Engine(.{}), "quic"))` | 1441288 | the connection each QUIC slot of an engine holds, without its receive pool |
 | `server.EncoderPool(.{})` | 1461296 | the encoders a program gives a server's connections, at the default options |
-| `std.meta.Elem(@FieldType(client.ConnectionPool(.{}), "tcp"))` | 219888 | each TCP connection of a pool: h11 or h2, in cleartext or over TLS |
+| `std.meta.Elem(@FieldType(client.ConnectionPool(.{}), "tcp"))` | 229264 | each TCP connection of a pool: h11 or h2, in cleartext or over TLS |
 | `std.meta.Elem(@FieldType(client.ConnectionPool(.{}), "tcp_links"))` | 56 | what a pool tracks of each TCP slot's connection |
 | `std.meta.Elem(@FieldType(client.ConnectionPool(.{}), "entries"))` | 72 | each exchange a pool holds at once |
-| `@FieldType(client.ConnectionPool(.{}), "quic")` | 556984 | a pool's QUIC connection, without its receive pool |
-| `client.ConnectionPool(.{})` | 575480 | a pool's fixed part: its QUIC connection and link, and its TLS configurations |
-| `client.ConnectionPool(.{ .quic = false })` | 9616 | the fixed part of a pool with no QUIC state |
-| `client.ConnectionPool(.{}).memory_bytes(.{})` | 492072 | the memory a pool takes at the default counts: one TCP connection, its link, 16 requests, each connection's 16 slots and the QUIC connection's 16 request streams |
+| `@FieldType(client.ConnectionPool(.{}), "quic")` | 566464 | a pool's QUIC connection, without its receive pool |
+| `client.ConnectionPool(.{})` | 597456 | a pool's fixed part: its QUIC connection and link, and its TLS configurations |
+| `client.ConnectionPool(.{ .quic = false })` | 15864 | the fixed part of a pool with no QUIC state |
+| `client.ConnectionPool(.{}).memory_bytes(.{})` | 501448 | the memory a pool takes at the default counts: one TCP connection, its link, 16 requests, each connection's 16 slots and the QUIC connection's 16 request streams |
 | `client.ReceivePool(.{})` | 1507848 | the receive pool a program passes to a pool, at its default capacity |
 | `h11.Connection` | 35088 | the h11 state inside a TCP connection |
 | `h2.Connection` | 84072 | the h2 state inside a TCP connection |
 | `h3.Connection` | 147112 | the h3 state inside a QUIC connection |
 | `quic.Connection` | 223392 | the QUIC state inside an h3 connection |
-| `tls.record.Client` | 36672 | a TLS client session over TCP |
-| `tls.record.Server` | 27856 | a TLS server session over TCP |
-| `tls.quic.Client` | 101816 | a TLS client session inside QUIC |
-| `tls.quic.Server` | 93120 | a TLS server session inside QUIC |
+| `tls.record.Client` | 46048 | a TLS client session over TCP |
+| `tls.record.Server` | 31120 | a TLS server session over TCP |
+| `tls.quic.Client` | 111296 | a TLS client session inside QUIC |
+| `tls.quic.Server` | 96496 | a TLS server session inside QUIC |
 
 ## Pitfalls this tree has paid for
 
