@@ -1,0 +1,103 @@
+{
+ "version": 1,
+ "chart": "latency",
+ "machine": "Neoverse-N2",
+ "run": "48681043282",
+ "commit": "4583e0b1",
+ "release": "v0.27.0",
+ "values": {
+  "h11": {
+   "label": "h11",
+   "value": 80000,
+   "higher_is_better": true,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000
+    ],
+    "jobs": 2,
+    "load": "paila, each server's rates as one ladder on the connections paila opened once, h11 128 connections, h2, h2-tls and h3 32 connections of 16 streams, a worker on each of cores 2,3"
+   },
+   "limited": [
+    320000
+   ]
+  },
+  "h2": {
+   "label": "h2",
+   "value": 320000,
+   "higher_is_better": true,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000
+    ],
+    "jobs": 2,
+    "load": "paila, each server's rates as one ladder on the connections paila opened once, h11 128 connections, h2, h2-tls and h3 32 connections of 16 streams, a worker on each of cores 2,3"
+   },
+   "limited": [
+    320000
+   ]
+  },
+  "h2-tls": {
+   "label": "h2 over TLS",
+   "value": 320000,
+   "higher_is_better": true,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000
+    ],
+    "jobs": 2,
+    "load": "paila, each server's rates as one ladder on the connections paila opened once, h11 128 connections, h2, h2-tls and h3 32 connections of 16 streams, a worker on each of cores 2,3"
+   },
+   "limited": [
+    320000
+   ]
+  },
+  "h3": {
+   "label": "h3",
+   "value": 40000,
+   "higher_is_better": true,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000
+    ],
+    "jobs": 2,
+    "load": "paila, each server's rates as one ladder on the connections paila opened once, h11 128 connections, h2, h2-tls and h3 32 connections of 16 streams, a worker on each of cores 2,3"
+   },
+   "limited": [
+    160000,
+    320000
+   ]
+  }
+ }
+}

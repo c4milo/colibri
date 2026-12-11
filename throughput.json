@@ -1,0 +1,55 @@
+{
+ "version": 1,
+ "chart": "throughput",
+ "machine": "Neoverse-V3",
+ "run": "48681043282",
+ "commit": "4583e0b1",
+ "release": "v0.27.0",
+ "values": {
+  "h11-many": {
+   "label": "h11",
+   "value": 199819.8,
+   "higher_is_better": true,
+   "jobs": [
+    199819.8,
+    153941.6
+   ]
+  },
+  "h11-tls-many": {
+   "label": "h11 over TLS",
+   "value": 188664.9,
+   "higher_is_better": true,
+   "jobs": [
+    188664.9,
+    131927.0
+   ]
+  },
+  "h2-many": {
+   "label": "h2",
+   "value": 1641390.0,
+   "higher_is_better": true,
+   "jobs": [
+    1641390.0,
+    1080600.0
+   ]
+  },
+  "h2-tls-many": {
+   "label": "h2 over TLS",
+   "value": 1493590.0,
+   "higher_is_better": true,
+   "jobs": [
+    1493590.0,
+    995190.0
+   ]
+  },
+  "h3-many": {
+   "label": "h3",
+   "value": 488983.1,
+   "higher_is_better": true,
+   "jobs": [
+    488983.1,
+    274875.6
+   ]
+  }
+ }
+}
