@@ -23,3 +23,8 @@ The alternatives refused:
 
 Cost: a module and an edge in the module graph, and a TCP object that grows by the DNSSEC
 code in every program that links colibri.
+
+Amended by [decision 188](0188-cocuyo-takes-dnssecs-checks-from-stdx.md) on 2026-12-10: since
+decision 174, stdx builds chapulin's objects, so cocuyo takes DNSSEC's checks from
+`stdx.crypto.dnssec`. colibri removes `dnssec` once cocuyo has moved, in a release that breaks
+names.
