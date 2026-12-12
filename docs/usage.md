@@ -107,11 +107,11 @@ Run it with `zig build example-colibri_server`. [colibri.Server](#colibriserver)
 
 ```sh
 zig fetch --save git+https://github.com/c4milo/colibri#v0.27.0
-zig fetch --save=stdx git+https://github.com/c4milo/stdx#84d13a99b3139fde3b62312fa272f5bd2d9f6e6c
+zig fetch --save=stdx git+https://github.com/c4milo/stdx#9a3ccf5faacd222273540e221c8a7a7757cd9ae0
 ```
 
 Depend on a release tag, or on a commit for a change made since. Depend on stdx at the commit
-colibri's `build.zig.zon` pins: commit `84d13a99`, which no stdx tag names yet.
+colibri's `build.zig.zon` pins: commit `9a3ccf5f`, which no stdx tag names yet.
 
 From [`tools/consumer/build.zig`](../tools/consumer/build.zig), a program that uses `.private`:
 

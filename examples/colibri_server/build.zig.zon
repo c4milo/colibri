@@ -12,8 +12,8 @@
         },
         // The stdx colibri pins, so Zig gives both requests one package.
         .stdx = .{
-            .url = "git+https://github.com/c4milo/stdx#84d13a99b3139fde3b62312fa272f5bd2d9f6e6c",
-            .hash = "stdx-0.9.0-BD60tg5kaAB8B0U0Ohd-w7V4E3wlrJwlB6w-SC9M91Jz",
+            .url = "git+https://github.com/c4milo/stdx#9a3ccf5faacd222273540e221c8a7a7757cd9ae0",
+            .hash = "stdx-0.9.0-BD60tg5kaAAfPNUzTC2YD5L4dPsA2-RmZ3OSVWCiGhkH",
         },
     },
     .paths = .{ "build.zig", "build.zig.zon", "README.md", "main.zig", "tls" },
