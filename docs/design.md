@@ -640,6 +640,7 @@ library.
 | <a id="step-112"></a>[112](design/steps/step-112.md) | Step 112 — a model of the h11 server's calls, and its replay, 2026-12-10 |
 | <a id="step-113"></a>[113](design/steps/step-113.md) | Step 113 — the engine secure hostile check, 2026-12-10 |
 | <a id="step-114"></a>[114](design/steps/step-114.md) | Step 114 — each driver makes each public call, and new seeds each night, 2026-12-10 |
+| <a id="step-115"></a>[115](design/steps/step-115.md) | Step 115 — no TLS session holds a certificate revocation list, 2026-12-12 |
 
 ## 9. Test-only entry points
 
