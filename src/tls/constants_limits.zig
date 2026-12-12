@@ -13,8 +13,9 @@ pub const receive_len: usize = 20 * 1024;
 
 /// Trust anchors one client's values name (RFC 9846 §4.5.1.3), and the most `pem.anchors` reads
 /// from a CA bundle. A system bundle holds about 150, so the owner raised it from 12 to 256,
-/// chapulin's own default, on 2026-10-31 (decision 141). Each anchor costs a `TrustAnchor`, four
-/// words, in each client configuration and in each TLS session, which chapulin sizes from it.
+/// chapulin's own default, on 2026-10-31 (decision 141). Each anchor costs a `TrustAnchor`, seven
+/// words since chapulin v0.14.0, in each client configuration and in each TLS session, which
+/// chapulin sizes from it (design §8 step 115).
 pub const anchors_max: usize = 256;
 
 /// Trust anchors each TLS server session holds: none. Anchors check the peer's certificate, and a
@@ -22,6 +23,13 @@ pub const anchors_max: usize = 256;
 /// fills them in a server session. chapulin sizes a session's anchors from its `Limits`, and its
 /// own `Server.check` takes 0. The owner ruled it on 2026-11-18 (design §8 step 63).
 pub const server_anchors_max: usize = 0;
+
+/// Certificate revocation lists each TLS session holds: none. chapulin checks a client's chain
+/// against them on a server that requests a certificate from its client (RFC 9846 §4.4.2), and a
+/// colibri server requests none. chapulin sizes each session's lists from its `Limits`, 16 by
+/// default, and its own `Server.check` takes 0. The owner ruled it on 2026-12-12 (design §8 step
+/// 115).
+pub const crls_max: usize = 0;
 
 /// Bytes of the server_name a server keeps from a ClientHello (RFC 9846 §9.2). chapulin copies
 /// no longer name, and a server reports none for one.
@@ -62,6 +70,7 @@ test "decision 137: each limit holds the value the owner ruled" {
     try expectEqual(20480, receive_len);
     try expectEqual(256, anchors_max);
     try expectEqual(0, server_anchors_max);
+    try expectEqual(0, crls_max);
     try expectEqual(255, server_name_len_max);
     try expectEqual(16, certificate_chain_len_max);
     try expectEqual(3, cipher_suites_max);

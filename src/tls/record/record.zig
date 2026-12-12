@@ -289,6 +289,12 @@ test "design §8 step 63: a server session takes the server's limits, and a clie
     try std.testing.expect(@FieldType(Client, "session") == chapulin.Client(config_module.limits_of(chapulin)));
 }
 
+test "design §8 step 115: no session holds a certificate revocation list" {
+    // chapulin's default is 16 lists. Only a server that requests a client certificate reads one.
+    try std.testing.expectEqual(0, comptime config_module.limits_of(chapulin).crls_max);
+    try std.testing.expectEqual(0, comptime config_module.server_limits_of(chapulin).crls_max);
+}
+
 test "decision 115: a client's and a server's public calls are these" {
     const public_names = @import("crypto").core.public_names;
     try public_names.expect(Client, &.{
