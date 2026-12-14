@@ -155,6 +155,15 @@ const testing = std.testing;
 /// The storage the check test runs in, placed outside any stack frame.
 var test_storage: Storage align(@alignOf(Storage)) = undefined;
 
+test "pool hostile check: a status under 100 is a final status, in the seeds that found it" {
+    for (limits.status_under_100_seeds) |seed| {
+        _ = run_seed(&test_storage, seed) catch |failure| {
+            std.debug.print("pool hostile check: seed 0x{x} failed: {t}\n", .{ seed, failure });
+            return failure;
+        };
+    }
+}
+
 test "pool hostile check: each call returns whatever the servers and the program do, and each seed replays" {
     var census: Census = .{};
     var failed_seed: ?u64 = null;
