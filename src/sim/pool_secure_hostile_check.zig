@@ -182,6 +182,13 @@ const testing = std.testing;
 
 var test_storage: Storage align(@alignOf(Storage)) = undefined;
 
+test "pool secure hostile check: a long header packet in a small room carries its Length, in the seed that found it" {
+    _ = run_seed(&test_storage, secure.seed_length_in_small_room) catch |failure| {
+        std.debug.print("pool secure hostile check: seed 0x{x} failed: {t}\n", .{ secure.seed_length_in_small_room, failure });
+        return failure;
+    };
+}
+
 test "pool secure hostile check: each call returns whatever the servers and the program do, and each seed replays" {
     var census: Census = .{};
     var failed_seed: ?u64 = null;

@@ -483,5 +483,6 @@ fn seal_all(
 test {
     _ = @import("connection_send_test.zig");
     _ = @import("connection_send_window_test.zig");
+    _ = @import("connection_send_length_test.zig");
     _ = @import("connection_ecn_test.zig");
 }

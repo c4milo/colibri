@@ -10,6 +10,10 @@ pub const check_seeds_default: u64 = 256;
 /// Steps of one run. A TLS handshake takes several steps of each side, so a run is longer than
 /// one of the pool hostile check.
 pub const steps: u32 = 3072;
+/// A seed in which the program gives `send_datagram` a room of a few dozen bytes while the
+/// pool's QUIC connection owes a Handshake packet (design §8 step 119). It is in the range of
+/// the nightly run of 2026-12-13, which stopped at a seed of the h3 hostile check before it.
+pub const seed_length_in_small_room: u64 = 0x6b1f1c5f;
 
 /// The port of the origin, the port an HTTPS record names, and the port Alt-Svc names.
 pub const port: u16 = 443;
