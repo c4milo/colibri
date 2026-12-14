@@ -82,7 +82,9 @@ pub const SealError = error{
     /// colibri's (invariant 21).
     KeysUnavailable,
     /// RFC 9001 §6.6: the keys have protected as many packets as the AEAD's confidentiality limit
-    /// permits. colibri updates the keys, or closes the connection when it cannot.
+    /// permits. colibri updates the keys, or closes the connection when it cannot. A suite also
+    /// answers it for a packet number that is not above the last one it sealed at the level,
+    /// which RFC 9000 §12.3 forbids and no connection passes.
     ConfidentialityLimitReached,
 };
 
