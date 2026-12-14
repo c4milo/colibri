@@ -641,7 +641,7 @@ library.
 | <a id="step-113"></a>[113](design/steps/step-113.md) | Step 113 — the engine secure hostile check, 2026-12-10 |
 | <a id="step-114"></a>[114](design/steps/step-114.md) | Step 114 — each driver makes each public call, and new seeds each night, 2026-12-10 |
 | <a id="step-115"></a>[115](design/steps/step-115.md) | Step 115 — no TLS session holds a certificate revocation list, 2026-12-12 |
-| <a id="step-116"></a>[116](design/steps/step-116.md) | Step 116 — chapulin v0.15.0 through stdx 2d37fbe, 2026-12-14 |
+| <a id="step-116"></a>[116](design/steps/step-116.md) | Step 116 — chapulin v0.15.0 and its x86-64 kernels through stdx 0d5e710, 2026-12-14 |
 
 ## 9. Test-only entry points
 
