@@ -174,8 +174,11 @@ fn protect(role: anytype, sealing: suite_module.Sealing, output: []u8) suite_mod
         error.Invalid => if (failed or !role.session.keys_ready(level, .write))
             error.KeysUnavailable
         else
-            // RFC 9001 §6.6: the one other refusal is the packet past the confidentiality limit,
-            // which an AES-GCM key set meets at 2^23 packets.
+            // chapulin answers the two refusals that are left alike. RFC 9001 §6.6: the packet past
+            // the confidentiality limit, which an AES-GCM key set meets at 2^23 packets. RFC 9000
+            // §12.3: a packet number that is not above the last one this space sealed (chapulin's
+            // decision 316). A connection spends each number once, so only a program that calls
+            // the suite with such a number gets the second.
             error.ConfidentialityLimitReached,
     };
 }
