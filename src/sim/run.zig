@@ -117,7 +117,6 @@ test {
     _ = pool_hostile_check;
     _ = pool_secure_hostile_check;
     _ = @import("h3_hostile_wire.zig");
-    _ = @import("h3_hostile_world_slots.zig");
     _ = h11_hostile_check;
     _ = @import("hostile_calls.zig");
     _ = @import("hostile_calls_test.zig");

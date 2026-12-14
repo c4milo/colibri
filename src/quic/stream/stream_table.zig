@@ -87,8 +87,10 @@ pub const OpenError = error{
     /// frame this is STREAM_LIMIT_ERROR; at this endpoint's own request it is a wait, and the
     /// caller sends STREAMS_BLOCKED (§19.14).
     StreamLimitReached,
-    /// Every slot holds a live stream. The advertised limit never exceeds the table, so a peer
-    /// cannot cause this; only this endpoint opening past its own table can.
+    /// This endpoint's own stream finds no slot: every slot holds a live stream, or is one the
+    /// table keeps for a stream the peer may still open (§3.2, §4.6, decision 189). A peer cannot
+    /// cause this for a stream of its own, since `init` holds both advertised counts to the table
+    /// and `open_local` leaves their slots.
     Full,
     /// RFC 9000 §2.1: this endpoint has opened its largest identifier of the type.
     IdentifiersExhausted,
@@ -98,7 +100,8 @@ pub const OpenError = error{
 pub fn connection_error_code(failure: OpenError) u64 {
     return switch (failure) {
         error.StreamLimitReached => error_code.stream_limit_error,
-        // Neither can be reached by a peer: the limit is never advertised past the table.
+        // Neither can be reached by a peer: the two counts are never advertised past the table
+        // together, and `open_local` leaves each slot they promise (decision 189).
         error.Full, error.IdentifiersExhausted => error_code.internal_error,
     };
 }
@@ -147,9 +150,11 @@ pub const Streams = struct {
     /// of "Ready" and "Send" (§3.1). The walk then passes over the rest (design §8 step 29d.16).
     may_send_new: std.StaticBitSet(constants.limits.streams_per_connection_max),
 
-    /// `peer_limits` are the counts this endpoint advertises, which `init` caps at the table's
-    /// capacity: §3.2's implicit creation makes an advertised limit a promise to hold that many
-    /// streams, and the table is what can hold them.
+    /// `peer_limits` are the counts this endpoint asks to advertise. §3.2's implicit creation
+    /// makes an advertised count a promise to hold that many streams, and the table is what can
+    /// hold them. So `init` holds the two counts together to the table's capacity, the
+    /// bidirectional count first (decision 189), and the connection advertises the counts held.
+    /// A count of zero admits no stream (§4.6).
     pub fn init(
         streams: *Streams,
         role: Initiator,
@@ -168,15 +173,40 @@ pub const Streams = struct {
         streams.may_send_new = .initEmpty();
         // No stream has sent, so the turn starts at the first slot.
         streams.send_turn = constants.limits.streams_per_connection_max - 1;
+        var slots_left: u64 = constants.limits.streams_per_connection_max;
         for (0..constants.protocol.stream_directionalities) |index| {
             streams.local_limit[index] = flow.Sender.init(local_limits[index]);
-            const capped = @min(peer_limits[index], constants.limits.streams_per_connection_max);
+            // Both kinds share the table, so a count takes what the count before it left.
+            const count = @min(peer_limits[index], slots_left);
+            slots_left -= count;
             // A stream count is not data, so it never grows: decision 49 tunes a data window
             // against a round trip, and §4.6's limit is bounded by the table instead. Each
             // closed stream is worth a MAX_STREAMS frame (`count_frame_limit`, decision 130).
-            const count = @max(capped, 1);
-            streams.peer_limit[index] = flow.Receiver.init(count, count);
+            // RFC 9000 §4.6: a count of zero admits no stream, and never owes such a frame.
+            streams.peer_limit[index] = if (count == 0) flow.Receiver.none() else flow.Receiver.init(count, count);
         }
+    }
+
+    /// The streams the peer may still open, of both kinds. A count gives a closed stream back in
+    /// a MAX_STREAMS frame (decision 130), and the table owes the slot from the close, before the
+    /// frame goes. So each kind owes its window, less the peer's streams of that kind that are
+    /// open.
+    fn promised(streams: *const Streams) u64 {
+        var total: u64 = 0;
+        for (&streams.peer_limit) |*count| {
+            assert(count.consumed <= count.used and count.used <= count.consumed + count.window);
+            total += count.consumed + count.window - count.used;
+        }
+        // INV-35: each stream the peer may still open has a slot, whatever this endpoint opened.
+        assert(streams.len() + total <= constants.limits.streams_per_connection_max);
+        return total;
+    }
+
+    /// Whether `open_local` finds a slot now: one that holds no stream, and that no stream the
+    /// peer may still open needs (decision 189). A caller that writes for a stream before it
+    /// opens the stream asks first, as h3 does for a request's field section.
+    pub fn local_slot_free(streams: *const Streams) bool {
+        return streams.len() + streams.promised() < constants.limits.streams_per_connection_max;
     }
 
     pub fn len(streams: *const Streams) u32 {
@@ -204,6 +234,10 @@ pub const Streams = struct {
         const index = streams.next_index[which];
         // RFC 9000 §2.1: a stream ID is 62 bits, so each type's indices end.
         if (index > constants.protocol.stream_index_max) return error.IdentifiersExhausted;
+        // RFC 9000 §3.2, §4.6: each count this endpoint advertised is a promise to hold that many
+        // streams of the peer. So a stream of this endpoint's own takes no slot that a stream
+        // the peer may still open needs (decision 189).
+        if (!streams.local_slot_free()) return error.Full;
         const id = StreamId.init(streams.role, directionality, index);
         const stream = streams.pool.open(id.value) catch return error.Full;
         streams.on_opened(stream);

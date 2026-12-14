@@ -302,13 +302,21 @@ pub const Connection = struct {
     }
 
     /// The stream table. What colibri may open starts at zero, because the peer has not said yet
-    /// (RFC 9000 §18.2); what the peer may open is what colibri's own parameters grant.
+    /// (RFC 9000 §18.2); what the peer may open is what colibri's own parameters grant. The
+    /// table holds the two counts to its slots (decision 189), and the parameters that the peer
+    /// reads name the counts it holds.
     fn init_streams(connection: *Connection, parameters: Parameters) void {
+        const bidirectional = @intFromEnum(stream_id.Directionality.bidirectional);
+        const unidirectional = @intFromEnum(stream_id.Directionality.unidirectional);
         const none: [constants.protocol.stream_directionalities]u64 = @splat(0);
         var granted: [constants.protocol.stream_directionalities]u64 = undefined;
-        granted[@intFromEnum(stream_id.Directionality.bidirectional)] = parameters.initial_max_streams_bidi;
-        granted[@intFromEnum(stream_id.Directionality.unidirectional)] = parameters.initial_max_streams_uni;
+        granted[bidirectional] = parameters.initial_max_streams_bidi;
+        granted[unidirectional] = parameters.initial_max_streams_uni;
         connection.streams.init(initiator_of(connection.role), none, granted);
+        connection.local_parameters.initial_max_streams_bidi = connection.streams.peer_limit[bidirectional].limit;
+        connection.local_parameters.initial_max_streams_uni = connection.streams.peer_limit[unidirectional].limit;
+        assert(connection.local_parameters.initial_max_streams_bidi <= parameters.initial_max_streams_bidi);
+        assert(connection.local_parameters.initial_max_streams_uni <= parameters.initial_max_streams_uni);
         connection.stream_ranges.init();
     }
 

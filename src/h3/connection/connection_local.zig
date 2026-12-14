@@ -100,7 +100,8 @@ fn log_start(connection: *Connection, settings_frame: []const u8) void {
 fn open(connection: *Connection, transport: *QuicConnection) Error!u64 {
     const id = quic.Connection.open_stream(transport, .unidirectional) catch
         // RFC 9114 §6.2: "the transport parameters sent by both clients and servers MUST allow
-        // the peer to create at least three unidirectional streams".
+        // the peer to create at least three unidirectional streams". The QUIC table refuses one
+        // too when this endpoint's own counts promise the peer every free slot (decision 189).
         return connection.fail(transport, constants.protocol.error_general_protocol);
     // The three go out before any request stream: an insert on the encoder stream then leaves
     // before the field sections that reference it, so fewer of them block (RFC 9204 §2.1.2), and

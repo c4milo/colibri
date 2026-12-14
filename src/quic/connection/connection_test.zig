@@ -102,6 +102,27 @@ test "RFC 9000 §18.2: what colibri may spend starts at zero and the peer's para
     try testing.expectEqual(peer, test_connection.peer_parameters.?);
 }
 
+test "RFC 9000 §18.2, decision 189: the parameters name the stream counts that the table holds" {
+    // Counts that fit the table stay as the caller wrote them.
+    test_connection.init(.{ .role = .server, .local_parameters = local_parameters(), .now_ns = test_now_ns, .identity = test_identity });
+    try testing.expectEqual(test_max_streams_bidi, test_connection.local_parameters.initial_max_streams_bidi);
+    try testing.expectEqual(test_max_streams_uni, test_connection.local_parameters.initial_max_streams_uni);
+
+    // Counts past the table: the peer reads the bidirectional count, and what it left.
+    const slots = constants.limits.streams_per_connection_max;
+    var past = local_parameters();
+    past.initial_max_streams_bidi = slots - 1;
+    past.initial_max_streams_uni = slots;
+    test_connection.init(.{ .role = .server, .local_parameters = past, .now_ns = test_now_ns, .identity = test_identity });
+    try testing.expectEqual(slots - 1, test_connection.local_parameters.initial_max_streams_bidi);
+    try testing.expectEqual(1, test_connection.local_parameters.initial_max_streams_uni);
+
+    past.initial_max_streams_bidi = slots + 1;
+    test_connection.init(.{ .role = .server, .local_parameters = past, .now_ns = test_now_ns, .identity = test_identity });
+    try testing.expectEqual(slots, test_connection.local_parameters.initial_max_streams_bidi);
+    try testing.expectEqual(0, test_connection.local_parameters.initial_max_streams_uni);
+}
+
 test "RFC 9000 §10.1: an idle timeout of zero disables it, and any other value arms it" {
     var without = local_parameters();
     without.max_idle_timeout_ms = 0;
