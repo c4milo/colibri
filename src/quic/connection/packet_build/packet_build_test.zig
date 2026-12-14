@@ -36,9 +36,9 @@ pub var peer_connection: Connection align(@alignOf(Connection)) = undefined;
 var scratch: packet_build.DefaultScratch align(@alignOf(packet_build.DefaultScratch)) = .{};
 pub var datagram: [constants.protocol.datagram_len_min]u8 = undefined;
 pub var fake: Fake align(@alignOf(Fake)) = undefined;
-var round_trip: RoundTrip align(@alignOf(RoundTrip)) = undefined;
+pub var round_trip: RoundTrip align(@alignOf(RoundTrip)) = undefined;
 
-const test_now_ns: u64 = 1_000_000;
+pub const test_now_ns: u64 = 1_000_000;
 const test_max_data: u64 = 1_048_576;
 const local_octet: u8 = 0xc1;
 const peer_octet: u8 = 0x51;

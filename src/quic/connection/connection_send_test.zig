@@ -29,8 +29,8 @@ const Record = recovery_sent.Record;
 /// Where an ACK frame's packets go while RFC 9002 takes them (decision 59). Test-only.
 var recovery_scratch: connection_recovery.Scratch align(@alignOf(connection_recovery.Scratch)) = undefined;
 
-var client: Connection align(@alignOf(Connection)) = undefined;
-var server: Connection align(@alignOf(Connection)) = undefined;
+pub var client: Connection align(@alignOf(Connection)) = undefined;
+pub var server: Connection align(@alignOf(Connection)) = undefined;
 /// As large as the datagram buffer, so what bounds a datagram in these tests is the rule under
 /// test and never the scratch. A caller that places a smaller one gets smaller packets, which
 /// `packet_build_test.zig` pins.
@@ -44,7 +44,7 @@ var datagram: [datagram_buffer_len]u8 = undefined;
 const long_flight_len: usize = datagram_buffer_len;
 const long_flight: [long_flight_len]u8 = @splat(flight_octet);
 var suite_holder: build_test.RoundTrip align(@alignOf(build_test.RoundTrip)) = undefined;
-var provider_holder: build_test.Fake align(@alignOf(build_test.Fake)) = undefined;
+pub var provider_holder: build_test.Fake align(@alignOf(build_test.Fake)) = undefined;
 
 const test_now_ns: u64 = 1_000_000;
 const test_max_data: u64 = 1_048_576;
@@ -64,7 +64,7 @@ fn parameters() Parameters {
     return held;
 }
 
-fn open_pair() void {
+pub fn open_pair() void {
     suite_holder.init();
     provider_holder = .{};
     open_one(&client, .client);
@@ -84,7 +84,7 @@ fn open_one(connection: *Connection, role: connection_module.Role) void {
     }
 }
 
-fn send_from(connection: *Connection) !?send.Sent {
+pub fn send_from(connection: *Connection) !?send.Sent {
     return send.send(
         connection,
         suite_holder.suite(),
@@ -98,7 +98,7 @@ fn send_from(connection: *Connection) !?send.Sent {
 }
 
 /// Walks a datagram back as the other endpoint, and returns how many packets it held.
-fn walk_back(reader: *Connection, sent: send.Sent) !usize {
+pub fn walk_back(reader: *Connection, sent: send.Sent) !usize {
     var walk: receive.Walk = undefined;
     walk.init(.{ .octets = datagram[0..sent.len], .now_ns = test_now_ns, .ecn = .not_ect });
     var seen: usize = 0;

@@ -256,7 +256,10 @@ fn shape_of(connection: *Connection, level: Level, packet_number_len: u8, output
     if (output_len <= overhead + 1) return Error.NoSpaceLeft;
     // RFC 9000 §16: the Length may be written wider than minimal, so its width is chosen from the
     // largest value this packet could carry and never has to change once the payload is framed.
-    const largest_length = output_len - overhead;
+    // §17.2: the Length counts the Packet Number and the Payload, tag included. So the largest
+    // one is each byte of `output_len` after the header's other fields and a Length of one byte.
+    // A number that `widen_for_sample` widens goes with a payload under four bytes.
+    const largest_length = output_len - (fixed - packet_number_len) - 1;
     const length_len = if (level == .application) 0 else wire.varint.encoded_len_minimal(largest_length);
     const header = fixed + length_len;
     if (output_len <= header + constants.protocol.aead_tag_len) return Error.NoSpaceLeft;
@@ -487,4 +490,5 @@ test {
     _ = @import("packet_build_ack_test.zig");
     _ = @import("packet_build_probe_test.zig");
     _ = @import("packet_build_destination_test.zig");
+    _ = @import("packet_build_length_test.zig");
 }
