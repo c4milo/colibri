@@ -123,6 +123,30 @@ test "RFC 9000 §4.6: colibri opens no request stream past the peer's limit" {
     try testing.expectEqual(0, writer.written().len);
 }
 
+test "decision 189: colibri writes no request while its table keeps each free slot for the peer" {
+    try harness.pair(.{ .role = .client }, .{ .role = .server });
+    const streams = &client.transport.streams;
+    const bidirectional = @intFromEnum(quic.stream.Directionality.bidirectional);
+    const unidirectional = @intFromEnum(quic.stream.Directionality.unidirectional);
+    // The client lets the server open a bidirectional stream in each slot that is free, beside
+    // the unidirectional streams the server may still open.
+    const count = &streams.peer_limit[unidirectional];
+    const granted = core.constants.limits.streams_per_connection_max - streams.len() - (count.consumed + count.window - count.used);
+    streams.peer_limit[bidirectional] = .init(granted, granted);
+    var octets: [harness.kept_len]u8 = undefined;
+    var writer = Writer.init(&octets);
+    const section = try harness.section_of(&harness.test_section, &harness.get_lines);
+    try testing.expectError(error.StreamsExhausted, client.h3.write_request(&client.transport, &.{ .section = section }, &writer, harness.test_now_ns));
+    // Nothing is written, so the QPACK encoder recorded no section, and no stream opened.
+    try testing.expectEqual(0, writer.written().len);
+    try testing.expectEqual(0, streams.next_index[bidirectional]);
+    // With one stream fewer for the server, the request goes.
+    streams.peer_limit[bidirectional] = .init(granted - 1, granted - 1);
+    _ = try client.h3.write_request(&client.transport, &.{ .section = section }, &writer, harness.test_now_ns);
+    try testing.expect(writer.written().len > 0);
+    try testing.expectEqual(1, streams.next_index[bidirectional]);
+}
+
 test "a HEADERS frame that may not fit the caller's buffer is not written, nor its stream opened" {
     try harness.pair(.{ .role = .client }, .{ .role = .server });
     var small: [8]u8 = undefined;

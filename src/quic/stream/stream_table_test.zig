@@ -128,6 +128,101 @@ test "§4.6, §3.2: the advertised limit never exceeds what the table can hold" 
     try testing.expectError(error.StreamLimitReached, test_streams.open_peer(past));
 }
 
+/// The streams this endpoint may open when it advertises `test_limit` of each kind. Test-only.
+const own_slots = constants.limits.streams_per_connection_max - test_limit * constants.protocol.stream_directionalities;
+/// What a peer grants in the tests of the table's slots: more than the table holds. Test-only.
+const table_limits: [constants.protocol.stream_directionalities]u64 = @splat(constants.limits.streams_per_connection_max);
+
+/// Opens this endpoint's bidirectional streams until the table keeps only the peer's slots.
+fn fill_own_slots() !void {
+    test_streams.init(.client, table_limits, both_limits);
+    for (0..own_slots) |_| _ = try test_streams.open_local(.bidirectional);
+    try testing.expectEqual(own_slots, test_streams.len());
+}
+
+/// Closes the stream `id`, which the peer opened and reset. Test-only.
+fn close_peer_unidirectional(id: StreamId) void {
+    const stream = test_streams.lookup(id).live;
+    _ = stream.receiving.on(.received_reset);
+    _ = stream.receiving.on(.application_read_reset);
+    test_streams.close(id);
+}
+
+test "§3.2, §4.6, decision 189: this endpoint's stream takes no slot of a stream the peer may still open" {
+    try fill_own_slots();
+    // The slots left are the ones the two advertised counts promise.
+    try testing.expectError(error.Full, test_streams.open_local(.bidirectional));
+    try testing.expectError(error.Full, test_streams.open_local(.unidirectional));
+    try testing.expectEqual(own_slots, test_streams.len());
+    // The refusal is no limit of the peer's, so it is not what STREAMS_BLOCKED reports (§19.14).
+    try testing.expectEqual(null, test_streams.blocked_frame_limit(.bidirectional));
+    // The peer opens each stream it was promised, and finds a slot for each.
+    _ = try test_streams.open_peer(peer_id(.client, .unidirectional, test_limit - 1));
+    _ = try test_streams.open_peer(peer_id(.client, .bidirectional, test_limit - 1));
+    try testing.expectEqual(constants.limits.streams_per_connection_max, test_streams.len());
+}
+
+test "decision 130, decision 189: the slot of a peer's stream that closed stays the peer's" {
+    try fill_own_slots();
+    const first = peer_id(.client, .unidirectional, 0);
+    _ = try test_streams.open_peer(first);
+    close_peer_unidirectional(first);
+    // No MAX_STREAMS frame has gone, and the count will give the stream back. So the slot is
+    // owed already.
+    try testing.expectError(error.Full, test_streams.open_local(.bidirectional));
+    try testing.expectEqual(test_limit + 1, test_streams.peer_limit_frame(.unidirectional, 0).?);
+    try testing.expectError(error.Full, test_streams.open_local(.bidirectional));
+    // The peer opens the whole count again, and the other kind whole.
+    _ = try test_streams.open_peer(peer_id(.client, .unidirectional, test_limit));
+    _ = try test_streams.open_peer(peer_id(.client, .bidirectional, test_limit - 1));
+    try testing.expectEqual(constants.limits.streams_per_connection_max, test_streams.len());
+}
+
+test "decision 189: a stream of this endpoint's own that closed gives its slot to the next" {
+    try fill_own_slots();
+    const own = StreamId.init(.client, .bidirectional, 0);
+    const stream = test_streams.lookup(own).live;
+    _ = stream.sending.on(.sent_reset);
+    _ = stream.sending.on(.reset_acknowledged);
+    _ = stream.receiving.on(.received_reset);
+    _ = stream.receiving.on(.application_read_reset);
+    test_streams.close(own);
+    _ = try test_streams.open_local(.unidirectional);
+    try testing.expectError(error.Full, test_streams.open_local(.unidirectional));
+}
+
+test "§4.6, decision 189: the two advertised counts stay inside the table together, the bidirectional one first" {
+    const slots = constants.limits.streams_per_connection_max;
+    // The bidirectional count leaves 3 slots, and the unidirectional count asks for 8.
+    const left: u64 = 3;
+    test_streams.init(.server, both_limits, .{ slots - left, test_limit });
+    try testing.expectEqual(slots - left, test_streams.peer_limit[@intFromEnum(Directionality.bidirectional)].limit);
+    try testing.expectEqual(left, test_streams.peer_limit[@intFromEnum(Directionality.unidirectional)].limit);
+    // The peer opens every stream of both counts, and each finds a slot.
+    _ = try test_streams.open_peer(peer_id(.server, .bidirectional, slots - left - 1));
+    _ = try test_streams.open_peer(peer_id(.server, .unidirectional, left - 1));
+    try testing.expectEqual(slots, test_streams.len());
+    try testing.expectError(error.StreamLimitReached, test_streams.open_peer(peer_id(.server, .unidirectional, left)));
+    // A bidirectional count of the whole table leaves the other kind none.
+    test_streams.init(.server, both_limits, table_limits);
+    try testing.expectEqual(0, test_streams.peer_limit[@intFromEnum(Directionality.unidirectional)].limit);
+    try testing.expectError(error.StreamLimitReached, test_streams.open_peer(peer_id(.server, .unidirectional, 0)));
+}
+
+test "§4.6: a count of zero admits no stream, and owes no MAX_STREAMS frame" {
+    test_streams.init(.client, both_limits, .{ 0, test_limit });
+    try testing.expectEqual(0, test_streams.peer_limit[@intFromEnum(Directionality.bidirectional)].limit);
+    // RFC 9000 §4.6: the peer's first stream of the kind is past the limit.
+    const first = peer_id(.client, .bidirectional, 0);
+    try testing.expectError(error.StreamLimitReached, test_streams.open_peer(first));
+    try testing.expectEqual(0, test_streams.len());
+    try testing.expect(test_streams.lookup(first) == .unopened);
+    try testing.expectEqual(null, test_streams.peer_limit_frame(.bidirectional, 0));
+    // The other kind keeps its count.
+    _ = try test_streams.open_peer(peer_id(.client, .unidirectional, test_limit - 1));
+    try testing.expectEqual(test_limit, test_streams.len());
+}
+
 test "§4.6: more room for the peer is offered as its streams close" {
     test_streams.init(.server, both_limits, both_limits);
     _ = try test_streams.open_peer(peer_id(.server, .unidirectional, test_limit - 1));

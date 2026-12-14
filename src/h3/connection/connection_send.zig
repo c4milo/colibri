@@ -43,8 +43,9 @@ pub const Error = core.Writer.Error || connection_module.Connection.Error || err
     /// The section is larger than the peer's SETTINGS_MAX_FIELD_SECTION_SIZE, which RFC 9114
     /// §4.2.2 says an implementation "SHOULD NOT send".
     FieldSectionTooLarge,
-    /// No request stream can be opened now: the peer's limit is reached (RFC 9000 §4.6), or every
-    /// slot colibri keeps is in use.
+    /// No request stream can be opened now: the peer's limit is reached (RFC 9000 §4.6), every
+    /// slot colibri keeps is in use, or colibri's QUIC stream table keeps each free slot for a
+    /// stream the peer may still open (decision 189).
     StreamsExhausted,
 };
 
@@ -72,11 +73,17 @@ pub fn write_request(connection: *Connection, transport: *QuicConnection, head: 
     const which = @intFromEnum(quic.stream.Directionality.bidirectional);
     // RFC 9000 §4.6: "Endpoints MUST NOT exceed the limit set by their peer."
     if (streams.local_limit[which].is_blocked()) return error.StreamsExhausted;
+    // RFC 9000 §3.2, §4.6: colibri's stream table keeps a slot for each stream the peer may still
+    // open, and refuses a stream of colibri's own that needs one (decision 189). The check comes
+    // before the section is written, so the QPACK encoder records no section for a stream that
+    // does not open (RFC 9204 §2.1.1).
+    if (!streams.local_slot_free()) return error.StreamsExhausted;
     // The encoder records the section against its stream, so the ID comes before the stream
     // opens, and the stream opens only once its frame is written.
     const id = StreamId.init(.client, .bidirectional, streams.next_index[which]);
     const payload_len = try write_headers(connection, transport, id.value, section, head.indexing, output);
-    // RFC 9000 §4.6: the limit was checked above, so only colibri's table can refuse the stream.
+    // RFC 9000 §2.1: the limit and the table were checked above, so only the last identifier of
+    // the type can refuse the stream.
     const opened = quic.Connection.open_stream(transport, .bidirectional) catch return error.StreamsExhausted;
     assert(opened.value == id.value);
     connection_qlog.request_stream_set(connection, .local, id.value);

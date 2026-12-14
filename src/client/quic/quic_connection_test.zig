@@ -296,3 +296,21 @@ test "decision 186: one send opens the stream of each request that waits" {
     try testing.expect(connection.send(&datagram, support.now_ns) != null);
     try testing.expectEqual(0, connection.slots.count(.queued));
 }
+
+test "RFC 9000 §4.6: a server's bidirectional stream is past the count of zero that the client advertises" {
+    try support.start(&support.alpn_h3, &support.alpn_h3, false);
+    try support.pump(support.rounds_default);
+    // RFC 9000 §18.2: the client lets the server open no bidirectional stream.
+    try testing.expectEqual(0, support.server.peer_parameters.?.initial_max_streams_bidi);
+    // A server that passes the count: it opens such a stream, and ends it with no byte.
+    try testing.expect(support.server.streams.raise_local_limit(.bidirectional, 1));
+    const id = try quic.Connection.open_stream(&support.server, .bidirectional);
+    try quic.Connection.supply(&support.server, id, 0, true);
+    try support.pump(support.rounds_default);
+    // The client's QUIC closes the connection with STREAM_LIMIT_ERROR, and opens no stream for
+    // h3 to judge by RFC 9114 §6.1.
+    try testing.expectEqual(quic.error_code.stream_limit_error, connection.transport.pending_close.?.error_code);
+    try testing.expectEqual(.transport, connection.transport.pending_close.?.layer);
+    try testing.expectEqual(null, connection.h3.failure);
+    try testing.expect(connection.transport.streams.lookup(id) == .unopened);
+}

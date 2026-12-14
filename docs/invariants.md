@@ -73,6 +73,7 @@ the build-plan step (design §8) that lands its check.
 | [INV-32](#inv-32) | a match reads each node of its table at most once | Runtime |
 | [INV-33](#inv-33) | the sent table says which stream ranges in the ring are live | Runtime |
 | [INV-34](#inv-34) | a CRYPTO byte in flight stays in its level's send window | Runtime |
+| [INV-35](#inv-35) | the stream table holds a slot for each stream the peer may still open | Runtime |
 
 ## Allocation and ownership
 
@@ -516,6 +517,27 @@ the build-plan step (design §8) that lands its check.
   with `CryptoForgotten`, which peer input cannot reach while this invariant holds. Step 33e.
 - **Violation.** A window that forgets every byte it framed when it is full. A PTO before the
   peer's first ACK then declares lost a packet whose bytes are gone, and the handshake fails.
+
+### <a id="inv-35"></a>INV-35 — the stream table holds a slot for each stream the peer may still open
+
+- **Claim.** The streams that the table holds, and the streams the peer may still open of both
+  kinds, are together `streams_per_connection_max` at most. So a peer's stream inside the count
+  this endpoint advertised always finds a slot (RFC 9000 §3.2, §4.6).
+- **Mechanism.** `Streams.init` holds the two advertised counts to the table together, the
+  bidirectional count first. Each kind then owes its count, less the peer's streams of that
+  kind that are open: a closed stream's slot stays owed, because a MAX_STREAMS frame gives it
+  back ([decision 130](decisions/0130-a-quic-connections-client-may-hold.md)). `open_local`
+  returns `error.Full` when the free slots are the owed slots alone
+  ([decision 189](decisions/0189-an-advertised-stream-count-keeps-its-slots.md)). A peer's
+  open takes one owed slot, and a close of either side's stream frees one.
+- **Check.** Runtime assertion: `Streams.promised` asserts the sum on each `open_local`. Tests
+  in `src/quic/stream/stream_table_test.zig` fill the table with this endpoint's own streams,
+  then open each stream the peer was promised, before and after a close of each side's stream.
+  The h3 hostile check runs the seed whose driver took a promised slot (design §8 steps 118
+  and 120). A peer's stream that finds no slot would close the connection with INTERNAL_ERROR,
+  which peer input cannot reach while this invariant holds. Step 120.
+- **Violation.** An `open_local` that takes each free slot. With the table full of this
+  endpoint's own streams, the peer's next stream inside its count closes the connection.
 
 ## What the caller supplies
 

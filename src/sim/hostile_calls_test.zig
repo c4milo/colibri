@@ -30,7 +30,6 @@ const h3_sources = [_][]const u8{
     @embedFile("h3_hostile_wire.zig"),
     @embedFile("h3_hostile_world.zig"),
     @embedFile("h3_hostile_world_counts.zig"),
-    @embedFile("h3_hostile_world_slots.zig"),
 };
 
 const h11_sources = [_][]const u8{

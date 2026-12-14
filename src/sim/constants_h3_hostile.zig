@@ -9,6 +9,7 @@ pub const check_seeds_default: u64 = 256;
 
 /// The seed of the nightly run of 2026-12-13 whose peer filled its own stream table: its 127
 /// streams left one slot for the three streams that colibri's h3 opens (design §8 step 118).
+/// The peer's `quic` now refuses the stream that would take a promised slot (decision 189).
 pub const seed_peer_table_full: u64 = 0x6b1f1ba6;
 
 /// The steps of one seed. Each is one step of the peer or one call of the program, or a burst
