@@ -20,8 +20,18 @@ const tag_event: u8 = 0xe0;
 const tag_result: u8 = 0xe1;
 const tag_value: u8 = 0xe2;
 
-/// The first status code of a final response (RFC 9110 §15).
-const status_final_first: u16 = 200;
+/// The status codes of an interim response (RFC 9110 §15.2). Each other code of a response is
+/// a final one. RFC 9110 §15: a client processes a code outside 100 to 599 as a 5xx, so the
+/// client gives the program such a code, 000 to 099 included, as a final status (decision 158
+/// ruling 17).
+const status_interim_first: u16 = 100;
+const status_interim_last: u16 = 199;
+
+/// Whether `status` is the status of a final response.
+fn status_final(status: client.Status) bool {
+    const code = @intFromEnum(status);
+    return code < status_interim_first or code > status_interim_last;
+}
 
 pub fn on_event(world: *World, reported: *const client.Event) Violation!void {
     if (world.closed) return error.EventAfterClosed;
@@ -105,7 +115,7 @@ pub fn on_body_taken(world: anytype, id: client.RequestId) Violation!void {
 pub fn on_headers(world: anytype, id: client.RequestId) Violation!void {
     const exchange = world.exchange_of(id) orelse return error.EventUnknownExchange;
     if (!exchange.request.streamed.response or exchange.headers_seen) return error.HeadersUnexpected;
-    if (@intFromEnum(exchange.response.status) < status_final_first) return error.HeadersUnexpected;
+    if (!status_final(exchange.response.status)) return error.HeadersUnexpected;
     try rooms_kept(exchange);
     if (exchange.expected) |expected| {
         if (@intFromEnum(exchange.response.status) != expected.status) return error.HonestResponseWrong;
@@ -165,7 +175,7 @@ pub fn on_finished(world: anytype, finished: *const client.Finished) Violation!v
 /// lines the program can walk.
 fn finished_response(exchange: *const Exchange) Violation!void {
     const response = &exchange.response;
-    if (@intFromEnum(response.status) < status_final_first) return error.FinishedWrong;
+    if (!status_final(response.status)) return error.FinishedWrong;
     if (exchange.request.streamed.response) {
         if (exchange.body_held or response.body_len != 0 or !exchange.headers_seen) return error.FinishedWrong;
     }

@@ -7,6 +7,14 @@ const assert = std.debug.assert;
 /// The seeds `--pool-hostile-check` runs with no count, and the seeds the check's test runs.
 pub const check_seeds_default: u64 = 256;
 
+/// Seeds of the nightly run in which one flipped bit turns a server's status into a code under
+/// 100 (design §8 step 117). The first gives `000` and ends with `finished`. The other two give
+/// `000` and `004` for a streamed response, so the pool reports `headers`.
+pub const seed_status_000_finished: u64 = 0x6b1c9411;
+pub const seed_status_000_headers: u64 = 0x6b1dc3fa;
+pub const seed_status_004_headers: u64 = 0x6b1dc759;
+pub const status_under_100_seeds = [_]u64{ seed_status_000_finished, seed_status_000_headers, seed_status_004_headers };
+
 /// The steps of one seed. Each is one step of a server or one call of the program, or a few
 /// calls of one kind.
 pub const steps: u32 = 2048;
