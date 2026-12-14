@@ -643,6 +643,7 @@ library.
 | <a id="step-115"></a>[115](design/steps/step-115.md) | Step 115 — no TLS session holds a certificate revocation list, 2026-12-12 |
 | <a id="step-116"></a>[116](design/steps/step-116.md) | Step 116 — chapulin v0.15.0 and its x86-64 kernels through stdx 0d5e710, 2026-12-14 |
 | <a id="step-117"></a>[117](design/steps/step-117.md) | Step 117 — the pool hostile check takes a status under 100 as final, 2026-12-14 |
+| <a id="step-118"></a>[118](design/steps/step-118.md) | Step 118 — the peer of the h3 hostile check keeps a slot for each stream colibri may open, 2026-12-14 |
 
 ## 9. Test-only entry points
 
