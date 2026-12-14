@@ -18,6 +18,7 @@ const h3 = @import("h3");
 const quic_endpoint = @import("quic_endpoint.zig");
 const h3_hostile_streams = @import("h3_hostile_streams.zig");
 const h3_hostile_world_counts = @import("h3_hostile_world_counts.zig");
+const h3_hostile_world_slots = @import("h3_hostile_world_slots.zig");
 
 const Random = sim.Random;
 const limits = sim.constants.h3_hostile;
@@ -388,15 +389,30 @@ pub const World = struct {
     }
 
     /// The identifier of the stream of type `directionality` the peer opens now, or null when
-    /// its `quic` or colibri's limit refuses one (RFC 9000 §4.6) or the driver keeps no more.
+    /// its `quic` or colibri's limit refuses one (RFC 9000 §4.6), the driver keeps no more, or
+    /// the peer's stream table would keep no slot for a stream the peer lets colibri open.
     pub fn open_peer_stream(world: *World, directionality: quic.stream.Directionality) ?u64 {
         const opened = &world.peer_opened[@intFromEnum(directionality)];
         if (opened.* == limits.streams_per_type_max) return null;
+        if (!world.peer_table_spare()) return null;
         const id = quic.Connection.open_stream(&world.peer.connection, directionality) catch return null;
         assert(id.index() == opened.*);
         opened.* += 1;
         if (directionality == .bidirectional) world.note_stream(id.value);
         return id.value;
+    }
+
+    /// Whether the peer's QUIC stream table takes one more stream of the peer's own and still
+    /// keeps a slot for each stream the peer lets colibri's h3 open (RFC 9000 §4.6). The peer's
+    /// `quic` keeps none (`h3_hostile_world_slots.zig`).
+    fn peer_table_spare(world: *const World) bool {
+        const streams = &world.peer.connection.streams;
+        const Directionality = quic.stream.Directionality;
+        const colibri: quic.connection.Role = if (world.plan.role == .client) .client else .server;
+        const unidirectional = h3_hostile_world_slots.still_owed(&streams.peer_limit[@intFromEnum(Directionality.unidirectional)]);
+        const bidirectional = h3_hostile_world_slots.still_owed(&streams.peer_limit[@intFromEnum(Directionality.bidirectional)]);
+        const promised = h3_hostile_world_slots.promised(colibri, unidirectional, bidirectional);
+        return h3_hostile_world_slots.spare(streams.len(), promised);
     }
 
     /// Tells the peer's `quic` how far the peer's bytes on stream `id` reach: all of them, or

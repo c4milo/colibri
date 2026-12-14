@@ -7,6 +7,10 @@ const assert = std.debug.assert;
 /// The seeds `--h3-hostile-check` runs with no count, and the seeds the check's test runs.
 pub const check_seeds_default: u64 = 256;
 
+/// The seed of the nightly run of 2026-12-13 whose peer filled its own stream table: its 127
+/// streams left one slot for the three streams that colibri's h3 opens (design §8 step 118).
+pub const seed_peer_table_full: u64 = 0x6b1f1ba6;
+
 /// The steps of one seed. Each is one step of the peer or one call of the program, or a burst
 /// of one of them.
 pub const steps: u32 = 1024;

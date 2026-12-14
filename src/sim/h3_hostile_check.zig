@@ -37,7 +37,7 @@ pub const Violation = h3_hostile_world.Violation || error{
 /// The CRC-32 of the runs of seeds `[0, check_seeds_default)`, in order. It changes when the
 /// connection, a writer or a draw changes, and is committed with the new value after both build
 /// modes agree.
-pub const census_crc32_expected: u32 = 0x74abba36;
+pub const census_crc32_expected: u32 = 0x5ad7befc;
 
 /// The storage one seed runs in, outside any stack frame (decision 35).
 pub const Storage = struct {
@@ -159,6 +159,13 @@ const testing = std.testing;
 
 /// The storage the check test runs in, placed outside any stack frame.
 var test_storage: Storage align(@alignOf(Storage)) = undefined;
+
+test "h3 hostile check: the peer keeps a slot for each stream colibri may open, in the seed that found it" {
+    _ = run_seed(&test_storage, limits.seed_peer_table_full) catch |failure| {
+        std.debug.print("h3 hostile check: seed 0x{x} failed: {t}\n", .{ limits.seed_peer_table_full, failure });
+        return failure;
+    };
+}
 
 test "h3 hostile check: each call returns whatever the peer and the program do, and each seed replays" {
     var census: Census = .{};
