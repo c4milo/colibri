@@ -14,7 +14,7 @@ on each. A pool opens one h2 connection (RFC 9113 §9.1), so a program whose ori
 16 requests in flight and no more.
 
 The owner asked that a program can set the count. The five points below are how this step does
-it. The owner has not ruled on them, and reviews them on the step's branch.
+it. The owner ruled on them on 2026-12-15, and accepted all five.
 
 1. **`client.Config.connection_requests`** is the requests one connection holds at once: from 1
    to `client.constants.limits.connection_requests_max`. Its default is `requests_max`, 16, so a
