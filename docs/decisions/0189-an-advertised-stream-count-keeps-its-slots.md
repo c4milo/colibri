@@ -31,8 +31,8 @@ H3_STREAM_CREATION_ERROR from h3 (RFC 9114 §6.1) in place of STREAM_LIMIT_ERROR
 closed in both cases.
 
 The owner ruled that `quic` keeps the slots, and that a count of zero admits no stream. The
-three points below are how step 120 does it. The owner has not ruled on them, and reviews them
-on the step's branch.
+three points below are how step 120 does it. The owner ruled on them on 2026-12-15, and accepted
+all three.
 
 1. **The table keeps a slot for each stream the peer may still open.** `open_stream` returns
    `error.Full` when the free slots are those slots alone. A count gives a closed stream back
