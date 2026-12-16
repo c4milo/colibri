@@ -1138,7 +1138,16 @@ The judge, the competitor matrix and the memory measurement, under §11's method
       with `--h3 --latency --waits` and with `--h3 --latency --network`, and not with `--latency
       --waits`. The parse of `bench/run_latency.sh` gave h3 at 40,000, 60,000 and 80,000 req/s
       with `--waits --h3`, and the lists of before with `--waits`, `--h3` and `--network --h3`.
-      No run on the judge has measured it yet.
+    - **Run on the judge:** commit 2c26f3e6, two jobs on part 0xd49, 5 rounds
+      ([run 49705514387](https://github.com/c4milo/colibri/actions/runs/49705514387)). At 60,000
+      req/s colibri held each round in job 1, with p99 0.17 to 0.36 ms and its core 0.958 busy.
+      Job 2 fell behind in each round, with p99 396 to 748 ms and its core 1.000 busy. Both jobs
+      fell behind at 80,000 req/s in each round. A round that fell behind showed no stall: the
+      longest gap between two of the server's datagrams was 0.4 to 1.3 ms, the longest wait for
+      the core under 0.75 ms, and no datagram was dropped. The two jobs ran 89,700 and 88,800
+      instructions a request, and 52,200 and 58,400 cycles. So colibri's h3 server runs out of CPU
+      near 60,000 req/s, and the runner's speed decides which side of 60,000 its limit falls. At
+      40,000 req/s its core was 0.850 and 0.856 busy. Decision 190 reads the result.
 - **13k**, bulk downloads at a bottleneck, which the owner ruled on 2026-10-30 in
   [decision 136](../../decisions/0136-bbrv3-draws-its-probe-waits-from.md). The loads of 13i keep each connection's window at its first
   12,000 bytes, so they cannot tell two congestion controllers apart. This input fills the
