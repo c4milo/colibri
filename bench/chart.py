@@ -39,7 +39,10 @@ Each chart writes its SVG to out.svg, or to `<chart>.svg` in the current folder 
 names none. It writes colibri's values beside the SVG, as `<chart>.json`, under the release that
 `--release` names. With `--previous`, the same chart's file of the previous release, each chart
 marks colibri's values that moved 5% or more since then with ▲ or ▼, in every job, where the server
-and not the load tool set them (bench/chart_change.py, design §8 steps 13u and 94).
+and not the load tool set them (bench/chart_change.py, design §8 steps 13u and 94). The latency
+chart marks the share of colibri's core that ran, at the highest rate that every job of both
+releases held. It marks no change of a highest sustained rate, which near a limit measures the
+runner. A mark reads only the jobs of the previous release's CPU model (decision 190).
 
     python3 bench/chart.py cpu <report.md>[,<report.md>...] <run> [out.svg] [--release <tag>] [--previous <file>]
     python3 bench/chart.py throughput <report.md>[,<report.md>...] <run> [out.svg] [--release <tag>] [--previous <file>]
@@ -123,8 +126,10 @@ text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fil
 </style>'''
 # What a bar chart's marks compare, as its note at the foot names it.
 BARS_MARKED = "colibri's value in every job"
-# What the latency chart's marks compare.
-LATENCY_MARKED = "colibri's highest sustained rate"
+# What the latency chart's marks compare (decision 190, ruling 1).
+LATENCY_MARKED = "colibri's busy share at the highest rate each job held"
+# The column of bench/report_latency.py's tables that gives the share of the server's core that ran.
+BUSY_COLUMN = report_latency.BUSY_FIGURES[0][0]
 
 
 def number(text):
@@ -341,7 +346,7 @@ def cpu_chart(texts, run, change=None, release=None):
     values, machine, commit = readings[0]
     require_colibri(values)
     facts = {panel: {"jobs": each} for panel, each in jobs(readings).items()}
-    change.read(machine, commit)
+    change.read([reading[1] for reading in readings], commit)
     title = verdict_title(values, CPU_INPUTS, True, "takes the least CPU time a request")
     lines = [version_line(texts, commit, release),
              "The time the server's threads ran, in user space and in the kernel, over the requests of the load. Shorter is better.",
@@ -385,8 +390,10 @@ def load_tool(text):
 
 
 def read_latency(text):
-    """The bound, the machine, the commit, and {protocol: {server: [point]}}, where each point is
-    (rate, reached, reached spread, p99, every answer 200, sustained, the load tool the limit)."""
+    """The bound, the machine, the commit, {protocol: {server: [point]}}, where each point is
+    (rate, reached, reached spread, p99, every answer 200, sustained, the load tool the limit), and
+    {protocol: {rate: busy share}} of colibri, from a report with the busy shares of design §8
+    step 13s."""
     match = re.search(r"median p99 stays under ([0-9.]+) ms", text)
     if not match:
         sys.exit("chart.py: the report names no bound on p99")
@@ -394,7 +401,7 @@ def read_latency(text):
     header = dict(re.findall(r"^(\w+)=(.*)$", text, re.M))
     machine = ", ".join(value for value in (CPU_PARTS.get(header.get("cpu"), header.get("cpu")), header.get("kernel")) if value)
     commit = header.get("colibri", "unknown").split(",")[0]
-    runs, protocol, limit_column = {}, None, None
+    runs, busy, protocol, limit_column, busy_column = {}, {}, None, None, None
     limit_name = LOAD_TOOLS[load_tool(text)][0]
     for line in text.splitlines():
         if line.startswith("## "):
@@ -406,6 +413,7 @@ def read_latency(text):
         if cells[0] == "Server":
             # A report before design §8 step 13f.8 has no column that says oha set the latency.
             limit_column = cells.index(limit_name) if limit_name in cells else None
+            busy_column = cells.index(BUSY_COLUMN) if BUSY_COLUMN in cells else None
             continue
         # | server | rate | reached | p50 | p99 | p99.9 | all 200 |, and since design §8 step 13s the
         # busy shares, which a point does not need.
@@ -418,7 +426,9 @@ def read_latency(text):
         limited = limit_column is not None and cells[limit_column] == "yes"
         point = (rate, reached, (high - low) / reached, p99, answered, held, limited)
         runs.setdefault(protocol, {}).setdefault(name_of(cells[0]), []).append(point)
-    return bound, machine, commit, runs
+        if busy_column is not None and name_of(cells[0]) == "colibri" and cells[busy_column] != "—":
+            busy.setdefault(protocol, {})[rate] = float(cells[busy_column])
+    return bound, machine, commit, runs, busy
 
 
 def requests_a_second(value, axis=False):
@@ -463,7 +473,7 @@ def throughput_chart(texts, run, change=None, release=None):
     require_colibri(values)
     facts = {panel: {"jobs": each, "floor": any("colibri" in reading[1].get(panel, ()) for reading in readings)}
              for panel, each in jobs(readings).items()}
-    change.read(machine, commit)
+    change.read([reading[2] for reading in readings], commit)
     title = verdict_title(values, CPU_INPUTS, False, "serves the most requests a second on one core")
     load = re.search(r"^throughput=(\d+) s a load, (\d+) connections, (\d+) streams", texts[0], re.M)
     if not load:
@@ -483,20 +493,27 @@ def latency_chart(texts, run, change=None, release=None):
     """The latency chart of one report, or of the reports of each job of one run."""
     texts = [texts] if isinstance(texts, str) else texts
     change = change or chart_change.Change()
-    bound, machine, commit, runs = chart_jobs.combine([read_latency(text) for text in texts])
+    readings = [read_latency(text) for text in texts]
+    bound, machine, commit, runs = chart_jobs.combine(readings)
     require_colibri(runs)
-    change.read(machine, commit)
+    change.read([reading[1] for reading in readings], commit)
     panels = [(key, label) for key, label in LATENCY_PROTOCOLS if key in runs]
     offered = sorted({point[0] for key, _ in panels for points in runs[key].values() for point in points})
     load = re.search(r"^load=(.*)$", texts[0], re.M)
     method = {"rates": offered, "jobs": len(texts), "load": load.group(1) if load else None}
     for key, label in panels:
-        # colibri's highest sustained rate, which a panel's name marks against the previous release
-        # where it offered the same rates and load and read as many jobs.
+        # colibri's highest sustained rate, which no mark compares (decision 190, ruling 2), and its
+        # busy share in each job, which a panel's name marks against the previous release where it
+        # offered the same rates and load and read as many jobs (ruling 1).
         rate, _ = highest(runs[key].get("colibri", []))
         if rate:
             limited = [point[0] for point in runs[key]["colibri"] if point[6]]
-            change.record(key, label, rate, True, method, limited=limited)
+            change.record(key, label, rate, True, method, limited=limited, unmarked=True)
+        busy = busy_of_jobs(readings, key)
+        if busy:
+            highest_busy = busy[max(busy, key=int)]
+            change.record(f"{key} busy", f"{label} busy share", max(share for share in highest_busy if share),
+                          False, method, busy=busy)
     # The points the load tool did not limit, the ones the chart draws.
     drawn = {key: {server: [point for point in points if not point[6]] for server, points in runs[key].items()}
              for key, _ in panels}
@@ -531,10 +548,23 @@ def latency_chart(texts, run, change=None, release=None):
     for index, (key, label) in enumerate(panels):
         left = PAD + 40 + (index % columns) * (panel_w + gap_x)
         y0 = top + (index // columns) * (plot_h + 72)
-        parts += latency_panel(drawn[key], label + change.mark(key), (left, y0, panel_w - 40, plot_h), rates, y_range, bound)
+        parts += latency_panel(drawn[key], label + change.mark(f"{key} busy"), (left, y0, panel_w - 40, plot_h), rates, y_range, bound)
     change.draw_note(parts, LATENCY_MARKED, False, PAD, height)
     parts.append('</svg>')
     return "\n".join(parts) + "\n"
+
+
+def busy_of_jobs(readings, protocol):
+    """{rate: [colibri's busy share in each job]} at each rate that some job held where the load
+    tool did not set the latency. A job that did not hold the rate, or gave no busy share, has None
+    there (decision 190, ruling 1). Rates are text, as JSON keeps them."""
+    each = {}
+    for index, reading in enumerate(readings):
+        shares = reading[4].get(protocol, {})
+        for point in reading[3].get(protocol, {}).get("colibri", []):
+            if point[5] and not point[6] and point[0] in shares:
+                each.setdefault(str(point[0]), [None] * len(readings))[index] = shares[point[0]]
+    return each
 
 
 def jobs_note(count):
@@ -745,6 +775,72 @@ def with_limit(report, limited, column=report_latency.LIMIT_COLUMN):
     return "\n".join(lines) + "\n"
 
 
+def with_busy(report, shares):
+    """The report with the column of colibri's busy share of design §8 step 13s, from `shares`,
+    {(server, rate): busy share} of each table, and a dash for each other row."""
+    lines = []
+    for line in report.splitlines():
+        cells = cells_of(line) if line.startswith("|") else []
+        if cells[:1] == ["Server"] and "Rate" in cells:
+            line += f" {BUSY_COLUMN} |"
+        elif line.startswith("|---|---|---|"):
+            line += "---|"
+        elif len(cells) > 1 and cells[1].isdigit():
+            share = shares.get((cells[0], int(cells[1])))
+            line += f" {'—' if share is None else f'{share:.2f}'} |"
+        lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
+# colibri's busy share at each rate of the latency fixture: it holds 1,000 and 2,000 req/s over h2.
+BUSY = {("colibri", 1000): 0.30, ("colibri", 2000): 0.50, ("colibri", 4000): 0.99, ("chi", 1000): 0.60}
+
+
+def test_busy():
+    # colibri's busy share at 2,000 req/s over h2, the highest rate it held in both releases, rises
+    # 10%, which is worse (decision 190, ruling 1).
+    previous = with_busy(LATENCY_REPORT, BUSY)
+    costlier = with_busy(LATENCY_REPORT, {**BUSY, ("colibri", 2000): 0.55, ("chi", 1000): 0.90})
+    latency, values = drawn_with("latency", costlier, previous)
+    assert '>h2 <tspan class="worse">▼10%</tspan><' in latency and latency.count("<tspan class=") == 1, latency
+    assert "▲ marks colibri's busy share at the highest rate each job held 5% or more better than v0.1.0's" in latency
+    assert values["values"]["h2 busy"]["busy"] == {"1000": [0.3], "2000": [0.55]}, values
+    assert values["values"]["h3 busy"]["busy"] == {"1000": [0.3]} and values["models"] == ["Neoverse-N2"], values
+    assert values["values"]["h2 busy"]["value"] == 0.55 and not values["values"]["h2 busy"]["higher_is_better"], values
+    # A share 10% lower is better.
+    assert '>h2 <tspan class="better">▲10%</tspan><' in drawn_with("latency", with_busy(LATENCY_REPORT, {**BUSY, ("colibri", 2000): 0.45}), previous)[0]
+    # colibri no longer holds 2,000 req/s: the mark compares 1,000, the highest rate both releases held.
+    slower = with_busy(LATENCY_REPORT.replace("| colibri | 2000 | 2000.00 (1999.00–2000.00) | 0.10 (0.10–0.10) | 0.40",
+                                              "| colibri | 2000 | 2000.00 (1999.00–2000.00) | 0.10 (0.10–0.10) | 40.00"),
+                       {**BUSY, ("colibri", 1000): 0.33, ("colibri", 2000): 0.40})
+    latency, values = drawn_with("latency", slower, previous)
+    assert '>h2 <tspan class="worse">▼10%</tspan><' in latency and values["values"]["h2"]["value"] == 1000, latency
+    assert values["values"]["h2 busy"]["busy"] == {"1000": [0.33]}, values
+    # paila set the latency at 2,000 req/s in this release: the mark compares 1,000.
+    limited = with_limit(with_busy(LATENCY_REPORT, {**BUSY, ("colibri", 1000): 0.33}), {("colibri", 2000)})
+    assert '>h2 <tspan class="worse">▼10%</tspan><' in drawn_with("latency", limited, previous)[0]
+    test_busy_jobs(previous, costlier)
+
+
+def test_busy_jobs(previous, costlier):
+    previous = [previous, previous]
+    # A second job on another CPU model, whose share fell, is left out of the mark, and the note
+    # names it (decision 190, ruling 3).
+    other = with_busy(LATENCY_REPORT, {**BUSY, ("colibri", 2000): 0.40}).replace("cpu=0xd49", "cpu=0xd84")
+    latency, values = drawn_with("latency", [costlier, other], previous)
+    assert '>h2 <tspan class="worse">▼10%</tspan><' in latency and values["models"] == ["Neoverse-N2", "0xd84"], latency
+    assert "No mark reads job 2, which ran on another CPU model." in latency and values["machine"] == "Neoverse-N2", latency
+    # The first job on another CPU model: the second job's share is compared.
+    latency, values = drawn_with("latency", [other, costlier], previous)
+    assert '>h2 <tspan class="worse">▼10%</tspan><' in latency and "No mark reads job 1," in latency, latency
+    # A job of the same model whose share fell stops the mark, as rule 5 asks.
+    same = other.replace("cpu=0xd84", "cpu=0xd49")
+    assert "<tspan class=" not in drawn_with("latency", [costlier, same], previous)[0]
+    # No job of the previous release's model marks nothing.
+    latency = drawn_with("latency", [other, other], previous)[0]
+    assert "<tspan class=" not in latency and "v0.1.0 ran on another CPU model" in latency, latency
+
+
 def test_limit(latency):
     # paila set the latency of colibri's 4,000 over h2, which the chart leaves out: colibri holds
     # 2,000 at least, and the line says why one fewer point is drawn.
@@ -790,18 +886,21 @@ def test_oha_report():
 
 
 def drawn_with(kind, report, previous_report, release="v0.1.0"):
-    """Draws `previous_report` through main into a scratch folder, so that it writes its file of
-    values, and then `report`, or the reports of each job, against that file. Gives the SVG and the
-    second file of values."""
+    """Draws `previous_report`, or the previous reports of each job, through main into a scratch
+    folder, so that it writes its file of values, and then `report`, or the reports of each job,
+    against that file. Gives the SVG and the second file of values."""
     with tempfile.TemporaryDirectory() as scratch:
         folder = pathlib.Path(scratch)
-        # The previous release's report names that release.
-        (folder / "previous.md").write_text(VERSION.sub(lambda line: line.group(0).replace("v0.2.0", release), previous_report))
+        previous_reports = [previous_report] if isinstance(previous_report, str) else previous_report
+        for index, text in enumerate(previous_reports):
+            # The previous release's report names that release.
+            (folder / f"previous-{index}.md").write_text(VERSION.sub(lambda line: line.group(0).replace("v0.2.0", release), text))
+        previous = ",".join(str(folder / f"previous-{index}.md") for index in range(len(previous_reports)))
         reports = [report] if isinstance(report, str) else report
         for index, text in enumerate(reports):
             (folder / f"current-{index}.md").write_text(text)
         current = ",".join(str(folder / f"current-{index}.md") for index in range(len(reports)))
-        main(["chart.py", kind, str(folder / "previous.md"), "1", str(folder / "previous.svg"), "--release", release])
+        main(["chart.py", kind, previous, "1", str(folder / "previous.svg"), "--release", release])
         main(["chart.py", kind, current, "2", str(folder / "current.svg"),
               "--previous", str(folder / "previous.json"), "--release", "v0.2.0"])
         return (folder / "current.svg").read_text(), json.loads((folder / "current.json").read_text())
@@ -840,14 +939,18 @@ def test_change():
     second_floor = THROUGHPUT_REPORT.replace("150,000.0 (2.00%) | 0.97 | server", "150,000.0 (2.00%) | 0.97 | load")
     raised = THROUGHPUT_REPORT.replace("150,000.0", "165,000.0")
     assert "<tspan class=" not in drawn_with("throughput", [raised, second_floor.replace("150,000.0", "165,000.0")], THROUGHPUT_REPORT)[0]
-    # The latency chart marks colibri's highest sustained rate after each panel's name.
+    # The latency chart draws colibri's highest sustained rate, which falls from 2,000 to 1,000
+    # req/s over h2, and marks no change of it (decision 190, ruling 2).
     slower = LATENCY_REPORT.replace("| colibri | 2000 | 2000.00 (1999.00–2000.00) | 0.10 (0.10–0.10) | 0.40",
                                     "| colibri | 2000 | 2000.00 (1999.00–2000.00) | 0.10 (0.10–0.10) | 40.00")
-    latency, values = drawn_with("latency", slower, LATENCY_REPORT)
-    assert '>h2 <tspan class="worse">▼50%</tspan><' in latency and 'class="was"' not in latency, latency
-    assert "▲ marks colibri's highest sustained rate 5% or more better than v0.1.0's, ▼ one that much worse." in latency
+    latency, values = drawn_with("latency", with_busy(slower, BUSY), with_busy(LATENCY_REPORT, BUSY))
+    assert ">h2<" in latency and "<tspan class=" not in latency and 'class="was"' not in latency, latency
+    assert "▲ marks colibri's busy share at the highest rate each job held 5% or more better than v0.1.0's, ▼ one that much worse." in latency
     assert values["values"]["h2"]["value"] == 1000 and values["values"]["h3"]["value"] == 1000, values
+    assert values["values"]["h2"]["unmarked"] is True and chart_change.Change().share("h2") is None, values
     assert values["values"]["h2"]["method"] == {"rates": [1000, 2000, 4000], "jobs": 1, "load": None}, values
+    # A previous release with no busy share, as each before decision 190, marks no latency change.
+    assert "<tspan class=" not in drawn_with("latency", with_busy(slower, {**BUSY, ("colibri", 1000): 0.9}), LATENCY_REPORT)[0]
     # A release that offered other rates or another load, or read another count of jobs, does not
     # compare.
     fewer = "\n".join(line for line in slower.splitlines() if "| 4000 |" not in line)
@@ -857,10 +960,12 @@ def test_change():
         assert "<tspan class=" not in other and "▲ marks" not in other, other
         assert ("v0.1.0's chart offered other rates or another load, or read another count of jobs, so this chart "
                 "marks no change since it.") in other, other
-    assert "▼50%" in drawn_with("latency", loaded, LATENCY_REPORT.replace("kernel=Linux 7.0", "kernel=Linux 7.0\nload=h11 128 connections"))[0]
+    loaded_busy = with_busy(loaded, {**BUSY, ("colibri", 1000): 0.33})
+    assert "▼10%" in drawn_with("latency", loaded_busy, with_busy(LATENCY_REPORT.replace("kernel=Linux 7.0", "kernel=Linux 7.0\nload=h11 128 connections"), BUSY))[0]
     assert "the worse of its 2 jobs" in drawn_with("latency", [LATENCY_REPORT, slower], LATENCY_REPORT)[0]
     test_jobs(faster)
     test_limit_change()
+    test_busy()
     # No previous file draws no mark and no note; a file of another version counts as none.
     assert "▲ marks" not in cpu_chart(CPU_REPORT, "77") and chart_change.Change(None).note("x", True) is None
     with tempfile.TemporaryDirectory() as scratch:
@@ -875,6 +980,11 @@ def test_jobs(faster):
     cpu, values = drawn_with("cpu", [faster, CPU_REPORT], CPU_REPORT)
     assert values["values"]["h11-many"]["jobs"] == [5400.0, 6000.0] and ">5.4 µs<" in cpu, values
     assert "<tspan class=" not in cpu and 'class="was"' in cpu, cpu
+    # A second job on another CPU model is left out, so the first job's change is marked, and the
+    # note names the job left out (decision 190, ruling 3).
+    cpu, values = drawn_with("cpu", [faster, CPU_REPORT.replace("Neoverse-N2", "Neoverse-V2")], CPU_REPORT)
+    assert '5.4 µs <tspan class="better">▲10%</tspan>' in cpu and "No mark reads job 2, which ran on another CPU model." in cpu, cpu
+    assert values["models"] == ["Neoverse-N2", "Neoverse-V2"] and values["machine"] == "Neoverse-N2", values
     # Where both jobs moved, the mark gives the lesser change.
     further = faster.replace("5,400.0", "5,100.0")
     assert '5.4 µs <tspan class="better">▲10%</tspan>' in drawn_with("cpu", [faster, further], CPU_REPORT)[0]
@@ -898,9 +1008,10 @@ def test_limit_change():
     assert ">h2<" in latency and "<tspan class=" not in latency, latency
     # paila set the latency of the previous release alone: still not marked.
     assert "<tspan class=" not in drawn_with("latency", with_limit(LATENCY_REPORT, set()), previous)[0]
-    # Where paila set no rate in either release, the same fall is marked.
+    # Where paila set no rate in either release, the same fall is still not marked: no mark
+    # compares the highest sustained rate (decision 190, ruling 2).
     unlimited = drawn_with("latency", with_limit(LATENCY_REPORT, set()), with_limit(held, set()))[0]
-    assert '>h2 <tspan class="worse">▼50%</tspan><' in unlimited, unlimited
+    assert ">h2<" in unlimited and "<tspan class=" not in unlimited, unlimited
 
 
 def headings(svg):

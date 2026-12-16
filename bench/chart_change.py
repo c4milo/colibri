@@ -6,8 +6,8 @@ A chart records each value it draws for colibri in a file of values beside its S
 
 - a dashed line across colibri's bar at the previous release's value;
 - after the bar's label, ▲ and the change when the value is `threshold` or more better, and ▼
-  when it is that much worse. The latency chart marks colibri's highest sustained rate after
-  each panel's name, and draws no line.
+  when it is that much worse. The latency chart marks the share of colibri's core that ran
+  (its busy share) after each panel's name, and draws no line.
 
 A mark compares every job of each release, and marks only what the server and not the load tool
 set (decision 185, rule 5). Two runs of bench.yml run on different runners, and
@@ -18,12 +18,16 @@ show a change:
   of this release is `threshold` or more better than every job of the previous one, or that much
   worse. The mark gives the least of those changes;
 - a value the load tool set, a throughput bar marked ≥ in a job, is a floor, and is not marked;
-- the latency chart's file keeps each rate where the load tool and not the server set colibri's
-  latency, and a change of the highest sustained rate across such a rate, in either release, is
-  not marked.
+- the latency chart's file keeps colibri's busy share in each job at each rate that the job held,
+  where the load tool did not set the latency. A mark compares the busy shares at the highest rate
+  that every job of both releases held with a share under `BUSY_FULL`: a full core shows no change
+  of cost (decision 190, ruling 1 as amended). The file keeps the highest
+  sustained rate too, which no mark compares: near a limit it measures the runner (ruling 2).
 
-Two values of runs on different CPU models do not compare, so a chart whose machine differs from
-the previous one's marks nothing, and says so. Two values a chart measured under different methods
+Two values of runs on different CPU models do not compare. A chart's file names the CPU model of
+each job, and a mark reads only the jobs of the previous release's model. The note names each job
+it leaves out, and a chart with no job of that model marks nothing and says so (decision 190,
+ruling 3). Two values a chart measured under different methods
 do not compare either. The latency chart records its method beside each value: the rates the load
 tool offered, the load, which names the tool since design §8 step 13f.10, and the count of jobs
 whose reports it read (design §8 steps 13f.7 and 13f.8). A
@@ -33,12 +37,20 @@ changes the same way, with the same threshold and colors.
 
 import json
 import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+
+import report_throughput
 
 # The least change, as a share of the previous value, that a chart marks better or worse.
 threshold = 0.05
 # The digits of a share that a comparison with the threshold reads, so that 105 against 100,
 # whose quotient a float holds as a hair over 5%, counts as 5% exactly.
 share_digits = 9
+# The busy share at which a server's core was full, as bench/report_throughput.py reads it. A
+# mark of the latency chart compares no share at or above it.
+BUSY_FULL = report_throughput.BUSY_FULL
 # The version of the file of values: a reader refuses a file of another version.
 format_version = 1
 # The command-line options that name the previous release's file of values and this release.
@@ -60,6 +72,26 @@ def moved(share):
 def jobs_of(record):
     """The value of each job that a record keeps, or its one value."""
     return record.get("jobs") or [record["value"]]
+
+
+def model_of(machine):
+    """The CPU model of a machine, which names the model first and the kernel after a comma."""
+    return machine.split(",")[0].strip()
+
+
+def of_model(values, models, model):
+    """The values of the jobs that ran on `model`, where `models` names each job's model in order.
+    A file before decision 190 names no model of each job, so all of its values count."""
+    if not models:
+        return list(values)
+    return [value for value, each in zip(values, models) if each == model]
+
+
+def job_words(numbers):
+    """`job 2` or `jobs 2 and 3`, for the jobs a note names."""
+    if len(numbers) == 1:
+        return f"job {numbers[0]}"
+    return "jobs " + ", ".join(str(number) for number in numbers[:-1]) + f" and {numbers[-1]}"
 
 
 def limited_between(previous, record):
@@ -113,29 +145,42 @@ class Change:
         self.previous = None
         self.other_machine = False
         self.machine = None
+        self.models = []
+        self.left_out = []
         self.commit = None
         self.records = {}
         self.tag = None if previous is None else previous.get("release") or f"run {previous.get('run')}"
 
-    def read(self, machine, commit):
-        """Takes the machine and the commit of this chart's report, and keeps the previous
-        release's values only when they ran on the same CPU model. The machine names the CPU model
-        first and the kernel after a comma, and a new kernel on the runner does not stop a
-        comparison."""
-        self.machine, self.commit = machine.split(",")[0].strip(), commit
-        same_machine = self.given is not None and self.given.get("machine") == self.machine
+    def read(self, machines, commit):
+        """Takes the machine of each job of this chart's reports and their commit. It keeps the
+        previous release's values only when a job ran on that release's CPU model, and a mark
+        then reads the jobs of that model alone (decision 190, ruling 3). A machine names the CPU
+        model first and the kernel after a comma, and a new kernel does not stop a comparison."""
+        self.models, self.commit = [model_of(machine) for machine in machines], commit
+        model = None if self.given is None else self.given.get("machine")
+        same_machine = model is not None and model in self.models
+        self.machine = model if same_machine else self.models[0]
         self.previous = self.given if same_machine else None
         self.other_machine = self.given is not None and not same_machine
+        self.left_out = [number for number, each in enumerate(self.models, 1) if same_machine and each != model]
 
-    def record(self, key, label, value, higher_is_better, method=None, jobs=None, floor=False, limited=None):
+    def compared(self, values, previous_values):
+        """This release's values and the previous release's, each of the jobs on the compared model."""
+        return (of_model(values, self.models, self.machine),
+                of_model(previous_values, self.previous.get("models"), self.machine))
+
+    def record(self, key, label, value, higher_is_better, method=None, jobs=None, floor=False, limited=None,
+               busy=None, unmarked=False):
         """Keeps a value the chart draws, under a key that names it in every release's file, with
         the method it was measured under when the chart names one. `jobs` is the value of each job,
         `floor` says the load tool set the value in a job, and `limited` lists the rates where the
-        load tool set the latency."""
+        load tool set the latency. `busy` is {rate: [busy share of each job, or None where the job
+        did not hold the rate]}, which a mark of the busy share compares, and `unmarked` keeps a
+        value that no mark compares."""
         self.records[key] = {"label": label, "value": value, "higher_is_better": higher_is_better}
         if method is not None:
             self.records[key]["method"] = method
-        facts = {"jobs": jobs, "floor": floor, "limited": limited}
+        facts = {"jobs": jobs, "floor": floor, "limited": limited, "busy": busy, "unmarked": unmarked}
         self.records[key].update({name: fact for name, fact in facts.items() if fact})
 
     def was(self, key):
@@ -157,16 +202,34 @@ class Change:
                    for key, record in self.records.items())
 
     def share(self, key):
-        """How much better every job's value of `key` is than every job's value of the previous
-        release, as a share of it: below zero when it is worse. None when there is nothing to
-        compare, or when the load tool set either value."""
+        """How much better every compared job's value of `key` is than every compared job's value
+        of the previous release, as a share of it: below zero when it is worse. None when there is
+        nothing to compare, when the load tool set either value, or when no mark compares it."""
         was, record = self.was(key), self.records.get(key)
-        if not was or record is None:
+        if not was or record is None or record.get("unmarked"):
             return None
         previous = self.previous["values"][key]
-        if limited_between(previous, record) or not all(jobs_of(previous)):
+        if "busy" in record:
+            compared = self.busy_compared(key)
+            return None if compared is None else least_share(compared[1], compared[2], record["higher_is_better"])
+        if limited_between(previous, record):
             return None
-        return least_share(jobs_of(record), jobs_of(previous), record["higher_is_better"])
+        values, previous_values = self.compared(jobs_of(record), jobs_of(previous))
+        if not values or not previous_values or not all(previous_values):
+            return None
+        return least_share(values, previous_values, record["higher_is_better"])
+
+    def busy_compared(self, key):
+        """The highest rate that every compared job of both releases held with a share under
+        BUSY_FULL, and the busy shares of each release's compared jobs there, or None (decision 190,
+        ruling 1 as amended)."""
+        busy, previous_busy = self.records[key]["busy"], self.previous["values"][key].get("busy", {})
+        for rate in sorted(set(busy) & set(previous_busy), key=int, reverse=True):
+            shares, previous_shares = self.compared(busy[rate], previous_busy[rate])
+            every = shares + previous_shares
+            if shares and previous_shares and all(every) and max(every) < BUSY_FULL:
+                return int(rate), shares, previous_shares
+        return None
 
     def mark(self, key):
         """The text after a label: ▲ or ▼ and the change, or nothing."""
@@ -194,10 +257,16 @@ class Change:
         if self.previous is not None:
             dashed = f", and a dashed line {self.tag}'s value" if lines else ""
             return (f"▲ marks {what} {threshold * 100:.0f}% or more better than {self.tag}'s, ▼ one "
-                    f"that much worse{dashed}.")
+                    f"that much worse{dashed}.{self.left_out_words()}")
         if self.other_machine:
             return f"{self.tag} ran on another CPU model, so this chart marks no change since it."
         return None
+
+    def left_out_words(self):
+        """The sentence that names the jobs of another CPU model, which no mark reads, or nothing."""
+        if not self.left_out:
+            return ""
+        return f" No mark reads {job_words(self.left_out)}, which ran on another CPU model."
 
     def note_height(self, what, lines):
         return NOTE_HEIGHT if self.note(what, lines) else 0
@@ -214,6 +283,7 @@ class Change:
             "version": format_version,
             "chart": chart_name,
             "machine": self.machine,
+            "models": self.models,
             "run": run,
             "commit": self.commit,
             "release": release,
@@ -246,6 +316,27 @@ def test():
     assert change.records["b"]["floor"] is True and change.records["b"]["limited"] == [4000], change.records
     # A previous value of zero in a job compares with nothing.
     change = Change({"machine": "m", "release": "v0.1.0", "values": {"a": {"value": 1.0, "jobs": [1.0, 0.0]}}})
-    change.read("m", "c")
+    change.read(["m"], "c")
     change.record("a", "a", 2.0, True)
     assert change.share("a") is None
+    # The previous release's job of another CPU model is left out too, and a file before decision
+    # 190 names no model of each job, so each of its values counts.
+    previous = {"machine": "m", "models": ["m", "n"], "release": "v0.1.0",
+                "values": {"a": {"value": 100.0, "jobs": [100.0, 120.0], "higher_is_better": True}}}
+    change = Change(previous)
+    change.read(["m, Linux 7.0"], "c")
+    change.record("a", "a", 110.0, True, jobs=[110.0])
+    assert round(change.share("a"), 9) == 0.1 and change.models == ["m"] and change.left_out == [], change.share("a")
+    del previous["models"]
+    assert change.share("a") == 0.0
+    assert of_model([1, 2], [], "m") == [1, 2] and job_words([2]) == "job 2" and job_words([1, 2, 3]) == "jobs 1, 2 and 3"
+    # A busy share of zero, or a job that did not hold the rate, compares at a lower rate.
+    change = Change({"machine": "m", "release": "v0.1.0", "values": {"b": {"value": 0.5, "busy": {"1": [0.5], "2": [0.0]}}}})
+    change.read(["m"], "c")
+    change.record("b", "b", 0.5, False, busy={"1": [0.55], "2": [0.6], "3": [0.9]})
+    assert change.busy_compared("b") == (1, [0.55], [0.5]), change.busy_compared("b")
+    # A full core shows no change of cost: a share of BUSY_FULL in either release compares at a
+    # lower rate, and one just under it compares.
+    change.previous["values"]["b"]["busy"].update({"4": [0.9], "5": [0.94]})
+    change.records["b"]["busy"].update({"4": [0.949], "5": [BUSY_FULL]})
+    assert change.busy_compared("b") == (4, [0.949], [0.9]), change.busy_compared("b")

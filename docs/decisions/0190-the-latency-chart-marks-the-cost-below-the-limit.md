@@ -6,7 +6,8 @@ Proposed on 2026-12-15 for [colibri#179](https://github.com/c4milo/colibri/issue
 [decision 185](0185-each-release-tag-draws-its-charts.md), rule 5, and design §8 step 13u. The
 owner ruled on it on 2026-12-15, after the run of h3 under `--waits`. The owner accepted points
 4 to 6 of the proposal, and that the chart draws each limit with no mark. The section "Ruling"
-holds them, and "Alternatives" holds the proposal's points 1 to 3.
+holds them, and "Alternatives" holds the proposal's points 1 to 3. The owner amended ruling 1 on
+2026-12-16, and design §8 step 13u builds the ruling.
 
 v0.28.2's notes mark h3 ▼33% in latency: colibri's highest sustained rate over h3 fell from
 60,000 to 40,000 req/s. A paired measure of v0.28.2 and v0.28.1 on one runner found no change of
@@ -82,6 +83,11 @@ The owner ruled the three points below on 2026-12-15. They answer the five quest
    0xd49 that rate is 40,000 req/s, where the share was 0.80 to 0.83 in every job of the latency
    runs. The run of h3 under `--waits` gave 0.850 and 0.856 there, in two jobs whose limits
    differ by 9%.
+   - **Amended on 2026-12-16:** the chart takes the highest such rate where each share is under
+     0.95, `BUSY_FULL` of `bench/report_throughput.py`. A full core shows no change of cost. Over
+     h2 and h2 over TLS, v0.28.2 and v0.28.3 held 160,000 req/s with a share of 1.00 in every
+     job. Under the amendment those panels compare at 80,000 req/s, with shares of 0.85 to
+     0.91.
 2. **The chart draws each highest sustained rate with no mark.** The drawn value stays the worse
    job's point (design §8 step 13f.7), under today's rule of `sustained`. Near a limit that value
    measures the runner's speed, as the run of h3 under `--waits` showed, so a change of it gets

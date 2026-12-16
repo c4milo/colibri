@@ -119,7 +119,7 @@ def changes(kind, out, previous):
     change = chart_change.Change(chart_change.load(previous.get(kind)))
     if change.given is None:
         return "No earlier release's values compare with it."
-    change.read(current["machine"], current["commit"])
+    change.read(current.get("models") or [current["machine"]], current["commit"])
     change.records = current["values"]
     if change.other_machine:
         return f"{change.tag} ran on another CPU model, so it marks no change."
@@ -130,12 +130,12 @@ def changes(kind, out, previous):
         share = change.share(key)
         if chart_change.moved(share):
             arrow = "▲" if share > 0 else "▼"
-            # The latency chart's value is a rate of the ladder the load tool offers: the notes name both.
-            rates = f" ({change.was(key):,} to {record['value']:,} req/s)" if kind == "latency" else ""
-            moved.append(f"{record['label']} {arrow}{abs(share) * 100:.0f}%{rates}")
+            # The latency chart's mark compares the busy shares at one rate: the notes name it.
+            rate = f" at {change.busy_compared(key)[0]:,} req/s" if "busy" in record else ""
+            moved.append(f"{record['label']} {arrow}{abs(share) * 100:.0f}%{rate}")
     if not moved:
-        return f"No value of colibri moved 5% or more since {change.tag}."
-    return f"Since {change.tag}: " + ", ".join(moved) + "."
+        return f"No value of colibri moved 5% or more since {change.tag}.{change.left_out_words()}"
+    return f"Since {change.tag}: " + ", ".join(moved) + f".{change.left_out_words()}"
 
 
 def notes(out, previous, runs):
@@ -143,7 +143,9 @@ def notes(out, previous, runs):
     release."""
     lines = [SECTION, "", "The charts of the README, drawn from the runs of `bench.yml` on this tag. ▲ marks "
              "colibri's value 5% or more better than the previous release's in every job, and ▼ one that much "
-             "worse. A value that the load tool and not the server set is not marked.", ""]
+             "worse. A value that the load tool and not the server set is not marked. The latency chart marks "
+             "colibri's busy share at the highest rate each job held, and no highest sustained rate. A mark reads "
+             "only the jobs of the previous release's CPU model.", ""]
     for kind, title in CHARTS:
         link = f"https://github.com/{REPOSITORY}/actions/runs/{runs[kind]}"
         lines.append(f"- **{title}** ([run {runs[kind]}]({link})): {changes(kind, out, previous)}")
@@ -300,14 +302,30 @@ def test_moved():
         assert changes("cpu", out, {"cpu": previous}) == "No value of colibri moved 5% or more since v0.1.0."
         previous.write_text(json.dumps({**record, "release": "v0.1.0", "machine": "Neoverse-V2", "values": was}))
         assert changes("cpu", out, {"cpu": previous}) == "v0.1.0 ran on another CPU model, so it marks no change."
-        # A latency value is a rate of the load tool's ladder, and the notes name both rates.
-        method = {"rates": [20000, 40000, 80000], "jobs": 2, "load": None}
-        latency = {"h3": {"label": "h3", "value": 40000, "higher_is_better": True, "method": method, "limited": [80000]}}
-        (out / "latency.json").write_text(json.dumps({**record, "chart": "latency", "values": latency}))
-        earlier = out / "previous-latency.json"
-        earlier.write_text(json.dumps({**record, "chart": "latency", "release": "v0.1.0",
-                                       "values": {"h3": {**latency["h3"], "value": 20000}}}))
-        assert changes("latency", out, {"latency": earlier}) == "Since v0.1.0: h3 ▲100% (20,000 to 40,000 req/s)."
+        test_moved_latency(out, record)
+
+
+def test_moved_latency(out, record):
+    # The highest sustained rate doubles and gets no mark (decision 190, ruling 2). The busy share
+    # falls 10% at 40,000 req/s, the highest rate every job of both releases held, and the notes
+    # name that rate (ruling 1).
+    method = {"rates": [20000, 40000, 80000], "jobs": 2, "load": None}
+    latency = {"h3": {"label": "h3", "value": 40000, "higher_is_better": True, "method": method, "unmarked": True},
+               "h3 busy": {"label": "h3 busy share", "value": 0.72, "higher_is_better": False, "method": method,
+                           "busy": {"20000": [0.4, 0.4], "40000": [0.72, 0.7]}}}
+    current = {**record, "chart": "latency", "models": ["Neoverse-N2", "Neoverse-N2"], "values": latency}
+    (out / "latency.json").write_text(json.dumps(current))
+    was = {"h3": {**latency["h3"], "value": 20000},
+           "h3 busy": {**latency["h3 busy"], "busy": {"20000": [0.4, 0.4], "40000": [0.8, 0.8]}}}
+    earlier = out / "previous-latency.json"
+    earlier.write_text(json.dumps({**record, "chart": "latency", "release": "v0.1.0", "values": was}))
+    assert changes("latency", out, {"latency": earlier}) == "Since v0.1.0: h3 busy share ▲10% at 40,000 req/s."
+    # A second job on another CPU model is left out of the mark, and the notes say so.
+    current["models"] = ["Neoverse-N2", "0xd84"]
+    current["values"]["h3 busy"]["busy"]["40000"] = [0.72, 0.9]
+    (out / "latency.json").write_text(json.dumps(current))
+    assert changes("latency", out, {"latency": earlier}) == ("Since v0.1.0: h3 busy share ▲10% at 40,000 req/s. "
+                                                            "No mark reads job 2, which ran on another CPU model.")
 
 
 def test_previous():

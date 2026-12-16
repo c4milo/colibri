@@ -1446,6 +1446,40 @@ The judge, the competitor matrix and the memory measurement, under §11's method
     new kernel taken for another CPU model; no dashed line; the arrows swapped; a file of
     another version read; the latency chart's first sustained rate taken for its highest; a
     mark on another server's bar; and none on colibri's.
+  - **Decision 190, 2026-12-16.** The latency chart marks the cost of a request below the
+    limit, and each chart compares the jobs of one CPU model
+    (https://github.com/c4milo/colibri/issues/179).
+    - The latency chart's file keeps colibri's busy share in each job, at each rate that the job
+      held where paila did not set the latency. It reads the column `Server busy` of 13s.
+    - The mark compares the busy shares at the highest rate that every compared job of both
+      releases held, with each share under 0.95: `BUSY_FULL` of `bench/report_throughput.py`.
+      Lower is better, and rule 5 of decision 185 holds.
+    - The chart still draws and keeps each highest sustained rate, and no mark compares it.
+    - Each chart's file names the CPU model of each job, as `models`. A mark of each chart reads
+      only the jobs of the previous release's model. The note at the chart's foot and the
+      release's notes name each job left out.
+    - A file before this entry keeps no busy share, so the first release under it marks no
+      latency change (ruling 4). A file of version 1 still reads, and each of its jobs counts.
+    - **Run on the judge's reports:** v0.28.3's latency reports
+      ([run 49486290980](https://github.com/c4milo/colibri/actions/runs/49486290980)), drawn
+      against v0.28.2's
+      ([run 49467904149](https://github.com/c4milo/colibri/actions/runs/49467904149)). All four
+      jobs ran on part 0xd49. h11, h2 and h2 over TLS compared at 80,000 req/s, with shares of
+      0.81 to 0.91. h3 compared at 40,000 req/s: 0.81 and 0.80 against 0.83 and 0.82. Nothing
+      moved 5%, so the chart marked nothing, where v0.28.2's notes marked h3 ▼33%.
+    - The first draw compared h2 and h2 over TLS at 160,000 req/s, where each share was 1.00. So
+      the owner amended ruling 1 to leave out a share of 0.95 or more.
+    - **Check:** `python3 bench/chart.py --test` and `python3 bench/chart_release.py --test`, in
+      `tools/ci.sh`. 18 mutations, each CAUGHT:
+      - a mark of the highest sustained rate; a panel that marks the rate in place of the share;
+      - the lowest common rate compared; a rate a job did not hold; a rate where paila set the
+        latency; the column `Server busy` not read;
+      - a busy share taken as higher is better; a share of zero read; a share of 0.95 compared;
+        a full core compared;
+      - each job's model ignored; the previous release's models ignored; the first job's model
+        kept; the first job alone compared; jobs counted from 0;
+      - no note of a job left out; release notes that name no rate, and none that name a job
+        left out.
 
 
   **Check:** the judge's report gives colibri's ratio to each competitor on each input it
