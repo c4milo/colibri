@@ -26,7 +26,9 @@
 # §8 step 13r).
 # With --latency, bench/run_latency.sh runs instead: the throughput and the latency of servers
 # that route, at fixed request rates, under paila (design §8 step 13f), or with --network, --waits
-# or --bulk after --latency, the inputs of steps 13i, 13j and 13k. With --profile, perf record
+# or --bulk after --latency, the inputs of steps 13i, 13j and 13k. With --h3 too, --waits records
+# colibri's and axum's servers over h3 alone (https://github.com/c4milo/colibri/issues/179). The
+# other runs of --latency ignore --h3. With --profile, perf record
 # samples the server's call stacks under each input (bench/run_profile.sh). With --throughput, each
 # server answers h2load or wrk at full speed for a fixed time instead (bench/run_throughput.sh).
 #
@@ -65,7 +67,8 @@ while [ $# -gt 0 ]; do
     --h3) h3=yes; shift ;;
     --profile) profile=yes; shift ;;
     --throughput) throughput=yes; shift ;;
-    --latency) shift; exec "$repository_root/bench/run_latency.sh" --rounds "$rounds" "$@" ;;
+    # --h3 before --latency makes --waits record h3 (https://github.com/c4milo/colibri/issues/179).
+    --latency) shift; exec "$repository_root/bench/run_latency.sh" --rounds "$rounds" ${h3:+--h3} "$@" ;;
     --rounds) rounds="$2"; shift 2 ;;
     *) report="$1"; shift ;;
   esac

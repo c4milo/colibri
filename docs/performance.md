@@ -502,7 +502,7 @@ With chapulin's host objects:
 
 ```bash
 bench/run.sh [--filter] [--base <tree>] [--competitors] [--h11] [--h3] [--rounds <n>] [report.md]
-bench/run.sh --latency [--network | --waits | --bulk] [--rounds <n>] [report.md]
+bench/run.sh [--h3] --latency [--network | --waits | --bulk] [--rounds <n>] [report.md]
 bench/run.sh --throughput [--competitors] [--h11] [--h3] [--rounds <n>] [report.md]
 bench/run.sh --profile [--h11] [--h3] [report.md]
 python3 bench/chart.py cpu|throughput|latency <report.md> <run> [out.svg] [--release <tag>] [--previous <file>]
@@ -513,5 +513,6 @@ tools/interop.sh [peers] [tests]
 
 The section "Commands" of [CLAUDE.md](../CLAUDE.md) says what each mode measures, what it needs,
 and which of its numbers are published: `--network` runs four tc netem profiles of delay and loss
-(design §8 step 13i), `--waits` records the server's core with `perf sched` (step 13j), and
+(design §8 step 13i), `--waits` records the server's core with `perf sched` (step 13j), over h3
+alone with `--h3` before `--latency`, and
 `--bulk` downloads a file of 2 MiB through a path of 20 Mbit/s (steps 13k, 29c and 35e).

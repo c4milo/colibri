@@ -631,6 +631,13 @@ Everything below exists. Change this section when a step adds or renames a comma
   took to answer the other. Then `perf stat` counts the server, and the report gives its
   instructions, cycles and system calls a request (design §8 step 13j). It
   needs sudo -n, perf and tcpdump, and the workflow's `waits` input runs it on the judge.
+  `bench/run.sh --h3 --latency --waits` records colibri and axum over h3 alone, at 40,000, 60,000
+  and 80,000 req/s, and captures the UDP datagrams of both directions. QUIC encrypts each
+  datagram, so the report gives no turns over h3. Each report of `--waits` also gives each round:
+  its rate reached, its p99, the server's longest run and delay, the longest gap between the
+  server's packets, and the UDP datagrams dropped
+  (https://github.com/c4milo/colibri/issues/179). The workflow's `waits` and `h3` inputs run it.
+  The other runs of `--latency` ignore `--h3`.
   `bench/run.sh --latency --bulk [--rounds <n>] [report.md]` runs `bench/run_bulk.sh` instead:
   oha downloads a file of 2 MiB again and again for 30 s, from 1 and 4 connections, over a
   loopback path where tc holds the server's packets at 20 Mbit/s and 25 ms with a queue of 1,000

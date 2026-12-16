@@ -18,7 +18,8 @@
 # h3 on a loopback path that tc netem gives delay and loss (design §8 step 13i). With `waits`,
 # bench/run.sh --latency --waits records how colibri's and axum's servers run and sleep on their
 # core under the latency load, with perf sched, and counts each server with perf stat (design §8
-# step 13j). With `bulk`, bench/run.sh --latency --bulk measures downloads of one file at a
+# step 13j). With `waits` and `h3`, it records them over h3 alone, at 40,000, 60,000 and 80,000
+# req/s (https://github.com/c4milo/colibri/issues/179). With `bulk`, bench/run.sh --latency --bulk measures downloads of one file at a
 # bottleneck that tc netem holds (design §8 step 13k). With
 # `profile`, perf record samples colibri's server and its call stacks under each input, and the
 # artifact holds the folded stacks (design §8 step 13h). With `throughput`, each server answers
@@ -48,7 +49,7 @@ on:
         type: boolean
         default: false
       h3:
-        description: "Measure the UDP server over h3 too, under h2load built with HTTP/3"
+        description: "Measure the UDP server over h3 too, under h2load built with HTTP/3; with waits, record h3 alone"
         type: boolean
         default: false
       latency:

@@ -13,7 +13,7 @@
 # TCP. It also sends h3 to colibri's UDP server with `routes=github`, to chi on quic-go's
 # http3.Server and to axum on quinn and the h3 crate, the three that speak it.
 #
-#   bench/run_latency.sh [--rounds <n>] [--network | --waits | --bulk] [report.md]
+#   bench/run_latency.sh [--rounds <n>] [--network | --waits [--h3] | --bulk] [report.md]
 #
 # With --bulk it runs bench/run_bulk.sh instead: downloads at a bottleneck (design §8 step 13k).
 #
@@ -35,6 +35,11 @@
 # server's instructions, cycles and system calls for 2 s, which the report divides by the requests
 # of those seconds. It needs sudo -n, perf and tcpdump.
 #
+# With --waits --h3 it records colibri's and axum's servers over h3 in place of h2 and h2-tls, at
+# `waits_h3_rates`, the rates around colibri's limit over h3 on the judge
+# (https://github.com/c4milo/colibri/issues/179). tcpdump captures the UDP datagrams of both
+# directions. QUIC encrypts each datagram, so the report gives no turns over h3.
+#
 # It runs on Linux, with the server and paila pinned to cores of their own by taskset, as the judge
 # runs bench/run.sh (decision 33 as amended). Round 0 is a warm-up that the report discards. A time
 # is compared only inside one job (design §11.4). It needs Zig, Go, cargo, Node and npm, curl,
@@ -46,6 +51,7 @@ readonly repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 rounds=5
 network=false
 waits=false
+waits_h3=false
 bulk=false
 report="${repository_root}/bench-report.md"
 while [ $# -gt 0 ]; do
@@ -53,6 +59,7 @@ while [ $# -gt 0 ]; do
     --rounds) rounds="$2"; shift 2 ;;
     --network) network=true; shift ;;
     --waits) waits=true; shift ;;
+    --h3) waits_h3=true; shift ;;
     --bulk) bulk=true; shift ;;
     *) report="$1"; shift ;;
   esac
@@ -143,9 +150,9 @@ readonly waits_delay_seconds=1
 readonly waits_record_seconds=3
 readonly waits_count_seconds=2
 readonly waits_seconds=11
-# The capture before the record: 0.7 s, of each packet's Ethernet, IP and TCP headers, on a core
-# apart from the server's and paila's. The load runs 11 s, so the record and the counts end before
-# the load does whatever perf takes to start and to write.
+# The capture before the record: 0.7 s, of each packet's Ethernet, IP and TCP or UDP headers, on
+# a core apart from the server's and paila's. The load runs 11 s, so the record and the counts end
+# before the load does whatever perf takes to start and to write.
 readonly capture_seconds=0.7
 readonly capture_snap_len=96
 readonly capture_core=0
@@ -159,6 +166,16 @@ if [ "$waits" = true ]; then
   protocols=(h2 h2-tls)
   rates=("${waits_rates[@]}")
   seconds="$waits_seconds"
+fi
+# --waits --h3: the rate below colibri's limit over h3 on the judge, the limit, and the rate past
+# it. At 60,000 req/s each round of colibri held with a p99 under 2 ms or fell behind by 184 ms or
+# more, and the latency run's reports do not show why (https://github.com/c4milo/colibri/issues/179).
+readonly waits_h3_rates=(40000 60000 80000)
+# --h3 changes the protocol of --waits alone. The latency run and --network measure h3 already,
+# and ignore it, as they did before bench/run.sh passed it on.
+if [ "$waits" = true ] && [ "$waits_h3" = true ]; then
+  protocols=(h3)
+  rates=("${waits_h3_rates[@]}")
 fi
 # Whether the run builds and names http.zig and Fastify, which --network and --waits leave out.
 every_server=true
@@ -317,10 +334,13 @@ load_with_waits() {  # load_with_waits <protocol> <rate> <out>
   load "$1" "$2" "$3.json" &
   local load_pid=$!
   sleep "$waits_delay_seconds"
+  # TCP carries h2 and h2-tls, and UDP carries h3.
+  local transport=tcp
+  if [ "$1" = h3 ]; then transport=udp; fi
   # tcpdump drops root for its own user before it opens a file, and that user cannot write into
   # this script's scratch directory, so tcpdump writes to its output and this shell writes the file.
   sudo -n taskset -c "$capture_core" timeout "$capture_seconds" tcpdump -U -i lo -s "$capture_snap_len" \
-    -w - "tcp port $port" >"$3.pcap" 2>"$3.tcpdump" || true
+    -w - "$transport port $port" >"$3.pcap" 2>"$3.tcpdump" || true
   echo "$port" >"$3.port"
   # A packet the kernel dropped leaves a turn with no end, so the job's log names such a capture.
   if ! grep -q "^0 packets dropped by kernel" "$3.tcpdump"; then

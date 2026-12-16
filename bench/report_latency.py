@@ -352,6 +352,7 @@ def read_waits(scratch):
             continue
         figures = read_timehist(path.read_text())
         if figures is not None:
+            figures["round"] = int(round_)
             waits.setdefault((protocol, server, int(path.stem)), []).append(figures)
     return waits
 
@@ -364,14 +365,20 @@ PCAP_FILE_HEADER_LEN = 24
 PCAP_RECORD_HEADER_LEN = 16
 LINK_HEADER_LEN = {1: 14, 113: 16, 276: 20}
 IPV4 = 4
+# The IP protocol numbers of TCP, which carries h2 and h2-tls, and of UDP, which carries h3, and
+# the length of a UDP header.
+IP_TCP = 6
+IP_UDP = 17
+UDP_HEADER_LEN = 8
 # Microseconds in a second, which a pcap record's time counts below its seconds.
 US = 1_000_000
 
 
 def read_packets(data):
-    """[(time, source port, destination port, bytes of data)] of the IPv4 TCP packets of a pcap,
-    or None for a file that is not one. Each length comes from the IP and TCP headers, so a
-    capture of the heads alone serves."""
+    """[(time, source port, destination port, bytes of data)] of the IPv4 TCP and UDP packets of a
+    pcap, or None for a file that is not one. Each length comes from the IP header and the TCP or
+    UDP header, so a capture of the heads alone serves. Over UDP the bytes of data are the
+    datagram's payload."""
     if len(data) < PCAP_FILE_HEADER_LEN or struct.unpack("<I", data[:4])[0] != PCAP_MAGIC:
         return None
     skip = LINK_HEADER_LEN.get(struct.unpack("<I", data[20:24])[0])
@@ -383,12 +390,12 @@ def read_packets(data):
         packet = data[offset + PCAP_RECORD_HEADER_LEN:offset + PCAP_RECORD_HEADER_LEN + captured]
         offset += PCAP_RECORD_HEADER_LEN + captured
         ip = packet[skip:]
-        if len(ip) < 20 or ip[0] >> 4 != IPV4:
+        if len(ip) < 20 or ip[0] >> 4 != IPV4 or ip[9] not in (IP_TCP, IP_UDP):
             continue
         ip_header_len = (ip[0] & 0x0F) * 4
         source, destination = struct.unpack(">HH", ip[ip_header_len:ip_header_len + 4])
-        tcp_header_len = (ip[ip_header_len + 12] >> 4) * 4
-        payload = struct.unpack(">H", ip[2:4])[0] - ip_header_len - tcp_header_len
+        transport_header_len = UDP_HEADER_LEN if ip[9] == IP_UDP else (ip[ip_header_len + 12] >> 4) * 4
+        payload = struct.unpack(">H", ip[2:4])[0] - ip_header_len - transport_header_len
         packets.append((seconds + micros / US, source, destination, payload))
     return packets
 
@@ -421,10 +428,13 @@ def read_turns(packets, port):
             "next request mean": statistics.fmean(next_requests)}
 
 
-def read_capture(data, port=None):
-    """The server's segments with data a second and their bytes of data each, from a pcap, with
-    the turns of each connection when `port` names the server's port. None for fewer than two of
-    the server's segments. With no port, every segment with data is the server's."""
+def read_capture(data, port=None, turns=True):
+    """The server's segments with data a second, their bytes of data each, and the longest time
+    between two of them, from a pcap. With `turns`, it gives the turns of each connection when
+    `port` names the server's port. None for fewer than two of the server's segments. With no
+    port, every segment with data is the server's. Over h3 a segment is a UDP datagram, and QUIC
+    encrypts it, so a datagram of requests and one of acknowledgments look the same: an h3 capture
+    takes no turns."""
     packets = read_packets(data)
     if packets is None:
         return None
@@ -432,11 +442,13 @@ def read_capture(data, port=None):
             if payload > 0 and (port is None or source == port)]
     if len(sent) < 2 or sent[-1][0] <= sent[0][0]:
         return None
+    times = sorted(at for at, _ in sent)
     figures = {"segments a second": (len(sent) - 1) / (sent[-1][0] - sent[0][0]),
-               "octets a segment": sum(payload for _, payload in sent) / len(sent)}
-    turns = read_turns(packets, port) if port is not None else None
-    if turns is not None:
-        figures.update(turns)
+               "octets a segment": sum(payload for _, payload in sent) / len(sent),
+               "longest gap": max(later - earlier for earlier, later in zip(times, times[1:])) * MS}
+    each_turn = read_turns(packets, port) if port is not None and turns else None
+    if each_turn is not None:
+        figures.update(each_turn)
     return figures
 
 
@@ -449,20 +461,23 @@ def read_captures(scratch):
             continue
         port_path = path.with_suffix(".port")
         port = int(port_path.read_text()) if port_path.exists() else None
-        figures = read_capture(path.read_bytes(), port)
+        figures = read_capture(path.read_bytes(), port, turns=protocol != "h3")
         if figures is not None:
+            figures["round"] = int(round_)
             captures.setdefault((protocol, server, int(path.stem)), []).append(figures)
     return captures
 
 
 def capture_cells(captures, runs, key):
-    """The segments a response and the bytes a segment of `key`, as medians, or dashes."""
+    """The segments a response, the bytes a segment and the server's longest gap of `key`, as
+    medians, or dashes."""
     rounds = captures.get(key)
     if not rounds:
-        return ["—", "—"]
+        return ["—", "—", "—"]
     reached = statistics.median(m["rps"] for m in runs[key])
     per_response = statistics.median(r["segments a second"] for r in rounds) / reached
-    return [f"{per_response:.3f}", f"{statistics.median(r['octets a segment'] for r in rounds):.1f}"]
+    return [f"{per_response:.3f}", f"{statistics.median(r['octets a segment'] for r in rounds):.1f}",
+            f"{statistics.median(r['longest gap'] for r in rounds):.3f}"]
 
 
 # The events of a run's counts, by the names perf stat writes. `duration_time` is the time perf
@@ -560,7 +575,8 @@ def turns_table(captures, runs, protocols, servers):
              "connection, \"answer\" is the time from the first segment of requests after an answer "
              "to the first segment that answers it, and \"next request\" is the time from that "
              "segment to the client's next segment of requests. Times in milliseconds. A dash marks "
-             "a load with no capture of both directions.", "",
+             "a load with no capture of both directions, and each load over h3, whose datagrams "
+             "QUIC encrypts.", "",
              "| Protocol | Server | Rate | " + " | ".join(TURN_COLUMNS) + " |",
              "|---|---|---|" + "---|" * len(TURN_COLUMNS)]
     for protocol in protocols:
@@ -570,6 +586,46 @@ def turns_table(captures, runs, protocols, servers):
                 cells = [f"{statistics.median(r[name] for r in rounds):.3f}" if rounds else "—"
                          for name in TURN_COLUMNS]
                 lines.append(f"| {protocol} | {server} | {rate} | " + " | ".join(cells) + " |")
+    return lines
+
+
+ROUND_COLUMNS = ("Reached req/s", "p99", "run longest", "delay longest", "longest gap", "UDP drops")
+
+
+def round_of(rounds, round_):
+    """The figures of `round_` among the figures of each round of one load, or None."""
+    return next((figures for figures in rounds if figures["round"] == round_), None)
+
+
+def round_cells(measurement, wait, capture):
+    """The cells of ROUND_COLUMNS for one round: its load, its record and its capture, or dashes."""
+    cells = [f"{measurement['rps']:.2f}", f"{measurement['p99']:.2f}"]
+    cells += [f"{wait[name]:.3f}" if wait else "—" for name in ("run longest", "delay longest")]
+    cells.append(f"{capture['longest gap']:.3f}" if capture else "—")
+    drops = measurement.get("UDP drops")
+    return cells + [f"{drops:.0f}" if drops is not None else "—"]
+
+
+def each_round_table(runs, waits, captures, protocols, servers):
+    """The lines of the table of each counted round. A median of five rounds hides a round that
+    fell behind: at 60,000 req/s over h3 one or two rounds of five fell behind by 184 ms or more
+    (https://github.com/c4milo/colibri/issues/179)."""
+    lines = ["", "## Each round", "",
+             "Each counted round of each load, from paila, the record and the capture. Latency and "
+             "times in milliseconds. \"longest gap\" is the longest time between two of the "
+             "server's segments with data in the capture, or over h3 two of its datagrams. A dash "
+             "marks a round with no record, no capture or no count of UDP datagrams.", "",
+             "| Protocol | Server | Rate | Round | " + " | ".join(ROUND_COLUMNS) + " |",
+             "|---|---|---|---|" + "---|" * len(ROUND_COLUMNS)]
+    for protocol in protocols:
+        for server in servers:
+            for rate in sorted(rate for (p, s, rate) in runs if p == protocol and s == server):
+                key = (protocol, server, rate)
+                for measurement in sorted(runs[key], key=lambda m: m["round"]):
+                    round_ = measurement["round"]
+                    cells = round_cells(measurement, round_of(waits.get(key, []), round_),
+                                        round_of(captures.get(key, []), round_))
+                    lines.append(f"| {protocol} | {server} | {rate} | {round_} | " + " | ".join(cells) + " |")
     return lines
 
 
@@ -583,10 +639,11 @@ def waits_report(scratch):
     lines += ["## Runs of the server", "",
               "Medians over the counted rounds of `perf sched timehist` on the server's core. A run is "
               "one stretch on the core between two sleeps. Times in milliseconds: \"delay\" is the wait "
-              "for the core once woken, and \"sleep\" is the time before a run. A dash marks a load "
-              "with no record.", ""]
+              "for the core once woken, and \"sleep\" is the time before a run. Over h3 a segment is "
+              "a UDP datagram. \"longest gap\" is the longest time between two of the server's "
+              "segments in the capture. A dash marks a load with no record.", ""]
     captures = read_captures(scratch)
-    columns = list(WAIT_FIGURES) + ["segments a response", "octets a segment"]
+    columns = list(WAIT_FIGURES) + ["segments a response", "octets a segment", "longest gap"]
     lines += ["| Protocol | Server | Rate | " + " | ".join(columns) + " |",
               "|---|---|---|" + "---|" * len(columns)]
     for protocol in protocols:
@@ -599,6 +656,7 @@ def waits_report(scratch):
                 lines.append(f"| {protocol} | {server} | {rate} | " + " | ".join(cells) + " |")
     lines += turns_table(captures, runs, protocols, servers)
     lines += counts_table(scratch, runs, protocols, servers)
+    lines += each_round_table(runs, waits, captures, protocols, servers)
     return "\n".join(lines + details(runs, protocols, servers)) + "\n"
 
 
@@ -765,6 +823,9 @@ def test():
     with tempfile.TemporaryDirectory() as scratch:
         pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
         test_waits(scratch)
+    with tempfile.TemporaryDirectory() as scratch:
+        pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
+        test_h3_waits(scratch)
     print("report_latency.py: the report reads the runs as the tests require")
 
 
@@ -827,7 +888,10 @@ def test_waits(scratch):
         counts = pathlib.Path(scratch, "runs", str(round_), "h2-tls", "a", "1000.counts")
         counts.write_text(count_lines(scale, 2.0))
     text = waits_report(scratch)
-    assert "| h2-tls | a | 1000 | 100.000 | 0.500 | 0.990 | 1.000 | 0.000 | 0.500 | 0.200 | 0.200 | 0.125 | 120.0 |" in text, text
+    assert "| h2-tls | a | 1000 | 100.000 | 0.500 | 0.990 | 1.000 | 0.000 | 0.500 | 0.200 | 0.200 | 0.125 | 120.0 | 10.000 |" in text, text
+    # Each round gives its own figures: the warm-up's runs, ten times longer, are not round 1's.
+    assert "| h2-tls | a | 1000 | 1 | 800.00 | 5.00 | 1.000 | 0.500 | 10.000 | — |" in text, text
+    assert "| h2-tls | b | 1000 | 1 | 1000.00 | 4.00 | — | — | — | — |" in text, text
     # b has no record, and its latency still has its table.
     assert "| h2-tls | b | 1000 | — |" in text and "## h2-tls" in text, text
     assert "| h2-tls | a | 1000 | 30,000.0 | 20,000.0 | 10,000.0 | 6,000.0 | 1.500 | 0.500 |" in text, text
@@ -842,6 +906,40 @@ def test_waits(scratch):
     # A segment with no data, such as an acknowledgment, counts for nothing.
     assert read_capture(capture_bytes(3, 0.5, 0)) is None
     test_turns()
+
+
+def test_h3_waits(scratch):
+    # Two counted rounds of one load at 60,000 req/s: round 1 holds, and round 2 falls behind,
+    # with a run of 30 ms, a delay of 5 ms, a gap of 250 ms in the server's datagrams and 12
+    # datagrams dropped.
+    rounds = ((60000, 0.12, 0.004, 0, 0.5, 0.0), (51000, 400.0, 0.25, 12, 30.0, 5.0))
+    for round_, (rps, p99, gap, drops, longest_run, longest_delay) in enumerate(rounds, 1):
+        write_run(scratch, round_, "h3", "colibri", 60000, rps, p99, {"200": 10})
+        write_busy(scratch, round_, "h3", "colibri", 60000, 1_900_000_000, drops)
+        folder = pathlib.Path(scratch, "runs", str(round_), "h3", "colibri")
+        folder.joinpath("60000.waits").write_text(
+            timehist_lines([0.1] * 3, [0.0, longest_delay, 0.0], [0.1, longest_run, 0.1]))
+        # The server sends datagrams of 1,200 bytes 1 ms apart, and one more `gap` seconds after
+        # the third. The client sends one of 40 bytes after each, which looks like a request and
+        # might be an acknowledgment.
+        times = [100.0, 100.001, 100.002, 100.002 + gap]
+        sent = [(at, TEST_PORT, TEST_CLIENT, 1200) for at in times]
+        asked = [(at + 0.0001, TEST_CLIENT, TEST_PORT, 40) for at, _, _, _ in sent]
+        pcap = folder / "60000.pcap"
+        pcap.write_bytes(pcap_bytes(sorted(sent + asked), IP_UDP))
+        pcap.with_suffix(".port").write_text(f"{TEST_PORT}\n")
+    text = waits_report(scratch)
+    lines = text.splitlines()
+    assert "| h3 | colibri | 60000 | 1 | 60000.00 | 0.12 | 0.500 | 0.000 | 4.000 | 0 |" in lines, text
+    assert "| h3 | colibri | 60000 | 2 | 51000.00 | 400.00 | 30.000 | 5.000 | 250.000 | 12 |" in lines, text
+    # The table of runs gives the median of the two rounds' longest gaps, 4 ms and 250 ms.
+    assert "| 1200.0 | 127.000 |" in text, text
+    # Over h3 the report reads no turn from the datagrams of both directions.
+    assert "| h3 | colibri | 60000 | — | — | — | — |" in lines, text
+    figures = read_capture(pcap.read_bytes(), TEST_PORT, turns=False)
+    assert figures["octets a segment"] == 1200 and TURN_COLUMNS[0] not in figures, figures
+    # A packet of another IP protocol counts for nothing.
+    assert read_packets(pcap_bytes([(100, TEST_PORT, TEST_CLIENT, 100)], 1)) == []
 
 
 # The server's port and two clients' ports in the test's capture of both directions.
@@ -890,15 +988,22 @@ def count_lines(scale, seconds):
             f"{nanoseconds:.0f},ns,duration_time,{nanoseconds:.0f},100.00,,\n")
 
 
-def pcap_bytes(packets):
-    """A pcap on Ethernet of IPv4 TCP packets, each (time, source port, destination port, bytes
-    of data), holding the heads alone."""
+def pcap_bytes(packets, transport=IP_TCP):
+    """A pcap on Ethernet of IPv4 packets of `transport`, TCP, UDP or another IP protocol, each
+    (time, source port, destination port, bytes of data), holding the heads alone. A packet of
+    another protocol carries a TCP header."""
     data = struct.pack("<IHHiIII", PCAP_MAGIC, 2, 4, 0, 0, 96, 1)
     for at, source, destination, payload in packets:
-        ip_header_len, tcp_header_len = 20, 32
-        ip = bytes([0x45, 0]) + struct.pack(">H", ip_header_len + tcp_header_len + payload) + bytes(16)
-        tcp = struct.pack(">HH", source, destination) + bytes(8) + bytes([(tcp_header_len // 4) << 4])
-        head = bytes(14) + ip + tcp + bytes(tcp_header_len - 13)
+        ip_header_len = 20
+        if transport == IP_UDP:
+            header = struct.pack(">HHHH", source, destination, UDP_HEADER_LEN + payload, 0)
+        else:
+            tcp_header_len = 32
+            header = struct.pack(">HH", source, destination) + bytes(8) + bytes([(tcp_header_len // 4) << 4])
+            header += bytes(tcp_header_len - len(header))
+        ip = bytes([0x45, 0]) + struct.pack(">H", ip_header_len + len(header) + payload) + bytes(5)
+        ip += bytes([transport]) + bytes(10)
+        head = bytes(14) + ip + header
         data += struct.pack("<IIII", int(at), round((at % 1) * US), len(head), len(head) + payload) + head
     return data
 

@@ -1109,6 +1109,36 @@ The judge, the competitor matrix and the memory measurement, under §11's method
       - The two largest repeats in h11 are small. `method.standard` runs 4 times a request,
         about 240 instructions to save, and the Host check runs again on each request, about
         190. Each is below the judge's noise on h11, so this step changes neither.
+  - **h3 under `--waits`, 2026-12-15.** At 60,000 req/s over h3, each round of colibri's UDP
+    server held with a p99 under 2 ms or fell behind by 184 ms or more. The latency run's reports
+    do not show why, and `--waits` measured h2 and h2-tls alone
+    (https://github.com/c4milo/colibri/issues/179, decision 190).
+    - `bench/run.sh --h3 --latency --waits`, which the workflow's `waits` and `h3` inputs run,
+      records colibri and axum over h3 alone, at 40,000, 60,000 and 80,000 req/s. `bench/run.sh`
+      passes `--h3` on to `bench/run_latency.sh`, and the other runs of `--latency` ignore it.
+    - tcpdump captures the UDP datagrams of both directions. `bench/report_latency.py` reads a
+      datagram's payload from its UDP header. QUIC encrypts each datagram, so a datagram of
+      requests and one of acknowledgments look the same, and the report gives no turns over h3.
+    - Each report of `--waits` gives the longest gap between two of the server's packets with
+      data in the capture. It also gives a table of each round: the rate reached, the p99, the
+      server's longest run and delay, the longest gap and the UDP datagrams dropped. A median of
+      five rounds hides a round that fell behind, and this table shows it.
+    - `--waits` runs a load of 11 s for each rate on new connections. The latency run's ladder runs
+      each rate for 5 s on the connections of the rate before it. So a round of `--waits` may not
+      fall behind as a step of the ladder did.
+    - **Check:** `python3 bench/report_latency.py --test`, in `tools/ci.sh`. Fifteen mutations,
+      each CAUGHT: a UDP header read as TCP's; UDP packets skipped; every IP protocol read; turns
+      read over h3; turns read with no turns asked; the shortest gap; the gap in seconds; the gap
+      of times out of order; the first round's figures for each round; a record with no round; a
+      capture with no round; no drops in a round; no table of each round; the largest gap in place
+      of the median; and the longest delay taken from the longest run. Two were NOT CAUGHT at
+      first, the shortest gap and a record with no round, and the change adds the tests that
+      catch them.
+    - **Check:** `bench/run.sh` with a stub in place of `bench/run_latency.sh` passed `--h3` on
+      with `--h3 --latency --waits` and with `--h3 --latency --network`, and not with `--latency
+      --waits`. The parse of `bench/run_latency.sh` gave h3 at 40,000, 60,000 and 80,000 req/s
+      with `--waits --h3`, and the lists of before with `--waits`, `--h3` and `--network --h3`.
+      No run on the judge has measured it yet.
 - **13k**, bulk downloads at a bottleneck, which the owner ruled on 2026-10-30 in
   [decision 136](../../decisions/0136-bbrv3-draws-its-probe-waits-from.md). The loads of 13i keep each connection's window at its first
   12,000 bytes, so they cannot tell two congestion controllers apart. This input fills the
