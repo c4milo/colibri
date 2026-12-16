@@ -403,9 +403,9 @@ With chapulin's host objects:
 
 | Struct | Bytes | What it holds |
 | --- | ---: | --- |
-| `server.Engine(.{})` | 49795056 | a server's connections at the default capacity: 16 over TCP, and 16 over QUIC with their receive pools |
-| `server.Engine(.{ .tcp_connections = 1, .quic_connections = 0 })` | 172048 | an engine that holds one TCP connection |
-| `server.Engine(.{ .tcp_connections = 0, .quic_connections = 1 })` | 2966032 | an engine that holds one QUIC connection, with its receive pool |
+| `server.Engine(.{})` | 49795072 | a server's connections at the default capacity: 16 over TCP, and 16 over QUIC with their receive pools |
+| `server.Engine(.{ .tcp_connections = 1, .quic_connections = 0 })` | 172064 | an engine that holds one TCP connection |
+| `server.Engine(.{ .tcp_connections = 0, .quic_connections = 1 })` | 2966048 | an engine that holds one QUIC connection, with its receive pool |
 | `std.meta.Elem(@FieldType(server.Engine(.{}), "tcp"))` | 154368 | the connection each TCP slot of an engine holds: h11 or h2, in cleartext or over TLS, with no TLS session |
 | `server.Config.tls_buffer_len(1)` | 72111 | the bytes of `Config.tls_buffer` that hold the TLS session of one TCP connection over TLS (decision 167) |
 | `std.meta.Elem(@FieldType(server.Engine(.{}), "quic"))` | 1441088 | the connection each QUIC slot of an engine holds, without its receive pool |
@@ -418,7 +418,7 @@ With chapulin's host objects:
 | `client.ConnectionPool(.{ .quic = false })` | 15912 | the fixed part of a pool with no QUIC state |
 | `client.ConnectionPool(.{}).memory_bytes(.{})` | 501192 | the memory a pool takes at the default counts: one TCP connection, its link, 16 requests, each connection's 16 slots and the QUIC connection's 16 request streams |
 | `client.ReceivePool(.{})` | 1507848 | the receive pool a program passes to a pool, at its default capacity |
-| `h11.Connection` | 35088 | the h11 state inside a TCP connection |
+| `h11.Connection` | 35096 | the h11 state inside a TCP connection |
 | `h2.Connection` | 84072 | the h2 state inside a TCP connection |
 | `h3.Connection` | 147112 | the h3 state inside a QUIC connection |
 | `quic.Connection` | 223392 | the QUIC state inside an h3 connection |
