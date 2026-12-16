@@ -87,15 +87,19 @@ The six points below answer the five questions of
 3. **A mark of the limit comes from the rounds that held.** At each rate, the chart adds the
    rounds that held over the jobs of each release. A one-sided Fisher exact test at α 0.05, in
    each direction, compares the two counts. The mark names the rate and both counts, as in
-   "60,000 req/s: 4 of 10 rounds held, 9 of 10 before ▼". It gives no share.
+   "60,000 req/s: 4 of 10 rounds held, 9 of 10 before ▼". It gives no share. The test takes each
+   round as independent. The `--waits` run over h3 found that the rounds of one job agree (see
+   "What the run over h3 showed"), so the test can give a p too low.
 4. **A mark of cost comes from the busy share below the limit.** The chart takes the server's
    busy share at the highest rate that every job of both releases held. It marks that share
    with rule 5 of decision 185: 5% or more, in every job, in one direction. For h3 on part 0xd49
-   that rate is 40,000 req/s, where the share is 0.80 to 0.83 in every job.
+   that rate is 40,000 req/s, where the share is 0.80 to 0.83 in every job. The `--waits` run
+   over h3 gave 0.850 and 0.856 at that rate, in two jobs whose limits differ by 9%.
 5. **A chart compares only jobs of one CPU model.** Each chart's file names the CPU model of each
    job. A chart compares the jobs of the previous release's model, leaves out a job of another
    model, and says so. With no such job in this release, it marks nothing. This point applies
-   to the three charts.
+   to the three charts. It does not remove the noise of two runners of one model: in the
+   `--waits` run over h3, two jobs on part 0xd49 took 52,200 and 58,400 cycles a request.
 6. **The rates, the jobs and the rounds stay as they are.** The first release under points 1 to 4
    marks no latency change, since the chart's method changes (design §8 step 13u).
 
@@ -146,10 +150,37 @@ they show how the rule reads, not that it is right.
   alone held 60,000 req/s in all 5 rounds of two jobs, in 3 or 4 of the third, and in 1 or 2 of
   the fourth.
 
+## What the run over h3 showed
+
+The `--waits` mode records colibri's and axum's h3 servers at 40,000, 60,000 and 80,000 req/s,
+since design §8 step 13j's entry of 2026-12-15. Its first run measured commit 2c26f3e6 in two
+jobs, both on part 0xd49
+([run 49705514387](https://github.com/c4milo/colibri/actions/runs/49705514387)).
+
+- **Job 1 held 60,000 req/s in each of 5 rounds.** The p99 was 0.17 to 0.36 ms, and the server's
+  core was 0.958 busy.
+- **Job 2 fell behind at 60,000 req/s in each of 5 rounds.** The p99 was 396 to 748 ms, paila
+  reached 56,050 to 59,100 req/s, and the core was 1.000 busy.
+- **Both jobs fell behind at 80,000 req/s in each round,** with the core 1.000 busy.
+
+A round that fell behind showed no stall. The server's longest gap between two datagrams was
+0.4 to 1.3 ms, its longest wait for the core was under 0.75 ms, and no datagram was dropped. At
+80,000 req/s its longest run without a sleep was 0.5 to 1 s. At 60,000 req/s in job 2 its sleeps
+had a median of 0.016 ms, and `perf stat` counted its core 1.000 busy. So the server runs out of
+CPU, and its queue grows. The two jobs ran 89,700 and 88,800 instructions a request. Job 2 took 12% more
+cycles a request, 58,400 against 52,200, so its limit is near 57,500 req/s and job 1's near
+62,600.
+
+So a job holds 60,000 req/s or not by the speed of its runner. The rounds of one job agree.
+Each load of `--waits` runs 11 s on new connections, but the ladder runs each rate for 5 s on
+the connections of the rate before. The ladder's rounds that differ in one job may come from
+small changes of the runner's speed near the limit. This run does not show whether v0.28.2 made
+a round fall behind more often.
+
 ## The question that stays open
 
-A round at 60,000 req/s over h3 holds with a p99 under 2 ms, or falls behind by 184 ms or more.
-This decision changes how the chart reads such rounds. It does not say why a round falls behind
-by hundreds of milliseconds and not by a few, or whether v0.28.2 made it happen more often. At
-that rate each report gives a median of no UDP drop. A separate step can measure it with the
-`--waits` mode (design §8 step 13j) over h3.
+A rate at the limit of one runner and past the limit of another measures the runner. Points 1
+to 3 still read the rounds at such a rate. Point 4 reads a rate below each runner's limit,
+where the busy share stays within 1% between the two jobs of the `--waits` run. The owner can
+rule points 1 to 3 out, and keep points 4 to 6. Then the chart marks the cost of a request, and
+draws the limit with no mark.
