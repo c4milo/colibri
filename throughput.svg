@@ -1,0 +1,173 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 835" width="840" height="835" role="img" aria-labelledby="t d">
+<title id="t">colibri serves the most requests a second on one core in each load</title>
+<desc id="d">colibri serves the most requests a second on one core in each load. h11: nginx 133,520 req/s, h2o 78,474 req/s, hyper 118,064 req/s, http.zig 60,998 req/s, net/http 63,684 req/s, fasthttp 122,832 req/s, Fastify 28,036 req/s, colibri 155,038 req/s; h11 over TLS: nginx 83,556 req/s, h2o 67,426 req/s, hyper 115,909 req/s, net/http 61,842 req/s, fasthttp 115,175 req/s, Fastify 16,715 req/s, colibri 132,518 req/s; h2: nginx 109,276 req/s, h2o 186,830 req/s, hyper 212,290 req/s, net/http 33,007 req/s, Fastify 28,690 req/s, colibri 1,092,690 req/s; h2 over TLS: nginx 162,932 req/s, h2o 177,880 req/s, hyper 219,480 req/s, net/http 33,354 req/s, Fastify 26,560 req/s, colibri 997,830 req/s; h3: quic-go 28,418 req/s, axum 122,030 req/s, colibri 276,287 req/s.</desc>
+<style>
+svg { --surface:#fcfcfb; --ink:#0b0b0b; --ink2:#52514e; --muted:#8a8984; --grid:#e4e3df; --other:#a3a29c;
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4; }
+@media (prefers-color-scheme: dark) {
+  svg { --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --muted:#8f8e86; --grid:#33332f; --other:#6b6a64;
+    --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; }
+}
+text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+.title { font-size: 16px; font-weight: 600; }
+.sub { font-size: 12.5px; fill: var(--ink2); }
+.panel { font-size: 14px; font-weight: 600; }
+.row { font-size: 12.5px; fill: var(--ink2); }
+.val { font-size: 11px; font-weight: 600; }
+.tick { font-size: 11px; fill: var(--muted); }
+.legend { font-size: 12.5px; fill: var(--ink2); }
+.better { fill: #1a7f37; } .worse { fill: #cf222e; }
+@media (prefers-color-scheme: dark) { .better { fill: #3fb950; } .worse { fill: #f85149; } }
+.was { stroke: var(--ink2); stroke-width: 1.5; stroke-dasharray: 2 2; }
+</style>
+<rect width="840" height="835" rx="8" fill="var(--surface)"/>
+<text class="title" x="24" y="34">colibri serves the most requests a second on one core in each load</text>
+<text class="sub" x="24" y="56">colibri v0.28.4, commit 4d43ffcd</text>
+<text class="sub" x="24" y="74">h2load, or wrk for h11, loads each server at full speed for 10 s from two other cores, with 32 connections</text>
+<text class="sub" x="24" y="92">and 100 streams on each h2 or h3 connection. Each server runs on a core of its own. Longer is better. A bar</text>
+<text class="sub" x="24" y="110">marked ≥ is a server whose core was not full, so the load tool was the limit.</text>
+<text class="sub" x="24" y="128">Over h3, axum serves through quinn and the h3 crate.</text>
+<text class="sub" x="24" y="146">One run of bench.yml measured all: run 49924031879, Neoverse-N2, Linux 7.0.0-1020-azure.</text>
+<text class="panel" x="24" y="194">h11</text>
+<line x1="128.0" y1="204" x2="128.0" y2="419" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="128.0" y="434" text-anchor="middle">0</text>
+<line x1="168.0" y1="204" x2="168.0" y2="419" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="168.0" y="434" text-anchor="middle">50k</text>
+<line x1="208.0" y1="204" x2="208.0" y2="419" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="208.0" y="434" text-anchor="middle">100k</text>
+<line x1="248.0" y1="204" x2="248.0" y2="419" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="248.0" y="434" text-anchor="middle">150k</text>
+<text class="tick" x="404" y="434" text-anchor="end">requests a second</text>
+<text class="row" x="120" y="221.0" text-anchor="end">colibri</text>
+<path d="M128,208 h120.0 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-120.0 z" fill="var(--s1)"/>
+<line class="was" x1="247.4" y1="206.0" x2="247.4" y2="228.0"/>
+<text class="val" x="258.0" y="221.0">155,038 req/s</text>
+<text class="row" x="120" y="248.0" text-anchor="end">nginx</text>
+<path d="M128,235 h102.8 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-102.8 z" fill="var(--other)"/>
+<text class="val" x="240.8" y="248.0">133,520 req/s, colibri 1.16×</text>
+<text class="row" x="120" y="275.0" text-anchor="end">fasthttp</text>
+<path d="M128,262 h94.3 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-94.3 z" fill="var(--other)"/>
+<text class="val" x="232.3" y="275.0">122,832 req/s, colibri 1.26×</text>
+<text class="row" x="120" y="302.0" text-anchor="end">hyper</text>
+<path d="M128,289 h90.5 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-90.5 z" fill="var(--other)"/>
+<text class="val" x="228.5" y="302.0">118,064 req/s, colibri 1.31×</text>
+<text class="row" x="120" y="329.0" text-anchor="end">h2o</text>
+<path d="M128,316 h58.8 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-58.8 z" fill="var(--other)"/>
+<text class="val" x="196.8" y="329.0">78,474 req/s, colibri 1.98×</text>
+<text class="row" x="120" y="356.0" text-anchor="end">net/http</text>
+<path d="M128,343 h46.9 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-46.9 z" fill="var(--other)"/>
+<text class="val" x="184.9" y="356.0">63,684 req/s, colibri 2.43×</text>
+<text class="row" x="120" y="383.0" text-anchor="end">http.zig</text>
+<path d="M128,370 h44.8 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-44.8 z" fill="var(--other)"/>
+<text class="val" x="182.8" y="383.0">60,998 req/s, colibri 2.54×</text>
+<text class="row" x="120" y="410.0" text-anchor="end">Fastify</text>
+<path d="M128,397 h18.4 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-18.4 z" fill="var(--other)"/>
+<text class="val" x="156.4" y="410.0">28,036 req/s, colibri 5.53×</text>
+<text class="panel" x="432" y="194">h11 over TLS</text>
+<line x1="536.0" y1="204" x2="536.0" y2="392" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="536.0" y="407" text-anchor="middle">0</text>
+<line x1="589.3" y1="204" x2="589.3" y2="392" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="589.3" y="407" text-anchor="middle">50k</text>
+<line x1="642.7" y1="204" x2="642.7" y2="392" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="642.7" y="407" text-anchor="middle">100k</text>
+<line x1="696.0" y1="204" x2="696.0" y2="392" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="696.0" y="407" text-anchor="middle">150k</text>
+<text class="tick" x="812" y="407" text-anchor="end">requests a second</text>
+<text class="row" x="528" y="221.0" text-anchor="end">colibri</text>
+<path d="M536,208 h137.4 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-137.4 z" fill="var(--s1)"/>
+<line class="was" x1="674.2" y1="206.0" x2="674.2" y2="228.0"/>
+<text class="val" x="683.4" y="221.0">132,518 req/s</text>
+<text class="row" x="528" y="248.0" text-anchor="end">hyper</text>
+<path d="M536,235 h119.6 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-119.6 z" fill="var(--other)"/>
+<text class="val" x="665.6" y="248.0">115,909 req/s, colibri 1.14×</text>
+<text class="row" x="528" y="275.0" text-anchor="end">fasthttp</text>
+<path d="M536,262 h118.9 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-118.9 z" fill="var(--other)"/>
+<text class="val" x="664.9" y="275.0">115,175 req/s, colibri 1.15×</text>
+<text class="row" x="528" y="302.0" text-anchor="end">nginx</text>
+<path d="M536,289 h85.1 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-85.1 z" fill="var(--other)"/>
+<text class="val" x="631.1" y="302.0">83,556 req/s, colibri 1.59×</text>
+<text class="row" x="528" y="329.0" text-anchor="end">h2o</text>
+<path d="M536,316 h67.9 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-67.9 z" fill="var(--other)"/>
+<text class="val" x="613.9" y="329.0">67,426 req/s, colibri 1.97×</text>
+<text class="row" x="528" y="356.0" text-anchor="end">net/http</text>
+<path d="M536,343 h62.0 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-62.0 z" fill="var(--other)"/>
+<text class="val" x="608.0" y="356.0">61,842 req/s, colibri 2.14×</text>
+<text class="row" x="528" y="383.0" text-anchor="end">Fastify</text>
+<path d="M536,370 h13.8 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-13.8 z" fill="var(--other)"/>
+<text class="val" x="559.8" y="383.0">16,715 req/s, colibri 7.93×</text>
+<text class="panel" x="24" y="468">h2</text>
+<line x1="128.0" y1="478" x2="128.0" y2="639" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="128.0" y="654" text-anchor="middle">0</text>
+<line x1="181.3" y1="478" x2="181.3" y2="639" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="181.3" y="654" text-anchor="middle">500k</text>
+<line x1="234.7" y1="478" x2="234.7" y2="639" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="234.7" y="654" text-anchor="middle">1M</text>
+<text class="tick" x="404" y="654" text-anchor="end">requests a second</text>
+<text class="row" x="120" y="495.0" text-anchor="end">colibri</text>
+<path d="M128,482 h112.6 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-112.6 z" fill="var(--s1)"/>
+<line class="was" x1="245.5" y1="480.0" x2="245.5" y2="502.0"/>
+<text class="val" x="251.5" y="495.0">1,092,690 req/s</text>
+<text class="row" x="120" y="522.0" text-anchor="end">hyper</text>
+<path d="M128,509 h18.6 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-18.6 z" fill="var(--other)"/>
+<text class="val" x="156.6" y="522.0">212,290 req/s, colibri 5.15×</text>
+<text class="row" x="120" y="549.0" text-anchor="end">h2o</text>
+<path d="M128,536 h15.9 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-15.9 z" fill="var(--other)"/>
+<text class="val" x="153.9" y="549.0">186,830 req/s, colibri 5.85×</text>
+<text class="row" x="120" y="576.0" text-anchor="end">nginx</text>
+<path d="M128,563 h7.7 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-7.7 z" fill="var(--other)"/>
+<text class="val" x="145.7" y="576.0">109,276 req/s, colibri 10.00×</text>
+<text class="row" x="120" y="603.0" text-anchor="end">net/http</text>
+<path d="M128,590 h1.8 a1.7603946666666668,1.7603946666666668 0 0 1 1.7603946666666668,1.7603946666666668 v14.479210666666667 a1.7603946666666668,1.7603946666666668 0 0 1 -1.7603946666666668,1.7603946666666668 h-1.8 z" fill="var(--other)"/>
+<text class="val" x="137.5" y="603.0">33,007 req/s, colibri 33.1×</text>
+<text class="row" x="120" y="630.0" text-anchor="end">Fastify</text>
+<path d="M128,617 h1.5 a1.5301333333333333,1.5301333333333333 0 0 1 1.5301333333333333,1.5301333333333333 v14.939733333333333 a1.5301333333333333,1.5301333333333333 0 0 1 -1.5301333333333333,1.5301333333333333 h-1.5 z" fill="var(--other)"/>
+<text class="val" x="137.1" y="630.0">28,690 req/s, colibri 38.1×</text>
+<text class="panel" x="432" y="468">h2 over TLS</text>
+<line x1="536.0" y1="478" x2="536.0" y2="639" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="536.0" y="654" text-anchor="middle">0</text>
+<line x1="589.3" y1="478" x2="589.3" y2="639" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="589.3" y="654" text-anchor="middle">500k</text>
+<line x1="642.7" y1="478" x2="642.7" y2="639" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="642.7" y="654" text-anchor="middle">1M</text>
+<text class="tick" x="812" y="654" text-anchor="end">requests a second</text>
+<text class="row" x="528" y="495.0" text-anchor="end">colibri</text>
+<path d="M536,482 h102.4 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-102.4 z" fill="var(--s1)"/>
+<line class="was" x1="644.0" y1="480.0" x2="644.0" y2="502.0"/>
+<text class="val" x="650.0" y="495.0">997,830 req/s</text>
+<text class="row" x="528" y="522.0" text-anchor="end">hyper</text>
+<path d="M536,509 h19.4 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-19.4 z" fill="var(--other)"/>
+<text class="val" x="565.4" y="522.0">219,480 req/s, colibri 4.55×</text>
+<text class="row" x="528" y="549.0" text-anchor="end">h2o</text>
+<path d="M536,536 h15.0 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-15.0 z" fill="var(--other)"/>
+<text class="val" x="561.0" y="549.0">177,880 req/s, colibri 5.61×</text>
+<text class="row" x="528" y="576.0" text-anchor="end">nginx</text>
+<path d="M536,563 h13.4 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-13.4 z" fill="var(--other)"/>
+<text class="val" x="559.4" y="576.0">162,932 req/s, colibri 6.12×</text>
+<text class="row" x="528" y="603.0" text-anchor="end">net/http</text>
+<path d="M536,590 h1.8 a1.7788960000000003,1.7788960000000003 0 0 1 1.7788960000000003,1.7788960000000003 v14.442207999999999 a1.7788960000000003,1.7788960000000003 0 0 1 -1.7788960000000003,1.7788960000000003 h-1.8 z" fill="var(--other)"/>
+<text class="val" x="545.6" y="603.0">33,354 req/s, colibri 29.9×</text>
+<text class="row" x="528" y="630.0" text-anchor="end">Fastify</text>
+<path d="M536,617 h1.4 a1.4165333333333334,1.4165333333333334 0 0 1 1.4165333333333334,1.4165333333333334 v15.166933333333333 a1.4165333333333334,1.4165333333333334 0 0 1 -1.4165333333333334,1.4165333333333334 h-1.4 z" fill="var(--other)"/>
+<text class="val" x="544.8" y="630.0">26,560 req/s, colibri 37.6×</text>
+<text class="panel" x="24" y="688">h3</text>
+<line x1="128.0" y1="698" x2="128.0" y2="778" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="128.0" y="793" text-anchor="middle">0</text>
+<line x1="181.3" y1="698" x2="181.3" y2="778" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="181.3" y="793" text-anchor="middle">100k</text>
+<line x1="234.7" y1="698" x2="234.7" y2="778" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="234.7" y="793" text-anchor="middle">200k</text>
+<line x1="288.0" y1="698" x2="288.0" y2="778" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="288.0" y="793" text-anchor="middle">300k</text>
+<text class="tick" x="404" y="793" text-anchor="end">requests a second</text>
+<text class="row" x="120" y="715.0" text-anchor="end">colibri</text>
+<path d="M128,702 h143.4 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-143.4 z" fill="var(--s1)"/>
+<line class="was" x1="281.9" y1="700.0" x2="281.9" y2="722.0"/>
+<text class="val" x="287.9" y="715.0">276,287 req/s</text>
+<text class="row" x="120" y="742.0" text-anchor="end">axum</text>
+<path d="M128,729 h61.1 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-61.1 z" fill="var(--other)"/>
+<text class="val" x="199.1" y="742.0">122,030 req/s, colibri 2.26×</text>
+<text class="row" x="120" y="769.0" text-anchor="end">quic-go</text>
+<path d="M128,756 h11.2 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-11.2 z" fill="var(--other)"/>
+<text class="val" x="149.2" y="769.0">28,418 req/s, colibri 9.72×</text>
+<text class="sub" x="24" y="823">▲ marks colibri's value in every job 5% or more better than v0.28.3's, ▼ one that much worse, and a dashed line v0.28.3's value.</text>
+</svg>
