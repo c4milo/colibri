@@ -36,6 +36,7 @@ const lint = @import("build/lint.zig");
 const vectors = @import("build/vectors.zig");
 const examples = @import("build/examples.zig");
 const bench = @import("build/bench.zig");
+const instructions = @import("build/instructions.zig");
 const router_check = @import("build/router_check.zig");
 const colibri_loop_check = @import("build/colibri_loop_check.zig");
 const colibri_hosted_check = @import("build/colibri_hosted_check.zig");
@@ -210,6 +211,10 @@ pub fn build(b: *std.Build) void {
     add_sim_step(b, graph.sim_run);
     // Design §8 step 13: the benchmarks, whose memory table `zig build test` checks.
     bench.add(b, graph, test_step, target, optimize);
+    // Design §8 step 129: the instructions of a WebSocket echo, which `tools/ci.sh` holds.
+    const instructions_tests = instructions.add(b, target, pepegrillo, test_step);
+    test_step.dependOn(instructions_tests);
+    tool_test_step.dependOn(instructions_tests);
     add_http_server_step(b, graph.testing);
     add_http_client_step(b, graph.testing_client);
     add_tls_handshake_step(b, graph.testing_tls);

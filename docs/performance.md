@@ -408,6 +408,23 @@ subtitle names it. colibri's echo goes through its test-only route, the `server`
 The chart gives a cost and no rate. With one load tool, a server that answers fast leaves the
 tool as the limit, and the bar would then be the tool's.
 
+### The gate of a WebSocket echo
+
+The judge runs at a release and when a person starts it. CI holds each commit with a count
+(decision 193, design §8 step 129). `zig build instructions` counts the instructions of six cases
+of `websocket.Connection` under cachegrind, with no socket: an echo of 64 bytes, of 16 KiB, of a
+text of 1 KiB and of a compressed 1 KiB, a client's round, and a handshake. A case that moves
+more than 2% from `bench/instructions.zon` fails `tools/ci.sh`.
+
+- A count is the same on a busy runner as on a quiet one, so the bound can be 2%. A time on a
+  hosted runner moves by more than that between two jobs of one run.
+- A count that falls past the bound fails too. The commit that makes a case cheaper writes the
+  baseline anew with `zig build instructions-rewrite`, so the gain stays held.
+- The count holds the `websocket` module alone. The engine's part of a tunnel is the judge's:
+  run `bench/run.sh --websocket --base <tree>` before a change to it.
+- An instruction is not a cycle. A change that trades instructions for cache misses passes the
+  gate, and the judge's cycles decide it.
+
 ## Memory per connection
 
 The table gives the size in bytes of each struct a program places, and of the connection in each
@@ -539,6 +556,8 @@ bench/run.sh --profile [--h11] [--h3] [report.md]
 bench/run.sh --websocket [--filter] [--base <tree>] [--competitors] [--rounds <n>] [report.md]
 python3 bench/chart.py cpu|throughput|latency|websocket <report.md> <run> [out.svg] [--release <tag>] [--previous <file>]
 zig build bench-memory
+zig build instructions
+zig build instructions-rewrite
 tools/h3load.sh [requests] [port]
 tools/interop.sh [peers] [tests]
 ```

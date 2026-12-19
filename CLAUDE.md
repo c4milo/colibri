@@ -715,6 +715,16 @@ Everything below exists. Change this section when a step adds or renames a comma
   The workflow's `release` input runs the same for a tag a person names, and `reports` names its
   four runs, cpu, throughput, latency and websocket, to draw their reports with no job measuring.
   `python3 bench/chart_release.py --test` checks it, and `tools/ci.sh` runs it.
+- Instructions: `zig build instructions` runs pepegrillo's `instructions` tool
+  (`tools/instructions.zig`, design §8 step 129, decision 193). It counts the instructions of one
+  round of each case of `bench/websocket/websocket_count.zig` under cachegrind: four echoes of a
+  server's `websocket.Connection`, a client's round and a handshake, with no socket. A case that
+  moves more than 2% from `bench/instructions.zon` fails, whether it grows or falls. The file
+  names the counter `cachegrind 3.26.0` and the target `x86_64-linux`, so the count needs that
+  valgrind on x86-64 Linux; under another the tool exits 2. `zig build instructions-rewrite`
+  writes the file anew, in a commit that says why a count moved. `tools/ci.sh` runs the count
+  where valgrind is on the path of an x86-64 Linux host, and the push job installs valgrind.
+  `zig build test` builds both programs and runs the tool's tests, which read the file.
 - Router probes: `bench/router/compile_time.sh [--tree <tree>] [table...]` compiles each route
   table of `bench/router/build.zig` twice and prints the wall time of each compile.
   `bench/router/run_time.sh [--tree <tree>] [count]` counts the instructions of one `match` under

@@ -261,6 +261,25 @@ else
 fi
 # Design §8 step 128: the load of bench/run.sh --websocket, against the echo server of its tests.
 section "The WebSocket load of the judge, on its own echo server" go -C bench/websocket/load test ./...
+# Design §8 step 129 (decision 193): each case of a WebSocket echo at the instructions of one
+# round, under cachegrind. bench/instructions.zon names x86-64 Linux, so the count runs where
+# valgrind is on the path of such a host, and the workflow installs valgrind there. When a count
+# moved, the section's log holds the counts as they stand, for a commit that says why they moved.
+websocket_instructions() {
+  zig build instructions && return 0
+  cp bench/instructions.zon "${scratch}/instructions.zon"
+  zig build instructions-rewrite >/dev/null 2>&1 && diff "${scratch}/instructions.zon" bench/instructions.zon
+  cp "${scratch}/instructions.zon" bench/instructions.zon
+  return 1
+}
+if command -v valgrind >/dev/null 2>&1 && [ "$(uname -sm)" = "Linux x86_64" ]; then
+  section "Instructions of a WebSocket echo" websocket_instructions
+  instructions_lines="$(grep -F "[instructions]" "${scratch}/last.log")"
+else
+  echo "ci.sh: instructions of a WebSocket echo skipped; the count needs valgrind on x86-64 Linux"
+  echo "| Instructions of a WebSocket echo | skipped: no valgrind on x86-64 Linux | 0:00 |" >>"${scratch}/verdicts"
+  instructions_lines="This run counted no instruction, because the count needs valgrind on x86-64 Linux."
+fi
 # Decision 67 as amended on 2026-11-05: the TLA+ specifications of spec/tla/, model-checked by TLC
 # through pepegrillo, and the seven trace checks, only with CI_TLA=all. The nightly job of
 # .github/workflows/ci.yml runs them every night.
@@ -364,6 +383,11 @@ fi
   echo "Counted cost of one request (\`src/sim/cost_check.zig\`):"
   echo
   awk '/^pub const [a-z_]+: Cost = /,/^};/' src/sim/cost_check.zig | fenced
+  echo
+  echo "Instructions of one round of each case of a WebSocket echo, under cachegrind, against"
+  echo "\`bench/instructions.zon\` (\`zig build instructions\`, docs/design.md §8 step 129):"
+  echo
+  echo "${instructions_lines}" | fenced
   echo
   echo "## Line coverage"
   echo

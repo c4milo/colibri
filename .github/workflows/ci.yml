@@ -101,8 +101,10 @@ jobs:
           rm lean.tar.zst
           "${HOME}/lean/bin/lake" --version
           echo "${HOME}/lean/bin" >>"${GITHUB_PATH}"
-      - name: Install h2load
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nghttp2-client
+      # valgrind counts the instructions of a WebSocket echo for `zig build instructions`, which
+      # tools/ci.sh holds to bench/instructions.zon (decision 193).
+      - name: Install h2load and valgrind
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nghttp2-client valgrind
       # Zig's caches are addressed by content, so a restored entry is reused only when its inputs
       # are the same bytes. A cache entry cannot be overwritten, so each commit saves its own and
       # a run restores the newest one.
