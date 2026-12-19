@@ -14,6 +14,7 @@ const constants = @import("../constants.zig");
 
 const protocol = constants.protocol;
 const mask_word_len = constants.policy.mask_word_len;
+const mask_block_len = constants.policy.mask_block_len;
 
 /// The masking key of one frame (RFC 6455 §5.3).
 pub const MaskKey = [protocol.mask_key_len]u8;
@@ -178,18 +179,39 @@ pub fn write_header(output: []u8, header: Header) core.Writer.Error!usize {
 /// place of the first byte in the frame's payload, so a payload is masked in pieces.
 pub fn mask(bytes: []u8, key: MaskKey, offset: u64) void {
     // RFC 6455 §5.3: byte i of the transformed data is byte i of the original data XOR byte
-    // i modulo 4 of the masking key.
-    var rotated: [mask_word_len]u8 = undefined;
-    for (&rotated, 0..) |*octet, index| octet.* = key[@intCast((offset + index) % protocol.mask_key_len)];
-    // The key's bytes repeat through one word, and each word of the payload takes it whole. The
-    // XOR of two loads of the same byte order is the XOR of their bytes, on either byte order.
-    const word: u64 = @bitCast(rotated);
-    const words = bytes.len / mask_word_len;
-    for (0..words) |index| {
-        const piece = bytes[index * mask_word_len ..][0..mask_word_len];
+    // i modulo 4 of the masking key. So the bytes from `offset` take the key from its byte
+    // `offset` modulo 4: the key turned by that many bytes.
+    const turn = std.mem.byte_size_in_bits * (offset % protocol.mask_key_len);
+    const turned = std.math.rotr(u32, std.mem.readInt(u32, &key, .little), turn);
+    // The turned key twice, in the order of memory, is one word. Each word of the payload takes
+    // it whole. The XOR of two loads of the same byte order is the XOR of their bytes, on either
+    // byte order.
+    const quad = std.mem.nativeToLittle(u32, turned);
+    const word: u64 = @bitCast([_]u32{ quad, quad });
+    // A block is a whole number of words, so the key starts each block at the same byte. Zig
+    // 0.16 writes no vector code for a loop of words, so the block is a vector by name.
+    const block: MaskBlock = @splat(word);
+    const whole_len = bytes.len - bytes.len % mask_block_len;
+    for (std.mem.bytesAsSlice([mask_block_len]u8, bytes[0..whole_len])) |*piece| {
+        piece.* = @bitCast(@as(MaskBlock, @bitCast(piece.*)) ^ block);
+    }
+    const rest = bytes[whole_len..];
+    assert(rest.len < mask_block_len);
+    const words_len = rest.len - rest.len % mask_word_len;
+    for (std.mem.bytesAsSlice([mask_word_len]u8, rest[0..words_len])) |*piece| {
         piece.* = @bitCast(@as(u64, @bitCast(piece.*)) ^ word);
     }
-    for (bytes[words * mask_word_len ..], 0..) |*octet, index| octet.* ^= rotated[index];
+    const rotated: [mask_word_len]u8 = @bitCast(word);
+    for (rest[words_len..], 0..) |*octet, index| octet.* ^= rotated[index];
+}
+
+/// The words of one block of a long payload, which one XOR masks.
+const MaskBlock = @Vector(mask_block_len / mask_word_len, u64);
+
+comptime {
+    // The key repeats twice through a word, and a word a whole number of times through a block.
+    assert(mask_word_len == protocol.mask_key_len + protocol.mask_key_len);
+    assert(mask_block_len % mask_word_len == 0);
 }
 
 const testing = std.testing;
@@ -268,6 +290,37 @@ test "RFC 6455 §5.3: the mask of the example, whole and in pieces, and applied 
     for (&expected, 0..) |*octet, index| octet.* ^= key[index % key.len];
     for (0..text.len + 1) |cut| {
         var pieces: [text.len]u8 = text.*;
+        mask(pieces[0..cut], key, 0);
+        mask(pieces[cut..], key, cut);
+        try testing.expectEqualSlices(u8, &expected, &pieces);
+    }
+}
+
+/// Masks `bytes` one byte at a time, as RFC 6455 §5.3 writes it. Test-only.
+fn mask_each(bytes: []u8, key: MaskKey, offset: u64) void {
+    for (bytes, 0..) |*octet, index| octet.* ^= key[@intCast((offset + index) % key.len)];
+}
+
+test "RFC 6455 §5.3: a payload of each length up to three blocks, from each place of the key" {
+    const key: MaskKey = .{ 0x37, 0xfa, 0x21, 0x3d };
+    const len_max = 3 * mask_block_len + mask_word_len;
+    var plain: [len_max]u8 = undefined;
+    for (&plain, 0..) |*octet, index| octet.* = @truncate(index *% 151 +% 7);
+    for (0..len_max + 1) |len| {
+        for (0..mask_word_len + 1) |offset| {
+            var expected = plain;
+            mask_each(expected[0..len], key, offset);
+            var masked = plain;
+            mask(masked[0..len], key, offset);
+            // The bytes past the payload stay as they were.
+            try testing.expectEqualSlices(u8, &expected, &masked);
+        }
+    }
+    // A payload of two blocks and more, cut at each place, masks to the same bytes.
+    var expected = plain;
+    mask_each(&expected, key, 0);
+    for (0..len_max + 1) |cut| {
+        var pieces = plain;
         mask(pieces[0..cut], key, 0);
         mask(pieces[cut..], key, cut);
         try testing.expectEqualSlices(u8, &expected, &pieces);

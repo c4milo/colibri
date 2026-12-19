@@ -5,11 +5,11 @@
     .zig = "0.16.0",
     .target = "x86_64-linux",
     .cases = .{
-        .{ .name = "echo-64", .rounds = 10000, .instructions = 10260000 },
-        .{ .name = "echo-16k", .rounds = 1000, .instructions = 22481000 },
-        .{ .name = "echo-text-1k", .rounds = 1000, .instructions = 2717000 },
-        .{ .name = "echo-deflate-1k", .rounds = 1000, .instructions = 104436000 },
-        .{ .name = "client-64", .rounds = 10000, .instructions = 9930000 },
+        .{ .name = "echo-64", .rounds = 10000, .instructions = 9770000 },
+        .{ .name = "echo-16k", .rounds = 1000, .instructions = 13768000 },
+        .{ .name = "echo-text-1k", .rounds = 1000, .instructions = 2164000 },
+        .{ .name = "echo-deflate-1k", .rounds = 1000, .instructions = 104390000 },
+        .{ .name = "client-64", .rounds = 10000, .instructions = 9900000 },
         .{ .name = "handshake", .rounds = 10000, .instructions = 39100000 },
     },
 }
