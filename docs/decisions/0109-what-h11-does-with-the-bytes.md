@@ -42,3 +42,9 @@ server now answers it at once (RFC 9931 §6.1). The scanner judged a line only w
 so such a record got 400 when it held a stray CR or LF, 414 after `start_line_len_max` bytes
 without one, and otherwise nothing while the server waited for more. The alternatives
 refused: checking the request line's first byte alone, and leaving the scanner as it was.
+
+Amended by the owner on 2026-12-19, in
+[decision 191](0191-websocket-over-an-http11-upgrade.md): h11 takes part in one upgrade,
+`websocket`. A server may write a 101 to a GET that asks it, and a client may send that one
+Upgrade, with no request after it until the final response. The fourth rule above stands for
+each other protocol.

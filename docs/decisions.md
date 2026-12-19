@@ -187,7 +187,7 @@ Entry 36 was ruled after entries 1 to 35 were numbered, so it takes the next num
 | <a id="decision-106"></a>[106](decisions/0106-colibris-runs-of-the-quic-interop.md) | colibri's runs of the QUIC Interop Runner pass a rebinding test's new path once the client answers any PATH_CHALLENGE sent on it. |
 | <a id="decision-107"></a>[107](decisions/0107-a-probe-above-the-initial-level.md) | A probe above the Initial level repeats the latest ACK frame. |
 | <a id="decision-108"></a>[108](decisions/0108-quic-version-2-beside-version-1.md) | QUIC version 2 beside version 1: each packet names its version, and a client switches once. |
-| <a id="decision-109"></a>[109](decisions/0109-what-h11-does-with-the-bytes.md) | What h11 does with the bytes after a CONNECT or an Upgrade request. |
+| <a id="decision-109"></a>[109](decisions/0109-what-h11-does-with-the-bytes.md) | What h11 does with the bytes after a CONNECT or an Upgrade request. Amended by decision 191. |
 | <a id="decision-110"></a>[110](decisions/0110-the-servers-defences-against-denial-of.md) | The server's defences against denial of service: Rapid Reset first, then deadlines. |
 | <a id="decision-111"></a>[111](decisions/0111-a-server-switches-every-client-that.md) | A server switches every client that lists version 2, and a client resumes in its ticket's version. |
 | <a id="decision-112"></a>[112](decisions/0112-the-quic-interop-runner-reports-quinns.md) | The QUIC Interop Runner reports quinn's client in the `v2` case without failing the run. |
@@ -267,3 +267,4 @@ Entry 36 was ruled after entries 1 to 35 were numbered, so it takes the next num
 | <a id="decision-188"></a>[188](decisions/0188-cocuyo-takes-dnssecs-checks-from-stdx.md) | cocuyo takes DNSSEC's checks from `stdx.crypto.dnssec`, and colibri removes its `dnssec` module once cocuyo has moved, in a release that breaks names. Amends decision 142. |
 | <a id="decision-189"></a>[189](decisions/0189-an-advertised-stream-count-keeps-its-slots.md) | The QUIC stream table keeps a slot for each stream the peer may still open, holds the two advertised counts to the table together, and admits no stream under a count of zero. |
 | <a id="decision-190"></a>[190](decisions/0190-the-latency-chart-marks-the-cost-below-the-limit.md) | The latency chart marks a change of cost from the busy share below the limit, draws each limit with no mark, and compares jobs of one CPU model. Amends decision 185. |
+| <a id="decision-191"></a>[191](decisions/0191-websocket-over-an-http11-upgrade.md) | colibri speaks WebSocket over an HTTP/1.1 upgrade: h11 takes part in the `websocket` upgrade alone, RFC 6455 is a module of its own, and extended CONNECT stays refused. Amends decisions 92 and 109. |
