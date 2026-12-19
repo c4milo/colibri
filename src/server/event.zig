@@ -297,6 +297,13 @@ pub const Writable = struct {
     user_data: usize,
 };
 
+/// The timer that the program set for a request with `Engine.set_timer` has passed (decision
+/// 192). It comes once for each timer, and the request stays open.
+pub const Timer = struct {
+    id: RequestId,
+    user_data: usize,
+};
+
 /// A connection is over (decision 119). Every request it carried had its `finished` first, and
 /// its handle and every id on it name nothing from here on.
 pub const Ended = struct {
@@ -354,6 +361,8 @@ pub const Event = union(enum) {
     finished: Finished,
     /// A response can take more (decision 119).
     writable: Writable,
+    /// A request's timer has passed (decision 192).
+    timer: Timer,
     /// A TCP connection owes bytes: the program calls `send_stream` for it (decision 119).
     send: ConnectionHandle,
     /// The program closes only the write side of this TCP connection's socket, and passes on what

@@ -43,6 +43,7 @@ pub fn on_event(world: *World, reported: *const server.Event) Violation!void {
             _ = try live_request(world, writable.id, writable.user_data);
             world.counts.writables += 1;
         },
+        .timer => |*timer| try on_timer(world, timer),
         .finished => |*finished| try on_finished(world, finished),
         .send => |handle| {
             _ = try open_peer(world, handle);
@@ -70,6 +71,15 @@ pub fn on_event(world: *World, reported: *const server.Event) Violation!void {
             world.counts.closed += 1;
         },
     }
+}
+
+/// Decision 192: a timer passes once, at its instant or later, for a request that set one.
+fn on_timer(world: *World, timer: *const server.Timer) Violation!void {
+    const request = try live_request(world, timer.id, timer.user_data);
+    const at_ns = request.timer_ns orelse return error.TimerWrong;
+    if (world.now_ns < at_ns) return error.TimerWrong;
+    request.timer_ns = null;
+    world.counts.timers += 1;
 }
 
 /// The peer of a `send`, a `half_close` or a `close`, whose socket is open.

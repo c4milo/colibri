@@ -49,8 +49,8 @@ pub fn take_datagram(state: *State, datagram: Datagram, now_ns: u64) usize {
 
 /// Writes the next event QUIC slot `slot` owes the program into the engine's `event`, and returns
 /// whether it owes one: the program's own cancels first, then what its connection reports, then a
-/// `cancelled` for each request a stopped connection left open, then a `writable`, and last its
-/// `ended`.
+/// `cancelled` for each request a stopped connection left open, then a `timer`, then a
+/// `writable`, and last its `ended`.
 pub fn poll(state: *State, slot: u32, now_ns: u64) bool {
     // INV-31: the connection's `receive` fires and observes its deadlines (decision 110), which
     // can move them, and a read can owe the peer more credit.
@@ -70,6 +70,7 @@ pub fn poll(state: *State, slot: u32, now_ns: u64) bool {
             return true;
         }
     }
+    if (engine_state_events.timer_of(state, slot, table, now_ns)) return true;
     if (engine_state_events.writable_of(state, slot, table, @This())) return true;
     if (!internal.ended(connection)) return false;
     state.event = end(state, slot, connection, now_ns);

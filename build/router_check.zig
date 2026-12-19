@@ -204,6 +204,11 @@ const cases = [_]Case{
             "next takes the context, *server.RequestContext, *State and *server.Response",
     },
     .{
+        .name = "on_timer_parameters",
+        .message = "server.Router: route 1, \"/a\": on_timer_parameters: " ++
+            "on_timer takes the context, *server.RequestContext, *State and *server.Response (decision 192)",
+    },
+    .{
         .name = "stream_callbacks",
         .message = "server.Router: route 1, \"/a\": stream_callbacks: " ++
             "a struct route is a stream: it declares on_data and next in place of on_body and on_writable (decision 163 ruling 6)",

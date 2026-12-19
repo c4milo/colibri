@@ -238,6 +238,16 @@ pub fn Engine(comptime capacity: Capacity) type {
             engine.state.cancel(id);
         }
 
+        /// Sets the timer of request `id` (decision 192). The timer passes `after_ns`
+        /// nanoseconds after the instant of the engine's last `receive`: the instant of the
+        /// event that the program handles. `deadline_ns` counts that instant, and the `receive`
+        /// after its `on_instant` reports the request's `timer`, once. Null drops the timer. A
+        /// request has one timer: a call replaces the timer before it, and the timer ends with
+        /// the request.
+        pub fn set_timer(engine: *Self, id: RequestId, after_ns: ?u64) error{RequestUnknown}!void {
+            return engine.state.set_timer(id, after_ns);
+        }
+
         /// Says the program takes `len` bytes of the body of request `id`. Over h2 the engine
         /// widens the stream's receive window to them, up to `h2.constants.policy.window_grown_max`
         /// and to the request's Content-Length, so the client sends them with no wait for credit
@@ -351,11 +361,12 @@ test "design §8 step 17f: the engine's public functions are the calls a program
     // Design §8 step 21b.4 adds `accept`, `send_stream` and `transport_closed` (decision 119).
     // Decision 158 ruling 6 adds `Accepted`, the type `accept` takes.
     // Design §8 step 79 adds `output_stream` and `sent_stream` (decision 176), and step 84
-    // `expect_body` (decision 179 as amended).
+    // `expect_body` (decision 179 as amended). Step 125 adds `set_timer` (decision 192).
     try public_names.expect(Engine(.{}), &.{
-        "Accepted",      "init",        "accept",         "receive",      "set_user_data",
-        "respond",       "write_body",  "write_trailers", "cancel",       "expect_body",
-        "shutdown",      "send_stream", "output_stream",  "sent_stream",  "transport_closed",
-        "send_datagram", "deadline_ns", "on_instant",     "set_timeouts", "server_name",
+        "Accepted",         "init",          "accept",         "receive",       "set_user_data",
+        "respond",          "write_body",    "write_trailers", "cancel",        "set_timer",
+        "expect_body",      "shutdown",      "send_stream",    "output_stream", "sent_stream",
+        "transport_closed", "send_datagram", "deadline_ns",    "on_instant",    "set_timeouts",
+        "server_name",
     });
 }

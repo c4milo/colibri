@@ -56,6 +56,8 @@ pub fn route(storage: *Storage, reported: server.Event, now_ns: u64, now_ms: u64
         },
         .trailers => |trailers| answer_module.on_request_end(storage.ledger.request_of(trailers.id).?),
         .writable, .finished => {},
+        // The ledger refused it above: the program sets no timer.
+        .timer => unreachable,
         .send => |handle| try answer_send(storage, handle, now_ns),
         // The peer reads on: the `close` that follows ends the socket (decision 160).
         .half_close => {},

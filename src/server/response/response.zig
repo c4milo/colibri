@@ -87,6 +87,9 @@ pub const Response = struct {
     /// How the program ended a wrapped response, which the router completes once the wrappers
     /// finish.
     end_asked: internal.EndAsked = .none,
+    /// A callback set the request's timer, which has not passed (decision 192). The router
+    /// neither ends nor cancels a response that waits for it.
+    timer_set: bool = false,
 
     /// What `header`, `write_kept`, `end` and `trailers` return.
     pub const Error = internal.Error;
@@ -167,6 +170,18 @@ pub const Response = struct {
         return internal.trailers_now(response);
     }
 
+    /// Sets the request's timer (decision 192): a stream route's `on_timer` runs once, when
+    /// `after_ns` nanoseconds have passed since the instant of the event that the callback
+    /// handles. A request has one timer, so a call replaces the timer before it, and null drops
+    /// it. The timer ends with the request, and `on_timer` does not run after the response
+    /// ended. A route sees no clock: one that counts time adds the spans of the timers that
+    /// passed. The router holds a response that waits for its timer: it neither ends nor
+    /// cancels it once the request body ended.
+    pub fn set_timer(response: *Response, after_ns: ?u64) void {
+        response.timer_set = after_ns != null;
+        response.sink.set_timer(response.sink.context, response.id, after_ns);
+    }
+
     /// Whether the head went to the engine. Before it has, the program may still choose the
     /// status, which an error function does.
     pub fn head_sent(response: *const Response) bool {
@@ -174,10 +189,11 @@ pub const Response = struct {
     }
 };
 
-test "decision 127: Response exports header, body, write_kept, end, trailers and head_sent" {
+test "decisions 127 and 192: Response exports header, body, write_kept, end, trailers, set_timer and head_sent" {
     // Decision 158 ruling 6 adds `Error`, which the calls return.
     try @import("core").public_names.expect(Response, &.{
-        "Error", "header", "body", "write_kept", "end", "trailers", "head_sent",
+        // Decision 192 adds `set_timer`, for a stream route's `on_timer`.
+        "Error", "header", "body", "write_kept", "end", "trailers", "set_timer", "head_sent",
     });
 }
 

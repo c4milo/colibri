@@ -34,6 +34,7 @@ pub const Reason = enum {
     return_type,
     on_data_parameters,
     next_parameters,
+    on_timer_parameters,
     on_finished_parameters,
     on_file_parameters,
     on_form_parameters,
@@ -69,6 +70,7 @@ pub const Reason = enum {
             .return_type => "a route's function returns void or an error union of void",
             .on_data_parameters => "on_data takes the context, *server.RequestContext, *State, *server.RequestBodyStream and *server.Response",
             .next_parameters => "next takes the context, *server.RequestContext, *State and *server.Response",
+            .on_timer_parameters => "on_timer takes the context, *server.RequestContext, *State and *server.Response (decision 192)",
             .on_finished_parameters => "finished takes the context, *server.RequestContext, *State and server.Result, and returns void",
             .on_file_parameters => "on_file takes the context, *server.RequestContext, *State, *const server.FormFile and *server.Response",
             .on_form_parameters => "on_form takes the context, *server.RequestContext, *State and *server.Response",
@@ -334,11 +336,12 @@ fn state_refusal(comptime State: type) ?Reason {
     return null;
 }
 
-/// The checks of a struct route's `on_data`, `next` and `on_finished`.
+/// The checks of a struct route's `on_data`, `next`, `on_timer` and `on_finished`.
 fn calls_refusal(comptime Context: type, comptime State: type, comptime handler: type) ?Reason {
     const Stated = if (State == void) *void else *State;
     if (@hasDecl(handler, "on_data") and !takes(handler.on_data, &.{ *Context, *RequestContext, Stated, *RequestBodyStream, *Response })) return .on_data_parameters;
     if (@hasDecl(handler, "next") and !takes(handler.next, &.{ *Context, *RequestContext, Stated, *Response })) return .next_parameters;
+    if (@hasDecl(handler, "on_timer") and !takes(handler.on_timer, &.{ *Context, *RequestContext, Stated, *Response })) return .on_timer_parameters;
     if (@hasDecl(handler, "on_finished")) {
         if (!takes(handler.on_finished, &.{ *Context, *RequestContext, Stated, event.Result })) return .on_finished_parameters;
         if (@typeInfo(@TypeOf(handler.on_finished)).@"fn".return_type.? != void) return .on_finished_parameters;

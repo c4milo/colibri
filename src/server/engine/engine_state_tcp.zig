@@ -119,7 +119,8 @@ pub fn take_stream(state: *State, input: StreamBytes, now_ns: u64) Taken {
 /// Writes the next event TCP slot `slot` owes the program into the engine's `event`, and returns
 /// whether it owes one: the program's own cancels first, then the `send` of bytes its output
 /// holds, then what its connection reports, then a `cancelled` for each request a stopped
-/// connection left open, then a `writable`, then `send` or `close`, and last its `ended`.
+/// connection left open, then a `timer`, then a `writable`, then `send` or `close`, and last its
+/// `ended`.
 pub fn poll(state: *State, slot: u32, now_ns: u64) bool {
     // INV-31: the connection's `receive` fires and observes its deadlines (decision 110).
     engine_state.changed(state, slot);
@@ -142,6 +143,7 @@ pub fn poll(state: *State, slot: u32, now_ns: u64) bool {
             return true;
         }
     }
+    if (engine_state_events.timer_of(state, slot, table, now_ns)) return true;
     if (engine_state_events.writable_of(state, slot, table, @This())) return true;
     return transport_event(state, slot, connection, now_ns);
 }

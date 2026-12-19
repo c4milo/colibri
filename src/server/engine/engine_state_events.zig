@@ -77,6 +77,42 @@ pub fn writable_of(state: *State, slot: u32, table: anytype, comptime Side: type
     return false;
 }
 
+/// Writes the `timer` of the first request of `slot` whose timer has passed at `now_ns` into the
+/// engine's `event`, and returns whether one had (decision 192). The timer is dropped: it passes
+/// once.
+pub fn timer_of(state: *State, slot: u32, table: anytype, now_ns: u64) bool {
+    if (table.timers == 0) return false;
+    var open = table.in_use.iterator(.{});
+    // Bounded by the table's capacity.
+    while (open.next()) |index| {
+        const entry = &table.entries[index];
+        // Decision 110: a deadline passes at its instant, not a nanosecond later. An entry with
+        // no timer holds the last instant of the clock, which no call reaches (design §4.2).
+        if (now_ns < entry.timer_ns) continue;
+        table.drop_timer(entry);
+        const id: RequestId = .{ .connection = state.slots.handle_of(slot), .number = entry.number };
+        state.event = .{ .timer = .{ .id = id, .user_data = entry.user_data } };
+        return true;
+    }
+    return false;
+}
+
+/// The sooner of a connection's deadline and the instant the first timer of `table` passes at,
+/// or null with neither (decision 192).
+pub fn sooner(connection_ns: ?u64, table: anytype) ?u64 {
+    if (table.timers == 0) return connection_ns;
+    var soonest = connection_ns;
+    var open = table.in_use.iterator(.{});
+    // Bounded by the table's capacity.
+    while (open.next()) |index| {
+        // An entry with no timer holds the last instant of the clock, and the table counts one
+        // timer or more, so the least instant is a timer's.
+        const at_ns = table.entries[index].timer_ns;
+        soonest = @min(soonest orelse at_ns, at_ns);
+    }
+    return soonest;
+}
+
 /// The number of a request whose cancelled `finished` the program's own `cancel` owes, or null.
 pub fn owed_cancel(table: anytype) ?event.Number {
     if (table.cancels_owed == 0) return null;

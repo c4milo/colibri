@@ -238,8 +238,8 @@ fn server_read(storage: *Storage) Error!void {
             // The server refused what the client wrote: it ended a request, or the connection.
             .finished => |finished| if (finished.result == .cancelled) return error.ExchangeRefused,
             .half_close, .close => return error.ExchangeRefused,
-            // The run closes no socket and never shuts the endpoint down.
-            .ended, .closed => unreachable,
+            // The run closes no socket, sets no timer and never shuts the endpoint down.
+            .timer, .ended, .closed => unreachable,
         }
     }
 }

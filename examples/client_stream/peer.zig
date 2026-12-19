@@ -121,8 +121,9 @@ fn serve(event: *const server.Event, now_ns: u64) !void {
         .half_close, .close => return error.ExchangeWrong,
         // Each write of the server finds room.
         .writable => return error.ExchangeWrong,
-        // Only a shutdown ends in `closed`.
-        .closed => unreachable,
+        // Only a shutdown ends in `closed`, and only a request whose timer the program set
+        // reports `timer`.
+        .closed, .timer => unreachable,
     }
 }
 

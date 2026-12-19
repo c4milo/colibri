@@ -82,6 +82,7 @@ const tables = struct {
     pub const return_type = .{ valid, .{ .get, "/a", handlers.returns } };
     pub const on_data_parameters = .{ valid, .{ .post, "/a", handlers.Data } };
     pub const next_parameters = .{ valid, .{ .get, "/a", handlers.Next } };
+    pub const on_timer_parameters = .{ valid, .{ .get, "/a", handlers.Timer } };
     // Decision 163 ruling 6: a stream route declares `on_data` and `next` in place of `on_body`
     // and `on_writable`.
     pub const stream_callbacks = .{ valid, .{ .post, "/a", handlers.Body } };
@@ -197,6 +198,10 @@ const handlers = struct {
     const Next = struct {
         pub const on_request = handlers.plain_on_request;
         pub fn next(_: *void, _: *RequestContext, _: *void) !void {}
+    };
+    const Timer = struct {
+        pub const on_request = handlers.plain_on_request;
+        pub fn on_timer(_: *void, _: *RequestContext, _: *void) !void {}
     };
     /// The callbacks before decision 163 ruling 6, each with the parameters it took then.
     const Body = struct {

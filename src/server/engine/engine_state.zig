@@ -21,6 +21,7 @@ const engine_connections = @import("engine_connections.zig");
 const engine_routes = @import("engine_routes.zig");
 const engine_config = @import("engine_config.zig");
 const engine_slots = @import("engine_slots.zig");
+const engine_state_events = @import("engine_state_events.zig");
 const engine_ready = @import("engine_ready.zig");
 const engine_deadline_heap = @import("engine_deadline_heap.zig");
 const engine_requests = @import("engine_requests.zig");
@@ -125,6 +126,9 @@ pub const State = struct {
     /// The event the last call found, which `receive` reports. The engine's layers write it here
     /// once, and pass no copy of it to each other (design §8 step 58).
     event: Event,
+    /// The instant of the last `receive`, which a timer set from here counts from (decision 192).
+    /// A request's id comes from a `receive`, so no `set_timer` reads it before one wrote it.
+    received_ns: u64,
 
     /// Holds no connection. The engine stays where it is: the slots' table and the connections
     /// hold pointers into it.
@@ -166,6 +170,7 @@ pub const State = struct {
     /// event any connection owes, or null (decision 165). Each field is written in place, so a
     /// call that reports nothing writes no event.
     pub fn receive(state: *State, input: Input, now_ns: u64, result: *event.ReceiveResult) void {
+        state.received_ns = now_ns;
         result.consumed = switch (input) {
             .none => 0,
             // The event `take_stream` reports comes first: the slot's own, or one its bytes bring.
@@ -367,6 +372,15 @@ pub const State = struct {
         state.entry_of(slot, id.number).?.user_data = user_data;
     }
 
+    /// Sets request `id`'s timer `after_ns` past the last `receive`, or drops it with null
+    /// (decision 192). The sum saturates, and the heap reads the slot's deadline again (INV-31).
+    pub fn set_timer(state: *State, id: RequestId, after_ns: ?u64) error{RequestUnknown}!void {
+        const slot = try state.request_slot(id);
+        const at_ns: ?u64 = if (after_ns) |span_ns| state.received_ns +| span_ns else null;
+        if (state.is_tcp(slot)) engine_state_tcp.table_of(state, slot).set_timer(id.number, at_ns) else engine_state_quic.table_of(state, slot).set_timer(id.number, at_ns);
+        state.heap.mark_stale(slot);
+    }
+
     /// Replaces one connection's limits (decision 110).
     pub fn set_timeouts(state: *State, connection: ConnectionHandle, deadlines: deadline.Timeouts) error{ TimeoutInvalid, ConnectionUnknown }!void {
         // RFC 9000 §10.2: "Once its closing or draining state ends, an endpoint SHOULD discard all
@@ -433,8 +447,9 @@ pub const State = struct {
     /// recomputes a stale slot from.
     pub fn deadline_of(state: *State, slot: u32) ?u64 {
         if (!state.slots.live[slot]) return null;
-        if (state.is_tcp(slot)) return state.tcp[slot].deadline_ns();
-        return internal.deadline_ns(state.connections.at(slot));
+        // Decision 192: a slot's deadline is its connection's, or a request's timer when sooner.
+        if (state.is_tcp(slot)) return engine_state_events.sooner(state.tcp[slot].deadline_ns(), engine_state_tcp.table_of(state, slot));
+        return engine_state_events.sooner(internal.deadline_ns(state.connections.at(slot)), engine_state_quic.table_of(state, slot));
     }
 
     /// The slot of the connection that holds request `id`, when the request is open and not

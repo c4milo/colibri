@@ -24,8 +24,8 @@ pub const EndAsked = enum { none, end, trailers };
 pub const length_digits_max = std.fmt.count("{d}", .{std.math.maxInt(u64)});
 
 /// The engine's three calls that write a response, without its type, so one `Response`
-/// serves every `Engine`, and the two the ring of its body reads (design §8 step 46): the bytes
-/// the engine still reads in place, and the wait for their release.
+/// serves every `Engine`, the two the ring of its body reads (design §8 step 46): the bytes the
+/// engine still reads in place, and the wait for their release, and the request's timer.
 pub const Sink = struct {
     context: *anyopaque,
     respond: *const fn (context: *anyopaque, id: event.RequestId, response: event.ResponseHeader) connection_errors.SendError!void,
@@ -33,6 +33,7 @@ pub const Sink = struct {
     write_trailers: *const fn (context: *anyopaque, id: event.RequestId, headers: []const http.Field) connection_errors.SendError!void,
     held_len: *const fn (context: *anyopaque, id: event.RequestId) usize,
     wait_release: *const fn (context: *anyopaque, id: event.RequestId) void,
+    set_timer: *const fn (context: *anyopaque, id: event.RequestId, after_ns: ?u64) void,
 
     /// The sink of `engine`, an `*Engine(capacity)`.
     pub fn init(comptime Engine: type, engine: *Engine) Sink {
@@ -47,7 +48,7 @@ pub const Sink = struct {
                 return engine_of(Engine, context).write_trailers(id, headers);
             }
             // `Engine` has no call for these two: its state answers. A test's engine answers
-            // itself, or copies each write and holds none.
+            // itself, or copies each write and holds none, and may keep no timer (decision 192).
             fn held_len(context: *anyopaque, id: event.RequestId) usize {
                 const held_by = engine_of(Engine, context);
                 if (comptime @hasField(Engine, "state")) return held_by.state.held_len(id);
@@ -59,6 +60,9 @@ pub const Sink = struct {
                 if (comptime @hasField(Engine, "state")) return held_by.state.wait_release(id);
                 if (comptime @hasDecl(Engine, "wait_release")) return held_by.wait_release(id);
             }
+            fn set_timer(context: *anyopaque, id: event.RequestId, after_ns: ?u64) void {
+                if (comptime @hasDecl(Engine, "set_timer")) engine_of(Engine, context).set_timer(id, after_ns) catch {};
+            }
         };
         return .{
             .context = engine,
@@ -67,6 +71,7 @@ pub const Sink = struct {
             .write_trailers = calls.write_trailers,
             .held_len = calls.held_len,
             .wait_release = calls.wait_release,
+            .set_timer = calls.set_timer,
         };
     }
 };

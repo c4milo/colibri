@@ -49,13 +49,15 @@ pub const Kind = enum(u8) {
     timeouts,
     shutdown,
     stale,
+    /// `set_timer` (decision 192).
+    request_timer,
 };
 
 /// The kinds the program draws from, each as often as it is listed.
 const kinds = [_]Kind{
-    .poll, .poll, .poll, .drain,    .drain,   .drain,  .drain,    .head,     .head,  .head,  .head, .body,
-    .body, .body, .body, .trailers, .interim, .cancel, .expect,   .word,     .send,  .send,  .send, .send,
-    .send, .sent, .sent, .sent,     .timer,   .query,  .timeouts, .shutdown, .stale, .stale,
+    .poll, .poll, .poll, .drain,    .drain,   .drain,  .drain,    .head,     .head,  .head,  .head,          .body,
+    .body, .body, .body, .trailers, .interim, .cancel, .expect,   .word,     .send,  .send,  .send,          .send,
+    .send, .sent, .sent, .sent,     .timer,   .query,  .timeouts, .shutdown, .stale, .stale, .request_timer, .request_timer,
 };
 
 /// The statuses a final response carries, two of which take no content (RFC 9110 §15.3.5,
@@ -103,6 +105,7 @@ pub fn step(world: *World) Violation!Kind {
         .timeouts => try timeouts(world),
         .shutdown => try shutdown(world),
         .stale => try engine_hostile_program_stale.call(world),
+        .request_timer => try request_timer(world),
     }
     return kind;
 }
@@ -212,6 +215,23 @@ fn word(world: *World) Violation!void {
     const failure: ?anyerror = if (world.engine.set_user_data(id, value)) |_| null else |refused| refused;
     try answered(world, id, failure);
     if (failure == null) world.request_of(id).?.word = value;
+}
+
+/// Sets a request's timer, or drops it (decision 192). The engine counts the span from its last
+/// `receive`, and names the timer's instant in `deadline_ns` at once. A span that passes the end
+/// of the clock sets none.
+fn request_timer(world: *World) Violation!void {
+    const id = target(world);
+    const span = world.pick(?u64, &limits.timer_spans);
+    const failure: ?anyerror = if (world.engine.set_timer(id, span)) |_| null else |refused| refused;
+    try answered(world, id, failure);
+    if (failure != null) return;
+    const request = world.request_of(id).?;
+    const sum_ns = world.received_ns +| (span orelse std.math.maxInt(u64));
+    request.timer_ns = if (sum_ns == std.math.maxInt(u64)) null else sum_ns;
+    const at_ns = request.timer_ns orelse return;
+    const deadline = world.engine.deadline_ns() orelse return error.TimerWrong;
+    if (deadline > at_ns) return error.TimerWrong;
 }
 
 /// A peer that holds a connection, or null.

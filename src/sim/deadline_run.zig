@@ -339,8 +339,8 @@ fn note_event(storage: *Storage, plan: *const Plan, reported: server.Event, now_
             if (plan.honest() and over.failed) return error.ExchangeRefused;
             storage.ended = over;
         },
-        // The run never shuts the endpoint down.
-        .closed => unreachable,
+        // The run never shuts the endpoint down, and sets no timer (decision 192).
+        .closed, .timer => unreachable,
         .request, .body, .trailers, .finished => {
             storage.record.app.note_event(reported, now_ms);
             return true;

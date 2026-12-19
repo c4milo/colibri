@@ -797,6 +797,7 @@ rest.
 | `body` | Body bytes arrived; `end` marks the last, and may come with no bytes | Read `end` here and in `request` |
 | `trailers` | The request's trailer section arrived, in `headers` | Read it |
 | `writable` | A response whose last write found no room can take more | Write again |
+| `timer` | The timer that the program set for the request passed, once | Act on the request, and set the timer again if it needs one |
 | `finished` | The request is over, once; `result` is `sent` or `cancelled` with a reason | Free the request's state |
 | `send` | A TCP connection owes its socket bytes | Call `output_stream` or `send_stream` |
 | `half_close` | h11 closes in stages (RFC 9112 §9.6, [decision 160](decisions/0160-the-h11-server-reads-the-rest.md)) | Close the socket's write side; pass on what it reads |
@@ -1020,6 +1021,18 @@ program that wakes only for bytes never ends a silent peer.
 - Set `idle_ns` above your h11 clients' idle time, or a client may send on a connection as it
   closes (RFC 9112 §9.3.1).
 
+A request has one timer of its own ([decision 192](decisions/0192-a-request-has-one-timer.md)),
+which the owner has not ruled yet. `engine.set_timer(id, after_ns)` sets it while the program
+handles an event of the request.
+
+- The timer passes `after_ns` nanoseconds after the instant of the engine's last `receive`, the
+  instant of that event.
+- `deadline_ns` counts it at once. After the `on_instant` at that instant, `receive` reports the
+  request's `timer`, once, with the request's word.
+- A second call replaces the timer, and null drops it. The timer ends with the request.
+- No deadline of `server.Timeouts` runs on a tunnel that waits, so a program that bounds a
+  tunnel's silence sets this timer.
+
 ### Closes
 
 ```zig
@@ -1233,6 +1246,14 @@ The rules:
   headers.
 - Decision 110's body deadlines apply, so a route that waits on a quiet client sets its own with
   `set_timeouts`.
+- `response.set_timer(after_ns)` sets the request's timer, and the route's `on_timer` runs once
+  when it has passed ([decision 192](decisions/0192-a-request-has-one-timer.md)). Its parameters
+  are the context, `*server.RequestContext`, `*State` and `*server.Response`.
+- The span counts from the instant of the event that the callback handles. A route sees no
+  clock, so a route that counts time adds the spans of the timers that passed.
+- The router holds a response that waits for its timer: it neither ends nor cancels it after the
+  body's end. When `on_timer` returns with no timer set, the router goes on as at the body's end.
+- No `on_timer` runs after the response ended, and a route with no `on_timer` gets no call.
 
 Over h11 the next request follows the body ([decision
 160](decisions/0160-the-h11-server-reads-the-rest.md)):

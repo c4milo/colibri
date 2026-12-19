@@ -348,8 +348,9 @@ pub const World = struct {
             },
             // The run hands bytes out and offers content in actions of its own.
             .send, .writable => {},
-            // Two honest endpoints cause none of these, and the run never shuts the endpoint down.
-            .trailers, .half_close, .close, .ended, .closed => world.broken = true,
+            // Two honest endpoints cause none of these, and the run never shuts the endpoint down
+            // and sets no timer.
+            .trailers, .timer, .half_close, .close, .ended, .closed => world.broken = true,
         }
     }
 

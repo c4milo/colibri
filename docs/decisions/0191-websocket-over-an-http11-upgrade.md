@@ -98,7 +98,9 @@ Design §8 step 123 chose each value below for `server`, and the owner may chang
 - **No deadline runs on a tunnel that waits.** A WebSocket connection may carry no byte for
   hours, and a program that wants a limit sends Pings on its own clock (RFC 6455 §5.5.2). The
   send deadline of decision 110 still holds bytes that the peer does not read, and the drain
-  deadline of a shutdown cuts a tunnel that the program does not end.
+  deadline of a shutdown cuts a tunnel that the program does not end. A route has no clock, so
+  design §8 step 125 gave each request a timer
+  ([decision 192](0192-a-request-has-one-timer.md)).
 - **h2 refuses a 101** with `StatusInvalid` (RFC 9113 §8.6), as h3 did. Before, an h2
   connection wrote one as an interim response.
 - **A stream route holds the tunnel.** Its `on_request` sets the status 101, and the router

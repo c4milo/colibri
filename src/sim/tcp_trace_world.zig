@@ -426,8 +426,9 @@ pub const World = struct {
             .finished => |finished| world.on_finished(finished),
             // The run hands bytes out and writes each response in actions of its own.
             .send, .writable => {},
-            // The endpoint closes in one step once its caller shut it down and no request is open.
-            .half_close => world.broken = true,
+            // The endpoint closes in one step once its caller shut it down and no request is open,
+            // and the run sets no timer.
+            .half_close, .timer => world.broken = true,
             .close => world.broken = world.broken or !world.shut_down,
             .ended => |over| world.broken = world.broken or over.failed or over.reason != null,
             .closed => {},

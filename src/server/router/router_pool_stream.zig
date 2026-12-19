@@ -10,6 +10,11 @@
 //! route with `next` ends its response itself, and its `next` runs while the request body is open
 //! too (decision 127 as amended).
 //!
+//! A callback may set the request's one timer with `Response.set_timer`, and the route's
+//! `on_timer` runs once when it has passed (decision 192). The router holds a response that
+//! waits for its timer: it neither ends nor cancels it once the request body ended. When
+//! `on_timer` returns with no timer set, the router goes on as at the body's end.
+//!
 //! A route's `on_request` may answer a request that asks the WebSocket upgrade with the status
 //! 101 (decision 191). The 101 goes out at once, and the request's body is then the tunnel:
 //! `on_data` runs with the peer's bytes, the response's body is the route's bytes, and the end of
@@ -183,8 +188,16 @@ fn read_last(entry: anytype, outcome: router_call.Outcome) router_body.Error!rou
 fn body_ended(comptime P: type, pool: *P, comptime index: usize, entry: *Parts(P).Entry, context: *Parts(P).Context, engine: anytype, end: bool) void {
     if (!end) return;
     entry.body.delivered = true;
+    settle(P, pool, index, entry, context, engine);
+}
+
+/// Goes on with a request whose body ended, after a callback returned: `next` runs for a route
+/// that declares it, and the router ends the response of a route that does not. A response that
+/// waits for its timer stays open for `on_timer` (decision 192).
+fn settle(comptime P: type, pool: *P, comptime index: usize, entry: *Parts(P).Entry, context: *Parts(P).Context, engine: anytype) void {
     const handler = Parts(P).table.routes[index][router_call.handler_part];
     if (comptime router_call.has(handler, "next")) return run_next(P, pool, index, entry, context, engine);
+    if (entry.response.timer_set) return;
     router_pool.finish(P, entry, context, engine);
 }
 
@@ -202,15 +215,35 @@ pub fn run_next(comptime P: type, pool: *P, comptime index: usize, entry: *Parts
         const outcome = router_call.call_next(handler, context, &entry.request_context, router_pool.state_of(P, handler, entry), response);
         if (!router_pool.after(P, pool, entry, context, engine, null, outcome)) return;
         // Decision 127 as amended: while the request body is open, a call that wrote nothing waits
-        // for the next body bytes or the next `writable`.
-        if (!entry.body.delivered and response_internal.mark(response).eql(before)) return;
+        // for the next body bytes or the next `writable`. Decision 192: so does one whose
+        // response waits for its timer.
+        if ((!entry.body.delivered or response.timer_set) and response_internal.mark(response).eql(before)) return;
     }
     cancel_held(entry, engine);
 }
 
-/// Decision 127: a route that neither ends its response nor fills the engine holds the request,
-/// so the router cancels it, once its request body ended.
-fn cancel_held(entry: anytype, engine: anytype) void {
+/// Calls `on_timer` once, at the request's `timer` (decision 192): the timer that a callback set
+/// with `Response.set_timer` has passed. No call comes after the response ended. The route
+/// writes its response as in `next`, and what the engine does not take leaves at a `writable`.
+/// A route with no `on_timer` gets no call. Then the router goes on as at the body's end.
+pub fn run_timer(comptime P: type, pool: *P, comptime index: usize, entry: *Parts(P).Entry, context: *Parts(P).Context, engine: anytype) void {
+    const handler = Parts(P).table.routes[index][router_call.handler_part];
+    // The request's one timer passed, so the response waits for none until a callback sets it.
+    entry.response.timer_set = false;
+    if (route_ended(&entry.response)) return;
+    if (comptime router_call.has(handler, "on_timer")) {
+        const outcome = router_call.call_timer(handler, context, &entry.request_context, router_pool.state_of(P, handler, entry), &entry.response);
+        if (!router_pool.after(P, pool, entry, context, engine, null, outcome)) return;
+    }
+    // While the request body is open, the route's next call is `on_data`, as before the timer.
     if (!entry.body.delivered) return;
+    settle(P, pool, index, entry, context, engine);
+}
+
+/// Decision 127: a route that neither ends its response nor fills the engine holds the request,
+/// so the router cancels it, once its request body ended. Decision 192: a response that waits
+/// for its timer holds nothing, since `on_timer` comes.
+fn cancel_held(entry: anytype, engine: anytype) void {
+    if (!entry.body.delivered or entry.response.timer_set) return;
     if (!entry.response.ended and !response_internal.waiting(&entry.response)) engine.cancel(entry.response.id);
 }

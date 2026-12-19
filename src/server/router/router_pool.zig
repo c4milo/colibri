@@ -90,7 +90,7 @@ const service_unavailable: http.Status = .service_unavailable;
 
 pub fn Pool(comptime ContextOf: type, comptime table_of: anytype, comptime RouteOf: type, comptime TableOf: type, comptime options_of: Options) type {
     comptime assert(options_of.requests > 0);
-    const state_layout = state_layout_of(table_of.routes);
+    const state_layout = router_call.state_layout(table_of.routes);
     const form_layout = router_pool_form.layout_of(table_of.routes);
     const wrap_layout = router_wrap.layout_of(table_of);
     const ValuesOf = router_call.Values(table_of);
@@ -163,9 +163,10 @@ pub fn Pool(comptime ContextOf: type, comptime table_of: anytype, comptime Route
 
         /// Takes one event of `engine`, an `*Engine(capacity)`. It answers a request's head
         /// with the route's function, or with 404, 405, 501 or 503, passes its body to a stream
-        /// route, sends what waits on `writable`, and frees the request's entry on `finished`. A
-        /// 404, 405, 501 or 503 that the engine has no room for waits for its `writable` too, as
-        /// long as fewer than `requests` of them wait.
+        /// route, sends what waits on `writable`, calls a stream route's `on_timer` at its
+        /// `timer` (decision 192), and frees the request's entry on `finished`. A 404, 405, 501
+        /// or 503 that the engine has no room for waits for its `writable` too, as long as fewer
+        /// than `requests` of them wait.
         ///
         /// A function route of a request with a body gets its call at the head when
         /// `request_header_bytes` is 0. With `request_header_bytes` above 0, the router copies the request's
@@ -178,6 +179,7 @@ pub fn Pool(comptime ContextOf: type, comptime table_of: anytype, comptime Route
                 // A trailer section ends the body (RFC 9110 §6.5).
                 .trailers => |trailers| if (entry_of(Self, router, trailers.user_data)) |entry| on_body(Self, router, entry, context, engine, "", true),
                 .writable => |writable| writable_event(Self, router, context, engine, writable),
+                .timer => |timer| if (entry_of(Self, router, timer.user_data)) |entry| on_timer(Self, router, entry, context, engine),
                 .finished => |finished| finished_event(Self, router, context, finished),
                 .send, .half_close, .close, .ended, .closed => return .{ .event = received },
             }
@@ -349,6 +351,18 @@ fn on_writable(comptime P: type, pool: *P, entry: *P.Entry, context: *P.Context,
     }
 }
 
+/// Passes a request's `timer` to its stream route (decision 192): a function route's has ended.
+fn on_timer(comptime P: type, pool: *P, entry: *P.Entry, context: *P.Context, engine: anytype) void {
+    @setEvalBranchQuota(P.branch_quota);
+    switch (entry.route) {
+        inline else => |tag| {
+            const handler = P.table.routes[@intFromEnum(tag)][router_call.handler_part];
+            if (comptime !router_call.is_struct(handler)) return;
+            router_pool_stream.run_timer(P, pool, @intFromEnum(tag), entry, context, engine);
+        },
+    }
+}
+
 fn on_finished(comptime P: type, entry: *P.Entry, context: *P.Context, finished: event.Finished) void {
     @setEvalBranchQuota(P.branch_quota);
     switch (entry.route) {
@@ -457,18 +471,6 @@ fn run_chain(comptime P: type, pool: *P, comptime index: usize, entry: *P.Entry,
         },
         .failed => |failure| return after(P, pool, entry, context, engine, request, .{ .failed = failure }),
     }
-}
-
-/// The size and the alignment of the largest state of the table's stream routes.
-fn state_layout_of(comptime routes: anytype) struct { size: usize, alignment: usize } {
-    var size: usize = 0;
-    var alignment: usize = 1;
-    for (0..routes.len) |index| {
-        const State = router_call.State(routes[index][router_call.handler_part]);
-        size = @max(size, @sizeOf(State));
-        alignment = @max(alignment, @alignOf(State));
-    }
-    return .{ .size = size, .alignment = alignment };
 }
 
 /// Ends a response the program left open, or a wrapped one the program ended, once each wrapper

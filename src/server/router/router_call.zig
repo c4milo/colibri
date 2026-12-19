@@ -310,6 +310,23 @@ pub fn call_form(comptime handler: anytype, context: anytype, ctx: *RequestConte
     return outcome_of(.fails, handler.on_form(context, ctx, state, response));
 }
 
+/// Calls a struct route's `on_timer` (decision 192). It reads no body, so each error fails.
+pub fn call_timer(comptime handler: anytype, context: anytype, ctx: *RequestContext, state: *State(handler), response: *Response) Outcome {
+    return outcome_of(.fails, handler.on_timer(context, ctx, state, response));
+}
+
+/// The size and the alignment of the largest state of a table's stream routes.
+pub fn state_layout(comptime routes: anytype) struct { size: usize, alignment: usize } {
+    var size: usize = 0;
+    var alignment: usize = 1;
+    for (0..routes.len) |index| {
+        const RouteState = State(routes[index][handler_part]);
+        size = @max(size, @sizeOf(RouteState));
+        alignment = @max(alignment, @alignOf(RouteState));
+    }
+    return .{ .size = size, .alignment = alignment };
+}
+
 /// Calls a struct route's `next`.
 pub fn call_next(comptime handler: anytype, context: anytype, ctx: *RequestContext, state: *State(handler), response: *Response) Outcome {
     return outcome_of(.waits, handler.next(context, ctx, state, response));

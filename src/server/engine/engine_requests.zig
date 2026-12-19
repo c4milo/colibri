@@ -30,7 +30,13 @@ pub const Entry = struct {
     /// whole when it is shorter than decision 110's floor. For `release`, the bytes the connection
     /// held when the wait began.
     waiting_len: u32 = 0,
+    /// The instant the request's timer passes at (decision 192), or `no_timer`.
+    timer_ns: u64 = no_timer,
 };
+
+/// The `timer_ns` of a request with no timer: the last instant of the clock, which no call
+/// reaches (design §4.2). A timer set to it passes at no instant, as none does.
+pub const no_timer: u64 = std.math.maxInt(u64);
 
 /// A table of `capacity` open requests. A mask of the entries in use lets a scan skip the rest,
 /// and `places` names the entry a request's number is open at, so a lookup reads one entry. A
@@ -53,10 +59,11 @@ pub fn Table(comptime capacity: usize, comptime step: Number) type {
         /// The open requests that hold no place: another request held theirs when they opened.
         /// While there is none, a number is open only at its place, and no lookup scans.
         placeless: u32,
-        /// The open requests whose `cancel_owed` is set, and those that wait for room. A poll
-        /// reads the table for either only while it counts one.
+        /// The open requests whose `cancel_owed` is set, those that wait for room, and those
+        /// with a timer. A poll reads the table for each only while it counts one.
         cancels_owed: u32,
         waiting: u32,
+        timers: u32,
 
         pub fn init(table: *Self) void {
             table.in_use = .initEmpty();
@@ -64,6 +71,23 @@ pub fn Table(comptime capacity: usize, comptime step: Number) type {
             table.placeless = 0;
             table.cancels_owed = 0;
             table.waiting = 0;
+            table.timers = 0;
+        }
+
+        /// Sets the timer of request `number`, which is open, to pass at `at_ns`, or drops it
+        /// with null (decision 192). A request has one timer: the timer it had is replaced.
+        pub fn set_timer(table: *Self, number: Number, at_ns: ?u64) void {
+            const entry = table.find(number).?;
+            table.drop_timer(entry);
+            entry.timer_ns = at_ns orelse no_timer;
+            table.timers += @intFromBool(entry.timer_ns != no_timer);
+        }
+
+        /// The request at `entry` has no timer.
+        pub fn drop_timer(table: *Self, entry: *Entry) void {
+            assert(table.timers >= @intFromBool(entry.timer_ns != no_timer));
+            table.timers -= @intFromBool(entry.timer_ns != no_timer);
+            entry.timer_ns = no_timer;
         }
 
         /// The program cancelled request `number`, which is open: its `cancelled` is owed.
@@ -137,6 +161,7 @@ pub fn Table(comptime capacity: usize, comptime step: Number) type {
             assert(table.cancels_owed >= @intFromBool(entry.cancel_owed));
             table.cancels_owed -= @intFromBool(entry.cancel_owed);
             table.stop_waiting(entry);
+            table.drop_timer(entry);
             leave_place(table, place_of(number), index);
             assert(table.index_of(number) == null);
         }
@@ -333,4 +358,32 @@ test "the table counts the cancels it owes and the requests that wait, until eac
     // The entries a later request takes start with neither.
     _ = table.add(3).?;
     try testing.expect(!table.find(3).?.cancel_owed and table.find(3).?.waiting_since == null);
+}
+
+test "decision 192: the table counts the requests with a timer, until each is dropped or ends" {
+    var table: Table(test_capacity, test_step) = undefined;
+    table.init();
+    _ = table.add(1).?;
+    _ = table.add(2).?;
+    try testing.expectEqual(0, table.timers);
+    // A second timer of one request replaces the first, and counts once.
+    table.set_timer(1, 30);
+    table.set_timer(1, 50);
+    try testing.expectEqual(1, table.timers);
+    try testing.expectEqual(50, table.find(1).?.timer_ns);
+    table.set_timer(2, 70);
+    try testing.expectEqual(2, table.timers);
+    // A drop of a request's timer, and a drop of none, each leave the others.
+    table.set_timer(1, null);
+    table.set_timer(1, null);
+    try testing.expectEqual(1, table.timers);
+    try testing.expectEqual(no_timer, table.find(1).?.timer_ns);
+    try testing.expectEqual(70, table.find(2).?.timer_ns);
+    // A timer at the last instant of the clock is no timer.
+    table.set_timer(1, no_timer);
+    try testing.expectEqual(1, table.timers);
+    // A request that ends takes its timer with it, and the entry's next request starts with none.
+    table.remove(2);
+    try testing.expectEqual(0, table.timers);
+    try testing.expectEqual(no_timer, table.add(3).?.timer_ns);
 }

@@ -375,6 +375,8 @@ fn on_event(session: anytype, reported: *const server.Event) void {
             .cancelled => named(session, finished.id.connection).answers.forget(finished.id.number),
         },
         .writable => |writable| _ = named(session, writable.id.connection),
+        // Only a route sets a timer, and the router took its event above (decision 192).
+        .timer => unreachable,
         // The entry's next send takes the bytes, in this step or once the send in flight ended.
         .send => |handle| named(session, handle).send_owed = true,
         .half_close => |handle| named(session, handle).half_closing = true,
@@ -397,6 +399,7 @@ fn routed(session: anytype, pool: anytype, reported: *const server.Event) bool {
         .body => |body| body.id.connection,
         .trailers => |trailers| trailers.id.connection,
         .writable => |writable| writable.id.connection,
+        .timer => |timer| timer.id.connection,
         .finished => |finished| finished.id.connection,
         .send, .half_close, .close, .ended, .closed => return false,
     };
@@ -410,13 +413,13 @@ fn routed(session: anytype, pool: anytype, reported: *const server.Event) bool {
 }
 
 /// Whether the router may write at `reported`, an event of a request: it answers a request once
-/// it read it whole, and writes more of a response at its `writable`. The engine's `send`
-/// reports the bytes of a route that answers sooner.
+/// it read it whole, and writes more of a response at its `writable` and at its `timer`. The
+/// engine's `send` reports the bytes of a route that answers sooner.
 pub fn router_writes(reported: *const server.Event) bool {
     return switch (reported.*) {
         .request => |request| request.end,
         .body => |body| body.end,
-        .trailers, .writable => true,
+        .trailers, .writable, .timer => true,
         .finished, .send, .half_close, .close, .ended, .closed => false,
     };
 }

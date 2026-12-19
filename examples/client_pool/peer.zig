@@ -115,8 +115,9 @@ fn serve(event: *const server.Event, now_ns: u64) !void {
         // it reads each request whole, so it never closes in stages (decision 160).
         .half_close, .close => return error.ExchangeWrong,
         .body, .trailers, .writable => {},
-        // Only a shutdown ends in `closed`.
-        .closed => unreachable,
+        // Only a shutdown ends in `closed`, and only a request whose timer the program set
+        // reports `timer`.
+        .closed, .timer => unreachable,
     }
 }
 

@@ -214,13 +214,13 @@ pub fn route(run: anytype, reported: *const server.Event) void {
 }
 
 /// Whether the router may write at `reported`, an event of a request: a route answers a request
-/// once it read it whole, and writes more of a response at its `writable`. The engine's `send`
-/// reports the bytes of a route that answers sooner.
+/// once it read it whole, and writes more of a response at its `writable` and at its `timer`
+/// (decision 192). The engine's `send` reports the bytes of a route that answers sooner.
 pub fn router_writes(reported: *const server.Event) bool {
     return switch (reported.*) {
         .request => |request| request.end,
         .body => |body| body.end,
-        .trailers, .writable => true,
+        .trailers, .writable, .timer => true,
         .finished, .send, .half_close, .close, .ended, .closed => false,
     };
 }
@@ -232,6 +232,7 @@ fn request_connection(reported: *const server.Event) ?server.ConnectionHandle {
         .body => |body| body.id.connection,
         .trailers => |trailers| trailers.id.connection,
         .writable => |writable| writable.id.connection,
+        .timer => |timer| timer.id.connection,
         .finished => |finished| finished.id.connection,
         .send, .half_close, .close, .ended, .closed => null,
     };
@@ -252,7 +253,7 @@ fn on_connection_event(state: anytype, reported: *const server.Event) void {
         // The shut-down engine holds no connection, and `run` returns.
         .closed => state.over = true,
         // The router takes every event of a request.
-        .request, .body, .trailers, .writable, .finished => {},
+        .request, .body, .trailers, .writable, .timer, .finished => {},
     }
 }
 

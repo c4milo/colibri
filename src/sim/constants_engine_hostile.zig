@@ -123,6 +123,10 @@ pub const big_body_len: u64 = 300_000;
 pub const expect_long: u64 = 1_048_576;
 pub const expect_lens = [_]u64{ 0, 1, piece_declared, expect_long, std.math.maxInt(u64) };
 
+/// The spans the program gives `set_timer` (decision 192): none, which drops the timer, a span
+/// of 0, spans within a run and past it, and every value of the type.
+pub const timer_spans = [_]?u64{ null, 0, microsecond_ns, millisecond_ns, millisecond_ns, second_ns, hour_ns, std.math.maxInt(u64) };
+
 /// The time one step takes, in nanoseconds. An honest seed's steps add up to less than each of
 /// decision 110's default deadlines.
 pub const microsecond_ns: u64 = 1_000;

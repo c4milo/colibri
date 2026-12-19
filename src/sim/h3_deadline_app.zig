@@ -71,8 +71,8 @@ pub const Application = struct {
             },
             .writable => {},
             // The run reads `ended`. A QUIC connection owes no `send` or `close`, and the run never
-            // shuts the endpoint down (decision 119).
-            .send, .half_close, .close, .ended, .closed => unreachable,
+            // shuts the endpoint down (decision 119), and sets no timer (decision 192).
+            .timer, .send, .half_close, .close, .ended, .closed => unreachable,
         }
     }
 

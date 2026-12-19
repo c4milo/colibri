@@ -25,7 +25,7 @@ pub var tls_buffer: [engine_module.Config.tls_buffer_len(tcp_slots)]u8 = undefin
 
 /// The kind of what the engine reported. A request's `finished` counts as `done` when its
 /// response was sent and as `cancelled` when it was not, so a test reads the two apart.
-pub const Kind = enum { request, body, trailers, cancelled, done, writable, send, half_close, close, ended, closed };
+pub const Kind = enum { request, body, trailers, cancelled, done, writable, timer, send, half_close, close, ended, closed };
 
 fn kind_of(reported: Event) Kind {
     return switch (reported) {
@@ -170,6 +170,7 @@ fn note(reported: Event) void {
             .reason = if (finished.result == .cancelled) finished.result.cancelled else null,
         },
         .writable => |writable| entry.* = .{ .kind = kind_of(reported), .connection = writable.id.connection, .number = writable.id.number, .user_data = writable.user_data },
+        .timer => |timer| entry.* = .{ .kind = kind_of(reported), .connection = timer.id.connection, .number = timer.id.number, .user_data = timer.user_data },
         .send => |handle| {
             entry.connection = handle;
             if (flushing) flush(handle);
@@ -183,7 +184,7 @@ fn note(reported: Event) void {
         .closed => {},
     }
     switch (reported) {
-        .request, .body, .trailers, .finished, .writable => if (program) |take| take(reported),
+        .request, .body, .trailers, .finished, .writable, .timer => if (program) |take| take(reported),
         .send, .half_close, .close, .ended, .closed => {},
     }
 }

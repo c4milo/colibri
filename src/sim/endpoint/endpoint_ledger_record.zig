@@ -46,8 +46,8 @@ const Fields = struct {
 
 /// The kind each record names: the kinds of the events from before decision 126, when a request's
 /// end came as `cancelled` or `done`, so the CRC of the events stays what it was. Decision 160's
-/// `half_close` comes last, so no kind before it changes its value.
-const Kind = enum(u8) { request, body, trailers, cancelled, done, writable, send, close, ended, closed, half_close };
+/// `half_close` and decision 192's `timer` come last, so no kind before them changes its value.
+const Kind = enum(u8) { request, body, trailers, cancelled, done, writable, send, close, ended, closed, half_close, timer };
 
 fn kind_of(reported: server.Event) Kind {
     return switch (reported) {
@@ -69,6 +69,7 @@ fn fields_of(reported: server.Event) Fields {
             .cancelled => |reason| .{ .handle = finished.id.connection, .number = finished.id.number, .word = finished.user_data, .detail = @intFromEnum(reason), .length = reason_detail(reason) },
         },
         .writable => |writable| .{ .handle = writable.id.connection, .number = writable.id.number, .word = writable.user_data },
+        .timer => |timer| .{ .handle = timer.id.connection, .number = timer.id.number, .word = timer.user_data },
         .send => |handle| .{ .handle = handle },
         .half_close => |handle| .{ .handle = handle },
         .close => |handle| .{ .handle = handle },

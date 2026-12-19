@@ -114,8 +114,8 @@ pub const Files = struct {
             .finished => |finished| files.release(finished.id),
             .writable => {},
             // The run reads `ended`. A QUIC connection owes no `send` or `close`, and the run never
-            // shuts the engine down (decision 119).
-            .send, .half_close, .close, .ended, .closed => unreachable,
+            // shuts the engine down (decision 119), and sets no timer (decision 192).
+            .timer, .send, .half_close, .close, .ended, .closed => unreachable,
         }
     }
 

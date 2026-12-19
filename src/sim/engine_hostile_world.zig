@@ -70,6 +70,9 @@ pub const Violation = error{
     OutputWrong,
     /// `deadline_ns` is not the soonest deadline of the connections (INV-31).
     DeadlineWrong,
+    /// A `timer` came for a request with no timer set, or before its instant, or `deadline_ns`
+    /// left out a timer that the program set (decision 192).
+    TimerWrong,
     /// `server_name` returned a name in cleartext, or a name no peer sent.
     ServerNameWrong,
     /// In an honest seed a connection failed, was cut for a deadline or a limit, or lost a
@@ -121,6 +124,8 @@ pub const Counts = struct {
     /// The 101 responses that opened a tunnel, and the `body` events of those tunnels.
     tunnels: u64 = 0,
     tunnel_bodies: u64 = 0,
+    /// The `timer` events (decision 192).
+    timers: u64 = 0,
     /// Bytes the peers wrote that the engine consumed, and bytes the engine wrote.
     bytes_in: u64 = 0,
     bytes_out: u64 = 0,
@@ -217,6 +222,8 @@ pub const Request = struct {
     upgrade: bool = false,
     /// The engine took the program's 101: the request's `body` events hold the tunnel's bytes.
     tunnel: bool = false,
+    /// The instant the request's timer passes at, or null with none set (decision 192).
+    timer_ns: ?u64 = null,
 };
 
 /// What the engine secure hostile check adds to the driver (`engine_secure_hostile_world.zig`):
@@ -253,6 +260,8 @@ pub const World = struct {
     random: Random,
     plan: Plan,
     now_ns: u64,
+    /// The instant of the last `receive`, which the engine counts a timer from (decision 192).
+    received_ns: u64,
     peers: [limits.peers]Peer,
     requests: [limits.requests_max]Request,
     /// The ids and handles that ended, the latest last to be replaced, and how many of each ring
@@ -281,6 +290,7 @@ pub const World = struct {
         world.random = random;
         world.plan = plan;
         world.now_ns = limits.start_ns;
+        world.received_ns = limits.start_ns;
         world.crc32 = .init();
         world.counts = .{};
         world.secure = null;
@@ -435,6 +445,7 @@ pub const World = struct {
             .datagram => |datagram| datagram.bytes.len,
         };
         world.engine.receive(input, world.now_ns, &world.result);
+        world.received_ns = world.now_ns;
         const consumed = world.result.consumed;
         if (consumed > given) return error.ConsumedPastInput;
         world.counts.bytes_in += consumed;
