@@ -386,6 +386,7 @@ pub const engine_secure_hostile = @import("constants_engine_secure_hostile.zig")
 pub const pool_hostile = @import("constants_pool_hostile.zig");
 pub const pool_secure_hostile = @import("constants_pool_secure_hostile.zig");
 pub const h11_hostile = @import("constants_h11_hostile.zig");
+pub const websocket_hostile = @import("constants_websocket_hostile.zig");
 /// The h11 calls replay's limits (design §8 step 112).
 pub const h11_calls = @import("constants_h11_calls.zig");
 /// The h2 window check's limits (decision 179 as amended, design §8 step 84).

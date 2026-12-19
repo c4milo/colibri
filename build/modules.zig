@@ -55,6 +55,8 @@ pub const Modules = struct {
     h3: *std.Build.Module,
     /// HTTP/1.1 (decisions 88 and 91, design §8 step 15).
     h11: *std.Build.Module,
+    /// The WebSocket protocol with permessage-deflate (decision 191, design §8 step 122).
+    websocket: *std.Build.Module,
     /// TLS 1.3 over chapulin (decisions 94 and 97, design §8 step 16b): colibri's values, converted
     /// once per object, and chapulin's sessions behind `tls_provider.Provider`.
     tls: *std.Build.Module,
@@ -188,6 +190,13 @@ pub fn add(
     // The CPU features the decoders run on, a type of stdx's `platform` (stdx's decision 40 as
     // amended on 2026-11-24). h11 names the type and never probes.
 
+    // Decision 191: `websocket` reads the handshake's fields from `http`, and compresses messages
+    // with stdx's DEFLATE. It imports no h11: the caller moves the tunnel's bytes.
+    const websocket = library(b, "websocket", target, optimize);
+    websocket.addImport("core", core);
+    websocket.addImport("http", http);
+    websocket.addImport("stdx", stdx.module("stdx"));
+
     // Decision 97: `tls` fills `tls_provider.Provider` from chapulin's sessions. No HTTP module
     // imports it. `colibri` does, so every program that imports `colibri` links chapulin
     // (decision 170).
@@ -263,6 +272,7 @@ pub fn add(
         .h2 = h2,
         .h3 = h3,
         .h11 = h11,
+        .websocket = websocket,
         .server = server,
         .client = client,
         // Decision 175: a server's configuration takes the program's `stdx.crypto.Context`.
@@ -286,6 +296,8 @@ pub fn add(
     sim_run.addImport("h3", h3);
     sim_run.addImport("quic", quic);
     sim_run.addImport("h11", h11);
+    // Decision 191 ruling 2: the websocket hostile check drives one `websocket.Connection`.
+    sim_run.addImport("websocket", websocket);
     // The owner's ruling of 2026-09-26 for design §8 step 15c: the h11 coding check codes the bodies
     // it sends with stdx's encoders, because no colibri writer codes one (decision 91).
     sim_run.addImport("stdx", stdx.module("stdx"));
@@ -416,6 +428,7 @@ pub fn add(
         .h2 = h2,
         .h3 = h3,
         .h11 = h11,
+        .websocket = websocket,
         .tls = tls,
         .server = server,
         .client = client,

@@ -58,16 +58,16 @@ build and not by review. An arrow reads "imports".
 ```text
 core   <- wire   <- hpack <- h2
                  <- qpack <- h3
-core   <- http   <- h2, h3, h11
+core   <- http   <- h2, h3, h11, websocket
 core   <- tls_provider <- h2, h11, quic, tls
-stdx   <- h11, qlog, tls, dnssec, client, server, colibri, sim_run
+stdx   <- h11, qlog, tls, dnssec, client, server, websocket, colibri, sim_run
 stdx (crypto_keylog) <- tls_keylog, testing_quic, testing_udp
 core   <- crypto <- quic, tls
 core   <- dnssec
 qlog   <- quic, h3
 core   <- wire   <- quic  <- h3
 core, tls_provider, crypto <- sim
-core, wire, sim, h2, qpack, h3, quic, client, server, tls <- sim_run
+core, wire, sim, h2, qpack, h3, quic, client, server, tls, websocket <- sim_run
 core, sim, quic  <- sim_run_quic
 core, wire, hpack, quic <- golden
 core, h2, tls, server, rotor <- testing, testing_client
@@ -76,7 +76,7 @@ h2, h3, tls, rotor <- testing_udp
 h2, quic, tls    <- testing_quic
 core, qpack      <- testing_qif
 core, http, h11, h2, h3, quic, tls <- client, server
-each of the sixteen other library modules, rotor (lazy, decision 159) <- colibri
+each of the seventeen other library modules, rotor (lazy, decision 159) <- colibri
 testdata <- tls_keylog, sim_run, and the roots the tests of tls, server and client compile from
 ```
 
@@ -94,15 +94,16 @@ testdata <- tls_keylog, sim_run, and the roots the tests of tls, server and clie
 | `h2` | HTTP/2 | `core`, `wire`, `http`, `hpack`, `tls_provider` | 9113 |
 | `h3` | HTTP/3 | `core`, `wire`, `http`, `qpack`, `quic`, `qlog` | 9114 |
 | `h11` | HTTP/1.1 ([decision 88](decisions/0088-colibri-builds-http11-as-h11-client.md)) | `core`, `http`, `tls_provider`, and stdx's decoders of the `gzip` and `deflate` codings ([decision 90](decisions/0090-the-compression-codecs-live-in-stdx.md)) | 9112 |
+| `websocket` | WebSocket after h11's upgrade: the frames, the fields of the opening handshake, the closing handshake, and `permessage-deflate` with no context takeover ([decision 191](decisions/0191-websocket-over-an-http11-upgrade.md)) | `core`, `http`, and stdx, of which it reads the DEFLATE coder, the UTF-8 check and `platform` | 6455, 7692 |
 | `tls` | TLS 1.3 over `stdx.crypto`, which is chapulin: colibri's values, converted once per chapulin object; record-mode sessions behind `tls_provider.Provider`; and QUIC sessions behind `tls_provider.QuicProvider` and `crypto.Suite` ([decisions 94, 97 and 174](decisions/0094-colibri-links-chapulin-as-its-tls.md)) | `tls_provider`, `crypto`, and stdx, whose `crypto` carries chapulin's TCP and QUIC objects, built `KEYLOG=off` | 9846, 7301, 9001 |
 | `dnssec` | DNSSEC's signature checks and DS digests over `stdx.crypto`'s TCP object, the one `tls` links ([decisions 142 and 174](decisions/0142-dnssecs-signature-checks-are-a-module.md)) | `core` for its tests' lists, and stdx, whose TCP object is built `DNSSEC=on` on arm64 and x86-64 | 4034, 3110, 4509, 5155, 5702, 6605, 8080 |
 | `client` | HTTP requests over whichever of h3, h2 and h11 the connection negotiates: it drives the TLS handshake over TCP or QUIC and chooses the transport from the values its caller passes ([decision 100](decisions/0100-a-version-choosing-http-client-and.md)) | `core`, `http`, `h11`, `h2`, `h3`, `quic`, `tls`, and stdx's decoders of the content codings ([decision 101](decisions/0101-the-client-and-server-code-content.md)) | 9110, 9112, 9113, 9114, 7838, 9460 |
 | `server` | HTTP responses behind the same calls for h11, h2 and h3, the version chosen by transport and ALPN ([decision 100](decisions/0100-a-version-choosing-http-client-and.md)) | `core`, `http`, `h11`, `h2`, `h3`, `quic`, `tls`, and stdx's encoders of the content codings ([decision 101](decisions/0101-the-client-and-server-code-content.md)) | 9110, 9112, 9113, 9114, 7838 |
-| `colibri` | `colibri.Server` and `colibri.Client`, which run `server` and `client` behind a host contract of colibri's own ([decision 159](decisions/0159-colibriclient-and-colibriserver-take-a-host.md)). On `.private`, colibri's Rotor adapter binds the sockets and runs the loop: the one library code that does I/O ([decisions 150 and 153](decisions/0150-colibri-binds-reads-its-files-and.md)). On `.hosted` the program is the host, and colibri does no I/O | Each of the sixteen other library modules, which its root names: it is the one module the package exports ([decision 170](decisions/0170-the-package-exports-one-module-colibri.md)). stdx, for the `stdx.crypto.Context` a server's configuration takes ([decision 175](decisions/0175-colibri-takes-the-programs-stdxcryptocontext-once.md)). And Rotor, a lazy dependency that a build fetches only with the build option `rotor` ([decision 159](decisions/0159-colibriclient-and-colibriserver-take-a-host.md), which amends [decision 150](decisions/0150-colibri-binds-reads-its-files-and.md) rulings 3 and 6) | — |
+| `colibri` | `colibri.Server` and `colibri.Client`, which run `server` and `client` behind a host contract of colibri's own ([decision 159](decisions/0159-colibriclient-and-colibriserver-take-a-host.md)). On `.private`, colibri's Rotor adapter binds the sockets and runs the loop: the one library code that does I/O ([decisions 150 and 153](decisions/0150-colibri-binds-reads-its-files-and.md)). On `.hosted` the program is the host, and colibri does no I/O | Each of the seventeen other library modules, which its root names: it is the one module the package exports ([decision 170](decisions/0170-the-package-exports-one-module-colibri.md)). stdx, for the `stdx.crypto.Context` a server's configuration takes ([decision 175](decisions/0175-colibri-takes-the-programs-stdxcryptocontext-once.md)). And Rotor, a lazy dependency that a build fetches only with the build option `rotor` ([decision 159](decisions/0159-colibriclient-and-colibriserver-take-a-host.md), which amends [decision 150](decisions/0150-colibri-binds-reads-its-files-and.md) rulings 3 and 6) | — |
 | `tls_keylog` | `tls` again over objects built `KEYLOG=on`: for the tests that seal a peer's records under the secrets chapulin logs, and for the QUIC endpoints of §9, which write them to SSLKEYLOGFILE; test-only | `tls_provider`, `crypto`, a second stdx built with `crypto_keylog`, whose chapulin objects are built `KEYLOG=on` ([decision 174](decisions/0174-colibri-takes-chapulin-through-stdx-as.md)), and `testdata` for its tests | — |
 | `testdata` | the test identity the handshake tests of `tls`, `tls_keylog`, `server` and `client` and the client trace run read: a CA, a leaf for `localhost` and the leaf's key pair, valid from 2026-01-01 to 2126-01-01 and made once with openssl (`src/testing/testdata/README.md`). One copy serves them all, because `@embedFile` reads only inside the directory of the module that calls it. Test-only: the tests of `tls`, `server` and `client` compile from roots of their own that import it (`build/modules_test_roots.zig`). No packaged module imports it, and only colibri's own build makes it, so a project that depends on colibri never reaches its private key (the owner's ruling of 2026-09-28) | nothing | — |
 | `sim` | deterministic clock, byte pipe, datagram network, null providers | `core`, `tls_provider`, `crypto` | — |
-| `sim_run` | the checks of §8 run over `sim`, and the `zig build sim` command line | `core`, `wire`, `sim`, then each module a check drives: `h2` at step 4, `qpack` at step 11, `h3` and `quic` at step 12, `h11` at step 15a, stdx's `gzip` and `zlib` encoders at step 15c, which code the bodies the h11 coding check sends (the owner's ruling of 2026-09-26), and `client` and `tls` at step 17d, whose client trace run drives the client's connections over chapulin (decision 105, the owner's ruling of 2026-09-28), with `testdata` for the identity its servers present, and `server` at step 17e, whose content-coding check runs the client against it (the owner's ruling of 2026-09-29) | — |
+| `sim_run` | the checks of §8 run over `sim`, and the `zig build sim` command line | `core`, `wire`, `sim`, then each module a check drives: `h2` at step 4, `qpack` at step 11, `h3` and `quic` at step 12, `h11` at step 15a, stdx's `gzip` and `zlib` encoders at step 15c, which code the bodies the h11 coding check sends (the owner's ruling of 2026-09-26), and `client` and `tls` at step 17d, whose client trace run drives the client's connections over chapulin (decision 105, the owner's ruling of 2026-09-28), with `testdata` for the identity its servers present, and `server` at step 17e, whose content-coding check runs the client against it (the owner's ruling of 2026-09-29), and `websocket` at step 122, whose hostile check drives its connection | — |
 | `sim_run_quic` | the QUIC checks of §8 run over `sim`, from step 7 on | `core`, `sim`, `quic`, and no HTTP module | — |
 | `golden` | the byte-exact corpus and its manifest | what it checks | — |
 | `testing` | the test-only endpoints of §9, and the only socket in the tree | `core`, then each module an endpoint serves, `tls` for its TLS mode, `server`, which its h11 and h2 server runs on from step 17a, and `rotor` ([decision 83](decisions/0083-the-h2-endpoints-run-on-rotor.md)) | — |
@@ -114,7 +115,7 @@ testdata <- tls_keylog, sim_run, and the roots the tests of tls, server and clie
 
 The architecture depends on four of these edges and forbids one.
 
-- **`quic` does not import `http`, `h2`, `h3`, `h11`, `hpack` or `qpack`.** This is
+- **`quic` does not import `http`, `h2`, `h3`, `h11`, `websocket`, `hpack` or `qpack`.** This is
   [invariant 26](invariants.md#inv-26) and
   [decision 5](decisions/0005-quic-knows-nothing-about-http.md). The check that proves it is that the QUIC simulator
   builds and runs with no HTTP module in the graph at all — not a lint rule, a link.
@@ -647,6 +648,7 @@ library.
 | <a id="step-119"></a>[119](design/steps/step-119.md) | Step 119 — a long header's Length field holds the largest packet of its room, 2026-12-14 |
 | <a id="step-120"></a>[120](design/steps/step-120.md) | Step 120 — the QUIC stream table keeps the slots of the counts it advertises, 2026-12-14 |
 | <a id="step-121"></a>[121](design/steps/step-121.md) | Step 121 — h11 takes part in the websocket upgrade, 2026-12-19 |
+| <a id="step-122"></a>[122](design/steps/step-122.md) | Step 122 — the `websocket` module and its hostile check, 2026-12-19 |
 
 ## 9. Test-only entry points
 

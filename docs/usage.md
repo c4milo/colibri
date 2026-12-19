@@ -163,6 +163,7 @@ const platform = stdx.platform;
 | `server` | Responses to h11, h2 and h3 behind one set of calls: `server.Engine`, `server.Router` |
 | `client` | Requests over h11, h2 and h3 behind one set of calls: `client.ConnectionPool` |
 | `h11`, `h2`, `h3` | HTTP/1.1 (RFC 9112), HTTP/2 (RFC 9113) and HTTP/3 (RFC 9114) |
+| `websocket` | WebSocket after h11's upgrade (RFC 6455): frames, the fields of the handshake, and `permessage-deflate` (RFC 7692) ([decision 191](decisions/0191-websocket-over-an-http11-upgrade.md)) |
 | `quic` | QUIC versions 1 and 2 (RFC 9000, 9001, 9002, 9369). It imports no HTTP module. |
 | `hpack`, `qpack` | Field compression for h2 (RFC 7541) and h3 (RFC 9204) |
 | `http` | What h11, h2 and h3 share: fields, methods, status codes, URIs (RFC 9110) |

@@ -223,9 +223,9 @@ is added to the root and to the list in its test, which prints the name that dif
   The scope allows digits because `h2` and `h3` are the two commonest scopes, and a rule admitting
   letters alone would refuse them. Scopes track the module graph: `h2`, `h3`, `quic`, `hpack`,
   `qpack`, `wire`, `http`, `tls`, `crypto`, `core`, `sim`, `golden`, `bench`, `h11`, `server`,
-  `qlog`, `client`, `dnssec`, `colibri`. A scope outside that set is a warning rather than a
-  refusal, because the set grows when the graph does and docs/design.md §3 is the authority on it,
-  not the linter.
+  `qlog`, `client`, `dnssec`, `websocket`, `colibri`. A scope outside that set is a warning rather
+  than a refusal, because the set grows when the graph does and docs/design.md §3 is the authority
+  on it, not the linter.
 - The description is imperative, starts with a lowercase letter, and ends without a period: write
   `add the huffman decoder`, never `Adds the Huffman decoder.` The subject line stays at or under
   72 columns.
@@ -254,14 +254,14 @@ is added to the root and to the list in its test, which prints the name that dif
 
 - `build.zig` stays short: build options and the module graph. Helpers belong in `build/`.
 - `src/<module>/` is one Zig module, declared in `build.zig` with its imports listed. The package
-  exports one of the seventeen library modules, `colibri`, whose root names the sixteen others. So
+  exports one of the eighteen library modules, `colibri`, whose root names the seventeen others. So
   a dependent calls `dependency.module("colibri")`, and reaches each module as `colibri.<name>`
   (decision 170). The simulator, the corpus and `src/testing/` are not library modules. A module
   can only `@import` what `build.zig` gives it, so the dependency direction is enforced by the
   build and not by review. The graph is design §3 and the rest of the design depends on it — read it before
   adding a module or an edge.
-- The one edge that must never exist: **`quic` may not import `http`, `h2`, `h3`, `h11`, `hpack` or
-  `qpack`.** QUIC knows nothing about HTTP (decision 5). The QUIC simulator runs with no HTTP module
+- The one edge that must never exist: **`quic` may not import `http`, `h2`, `h3`, `h11`,
+  `websocket`, `hpack` or `qpack`.** QUIC knows nothing about HTTP (decision 5). The QUIC simulator runs with no HTTP module
   in the graph at all, and that is the check that proves the boundary.
 - Each module owns its `constants.zig`, which exports one file for each group of decision 137:
   `constants_protocol.zig` for what the RFCs fix, `constants_limits.zig` for the bounds colibri
@@ -336,8 +336,8 @@ tree. Design §11 holds the method and the numbers.
 - Changing a named limit: a value in a `constants_limits.zig`, whose test pins it (decision 137).
 - Adding a dependency. The library has one: stdx, whose `crypto` is chapulin, which it links for
   TLS and packet protection (decisions 94 and 174), whose gzip and deflate decoders h11 imports, whose zstd and
-  brotli decoders the client imports, and whose JSON module qlog imports (decisions 90, 91, 101
-  and 102). stdx's `platform` detects the CPU's features: a program calls
+  brotli decoders the client imports, whose JSON module qlog imports (decisions 90, 91, 101
+  and 102), and whose DEFLATE coder and UTF-8 check `websocket` imports (decision 191). stdx's `platform` detects the CPU's features: a program calls
   `CpuFeatures.detect()` once and depends on stdx itself to do it, and passes the value to each
   configuration and to `stdx.crypto.init`, whose `Context` each TLS value and `colibri.Server`'s
   configuration hold (decision 175). colibri never detects. The package does not export stdx
@@ -474,7 +474,10 @@ Everything below exists. Change this section when a step adds or renames a comma
   `--pool-secure-hostile-seed` and `--pool-secure-hostile-check`. The engine secure hostile
   check, `src/sim/engine_secure_hostile_check.zig`, does the same for one `server.Engine` whose
   peers speak h11 and h2 over TLS and h3 over QUIC (design §8 step 113), with
-  `--engine-secure-hostile-seed` and `--engine-secure-hostile-check`.
+  `--engine-secure-hostile-seed` and `--engine-secure-hostile-check`. The websocket hostile
+  check, `src/sim/websocket_hostile_check.zig`, does the same for one `websocket.Connection`, a
+  server's or a client's. A second connection of the other role reads each frame that it writes
+  (design §8 step 122), with `--websocket-hostile-seed` and `--websocket-hostile-check`.
   Each hostile check's driver must call each public function of its type, or name it with the
   reason in `src/sim/hostile_calls_test.zig`, or for QUIC in
   `src/sim/quic_hostile_calls_test.zig`: `src/sim/hostile_calls.zig` holds the test (design §8

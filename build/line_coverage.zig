@@ -15,8 +15,9 @@ const assert = std.debug.assert;
 /// is `tls` again over the objects built `KEYLOG=on`. Its tests run lines of `src/tls/` that the
 /// tests of `tls` cannot run, such as the seal of a peer's KeyUpdate.
 const counted_tests = [_][]const u8{
-    "core", "wire", "http", "tls-provider", "crypto",     "qlog",   "hpack",  "qpack",  "quic",
-    "h2",   "h3",   "h11",  "tls",          "tls-keylog", "dnssec", "server", "client", "colibri",
+    "core",      "wire", "http", "tls-provider", "crypto",     "qlog",   "hpack",  "qpack",  "quic",
+    "h2",        "h3",   "h11",  "tls",          "tls-keylog", "dnssec", "server", "client", "colibri",
+    "websocket",
 };
 
 /// Adds the step. `unit_tests` is build.zig's list of the unit tests, each with a `name` and a

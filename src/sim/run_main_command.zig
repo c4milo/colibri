@@ -53,6 +53,8 @@
 //!     sim --pool-secure-hostile-check [seeds] pool over TLS and QUIC (decision 187)
 //!     sim --h11-hostile-seed <hex>     one seed's hostile peer and program against one h11
 //!     sim --h11-hostile-check [seeds]  connection (decision 187)
+//!     sim --websocket-hostile-seed <hex>     one seed's hostile peer and program against one
+//!     sim --websocket-hostile-check [seeds]  websocket connection (decisions 187 and 191)
 //!     sim --tcp-trace-check [seeds]    a client and a server connection in the h2 model's terms (#79)
 //!     sim --tcp-trace-write <directory> each seed's trace as TLA+, for tools/tcp_trace.sh
 //!     sim --endpoint-seed <hex>        one seed's TCP and QUIC peers through one endpoint
@@ -101,6 +103,7 @@ pub const usage = "usage: sim --chunk-seed <hex> | --chunk-check [seeds]" ++
     " | --pool-hostile-seed <hex> | --pool-hostile-check [seeds]" ++
     " | --pool-secure-hostile-seed <hex> | --pool-secure-hostile-check [seeds]" ++
     " | --h11-hostile-seed <hex> | --h11-hostile-check [seeds]" ++
+    " | --websocket-hostile-seed <hex> | --websocket-hostile-check [seeds]" ++
     " | --hostile-from <hex>" ++
     " | --tcp-trace-check [seeds] | --tcp-trace-write <directory>" ++
     " | --endpoint-seed <hex> | --endpoint-check [seeds]" ++
@@ -160,6 +163,8 @@ pub const Command = union(enum) {
     pool_secure_hostile_check: u64,
     h11_hostile_seed: u64,
     h11_hostile_check: u64,
+    websocket_hostile_seed: u64,
+    websocket_hostile_check: u64,
     tcp_trace_check: u64,
     tcp_trace_write: []const u8,
     endpoint_seed: u64,
@@ -309,6 +314,13 @@ fn parse_pool_secure_hostile(flag: []const u8, value: ?[]const u8) error{Usage}!
 fn parse_h11_hostile(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
     if (std.mem.eql(u8, flag, "--h11-hostile-seed")) return .{ .h11_hostile_seed = try parse_seed(value) };
     if (std.mem.eql(u8, flag, "--h11-hostile-check")) return .{ .h11_hostile_check = if (value == null) constants.h11_hostile.check_seeds_default else try parse_seeds(value) };
+    return parse_websocket_hostile(flag, value);
+}
+
+/// The commands of the websocket hostile check, decisions 187 and 191.
+fn parse_websocket_hostile(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
+    if (std.mem.eql(u8, flag, "--websocket-hostile-seed")) return .{ .websocket_hostile_seed = try parse_seed(value) };
+    if (std.mem.eql(u8, flag, "--websocket-hostile-check")) return .{ .websocket_hostile_check = if (value == null) constants.websocket_hostile.check_seeds_default else try parse_seeds(value) };
     return parse_tcp_trace(flag, value);
 }
 

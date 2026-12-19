@@ -10,7 +10,7 @@
 //!   from `SocketId` to `Turn`.
 //!
 //! `colibri` is the one module that the package exports (decision 170). The root names each of
-//! the sixteen other library modules, so a program imports `colibri` alone and writes
+//! the seventeen other library modules, so a program imports `colibri` alone and writes
 //! `colibri.server.Router`, `colibri.tls.Client` or `colibri.h2.Connection`. It names nothing of
 //! stdx: a program depends on stdx itself for `platform` and for the `crypto.Context` its TLS
 //! values hold (decisions 97 as amended and 175).
@@ -28,6 +28,7 @@ pub const quic = @import("quic");
 pub const h2 = @import("h2");
 pub const h3 = @import("h3");
 pub const h11 = @import("h11");
+pub const websocket = @import("websocket");
 pub const server = @import("server");
 pub const client = @import("client");
 pub const constants = @import("constants.zig");
@@ -98,24 +99,25 @@ test "decision 115: the root exports the names design §8 steps 37, 42, 44 and 7
     // 1), and adds the seven types of the host's contract (decision 159). Step 44i re-exports
     // the modules `client` and `server` (decision 156 ruling 14). Step 73 re-exports the
     // fourteen other library modules, since the package exports `colibri` alone (decision 170).
+    // Step 122 re-exports `websocket` (decision 191).
     const public_names = core.public_names;
     try public_names.expect(@This(), &.{
-        "core",         "wire",     "http",        "tls_provider", "tls",        "dnssec",
-        "crypto",       "qlog",     "hpack",       "qpack",        "quic",       "h2",
-        "h3",           "h11",      "server",      "client",       "constants",  "Server",
-        "ServerConfig", "Identity", "InitError",   "RunError",     "Client",     "ClientCapacity",
-        "ClientConfig", "SocketId", "OperationId", "Operation",    "Completion", "Failure",
-        "Wait",         "Turn",
+        "core",           "wire",         "http",      "tls_provider", "tls",       "dnssec",
+        "crypto",         "qlog",         "hpack",     "qpack",        "quic",      "h2",
+        "h3",             "h11",          "websocket", "server",       "client",    "constants",
+        "Server",         "ServerConfig", "Identity",  "InitError",    "RunError",  "Client",
+        "ClientCapacity", "ClientConfig", "SocketId",  "OperationId",  "Operation", "Completion",
+        "Failure",        "Wait",         "Turn",
     });
     // Each re-export is the module itself, so a type has one identity by either path.
     const testing = @import("std").testing;
     const modules = .{
-        .{ core, @import("core") },                 .{ wire, @import("wire") }, .{ http, @import("http") },
-        .{ tls_provider, @import("tls_provider") }, .{ tls, @import("tls") },   .{ dnssec, @import("dnssec") },
-        .{ crypto, @import("crypto") },             .{ qlog, @import("qlog") }, .{ hpack, @import("hpack") },
-        .{ qpack, @import("qpack") },               .{ quic, @import("quic") }, .{ h2, @import("h2") },
-        .{ h3, @import("h3") },                     .{ h11, @import("h11") },   .{ server, @import("server") },
-        .{ client, @import("client") },
+        .{ core, @import("core") },                 .{ wire, @import("wire") },           .{ http, @import("http") },
+        .{ tls_provider, @import("tls_provider") }, .{ tls, @import("tls") },             .{ dnssec, @import("dnssec") },
+        .{ crypto, @import("crypto") },             .{ qlog, @import("qlog") },           .{ hpack, @import("hpack") },
+        .{ qpack, @import("qpack") },               .{ quic, @import("quic") },           .{ h2, @import("h2") },
+        .{ h3, @import("h3") },                     .{ h11, @import("h11") },             .{ server, @import("server") },
+        .{ client, @import("client") },             .{ websocket, @import("websocket") },
     };
     inline for (modules) |pair| try testing.expect(pair[0] == pair[1]);
     // The owner's ruling 7 of 2026-11-10 adds `InitError` (decision 159 as amended).

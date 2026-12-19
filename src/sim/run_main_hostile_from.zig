@@ -12,6 +12,7 @@ const run_main_h2_hostile = @import("run_main_h2_hostile.zig");
 const run_main_quic_hostile = @import("run_main_quic_hostile.zig");
 const run_main_h3_hostile = @import("run_main_h3_hostile.zig");
 const run_main_h11_hostile = @import("run_main_h11_hostile.zig");
+const run_main_websocket_hostile = @import("run_main_websocket_hostile.zig");
 const run_main_engine_hostile = @import("run_main_engine_hostile.zig");
 const run_main_engine_secure_hostile = @import("run_main_engine_secure_hostile.zig");
 const run_main_pool_hostile = @import("run_main_pool_hostile.zig");
@@ -28,6 +29,7 @@ const checks = [_]Check{
     .{ .name = "quic", .seed = run_main_quic_hostile.seed },
     .{ .name = "h3", .seed = run_main_h3_hostile.seed },
     .{ .name = "h11", .seed = run_main_h11_hostile.seed },
+    .{ .name = "websocket", .seed = run_main_websocket_hostile.seed },
     .{ .name = "engine", .seed = run_main_engine_hostile.seed },
     .{ .name = "engine-secure", .seed = run_main_engine_secure_hostile.seed },
     .{ .name = "pool", .seed = run_main_pool_hostile.seed },

@@ -6,6 +6,7 @@ const std = @import("std");
 const h2 = @import("h2");
 const h3 = @import("h3");
 const h11 = @import("h11");
+const websocket = @import("websocket");
 const hostile_calls = @import("hostile_calls.zig");
 const engine_hostile_world = @import("engine_hostile_world.zig");
 const pool_hostile_world = @import("pool_hostile_world.zig");
@@ -38,6 +39,15 @@ const h11_sources = [_][]const u8{
     @embedFile("h11_hostile_peer_body.zig"),
     @embedFile("h11_hostile_program.zig"),
     @embedFile("h11_hostile_world.zig"),
+};
+
+const websocket_sources = [_][]const u8{
+    @embedFile("websocket_hostile_check.zig"),
+    @embedFile("websocket_hostile_mirror.zig"),
+    @embedFile("websocket_hostile_peer.zig"),
+    @embedFile("websocket_hostile_peer_false.zig"),
+    @embedFile("websocket_hostile_program.zig"),
+    @embedFile("websocket_hostile_world.zig"),
 };
 
 const engine_sources = [_][]const u8{
@@ -99,6 +109,7 @@ const h11_left_out = [_]LeftOut{
     .{ .name = "close_notify", .why = through_engine_and_pool },
     .{ .name = "attach_tls", .why = through_engine_and_pool },
 };
+const websocket_left_out = [_]LeftOut{};
 const engine_left_out = [_]LeftOut{};
 const pool_left_out = [_]LeftOut{};
 
@@ -112,6 +123,10 @@ test "decision 187: the h3 hostile check calls each public function of h3.Connec
 
 test "decision 187: the h11 hostile check calls each public function of h11.Connection" {
     try hostile_calls.expect(h11.Connection, &h11_sources, &h11_left_out);
+}
+
+test "decision 187: the websocket hostile check calls each public function of websocket.Connection" {
+    try hostile_calls.expect(websocket.Connection, &websocket_sources, &websocket_left_out);
 }
 
 test "decision 187: the engine hostile checks call each public function of server.Engine" {

@@ -53,6 +53,36 @@ stream. Its specification takes the HTTP/1.1 upgrade alone and forbids extended 
   101 of such a request. h11 keeps no record of the interim responses that it wrote, so it
   ignores the Upgrade of a request that carries Expect. This rule was adopted in the build step.
 
+## What the build steps adopted
+
+The owner ruled the three points above and no value below. Design §8 step 122 chose each one,
+and the owner may change it.
+
+- **Four limits**, in `src/websocket/constants_limits.zig`.
+  - `message_len_default` is 4 MiB: the most bytes of one message that a connection reads by
+    default, after decompression (RFC 6455 §10.4). A program sets its own.
+  - `decoders_default` is 16: the decoders of a pool by default.
+  - `extensions_max` is 16, and `extension_parameters_max` is 8: the members of
+    Sec-WebSocket-Extensions and the parameters of one member that colibri reads.
+- **A pool of decoders.** A DEFLATE decoder holds a window of 32,768 bytes. A connection takes
+  one from a pool that the caller places while it reads a compressed message, as h11 does for its
+  codings (decision 91). With none free, the connection fails with the status 1011.
+- **The encoder is the caller's.** A write call names the encoder that compresses its message.
+  The encoder runs stdx's level 1, since each message starts with an empty window.
+- **One window size.** stdx's encoder holds a window of 32,768 bytes and no smaller one. So a
+  server declines an offer that names `server_max_window_bits` under 15 (RFC 7692 §7.1.2.1), and
+  takes the next offer of the request. A client offers no `client_max_window_bits`. A client
+  holds its decoder to the window that a server's response names.
+- **A length in more bytes than it needs fails the connection.** RFC 6455 §5.2 requires the
+  minimal number of bytes.
+- **SHA-1 and base64 come from Zig's standard library.** Sec-WebSocket-Accept is the SHA-1 of
+  two public values (RFC 6455 §4.2.2), so no secret passes through it, and `websocket` imports no
+  TLS module for it.
+- **A text message that a program writes is the program's UTF-8.** `receive` holds each text
+  message of the peer to UTF-8 (RFC 6455 §5.6). `write_data` does not read the bytes it sends.
+- **`quic` may not import `websocket`.** `zig build graph-check` compiles a fixture for it, as
+  for each HTTP module (decision 5).
+
 ## What it beat
 
 - **For ruling 1.**

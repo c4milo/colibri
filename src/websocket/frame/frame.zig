@@ -1,0 +1,282 @@
+//! A frame's header, and the mask of its payload (RFC 6455 §5.2 and §5.3).
+//!
+//! A header is two bytes, then a 16-bit or a 64-bit payload length when the 7-bit one says so,
+//! then a masking key when the MASK bit is set. Each multibyte length is in network byte order
+//! (RFC 6455 §5.2).
+//!
+//! `read_header` holds a header to the rules that need no state: the opcode, the length's form,
+//! and the bounds of a control frame. The rules of the reserved bits, of the mask and of the
+//! order of the frames need the connection, so `connection.zig` holds them.
+const std = @import("std");
+const assert = std.debug.assert;
+const core = @import("core");
+const constants = @import("../constants.zig");
+
+const protocol = constants.protocol;
+const mask_word_len = constants.policy.mask_word_len;
+
+/// The masking key of one frame (RFC 6455 §5.3).
+pub const MaskKey = [protocol.mask_key_len]u8;
+
+/// What a frame's payload is (RFC 6455 §5.2).
+pub const Opcode = enum(u4) {
+    continuation = 0x0,
+    text = 0x1,
+    binary = 0x2,
+    close = 0x8,
+    ping = 0x9,
+    pong = 0xa,
+    _,
+
+    /// Whether the opcode is one of the six that RFC 6455 §5.2 defines.
+    pub fn is_defined(opcode: Opcode) bool {
+        return switch (opcode) {
+            .continuation, .text, .binary, .close, .ping, .pong => true,
+            _ => false,
+        };
+    }
+
+    /// Whether the opcode's most significant bit is set, which marks a control frame (RFC 6455
+    /// §5.5).
+    pub fn is_control(opcode: Opcode) bool {
+        return @intFromEnum(opcode) & protocol.opcode_control_bit != 0;
+    }
+};
+
+/// One frame's header (RFC 6455 §5.2).
+pub const Header = struct {
+    /// The final fragment of a message.
+    fin: bool = true,
+    rsv1: bool = false,
+    rsv2: bool = false,
+    rsv3: bool = false,
+    opcode: Opcode,
+    /// The masking key, when the MASK bit is set.
+    mask_key: ?MaskKey = null,
+    /// The bytes of payload that follow the header.
+    payload_len: u64,
+};
+
+pub const ReadError = error{
+    /// An opcode that RFC 6455 does not define.
+    OpcodeUnknown,
+    /// A control frame with more than 125 bytes of payload.
+    ControlTooLong,
+    /// A control frame that is not a final fragment.
+    ControlFragmented,
+    /// A length in more bytes than it needs.
+    LengthNotMinimal,
+    /// A 64-bit length whose most significant bit is set.
+    LengthInvalid,
+};
+
+/// A header and the bytes it took.
+pub const Read = struct {
+    header: Header,
+    len: usize,
+};
+
+/// Reads the header at the start of `input`. It returns null while the header's bytes have not
+/// all arrived, and takes none of them then.
+pub fn read_header(input: []const u8) ReadError!?Read {
+    var reader = core.Reader.init(input);
+    const first = reader.take_byte() catch return null;
+    const second = reader.take_byte() catch return null;
+    const opcode: Opcode = @enumFromInt(@as(u4, @truncate(first & protocol.opcode_mask)));
+    // RFC 6455 §5.2: if an unknown opcode is received, the receiving endpoint MUST fail the
+    // connection.
+    if (!opcode.is_defined()) return error.OpcodeUnknown;
+    const fin = first & protocol.fin_bit != 0;
+    const short = second & protocol.length_mask;
+    if (opcode.is_control()) {
+        // RFC 6455 §5.5: all control frames MUST have a payload length of 125 bytes or less.
+        if (short > protocol.length_short_max) return error.ControlTooLong;
+        // RFC 6455 §5.5: control frames MUST NOT be fragmented.
+        if (!fin) return error.ControlFragmented;
+    }
+    const payload_len = (try read_length(&reader, short)) orelse return null;
+    var mask_key: ?MaskKey = null;
+    if (second & protocol.mask_bit != 0) {
+        const key = reader.take(protocol.mask_key_len) catch return null;
+        mask_key = key[0..protocol.mask_key_len].*;
+    }
+    return .{
+        .header = .{
+            .fin = fin,
+            .rsv1 = first & protocol.rsv1_bit != 0,
+            .rsv2 = first & protocol.rsv2_bit != 0,
+            .rsv3 = first & protocol.rsv3_bit != 0,
+            .opcode = opcode,
+            .mask_key = mask_key,
+            .payload_len = payload_len,
+        },
+        .len = reader.consumed().len,
+    };
+}
+
+/// The payload length that the 7-bit length `short` gives or announces, or null while its bytes
+/// have not all arrived.
+fn read_length(reader: *core.Reader, short: u8) ReadError!?u64 {
+    switch (short) {
+        protocol.length_is_16 => {
+            const len = reader.take_int_big(u16) catch return null;
+            // RFC 6455 §5.2: the minimal number of bytes MUST be used to encode the length.
+            if (len <= protocol.length_short_max) return error.LengthNotMinimal;
+            return len;
+        },
+        protocol.length_is_64 => {
+            const len = reader.take_int_big(u64) catch return null;
+            // RFC 6455 §5.2: the most significant bit of the 64-bit length MUST be 0.
+            if (len > protocol.length_max) return error.LengthInvalid;
+            // RFC 6455 §5.2: the minimal number of bytes MUST be used to encode the length.
+            if (len <= std.math.maxInt(u16)) return error.LengthNotMinimal;
+            return len;
+        },
+        else => return short,
+    }
+}
+
+/// The bytes of the header of a frame with `payload_len` bytes of payload (RFC 6455 §5.2).
+pub fn header_len(payload_len: u64, masked: bool) usize {
+    assert(payload_len <= protocol.length_max);
+    const mask_len: usize = if (masked) protocol.mask_key_len else 0;
+    if (payload_len <= protocol.length_short_max) return protocol.frame_head_len + mask_len;
+    if (payload_len <= std.math.maxInt(u16)) return protocol.frame_head_len + @sizeOf(u16) + mask_len;
+    return protocol.frame_head_len + @sizeOf(u64) + mask_len;
+}
+
+/// Writes `header` at the start of `output`, whole or not at all, and returns its bytes. The
+/// length takes the least bytes that hold it (RFC 6455 §5.2).
+pub fn write_header(output: []u8, header: Header) core.Writer.Error!usize {
+    assert(header.opcode.is_defined());
+    assert(header.payload_len <= protocol.length_max);
+    // RFC 6455 §5.5: a control frame holds 125 bytes at most and is one fragment.
+    assert(!header.opcode.is_control() or (header.fin and header.payload_len <= protocol.control_payload_len_max));
+    var writer = core.Writer.init(output);
+    var first: u8 = @intFromEnum(header.opcode);
+    if (header.fin) first |= protocol.fin_bit;
+    if (header.rsv1) first |= protocol.rsv1_bit;
+    if (header.rsv2) first |= protocol.rsv2_bit;
+    if (header.rsv3) first |= protocol.rsv3_bit;
+    try writer.write_byte(first);
+    const mask_flag: u8 = if (header.mask_key != null) protocol.mask_bit else 0;
+    if (header.payload_len <= protocol.length_short_max) {
+        try writer.write_byte(mask_flag | @as(u8, @intCast(header.payload_len)));
+    } else if (header.payload_len <= std.math.maxInt(u16)) {
+        try writer.write_byte(mask_flag | protocol.length_is_16);
+        try writer.write_int_big(u16, @intCast(header.payload_len));
+    } else {
+        try writer.write_byte(mask_flag | protocol.length_is_64);
+        try writer.write_int_big(u64, header.payload_len);
+    }
+    if (header.mask_key) |key| try writer.write_bytes(&key);
+    assert(writer.written().len == header_len(header.payload_len, header.mask_key != null));
+    return writer.written().len;
+}
+
+/// Masks or unmasks `bytes` in place: the same steps do both (RFC 6455 §5.3). `offset` is the
+/// place of the first byte in the frame's payload, so a payload is masked in pieces.
+pub fn mask(bytes: []u8, key: MaskKey, offset: u64) void {
+    // RFC 6455 §5.3: byte i of the transformed data is byte i of the original data XOR byte
+    // i modulo 4 of the masking key.
+    var rotated: [mask_word_len]u8 = undefined;
+    for (&rotated, 0..) |*octet, index| octet.* = key[@intCast((offset + index) % protocol.mask_key_len)];
+    // The key's bytes repeat through one word, and each word of the payload takes it whole. The
+    // XOR of two loads of the same byte order is the XOR of their bytes, on either byte order.
+    const word: u64 = @bitCast(rotated);
+    const words = bytes.len / mask_word_len;
+    for (0..words) |index| {
+        const piece = bytes[index * mask_word_len ..][0..mask_word_len];
+        piece.* = @bitCast(@as(u64, @bitCast(piece.*)) ^ word);
+    }
+    for (bytes[words * mask_word_len ..], 0..) |*octet, index| octet.* ^= rotated[index];
+}
+
+const testing = std.testing;
+
+fn expect_header(expected: Header, expected_len: usize, input: []const u8) !void {
+    const read = (try read_header(input)).?;
+    try testing.expectEqualDeep(expected, read.header);
+    try testing.expectEqual(expected_len, read.len);
+    // The writer gives the bytes back.
+    var written: [protocol.frame_header_len_max]u8 = undefined;
+    const len = try write_header(&written, expected);
+    try testing.expectEqualSlices(u8, input[0..expected_len], written[0..len]);
+    try testing.expectEqual(expected_len, header_len(expected.payload_len, expected.mask_key != null));
+    // Each shorter run of the header's bytes is no header yet.
+    for (0..expected_len) |short_len| try testing.expectEqual(null, try read_header(input[0..short_len]));
+}
+
+test "RFC 6455 §5.7: the headers of the example frames read and write" {
+    // A single-frame unmasked text message, "Hello".
+    try expect_header(.{ .opcode = .text, .payload_len = 5 }, 2, &.{ 0x81, 0x05, 0x48, 0x65, 0x6c, 0x6c, 0x6f });
+    // A single-frame masked text message.
+    try expect_header(.{ .opcode = .text, .payload_len = 5, .mask_key = .{ 0x37, 0xfa, 0x21, 0x3d } }, 6, &.{ 0x81, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58 });
+    // A fragmented unmasked text message.
+    try expect_header(.{ .fin = false, .opcode = .text, .payload_len = 3 }, 2, &.{ 0x01, 0x03, 0x48, 0x65, 0x6c });
+    try expect_header(.{ .opcode = .continuation, .payload_len = 2 }, 2, &.{ 0x80, 0x02, 0x6c, 0x6f });
+    // An unmasked Ping, and the masked Pong that answers it.
+    try expect_header(.{ .opcode = .ping, .payload_len = 5 }, 2, &.{ 0x89, 0x05, 0x48, 0x65, 0x6c, 0x6c, 0x6f });
+    try expect_header(.{ .opcode = .pong, .payload_len = 5, .mask_key = .{ 0x37, 0xfa, 0x21, 0x3d } }, 6, &.{ 0x8a, 0x85, 0x37, 0xfa, 0x21, 0x3d });
+    // 256 bytes of binary data in one unmasked frame, and 64 KiB.
+    try expect_header(.{ .opcode = .binary, .payload_len = 256 }, 4, &.{ 0x82, 0x7e, 0x01, 0x00 });
+    try expect_header(.{ .opcode = .binary, .payload_len = 65536 }, 10, &.{ 0x82, 0x7f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00 });
+}
+
+test "RFC 6455 §5.2: the reserved bits, a close, and each edge of the three length forms" {
+    try expect_header(.{ .rsv1 = true, .opcode = .text, .payload_len = 7 }, 2, &.{ 0xc1, 0x07 });
+    try expect_header(.{ .rsv2 = true, .opcode = .binary, .payload_len = 0 }, 2, &.{ 0xa2, 0x00 });
+    try expect_header(.{ .rsv3 = true, .opcode = .binary, .payload_len = 0 }, 2, &.{ 0x92, 0x00 });
+    try expect_header(.{ .opcode = .close, .payload_len = 2 }, 2, &.{ 0x88, 0x02 });
+    try expect_header(.{ .opcode = .binary, .payload_len = 125 }, 2, &.{ 0x82, 0x7d });
+    try expect_header(.{ .opcode = .binary, .payload_len = 126 }, 4, &.{ 0x82, 0x7e, 0x00, 0x7e });
+    try expect_header(.{ .opcode = .binary, .payload_len = 65535 }, 4, &.{ 0x82, 0x7e, 0xff, 0xff });
+    try expect_header(.{ .opcode = .binary, .payload_len = protocol.length_max }, 10, &.{ 0x82, 0x7f, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff });
+    try expect_header(.{ .opcode = .binary, .payload_len = 65536, .mask_key = .{ 1, 2, 3, 4 } }, 14, &.{ 0x82, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 1, 2, 3, 4 });
+}
+
+test "RFC 6455 §5.2: an unknown opcode, a length in too many bytes, and a length past 63 bits are refused" {
+    for ([_]u8{ 0x83, 0x84, 0x85, 0x86, 0x87, 0x8b, 0x8c, 0x8d, 0x8e, 0x8f }) |first| {
+        try testing.expectError(error.OpcodeUnknown, read_header(&.{ first, 0x00 }));
+    }
+    try testing.expectError(error.LengthNotMinimal, read_header(&.{ 0x82, 0x7e, 0x00, 0x7d }));
+    try testing.expectError(error.LengthNotMinimal, read_header(&.{ 0x82, 0x7e, 0x00, 0x00 }));
+    try testing.expectError(error.LengthNotMinimal, read_header(&.{ 0x82, 0x7f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff }));
+    try testing.expectError(error.LengthInvalid, read_header(&.{ 0x82, 0x7f, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }));
+    try testing.expectError(error.LengthInvalid, read_header(&.{ 0x82, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff }));
+}
+
+test "RFC 6455 §5.5: a control frame of more than 125 bytes, or in fragments, is refused" {
+    for ([_]u8{ 0x88, 0x89, 0x8a }) |first| {
+        try testing.expectError(error.ControlTooLong, read_header(&.{ first, 0x7e, 0x00, 0x7e }));
+        try testing.expectError(error.ControlTooLong, read_header(&.{ first, 0x7f }));
+        try testing.expectError(error.ControlFragmented, read_header(&.{ first & ~protocol.fin_bit, 0x00 }));
+        try testing.expectEqual(@as(u64, 125), (try read_header(&.{ first, 0x7d })).?.header.payload_len);
+    }
+}
+
+test "RFC 6455 §5.3: the mask of the example, whole and in pieces, and applied twice" {
+    const key: MaskKey = .{ 0x37, 0xfa, 0x21, 0x3d };
+    var whole = "Hello".*;
+    mask(&whole, key, 0);
+    try testing.expectEqualSlices(u8, &.{ 0x7f, 0x9f, 0x4d, 0x51, 0x58 }, &whole);
+    mask(&whole, key, 0);
+    try testing.expectEqualStrings("Hello", &whole);
+    // A payload longer than a word, cut at each place, masks to the same bytes.
+    const text = "the quick brown fox jumps over the lazy dog";
+    var expected: [text.len]u8 = text.*;
+    for (&expected, 0..) |*octet, index| octet.* ^= key[index % key.len];
+    for (0..text.len + 1) |cut| {
+        var pieces: [text.len]u8 = text.*;
+        mask(pieces[0..cut], key, 0);
+        mask(pieces[cut..], key, cut);
+        try testing.expectEqualSlices(u8, &expected, &pieces);
+    }
+}
+
+test "a header that does not fit is not written" {
+    var room: [protocol.frame_header_len_max]u8 = undefined;
+    const header: Header = .{ .opcode = .binary, .payload_len = 65536, .mask_key = .{ 1, 2, 3, 4 } };
+    for (0..protocol.frame_header_len_max) |len| try testing.expectError(error.NoSpaceLeft, write_header(room[0..len], header));
+    try testing.expectEqual(protocol.frame_header_len_max, try write_header(&room, header));
+}
