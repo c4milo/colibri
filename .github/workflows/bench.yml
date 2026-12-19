@@ -1,9 +1,9 @@
 # The judge of design §8 step 13a (decision 33 as amended on 2026-09-30): bench/run.sh on the
 # ubuntu-24.04-arm runner, a Neoverse N2, started by a person, and by a release tag alone among
-# pushes (decision 47 as amended, decision 185). On a tag, the jobs run the three runs of the
+# pushes (decision 47 as amended, decision 185). On a tag, the jobs run the four runs of the
 # README's charts, each on both runners, and the job `charts` draws and publishes them with
-# bench/chart_release.py (design §8 step 94). A person names a tag in `release` to do the same, and
-# names its three runs in `reports` to draw their reports again with no job measuring. With `base`,
+# bench/chart_release.py (design §8 steps 94 and 128). A person names a tag in `release` to do the
+# same, and names its four runs in `reports` to draw their reports again with no job measuring. With `base`,
 # each job builds that commit beside the change and measures the two in
 # turns, so that a ratio compares two builds on one machine. The two jobs run on two runners, and
 # a change stays only when it wins past the noise in both. With `competitors`, nginx's mainline,
@@ -24,7 +24,9 @@
 # `profile`, perf record samples colibri's server and its call stacks under each input, and the
 # artifact holds the folded stacks (design §8 step 13h). With `throughput`, each server answers
 # h2load or wrk at full speed for a fixed time, and the report gives the requests a second and how
-# busy the server's core was (design §8 step 13q). The work is bench/run.sh, which a person on
+# busy the server's core was (design §8 step 13q). With `websocket`, each server echoes the
+# messages of bench/websocket/load, and with `competitors` too, uWebSockets, gorilla/websocket,
+# tokio-tungstenite and Node's ws answer in turns with colibri's server (design §8 step 128). The work is bench/run.sh, which a person on
 # Linux with perf runs for the same answer; this file only installs what it needs.
 name: Bench
 on:
@@ -76,16 +78,20 @@ on:
         description: "Load each server at full speed for a fixed time, and count its requests a second, in place of the counts"
         type: boolean
         default: false
+      websocket:
+        description: "Measure the WebSocket inputs, in place of the other inputs; with competitors, uWebSockets, gorilla/websocket, tokio-tungstenite and ws too"
+        type: boolean
+        default: false
       qlog:
         description: "With bulk, keep each colibri connection's qlog beside the report; its numbers are not published"
         type: boolean
         default: false
       release:
-        description: "A release tag: measure the three runs of its charts on it, as its push does, and publish the charts"
+        description: "A release tag: measure the four runs of its charts on it, as its push does, and publish the charts"
         type: string
         default: ""
       reports:
-        description: "With release, its cpu, throughput and latency runs, joined by commas: no job measures, and charts draws their reports"
+        description: "With release, its cpu, throughput, latency and websocket runs, joined by commas: no job measures, and charts draws their reports"
         type: string
         default: ""
 permissions:
@@ -110,8 +116,8 @@ jobs:
       fail-fast: false
       matrix:
         job: [1, 2]
-        # A release's tag runs each of the three charts of the README; a person's run runs one.
-        chart: ${{ fromJSON((github.event_name == 'push' || inputs.release != '') && '["cpu", "throughput", "latency"]' || '["none"]') }}
+        # A release's tag runs each of the four charts of the README; a person's run runs one.
+        chart: ${{ fromJSON((github.event_name == 'push' || inputs.release != '') && '["cpu", "throughput", "latency", "websocket"]' || '["none"]') }}
     runs-on: ubuntu-24.04-arm
     # The latency inputs ran 60 minutes with h11, h2 and h3, and h2-tls adds about 20. The bulk
     # inputs with colibri-newreno did not end within 120 minutes at 3 rounds (run 42043605974),
@@ -122,8 +128,9 @@ jobs:
       BASE: ${{ inputs.base }}
       ROUNDS: ${{ inputs.rounds || '5' }}
       # The CPU chart reads bench/run.sh --competitors --h11 --h3, the throughput chart the same with
-      # --throughput, and the latency chart bench/run.sh --latency (bench/chart.py).
-      COMPETITORS: ${{ matrix.chart == 'cpu' || matrix.chart == 'throughput' || inputs.competitors == true }}
+      # --throughput, the latency chart bench/run.sh --latency, and the WebSocket chart bench/run.sh
+      # --websocket --competitors (bench/chart.py).
+      COMPETITORS: ${{ matrix.chart == 'cpu' || matrix.chart == 'throughput' || matrix.chart == 'websocket' || inputs.competitors == true }}
       H11: ${{ matrix.chart == 'cpu' || matrix.chart == 'throughput' || inputs.h11 == true }}
       H3: ${{ matrix.chart == 'cpu' || matrix.chart == 'throughput' || inputs.h3 == true }}
       LATENCY: ${{ matrix.chart == 'latency' || inputs.latency == true }}
@@ -132,6 +139,7 @@ jobs:
       BULK: ${{ inputs.bulk }}
       PROFILE: ${{ inputs.profile }}
       THROUGHPUT: ${{ matrix.chart == 'throughput' || inputs.throughput == true }}
+      WEBSOCKET: ${{ matrix.chart == 'websocket' || inputs.websocket == true }}
       # https://github.com/c4milo/colibri/issues/123: bench/run_bulk.sh writes colibri's qlog here.
       BENCH_BULK_QLOG: ${{ inputs.qlog && 'bench-report-qlog' || '' }}
     steps:
@@ -165,7 +173,7 @@ jobs:
       # starts its own service, which run.sh never measures and which would hold a core, so the
       # step stops it. bench/run.sh starts nginx from bench/competitors/.
       - name: Install nginx mainline
-        if: env.COMPETITORS == 'true'
+        if: env.COMPETITORS == 'true' && env.WEBSOCKET != 'true'
         run: |
           curl -sSf https://nginx.org/keys/nginx_signing.key | gpg --dearmor >nginx.gpg
           gpg --show-keys --with-colons nginx.gpg | grep -q "^fpr:::::::::${NGINX_KEY_FINGERPRINT}:"
@@ -179,14 +187,14 @@ jobs:
       # h2o from H2O_COMMIT, with mruby, whose handler bench/competitors/h2o.conf answers with. The
       # build is cached under the commit, so a run rebuilds it only when the commit changes.
       - name: Restore h2o
-        if: env.COMPETITORS == 'true'
+        if: env.COMPETITORS == 'true' && env.WEBSOCKET != 'true'
         id: h2o
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/h2o
           key: h2o-${{ runner.os }}-${{ runner.arch }}-${{ env.H2O_COMMIT }}
       - name: Build h2o
-        if: env.COMPETITORS == 'true' && steps.h2o.outputs.cache-hit != 'true'
+        if: env.COMPETITORS == 'true' && env.WEBSOCKET != 'true' && steps.h2o.outputs.cache-hit != 'true'
         run: |
           sudo apt-get install -y --no-install-recommends cmake bison ruby libssl-dev zlib1g-dev
           git init -q h2o-source && git -C h2o-source fetch -q --depth 1 https://github.com/h2o/h2o.git "${H2O_COMMIT}"
@@ -195,8 +203,13 @@ jobs:
           cmake --build h2o-build -j "$(nproc)" && cmake --install h2o-build
           rm -rf h2o-source h2o-build
       - name: Put h2o on the path
-        if: env.COMPETITORS == 'true'
+        if: env.COMPETITORS == 'true' && env.WEBSOCKET != 'true'
         run: echo "${HOME}/h2o/bin" >>"${GITHUB_PATH}"
+      # bench/run_websocket.sh builds uWebSockets with the C and C++ compilers, and links zlib for
+      # its permessage-deflate (design §8 step 128). The WebSocket inputs take neither nginx nor h2o.
+      - name: Install a C++ compiler and zlib's headers
+        if: env.COMPETITORS == 'true' && env.WEBSOCKET == 'true'
+        run: sudo apt-get install -y --no-install-recommends g++ zlib1g-dev
       # bench/run.sh builds hyper, and with h3 axum, with cargo, and rustup installs the release that
       # the rust-toolchain.toml of each names on the first call. It builds http.zig
       # with Zig 0.17.1, which no other step uses.
@@ -258,6 +271,7 @@ jobs:
           if [ "${BULK}" = true ]; then arguments+=(--bulk); fi
           if [ "${PROFILE}" = true ]; then arguments+=(--profile); fi
           if [ "${THROUGHPUT}" = true ]; then arguments+=(--throughput); fi
+          if [ "${WEBSOCKET}" = true ]; then arguments+=(--websocket); fi
           bench/run.sh "${arguments[@]}" bench-report.md
       - name: Publish the report
         if: always()
@@ -318,8 +332,8 @@ jobs:
             exit 0
           fi
           mkdir -p reports
-          IFS=, read -r cpu throughput latency <<<"${REPORTS}"
-          for pair in "cpu ${cpu}" "throughput ${throughput}" "latency ${latency}"; do
+          IFS=, read -r cpu throughput latency websocket <<<"${REPORTS}"
+          for pair in "cpu ${cpu}" "throughput ${throughput}" "latency ${latency}" "websocket ${websocket}"; do
             read -r chart run <<<"${pair}"
             download "${run}" 'bench-report-*' "taken-${chart}"
             for folder in "taken-${chart}"/bench-report-*; do

@@ -580,8 +580,8 @@ Everything below exists. Change this section when a step adds or renames a comma
   `--base` it
   builds a second tree, measures the two in turns, and fails when an input loses past the noise.
   `.github/workflows/bench.yml` runs it on the `ubuntu-24.04-arm` runner, the judge, in two jobs
-  when a person starts it (decision 33 as amended), and the three runs of the README's charts on
-  each release tag (decision 185). `--competitors` measures nginx, h2o, hyper,
+  when a person starts it (decision 33 as amended), and the four runs of the README's charts on
+  each release tag (decisions 185 and 193). `--competitors` measures nginx, h2o, hyper,
   http.zig, Go's net/http, fasthttp and Fastify in turns with it, from `bench/competitors/` (design
   §8 steps 13c, 13g, 13o and 13p). It needs nginx and h2o on the PATH, cargo to build hyper, Go to
   build net/http's and fasthttp's servers, Node and npm for Fastify, and `BENCH_ZIG_HTTPZ` naming the Zig 0.17.1 that builds http.zig;
@@ -669,11 +669,25 @@ Everything below exists. Change this section when a step adds or renames a comma
   each load tool counted, and how busy the server's core was: under 0.95 the load tool was the
   limit, and the server serves at least that rate. The workflow's `throughput` input runs it on the
   judge. `python3 bench/report_throughput.py --test` checks its report, and `tools/ci.sh` runs it.
+  `bench/run.sh --websocket [--filter] [--base <tree>] [--competitors] [--rounds <n>] [report.md]`
+  runs three WebSocket inputs in place of the others (`bench/run_websocket.sh`, design §8 step 128,
+  decision 193). Each server echoes each binary message on `GET /echo`, colibri's with `--routes
+  websocket`, and a unit is one message echoed. `websocket-small-many` sends messages of 64 bytes,
+  `websocket-large-many` of 16 KiB, and `websocket-deflate-many` of 1 KiB under
+  permessage-deflate. `bench/websocket/load`, a Go program of this tree, sends them on 8
+  connections and compares each echo, and the report refuses a run where a message has no echo.
+  `--competitors` measures uWebSockets, gorilla/websocket, tokio-tungstenite and Node's ws in
+  turns with it, from `bench/competitors/`, and `BENCH_COMPETITORS` names a part of the list. It
+  needs Go, and for the alternatives a C++ compiler with zlib's headers, cargo, Node and npm, and
+  the network to clone uWebSockets at its pinned tag. The workflow's `websocket` input runs it on
+  the judge. `tools/ci.sh` runs the load tool's tests, `go -C bench/websocket/load test ./...`.
 - README charts: `python3 bench/chart.py cpu <report.md> <run> [out.svg] [--release <tag>]
   [--previous <file>]` draws the CPU time a request of each server from a judge's report of
   `--competitors --h11 --h3`. `throughput` draws
   the requests a second each server reached from a report of `--throughput`, and `latency` each
-  server's p99 at each rate from a report of `--latency` (design §8 steps 13m and 13q). Each bar
+  server's p99 at each rate from a report of `--latency` (design §8 steps 13m and 13q).
+  `websocket` draws the CPU time a message of each server from a report of `--websocket
+  --competitors`, as `cpu` draws a request's (design §8 step 128). Each bar
   chart draws the first job of its run. `latency` takes the reports of each job of that run,
   joined by commas, and draws the worse job's point (`bench/chart_jobs.py`, design §8 step 13f.7).
   Each chart writes colibri's values beside its SVG as
@@ -690,16 +704,17 @@ Everything below exists. Change this section when a step adds or renames a comma
   the commit it measured, as `colibri v0.26.3, commit 5e94ced4`, from the report's `version=`,
   which `bench/run_version.sh` writes, or else from `--release`. A chart exits with no version
   (design §8 step 102).
-  `python3 bench/chart.py --test` checks the three charts, and `tools/ci.sh` runs it.
-- Release charts: each `v*` tag runs `bench.yml`'s three runs of the charts, each on two runners,
+  `python3 bench/chart.py --test` checks the four charts, and `tools/ci.sh` runs it.
+- Release charts: each `v*` tag runs `bench.yml`'s four runs of the charts, each on two runners,
   and its job `charts` runs `python3 bench/chart_release.py <reports> <tag> <runs> --publish`
-  (decision 185, design §8 step 94). It draws each chart against the previous release's file of
+  (decisions 185 and 193, design §8 steps 94 and 128). It draws each chart against the previous
+  release's file of
   values, attaches the charts and the files to the tag's release, puts a section "Charts" with
   what moved 5% or more in its notes, and writes them as the one commit of the branch `charts`,
   which the README shows them from. The README and docs/performance.md quote no number of a chart.
   The workflow's `release` input runs the same for a tag a person names, and `reports` names its
-  three runs, cpu, throughput and latency, to draw their reports with no job measuring. `python3
-  bench/chart_release.py --test` checks it, and `tools/ci.sh` runs it.
+  four runs, cpu, throughput, latency and websocket, to draw their reports with no job measuring.
+  `python3 bench/chart_release.py --test` checks it, and `tools/ci.sh` runs it.
 - Router probes: `bench/router/compile_time.sh [--tree <tree>] [table...]` compiles each route
   table of `bench/router/build.zig` twice and prints the wall time of each compile.
   `bench/router/run_time.sh [--tree <tree>] [count]` counts the instructions of one `match` under

@@ -37,10 +37,12 @@ usage_names() {  # usage_names <path> <word>
 
 # Whether colibri's test-only server at <path> serves <input>: one that names the Kubernetes API's
 # routes serves that input (design §8 step 13l), one that takes --body the large inputs (design §8
-# step 13n), and one that takes --coded the coded input (design §8 step 13t). A base tree from
-# before such a step does not.
+# step 13n), one that takes --coded the coded input (design §8 step 13t), and one that names the
+# WebSocket routes the WebSocket inputs (design §8 step 128). A base tree from before such a step
+# does not.
 serves_colibri() {  # serves_colibri <path> <input>
   case "$2" in
+    websocket-*) usage_names "$1" websocket ;;
     *-k8s-routes-*) usage_names "$1" kubernetes ;;
     *-large-*) usage_names "$1" --body ;;
     *-coded-*) usage_names "$1" --coded ;;
@@ -89,6 +91,8 @@ server_command() {  # server_command <variant> <input>
     axum)
       command=("$axum_server" --port "$port" --www "$scratch/www" --h3 --tls "$identity")
       ;;
+    # The alternatives of the WebSocket inputs (bench/run_websocket.sh).
+    uwebsockets | gorilla | tungstenite | ws) websocket_server_command "$1" ;;
     nethttp | fasthttp)
       if [ "$1" = nethttp ]; then command=("$nethttp_server"); else command=("$fasthttp_server"); fi
       command+=(--port "$port")
@@ -103,6 +107,9 @@ server_command() {  # server_command <variant> <input>
       # wrk resumes with, as it does with hyper's.
       if [ -n "$tls" ] && takes_seconds "${command[0]}"; then command+=(--seconds "$(date +%s)"); fi
       case "$2" in
+        # GET /echo answers through websocket.Connection (design §8 step 127). This case goes
+        # first, since websocket-large-many holds -large- too.
+        websocket-*) command+=(--routes websocket) ;;
         *-k8s-routes-*) command+=(--routes kubernetes) ;;
         *-routes-*) command+=(--routes github) ;;
         *-large-*) command+=(--body "$large_body_len") ;;

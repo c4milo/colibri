@@ -5,7 +5,8 @@ loses when the change costs more than the base past the noise, the larger of the
 the floor, and a loss makes the run fail (decision 33 as amended on 2026-09-30). On the h11 inputs
 the report also compares the server's user instructions: a change wins by them, and loses by either
 count (docs/performance.md). The report has one block for each protocol of the run, h11, then h2,
-then h3, and each block has the tables of its own inputs.
+then h3, then WebSocket, and each block has the tables of its own inputs. A WebSocket input's unit
+is a message that the server echoed, which bench/websocket/load counts (design §8 step 128).
 
     report.py <scratch> <report.md> --many-requests <n> --one-connections <n> --large-requests <n>
     report.py --test
@@ -55,7 +56,12 @@ H3_PROTOCOLS = ("h3",)
 # The blocks of the report in the order it prints them: one for each protocol, with the client that
 # sends its load. wrk sends h11 (design §8 step 13g), h2load sends h2, and an h2load built with
 # HTTP/3 sends h3 (design §8 step 13d).
-REPORT_BLOCKS = (("h11", "wrk"), ("h2", "h2load"), ("h3", "h2load with HTTP/3"))
+REPORT_BLOCKS = (("h11", "wrk"), ("h2", "h2load"), ("h3", "h2load with HTTP/3"), ("websocket", "bench/websocket/load"))
+# The two lines of bench/websocket/load's report that a WebSocket input's units come from (design
+# §8 step 128): the run's settings, and the messages that it planned and that the server echoed.
+WEBSOCKET_SETTINGS = re.compile(r"^websocket-load: \S+, (\d+) connections, (\d+) in flight on each, (\d+)-byte messages, "
+                                r"permessage-deflate (on|off)$", re.M)
+WEBSOCKET_MESSAGES = re.compile(r"^messages: (\d+) planned, (\d+) echoed, (\d+) connections failed$", re.M)
 # wrk's report of an h11 input (design §8 step 13g): the requests it counted, the answers outside
 # 2xx and 3xx, and its socket errors. wrk speaks h11 alone.
 WRK_REQUESTS = re.compile(r"^\s*(\d+) requests in ", re.M)
@@ -130,6 +136,25 @@ def read_requests(path):
     return succeeded
 
 
+def read_websocket_messages(path, input_name):
+    """The messages that bench/websocket/load's report in `path` says the server echoed. It fails
+    unless the server echoed each message that the load planned, on connections that all ended
+    well. An input named -deflate- must have run with permessage-deflate, where the load requires
+    each echo compressed, and any other input without it."""
+    text = open(path).read()
+    settings, messages = WEBSOCKET_SETTINGS.search(text), WEBSOCKET_MESSAGES.search(text)
+    if settings is None or messages is None:
+        print_server_log(path)
+        sys.exit(f"report.py: {path}: no report of bench/websocket/load for {input_name}")
+    planned, echoed, failed = (int(value) for value in messages.groups())
+    if echoed != planned or failed or echoed == 0:
+        print_server_log(path)
+        sys.exit(f"report.py: {path}: bench/websocket/load: {echoed} of {planned} messages echoed, {failed} connections failed")
+    if (settings.group(4) == "on") != ("-deflate-" in input_name):
+        sys.exit(f"report.py: {path}: the load for {input_name} ran with permessage-deflate {settings.group(4)}")
+    return echoed
+
+
 def is_h11(input_name):
     return input_name.startswith("h11-")
 
@@ -138,20 +163,38 @@ def is_h3(input_name):
     return input_name.startswith("h3-")
 
 
+def is_websocket(input_name):
+    return input_name.startswith("websocket-")
+
+
 def protocol_of(input_name):
-    """The protocol of an input: h11 or h3 when its name starts with that protocol, and h2
-    otherwise. check_protocol requires the input's load to speak it, and the report prints the
-    input in that protocol's block."""
+    """The protocol of an input: h11, h3 or websocket when its name starts with that protocol,
+    and h2 otherwise. check_protocol requires the input's load to speak it, and the report prints
+    the input in that protocol's block."""
+    if is_websocket(input_name):
+        return "websocket"
     return "h11" if is_h11(input_name) else "h3" if is_h3(input_name) else "h2"
+
+
+def unit_of(input_name):
+    """What an input's counts are divided by: a message that the server echoed, a request, or a
+    connection with one request."""
+    if is_websocket(input_name):
+        return "message"
+    return "request" if input_name.endswith("-many") else "connection"
 
 
 def check_protocol(path, input_name):
     """Fails unless `path` holds the reports of the tool `input_name` takes, speaking its version:
     wrk for an h11 input, h2load speaking h2 for an h2 one, and h2load speaking h3 for an h3 one.
     Every TCP server here speaks h11 and h2, so a load sent in the wrong version would pass unseen
-    otherwise."""
+    otherwise. A WebSocket input takes the report of bench/websocket/load, and no other input does."""
     text = open(path).read()
     protocol = protocol_of(input_name)
+    if (WEBSOCKET_MESSAGES.search(text) is not None) != (protocol == "websocket"):
+        sys.exit(f"report.py: {path}: {'no' if protocol == 'websocket' else 'a'} report of bench/websocket/load for {input_name}")
+    if protocol == "websocket":
+        return
     if protocol == "h11":
         if WRK_REQUESTS.search(text) is None or H2LOAD_REQUESTS.search(text) is not None:
             sys.exit(f"report.py: {path}: no wrk report for {input_name}")
@@ -239,7 +282,10 @@ def read_samples(arguments, mode):
         if int(round_text) < FIRST_COUNTED_ROUND:
             continue
         check_protocol(h2load_path, input_name)
-        if is_h11(input_name):
+        if is_websocket(input_name):
+            # The load requires each echo itself, so the echoes that it counted are the units.
+            units = read_websocket_messages(h2load_path, input_name)
+        elif is_h11(input_name):
             # wrk counts for a time, so its count is the units.
             units = read_wrk_requests(h2load_path, input_name)
         else:
@@ -260,7 +306,7 @@ def protocol_block(protocol, client, inputs, samples, variants, primary, floor):
     user_judged = protocol in USER_JUDGED_PROTOCOLS and primary == "instructions"
     rows, verdicts, user_verdicts, standings, rates = [], [], [], [], []
     for input_name in inputs:
-        unit = "request" if input_name.endswith("-many") else "connection"
+        unit = unit_of(input_name)
         summary = {}
         for variant in variants:
             # A competitor that does not serve this input, as http.zig serves no TLS and nginx no
@@ -357,16 +403,23 @@ TEST_UNITS = {"h2-many": 20000, "h2-tls-one": 640}
 # it finished, which are the h11 input's units.
 TEST_H3_UNITS = {"h3-many": 20000}
 TEST_H11_UNITS = {"h11-many": 20000}
+# The WebSocket inputs that a test run has when it asks for them (design §8 step 128), with the
+# messages of each.
+TEST_WEBSOCKET_UNITS = {"websocket-small-many": 400000, "websocket-deflate-many": 100000}
+# The report of bench/websocket/load for a WebSocket input.
+TEST_WEBSOCKET = ("websocket-load: ws://127.0.0.1:18480/echo, 8 connections, 16 in flight on each, {bytes}-byte messages, "
+                  "permessage-deflate {deflate}\nmessages: {planned} planned, {echoed} echoed, {failed} connections failed\n"
+                  "finished in 0.250s, 1600000.0 messages/s\n")
 # The input with a large body that a test run has when it asks for it (design §8 step 13n).
 TEST_LARGE_UNITS = {"h2-large-many": 2000}
 TEST_INSTRUCTIONS_PER_UNIT = {"h2-many": 50000.0, "h2-tls-one": 900000.0, "h3-many": 150000.0, "h11-many": 40000.0,
-                              "h2-large-many": 700000.0}
+                              "h2-large-many": 700000.0, "websocket-small-many": 3000.0, "websocket-deflate-many": 30000.0}
 # The command a test run's wrk report starts with, as load.sh writes it for an input of many
 # requests.
 TEST_WRK_COMMAND = "load: wrk http://127.0.0.1:18480/\n"
 # The heading of each block, in the order the report prints them.
 TEST_HEADINGS = ("### The h11 inputs, which wrk sends", "### The h2 inputs, which h2load sends",
-                 "### The h3 inputs, which h2load with HTTP/3 sends")
+                 "### The h3 inputs, which h2load with HTTP/3 sends", "### The websocket inputs, which bench/websocket/load sends")
 # The connections one run of h2load opens on an input that has one request on each.
 TEST_ONE_CLIENTS = 16
 # The floor the tests pass in BENCH_FLOOR, which the expected verdicts assume.
@@ -385,7 +438,8 @@ TEST_ROUND_FACTORS = (1.5, 1.004, 0.997, 1.002, 0.999, 1.001)
 
 def write_test_run(directory, change_factor, changed_inputs=tuple(TEST_UNITS), failed_request=False, mode="judge", kernel_only=False, user_only=False,
                    change_cipher="TLS_AES_256_GCM_SHA384", task_clock_unit="msec", competitors=None, with_base=True,
-                   change_protocol=None, served=None, h3=False, h11=False, large=False, large_units=None):
+                   change_protocol=None, served=None, h3=False, h11=False, large=False, large_units=None, websocket=False,
+                   websocket_deflate="on"):
     """Writes the files a run of bench/run.sh leaves, with the change costing `change_factor` times
     the base on each input in `changed_inputs`: in the server's user and kernel instructions both,
     or with `kernel_only` in the kernel's alone, as a change that adds system calls costs, or with
@@ -397,9 +451,13 @@ def write_test_run(directory, change_factor, changed_inputs=tuple(TEST_UNITS), f
     `change_protocol` if one is given. A variant that `served` names runs only the inputs it lists
     there. With `h3` the run has TEST_H3_UNITS' inputs too, and with `h11` TEST_H11_UNITS' inputs,
     whose load wrk sends. With `large` it has TEST_LARGE_UNITS' input, whose h2load reports
-    `large_units` requests when it is given."""
+    `large_units` requests when it is given. With `websocket` it has TEST_WEBSOCKET_UNITS' inputs,
+    whose load is bench/websocket/load's. Its report for the -deflate- input names
+    permessage-deflate `websocket_deflate`, and with `failed_request` the change's server echoes
+    one message fewer in one round."""
     factors = dict(competitors or {})
-    units_of = dict(TEST_UNITS, **(TEST_H3_UNITS if h3 else {}), **(TEST_H11_UNITS if h11 else {}))
+    units_of = dict(TEST_UNITS, **(TEST_H3_UNITS if h3 else {}), **(TEST_H11_UNITS if h11 else {}),
+                    **(TEST_WEBSOCKET_UNITS if websocket else {}))
     if large:
         units_of.update({name: large_units or units for name, units in TEST_LARGE_UNITS.items()})
     if with_base:
@@ -437,7 +495,11 @@ def write_test_run(directory, change_factor, changed_inputs=tuple(TEST_UNITS), f
                 per_run = units if input_name.endswith("-many") else TEST_ONE_CLIENTS
                 cipher = change_cipher if variant == "change" else "TLS_AES_256_GCM_SHA384"
                 with open(name + ".h2load", "w") as h2load:
-                    if is_h11(input_name):
+                    if is_websocket(input_name):
+                        deflate = websocket_deflate if "-deflate-" in input_name else "off"
+                        h2load.write(TEST_WEBSOCKET.format(bytes=64, deflate=deflate, planned=units, echoed=units - failed,
+                                                           failed=failed))
+                    elif is_h11(input_name):
                         rejected = f"  Non-2xx or 3xx responses: {failed}\n" if failed else ""
                         h2load.write(TEST_WRK_COMMAND + TEST_WRK.format(requests=units, errors=rejected))
                     else:
@@ -684,14 +746,58 @@ class Verdicts(unittest.TestCase):
             if line.startswith("### "):
                 heading = line
                 found[heading] = set()
-            elif heading is not None and re.match(r"\| h\d", line):
+            elif heading is not None and re.match(r"\| (h\d|websocket-)", line):
                 found[heading].add(line.split(" | ")[0].removeprefix("| "))
         return found
 
-    def test_the_blocks_come_in_the_order_h11_h2_h3(self):
-        status, output = self.report(1.0, h11=True, h3=True)
+    def test_the_blocks_come_in_the_order_h11_h2_h3_websocket(self):
+        status, output = self.report(1.0, h11=True, h3=True, websocket=True)
         self.assertEqual(status, 0, output)
         self.assertEqual(list(self.blocks(output)), list(TEST_HEADINGS))
+        self.assertEqual(self.blocks(output)[TEST_HEADINGS[3]], set(TEST_WEBSOCKET_UNITS))
+
+    def test_a_websocket_input_is_judged_by_the_message(self):
+        # Design §8 step 128: the unit is a message that the server echoed.
+        status, output = self.report(1.10, changed_inputs=("websocket-small-many",), websocket=True, competitors={"gorilla": 4.0},
+                                     served={"gorilla": tuple(TEST_WEBSOCKET_UNITS)})
+        self.assertNotEqual(status, 0, output)
+        self.assertIn("| websocket-small-many | 1.1000 | 5.00% | loses |", output)
+        self.assertIn("| websocket-deflate-many | 1.0000 | 5.00% | within the noise |", output)
+        self.assertIn("| websocket-small-many | message | change | 5 | 3,303.3 (0.70%) |", output)
+        self.assertIn("| websocket-deflate-many | gorilla | 0.2500 | 5.00% | wins |", output)
+        self.assertNotIn("| h2-many | gorilla |", output)
+
+    def test_a_websocket_load_with_a_missing_echo_refuses_the_run(self):
+        status, output = self.report(1.0, websocket=True, failed_request=True, changed_inputs=("websocket-small-many",))
+        self.assertNotEqual(status, 0, output)
+        self.assertIn("bench/websocket/load: 399999 of 400000 messages echoed, 1 connections failed", output)
+        self.assertIn("http-server: assertion failed", output)
+
+    def test_a_deflate_input_whose_load_ran_without_the_extension_refuses_the_run(self):
+        status, output = self.report(1.0, websocket=True, websocket_deflate="off")
+        self.assertNotEqual(status, 0, output)
+        self.assertIn("the load for websocket-deflate-many ran with permessage-deflate off", output)
+
+    def test_a_websocket_input_takes_the_report_of_its_own_load(self):
+        websocket = self.written(TEST_WEBSOCKET.format(bytes=64, deflate="off", planned=8, echoed=8, failed=0))
+        h2load = self.written("Application protocol: h2c\nrequests: 1 total, 1 started, 1 done, 1 succeeded, 0 failed, 0 errored, 0 timeout\n")
+        check_protocol(websocket, "websocket-small-many")
+        self.assertEqual(read_websocket_messages(websocket, "websocket-small-many"), 8)
+        for path, input_name in ((h2load, "websocket-small-many"), (websocket, "h2-many"), (websocket, "h11-many")):
+            with self.assertRaises(SystemExit):
+                check_protocol(path, input_name)
+        # A load that echoed nothing proves nothing, and neither does one with an echo missing or
+        # with a connection that failed.
+        for planned, echoed, failed in ((0, 0, 0), (8, 7, 0), (8, 8, 1)):
+            short = self.written(TEST_WEBSOCKET.format(bytes=64, deflate="off", planned=planned, echoed=echoed, failed=failed))
+            with self.assertRaises(SystemExit):
+                read_websocket_messages(short, "websocket-small-many")
+            os.unlink(short)
+        # A load that ran compressed is no load of an input that is not.
+        with self.assertRaises(SystemExit):
+            read_websocket_messages(websocket, "websocket-deflate-many")
+        for path in (websocket, h2load):
+            os.unlink(path)
 
     def test_each_input_is_in_the_block_of_its_protocol(self):
         # nginx runs the TCP inputs and quic-go the h3 input, so each block has rows for a competitor too.

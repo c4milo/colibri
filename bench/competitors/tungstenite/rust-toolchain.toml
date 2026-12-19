@@ -1,0 +1,5 @@
+# The Rust release that builds the tokio-tungstenite server (design §8 step 128), which rustup
+# installs on the first cargo call: 1.100.0, of 2026-11-09.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"

@@ -1,5 +1,5 @@
 """The charts of a release, drawn and published once the runs of bench.yml on its tag have ended
-(decision 185, design §8 step 94). It draws bench/chart.py's three charts from the runs' reports,
+(decision 185, design §8 steps 94 and 128). It draws bench/chart.py's four charts from the runs' reports,
 each against the same chart's file of values of the previous release, and writes what moved into
 a section of the release's notes. With `--publish` it also:
 - attaches each chart and its file of values to the tag's GitHub release;
@@ -11,8 +11,8 @@ a section of the release's notes. With `--publish` it also:
 
 <reports> holds a folder `bench-report-<chart>-<job>` for each job of each run, with its
 `bench-report.md`, as `gh run download` writes the artifacts of a run on a tag. <runs> names the
-run of each chart: one run for all three, or three joined by commas in the order cpu, throughput,
-latency. The charts and their files of values go to `<reports>/charts`, and the section to
+run of each chart: one run for all four, or four joined by commas in the order cpu, throughput,
+latency, websocket. The charts and their files of values go to `<reports>/charts`, and the section to
 `<reports>/charts/notes.md`, and to the run's summary when GITHUB_STEP_SUMMARY names a file.
 
 The previous release is the tag before <tag> in version order. Its files of values are its
@@ -32,7 +32,8 @@ import chart
 import chart_change
 
 # The charts in the order <runs> names their runs, and each one's title in the notes.
-CHARTS = (("cpu", "CPU time a request"), ("throughput", "Throughput"), ("latency", "Latency"))
+CHARTS = (("cpu", "CPU time a request"), ("throughput", "Throughput"), ("latency", "Latency"),
+          ("websocket", "WebSocket CPU time a message"))
 # The heading of the notes' section that this script writes, and replaces on a second run.
 SECTION = "## Charts"
 # A release tag: v and three numbers.
@@ -67,12 +68,12 @@ def report_paths(reports, kind):
 
 
 def run_of(runs):
-    """The run of each chart, from one run for all three or three joined by commas."""
+    """The run of each chart, from one run for all of them or one for each, joined by commas."""
     named = runs.split(",")
     if len(named) == 1:
         named = named * len(CHARTS)
     if len(named) != len(CHARTS) or not all(run.isdigit() for run in named):
-        raise SystemExit(f"chart_release.py: {runs} names no run, or not one for each of three charts")
+        raise SystemExit(f"chart_release.py: {runs} names no run, or not one for each of {len(CHARTS)} charts")
     return {kind: run for (kind, _), run in zip(CHARTS, named)}
 
 
@@ -218,9 +219,10 @@ def main(argv):
         publish(out, tag, section)
 
 
-def reports_folder(scratch, kinds=("cpu", "throughput", "latency"), jobs=2):
+def reports_folder(scratch, kinds=("cpu", "throughput", "latency", "websocket"), jobs=2):
     """A folder of reports as a run on a tag downloads them, from bench/chart.py's test reports."""
-    texts = {"cpu": chart.CPU_REPORT, "throughput": chart.THROUGHPUT_REPORT, "latency": chart.LATENCY_REPORT}
+    texts = {"cpu": chart.CPU_REPORT, "throughput": chart.THROUGHPUT_REPORT, "latency": chart.LATENCY_REPORT,
+             "websocket": chart.WEBSOCKET_REPORT}
     for kind in kinds:
         for job in range(1, jobs + 1):
             folder = pathlib.Path(scratch, f"bench-report-{kind}-{job}")
@@ -233,9 +235,9 @@ def test_names():
     tags = ["v0.3.0", "v0.24.0", "v0.25.0", "v0.25.1", "charts", "v1.0"]
     assert previous_tag("v0.25.1", tags) == "v0.25.0" and previous_tag("v0.24.0", tags) == "v0.3.0"
     assert previous_tag("v0.3.0", tags) is None and previous_tag("v0.26.0", tags) == "v0.25.1"
-    assert run_of("7") == {"cpu": "7", "throughput": "7", "latency": "7"}
-    assert run_of("1,2,3") == {"cpu": "1", "throughput": "2", "latency": "3"}
-    for wrong in ("1,2", "a", "1,2,x"):
+    assert run_of("7") == {"cpu": "7", "throughput": "7", "latency": "7", "websocket": "7"}
+    assert run_of("1,2,3,4") == {"cpu": "1", "throughput": "2", "latency": "3", "websocket": "4"}
+    for wrong in ("1,2", "a", "1,2,3", "1,2,3,x", "1,2,3,4,5"):
         try:
             run_of(wrong)
         except SystemExit:
@@ -256,7 +258,7 @@ def test_section():
 def test_drawn():
     with tempfile.TemporaryDirectory() as scratch:
         reports = reports_folder(scratch)
-        runs = run_of("41,42,43")
+        runs = run_of("41,42,43,44")
         out = reports / "charts"
         draw(reports, "v0.2.0", runs, {}, out)
         for kind, _ in CHARTS:
@@ -264,15 +266,21 @@ def test_drawn():
             assert values["release"] == "v0.2.0" and values["run"] == runs[kind], values
         # Every chart read both jobs.
         assert "the worse of its 2 jobs" in (out / "latency.svg").read_text()
-        for kind in ("cpu", "throughput"):
+        for kind in ("cpu", "throughput", "websocket"):
             values = json.loads((out / f"{kind}.json").read_text())["values"]
             assert all(len(record["jobs"]) == 2 for record in values.values()), values
         first = notes(out, {}, runs)
         assert "([run 42](https://github.com/c4milo/colibri/actions/runs/42))" in first, first
-        assert first.count("No earlier release's values compare with it.") == 3, first
+        assert "- **WebSocket CPU time a message** ([run 44](https://github.com/c4milo/colibri/actions/runs/44))" in first, first
+        assert first.count("No earlier release's values compare with it.") == len(CHARTS), first
         # Against itself, nothing moved.
         again = notes(out, {kind: out / f"{kind}.json" for kind, _ in CHARTS}, runs)
-        assert again.count("No value of colibri moved 5% or more since v0.2.0.") == 3, again
+        assert again.count("No value of colibri moved 5% or more since v0.2.0.") == len(CHARTS), again
+        # A release from before the WebSocket chart holds no file of its values, and the chart
+        # then compares with nothing.
+        earlier = notes(out, {kind: out / f"{kind}.json" for kind, _ in CHARTS[:3]}, runs)
+        assert earlier.count("No value of colibri moved 5% or more since v0.2.0.") == 3, earlier
+        assert earlier.count("No earlier release's values compare with it.") == 1, earlier
         # A chart with no report stops the run.
         shutil.rmtree(reports / "bench-report-throughput-1")
         shutil.rmtree(reports / "bench-report-throughput-2")

@@ -317,13 +317,13 @@ Interop Runner every Monday.
 
 ## Performance
 
-The README shows three charts of the latest release. Each comes from that release's runs of
+The README shows four charts of the latest release. Each comes from that release's runs of
 `bench.yml`, on GitHub's `ubuntu-24.04-arm` runner, an Arm Neoverse-N2. Each server runs on a core
 of its own. colibri's numbers come from its test-only servers, which serve through the `server`
 module on Rotor's loop.
 
-- Each release tag runs the benchmarks and draws the charts again (decision 185). Its release
-  attaches them, and its notes name each run and what moved.
+- Each release tag runs the benchmarks and draws the charts again (decisions 185 and 193). Its
+  release attaches them, and its notes name each run and what moved.
 - The first line under each chart's title names the version and the commit it measured, as
   `colibri v0.26.3, commit 5e94ced4` (design §8 step 102).
 - Each bar chart draws a dashed line at colibri's value in the previous release.
@@ -345,6 +345,11 @@ version, says how to read each chart, and says how each number is measured and w
 **Latency**: the p99 at fixed rates, over the GitHub API's routes, the worse of two jobs.
 
 ![Lines of each server's p99 latency against the rate offered, on log scales, one panel for each of h11, h2, h2 over TLS and h3, with the bound of 10 ms](https://raw.githubusercontent.com/c4milo/colibri/charts/latency.svg)
+
+**WebSocket**: the CPU time a message that the server echoes, against colibri's. Shorter is
+better.
+
+![Bars of the CPU time a message of each WebSocket server on one Neoverse-N2 core, one panel for each of 64-byte messages, 16 KiB messages and compressed 1 KiB messages](https://raw.githubusercontent.com/c4milo/colibri/charts/websocket.svg)
 
 ## Platforms
 

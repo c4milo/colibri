@@ -654,6 +654,7 @@ library.
 | <a id="step-125"></a>[125](design/steps/step-125.md) | Step 125 — a request has one timer, 2026-12-19 |
 | <a id="step-126"></a>[126](design/steps/step-126.md) | Step 126 — the WebSocket example, 2026-12-19 |
 | <a id="step-127"></a>[127](design/steps/step-127.md) | Step 127 — WebSocket against another implementation, 2026-12-19 |
+| <a id="step-128"></a>[128](design/steps/step-128.md) | Step 128 — the WebSocket benchmark and its chart, 2026-12-19 |
 
 ## 9. Test-only entry points
 

@@ -259,6 +259,8 @@ if command -v python3 >/dev/null 2>&1; then
 else
   qif_lines="No python3 on PATH, so this run made no QIF interop."
 fi
+# Design §8 step 128: the load of bench/run.sh --websocket, against the echo server of its tests.
+section "The WebSocket load of the judge, on its own echo server" go -C bench/websocket/load test ./...
 # Decision 67 as amended on 2026-11-05: the TLA+ specifications of spec/tla/, model-checked by TLC
 # through pepegrillo, and the seven trace checks, only with CI_TLA=all. The nightly job of
 # .github/workflows/ci.yml runs them every night.

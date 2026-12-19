@@ -31,8 +31,11 @@
 # other runs of --latency ignore --h3. With --profile, perf record
 # samples the server's call stacks under each input (bench/run_profile.sh). With --throughput, each
 # server answers h2load or wrk at full speed for a fixed time instead (bench/run_throughput.sh).
+# With --websocket, the WebSocket inputs run in place of the others: each server echoes the
+# messages of bench/websocket/load, and with --competitors the alternatives of
+# bench/run_websocket.sh answer too (design §8 step 128).
 #
-#   bench/run.sh [--filter] [--base <tree>] [--competitors] [--h11] [--h3] [--latency] [--profile] [--throughput] [--rounds <n>] [report.md]
+#   bench/run.sh [--filter] [--base <tree>] [--competitors] [--h11] [--h3] [--latency] [--profile] [--throughput] [--websocket] [--rounds <n>] [report.md]
 #
 # The judge runs on Linux with perf and taskset, as .github/workflows/bench.yml runs it on the
 # ubuntu-24.04-arm runner. --filter runs without either and reads the server's CPU time from each
@@ -56,6 +59,7 @@ h11=""
 h3=""
 profile=""
 throughput=""
+websocket=""
 rounds=5
 report="${repository_root}/bench-report.md"
 while [ $# -gt 0 ]; do
@@ -67,6 +71,7 @@ while [ $# -gt 0 ]; do
     --h3) h3=yes; shift ;;
     --profile) profile=yes; shift ;;
     --throughput) throughput=yes; shift ;;
+    --websocket) websocket=yes; shift ;;
     # --h3 before --latency makes --waits record h3 (https://github.com/c4milo/colibri/issues/179).
     --latency) shift; exec "$repository_root/bench/run_latency.sh" --rounds "$rounds" ${h3:+--h3} "$@" ;;
     --rounds) rounds="$2"; shift 2 ;;
@@ -114,11 +119,14 @@ if [ -n "$throughput" ]; then
   if [ -n "$h11" ]; then inputs+=(h11-many h11-tls-many); fi
   if [ -n "$h3" ]; then inputs+=(h3-many); fi
 fi
+# --websocket runs the WebSocket inputs alone (design §8 step 128).
+if [ -n "$websocket" ]; then inputs=(websocket-small-many websocket-large-many websocket-deflate-many); fi
 readonly inputs
 # The competitors --competitors measures, each in turns with colibri's server: the h2 and h11
 # servers, and with --h3 the h3 servers too.
 default_competitors="nginx h2o hyper httpz nethttp fasthttp fastify"
 if [ -n "$h3" ]; then default_competitors+=" quic-go axum"; fi
+if [ -n "$websocket" ]; then default_competitors="uwebsockets gorilla tungstenite ws"; fi
 read -r -a competitor_names <<<"${BENCH_COMPETITORS:-$default_competitors}"
 readonly competitor_names
 # The seconds wrk sends each h11 input for, and before it the seconds of its warm-up, with one
@@ -195,9 +203,10 @@ serves() {  # serves <variant> <input>
   case "$1" in
     change) serves_colibri "$change_server" "$2" ;;
     base) serves_colibri "$base_server" "$2" ;;
+    uwebsockets | gorilla | tungstenite | ws) serves_websocket "$1" "$2" ;;
     httpz) [[ "$2" == h11-* && "$2" != *-tls-* ]] ;;
     fasthttp) [[ "$2" == h11-* ]] ;;
-    nginx | h2o | hyper | nethttp | fastify) [[ "$2" != h3-* && "$2" != *-routes-* && "$2" != *-large-* && "$2" != *-coded-* ]] ;;
+    nginx | h2o | hyper | nethttp | fastify) [[ "$2" != h3-* && "$2" != *-routes-* && "$2" != *-large-* && "$2" != *-coded-* && "$2" != websocket-* ]] ;;
     quic-go | axum) [[ "$2" == h3-* && "$2" != h3-bbr-* ]] ;;
     *) true ;;
   esac
@@ -221,6 +230,7 @@ EOF
 cat >"$scratch/load.sh" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
+case "\$1" in websocket-*) exec bash ${scratch}/websocket_load.sh "\$@" ;; esac
 case "\$1" in
   *-tls-*) target=https://127.0.0.1:\$2/; options=(--tls13-ciphers=${tls_suite}) ;;
   *) target=http://127.0.0.1:\$2/; options=() ;;
@@ -389,6 +399,7 @@ machine() {
   fi
   h3_machine
   if [ -n "$competitors" ]; then competitors_machine; fi
+  if [ -n "$websocket" ]; then websocket_machine; fi
   [ "$mode" = judge ] && echo "perf=$(sudo -n "${PERF:-perf}" --version)"
   [ -n "$profile" ] && echo "profile=${profile_event} at ${profile_frequency} Hz, ${profile_loads} loads, frame pointers"
   echo "rounds=$rounds"
@@ -423,6 +434,8 @@ source "$repository_root/bench/run_timing.sh"
 check_timing "$change_server" "$identity"
 # shellcheck source-path=SCRIPTDIR source=run_competitors.sh
 source "$repository_root/bench/run_competitors.sh"
+# shellcheck source-path=SCRIPTDIR source=run_websocket.sh
+if [ -n "$websocket" ]; then source "$repository_root/bench/run_websocket.sh"; fi
 # shellcheck source-path=SCRIPTDIR source=run_backend.sh
 source "$repository_root/bench/run_backend.sh"
 # shellcheck source-path=SCRIPTDIR source=run_throughput.sh

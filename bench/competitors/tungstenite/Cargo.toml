@@ -1,0 +1,13 @@
+# tokio-tungstenite, the Rust alternative of bench/run.sh --websocket (design §8 step 128).
+# run.sh builds it with `cargo build --release --locked`, so Cargo.lock pins every crate. The
+# crate has no permessage-deflate, so the server takes no compressed input.
+[package]
+name = "colibri-bench-tungstenite"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+tokio = { version = "1", features = ["rt", "net"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

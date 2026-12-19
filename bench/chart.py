@@ -19,6 +19,10 @@ load tool and not the server set its latency there (design §8 step 13f.8). A ra
 that the server held still counts as held, since the tool's limit only adds latency and takes
 rate away.
 
+`websocket` reads the report of `bench/run.sh --websocket --competitors` (design §8 step 128). For
+each WebSocket load it draws the CPU time a message of each server: the time the server's threads
+ran over the messages that it echoed. Shorter is better.
+
 Each bar chart gives every other server's value as a multiple of colibri's, each panel on its own
 scale. Its title says where colibri is best, where another server ties it, and where another
 server is better. Two servers tie when their values differ by no more than the larger of their two
@@ -47,6 +51,7 @@ runner. A mark reads only the jobs of the previous release's CPU model (decision
     python3 bench/chart.py cpu <report.md>[,<report.md>...] <run> [out.svg] [--release <tag>] [--previous <file>]
     python3 bench/chart.py throughput <report.md>[,<report.md>...] <run> [out.svg] [--release <tag>] [--previous <file>]
     python3 bench/chart.py latency <report.md>[,<report.md>...] <run> [out.svg] [--release <tag>] [--previous <file>]
+    python3 bench/chart.py websocket <report.md>[,<report.md>...] <run> [out.svg] [--release <tag>] [--previous <file>]
     python3 bench/chart.py --test
 """
 
@@ -72,12 +77,18 @@ CPU_INPUTS = (
     ("h2-tls-many", "h2 over TLS"),
     ("h3-many", "h3"),
 )
+# The loads the WebSocket chart draws (design §8 step 128), and each panel's title.
+WEBSOCKET_INPUTS = (
+    ("websocket-small-many", "64-byte messages"),
+    ("websocket-large-many", "16 KiB messages"),
+    ("websocket-deflate-many", "compressed 1 KiB messages"),
+)
 # The protocols of the latency report, and each panel's title.
 LATENCY_PROTOCOLS = (("h11", "h11"), ("h2", "h2"), ("h2-tls", "h2 over TLS"), ("h3", "h3"))
 # Each server's name in a report, and its name in a chart. The judge's report names colibri
 # `change`.
 NAMES = {"change": "colibri", "httpz": "http.zig", "fastify": "Fastify", "nethttp": "net/http",
-         "chi": "net/http + chi"}
+         "chi": "net/http + chi", "uwebsockets": "uWebSockets"}
 # The version a report names: a release tag, or a tag and the count of commits after it. The CPU
 # report writes it as `- version: v0.26.3`, and the other reports as `version=v0.26.3`.
 VERSION = re.compile(r"^(?:- version: |version=)(.*)$", re.M)
@@ -102,6 +113,8 @@ LOAD_TOOLS = {
 # server in gray.
 SLOTS = {"colibri": "--s1", "net/http + chi": "--s2", "axum": "--s3", "http.zig": "--s4", "Fastify": "--s5"}
 NANOSECONDS_PER_MICROSECOND = 1000.0
+# A message's time from this many nanoseconds up shows one decimal of a microsecond, and two below.
+MESSAGE_TWO_DECIMALS_BELOW = 10000.0
 # The longest title line the charts' width holds at the title's font.
 TITLE_LEN_MAX = 88
 WIDTH = 840
@@ -297,8 +310,9 @@ def bars_panel(servers, panel, place, lower_wins, units, at_least, change, facts
     return parts
 
 
-def read_cpu(text):
-    """{input: {server: (nanoseconds a request, spread)}}, and the machine and the commit."""
+def read_cpu(text, inputs=CPU_INPUTS):
+    """{input: {server: (nanoseconds a request, spread)}} for each of `inputs` that the report
+    holds, and the machine and the commit."""
     values, header = {}, {}
     for line in text.splitlines():
         match = re.fullmatch(r"- ([\w ,]+): (.*)", line.strip())
@@ -308,7 +322,7 @@ def read_cpu(text):
             continue
         cells = cells_of(line)
         # | input | request | variant | rounds | instructions | user | cycles | system calls | CPU |
-        if len(cells) == 9 and cells[0] in dict(CPU_INPUTS):
+        if len(cells) == 9 and cells[0] in dict(inputs):
             spread = float(re.search(r"\(([0-9.]+)%\)", cells[8]).group(1)) / 100
             values.setdefault(cells[0], {})[name_of(cells[2])] = (number(cells[8]), spread)
     machine = ", ".join(header[key] for key in ("cpu", "kernel") if key in header)
@@ -338,15 +352,21 @@ def jobs(readings):
     return each
 
 
+def cost_readings(texts, inputs, change):
+    """The first job's values of `inputs`, its machine and its commit, and the facts of each
+    panel: colibri's value in each job. `change` reads each job's machine."""
+    readings = [read_cpu(text, inputs) for text in texts]
+    values, machine, commit = readings[0]
+    require_colibri(values)
+    change.read([reading[1] for reading in readings], commit)
+    return values, machine, commit, {panel: {"jobs": each} for panel, each in jobs(readings).items()}
+
+
 def cpu_chart(texts, run, change=None, release=None):
     """The CPU chart of the first job's report, which records colibri's value in each job."""
     texts = [texts] if isinstance(texts, str) else texts
     change = change or chart_change.Change()
-    readings = [read_cpu(text) for text in texts]
-    values, machine, commit = readings[0]
-    require_colibri(values)
-    facts = {panel: {"jobs": each} for panel, each in jobs(readings).items()}
-    change.read([reading[1] for reading in readings], commit)
+    values, machine, commit, facts = cost_readings(texts, CPU_INPUTS, change)
     title = verdict_title(values, CPU_INPUTS, True, "takes the least CPU time a request")
     lines = [version_line(texts, commit, release),
              "The time the server's threads ran, in user space and in the kernel, over the requests of the load. Shorter is better.",
@@ -355,6 +375,42 @@ def cpu_chart(texts, run, change=None, release=None):
              f"One run of bench.yml measured all: run {run}, {machine}."]
     return bars_chart(values, CPU_INPUTS, True, title, lines, microseconds, "µs a request",
                       f"{title}. " + described(values, CPU_INPUTS, microseconds), change=change, facts=facts)
+
+
+def message_time(nanoseconds, axis=False):
+    """A message's CPU time in microseconds: an echo of a short message takes under one."""
+    if axis:
+        return f"{nanoseconds / NANOSECONDS_PER_MICROSECOND:g}"
+    digits = 2 if nanoseconds < MESSAGE_TWO_DECIMALS_BELOW else 1
+    return f"{nanoseconds / NANOSECONDS_PER_MICROSECOND:.{digits}f} µs"
+
+
+def no_deflate(values):
+    """The subtitle's line that names each server with no bar among the compressed messages, since
+    its library has no permessage-deflate."""
+    compressed = values.get("websocket-deflate-many")
+    if compressed is None:
+        return []
+    without = sorted({server for servers in values.values() for server in servers} - set(compressed))
+    return [f"{joined(without)} {'has' if len(without) == 1 else 'have'} no permessage-deflate."] if without else []
+
+
+def websocket_chart(texts, run, change=None, release=None):
+    """The WebSocket chart of the first job's report (design §8 step 128), which records colibri's
+    value in each job."""
+    texts = [texts] if isinstance(texts, str) else texts
+    change = change or chart_change.Change()
+    values, machine, commit, facts = cost_readings(texts, WEBSOCKET_INPUTS, change)
+    title = verdict_title(values, WEBSOCKET_INPUTS, True, "takes the least CPU time a message")
+    lines = [version_line(texts, commit, release),
+             "The time the server's threads ran, in user space and in the kernel, over the messages that it echoed. Shorter is better.",
+             "Each server runs on a core of its own, and sends each binary message back. From two other cores, a client of 8",
+             "connections keeps 16 messages on their way on each, and 4 of the 16 KiB ones. The compressed messages run under",
+             "permessage-deflate with no context takeover.",
+             *no_deflate(values),
+             f"One run of bench.yml measured all: run {run}, {machine}."]
+    return bars_chart(values, WEBSOCKET_INPUTS, True, title, lines, message_time, "µs a message",
+                      f"{title}. " + described(values, WEBSOCKET_INPUTS, message_time), change=change, facts=facts)
 
 
 def version_line(texts, commit, release):
@@ -724,6 +780,55 @@ def test_cpu():
     assert ">Over h3, axum serves through quinn and the h3 crate.<" in with_axum and ">axum<" in with_axum, with_axum
 
 
+WEBSOCKET_REPORT = """## bench/run.sh
+
+- cpu: Neoverse-N2
+- kernel: Linux 7.0
+- change: 0123abcd
+- version: v0.2.0
+
+| Input | Unit | Variant | Rounds | Instructions | User | Cycles | System calls | CPU ns |
+|---|---|---|---|---|---|---|---|---|
+| websocket-small-many | message | change | 5 | 1 | 1 | 1 | 1 | 800.0 (1.00%) |
+| websocket-small-many | message | uwebsockets | 5 | 1 | 1 | 1 | 1 | 400.0 (1.00%) |
+| websocket-small-many | message | gorilla | 5 | 1 | 1 | 1 | 1 | 4,000.0 (1.00%) |
+| websocket-small-many | message | tungstenite | 5 | 1 | 1 | 1 | 1 | 3,200.0 (1.00%) |
+| websocket-large-many | message | change | 5 | 1 | 1 | 1 | 1 | 10,000.0 (1.00%) |
+| websocket-large-many | message | tungstenite | 5 | 1 | 1 | 1 | 1 | 10,100.0 (2.00%) |
+| websocket-deflate-many | message | change | 5 | 1 | 1 | 1 | 1 | 7,000.0 (1.00%) |
+| websocket-deflate-many | message | gorilla | 5 | 1 | 1 | 1 | 1 | 21,000.0 (1.00%) |
+| websocket-deflate-many | message | uwebsockets | 5 | 1 | 1 | 1 | 1 | 7,700.0 (1.00%) |
+| h2-many | request | change | 5 | 1 | 1 | 1 | 1 | 2,000.0 (1.00%) |
+| websocket-small-many | gorilla | 0.2000 | 1.65% | wins |
+"""
+
+
+def test_websocket():
+    drawn = websocket_chart(WEBSOCKET_REPORT, "77")
+    assert (">colibri takes the least CPU time a message in compressed 1 KiB messages,<" in drawn
+            and ">and ties for it in 16 KiB messages; another server is better in 64-byte messages<" in drawn), drawn
+    # A time under 10 µs shows two decimals, and one from 10 µs up.
+    assert ">0.80 µs</text>" in drawn and "0.40 µs, 0.50× colibri<" in drawn and "4.00 µs, 5.00× colibri<" in drawn, drawn
+    assert ">10.0 µs</text>" in drawn and "21.0 µs, 3.00× colibri<" in drawn and "µs a message<" in drawn, drawn
+    assert "run 77, Neoverse-N2, Linux 7.0." in drawn and ">uWebSockets<" in drawn and ">2.0" not in drawn, drawn
+    # colibri's bar is first in its panel, and the other servers follow, the best first.
+    small = drawn[drawn.index(">64-byte messages<"):drawn.index(">16 KiB messages<")]
+    assert small.index(">colibri<") < small.index(">uWebSockets<") < small.index(">tungstenite<") < small.index(">gorilla<"), small
+    # The subtitle names the server that has no bar among the compressed messages.
+    assert ">tungstenite has no permessage-deflate.<" in drawn, drawn
+    whole = WEBSOCKET_REPORT + "| websocket-deflate-many | message | tungstenite | 5 | 1 | 1 | 1 | 1 | 9,000.0 (1.00%) |\n"
+    assert "no permessage-deflate" not in websocket_chart(whole, "77")
+    # The CPU chart draws no WebSocket load, and the WebSocket chart no other.
+    assert "messages" not in cpu_chart(CPU_REPORT + WEBSOCKET_REPORT.split("|---|\n")[1], "77")
+    # A release marks colibri's time a message that moved 5% or more.
+    slower = WEBSOCKET_REPORT.replace("| change | 5 | 1 | 1 | 1 | 1 | 800.0", "| change | 5 | 1 | 1 | 1 | 1 | 880.0")
+    svg, held = drawn_with("websocket", slower, WEBSOCKET_REPORT)
+    assert '0.88 µs <tspan class="worse">▼10%</tspan>' in svg and svg.count("<tspan class=") == 1, svg
+    assert held["chart"] == "websocket" and held["release"] == "v0.2.0", held
+    assert held["values"]["websocket-small-many"] == {"label": "64-byte messages", "value": 880.0, "higher_is_better": False,
+                                                      "jobs": [880.0]}, held
+
+
 def test_latency():
     throughput = throughput_chart(THROUGHPUT_REPORT, "79")
     # colibri's core was not full, so its bar is a floor; hyper's was.
@@ -1023,7 +1128,8 @@ def test_version():
     # Each chart's first line under its title names the version and the commit it measured, and
     # the commit shows once (design §8 step 102).
     label = "colibri v0.2.0, commit 0123abcd"
-    for kind, report in (("cpu", CPU_REPORT), ("throughput", THROUGHPUT_REPORT), ("latency", LATENCY_REPORT)):
+    for kind, report in (("cpu", CPU_REPORT), ("throughput", THROUGHPUT_REPORT), ("latency", LATENCY_REPORT),
+                         ("websocket", WEBSOCKET_REPORT)):
         svg = CHARTS[kind](report, "77")
         lines = headings(svg)
         titles = svg.count('<text class="title"')
@@ -1086,13 +1192,16 @@ def test():
     test_version()
     test_run_version()
     test_cpu()
+    test_websocket()
     test_latency()
     test_change()
     chart_change.test()
     with tempfile.TemporaryDirectory() as scratch:
-        for kind, report in (("cpu", CPU_REPORT), ("throughput", THROUGHPUT_REPORT), ("latency", LATENCY_REPORT)):
+        for kind, report in (("cpu", CPU_REPORT), ("throughput", THROUGHPUT_REPORT), ("latency", LATENCY_REPORT),
+                             ("websocket", WEBSOCKET_REPORT)):
             alone = "\n".join(line for line in report.splitlines() if "chi" not in line and "nginx" not in line
-                              and "httpz" not in line and "hyper" not in line)
+                              and "httpz" not in line and "hyper" not in line and "| uwebsockets |" not in line
+                              and "| gorilla |" not in line and "| tungstenite |" not in line)
             path = pathlib.Path(scratch, f"{kind}.md")
             path.write_text(alone)
             try:
@@ -1104,7 +1213,7 @@ def test():
     print("chart.py: ok")
 
 
-CHARTS = {"cpu": cpu_chart, "throughput": throughput_chart, "latency": latency_chart}
+CHARTS = {"cpu": cpu_chart, "throughput": throughput_chart, "latency": latency_chart, "websocket": websocket_chart}
 
 
 def main(argv):

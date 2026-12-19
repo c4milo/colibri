@@ -29,10 +29,12 @@ wrk_clean() {  # wrk_clean <output>
 }
 
 # Whether <variant>'s server answers one request for <input>: curl for h11, as wrk speaks it, and
-# h2load for h2 and h3, which may take ready_seconds.
+# h2load for h2 and h3, which may take ready_seconds. For a WebSocket input, the server echoes one
+# message on each connection of the load (bench/run_websocket.sh).
 answers() {  # answers <variant> <input>
   local offer
   case "$2" in
+    websocket-*) websocket_echoes "$1" "$2" "$websocket_connections" ;;
     h11-*)
       [ "$(curl -sk --http1.1 --tls13-ciphers "$tls_suite" -o /dev/null -w '%{http_code}' "$(url "$1" "$2")")" = 200 ]
       ;;
@@ -44,10 +46,11 @@ answers() {  # answers <variant> <input>
 }
 
 # Whether <variant>'s warm-up for <input> answers every request: load.sh's wrk for
-# h11_warm_seconds, or h2load.
+# h11_warm_seconds, or h2load, or for a WebSocket input its load with fewer messages.
 warms() {  # warms <variant> <input>
   local offer
   case "$2" in
+    websocket-*) websocket_echoes "$1" "$2" "$websocket_warm_messages" ;;
     h11-*) wrk_clean "$(bash "$scratch/load.sh" "$2" "$(port_of "$1")" "$h11_warm_seconds" 2>/dev/null || true)" ;;
     *)
       offer_of "$2"

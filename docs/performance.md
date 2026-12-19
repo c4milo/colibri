@@ -46,14 +46,18 @@ Performance section states the rules, and design §11 holds the method's numbers
     cores.
   - `h3-bbr-many` and `h3-bbr-one`: the same two h3 loads with the server's `bbr` option, so each
     connection runs BBRv3 in place of CUBIC (design §8 step 29d).
+- With `--websocket` the judge runs three inputs in place of those: `websocket-small-many`,
+  `websocket-large-many` and `websocket-deflate-many` (design §8 step 128). Each counts the
+  server for one message that it echoed. `bench/websocket/load` sends them, and "The charts of
+  the README" below describes each load.
 - Each input runs one warm-up round, which the report discards, and then five rounds. With
   `--base`, the base and the change take turns in each round, and the order alternates. The report
   gives each input's median and spread, and the ratio of the change to the base with the losses
   first. The run fails when an input loses past the noise: the larger of the two spreads and the
   floor.
-- The report has one block for each protocol of the run, in the order h11, h2 and h3. The heading
-  of a block names its protocol and the client that sends its load: wrk, h2load, or h2load with
-  HTTP/3. Each table of a block has rows for the inputs of that protocol alone. A protocol with no
+- The report has one block for each protocol of the run, in the order h11, h2, h3 and websocket.
+  The heading of a block names its protocol and the client that sends its load: wrk, h2load,
+  h2load with HTTP/3, or `bench/websocket/load`. Each table of a block has rows for the inputs of that protocol alone. A protocol with no
   input in the run has no block.
 - For each input counted per connection, the report also gives the connections one core of the
   server completes a second: the reciprocal of the median CPU time per connection. That is design
@@ -305,11 +309,11 @@ p99 at one rate inside one job (§11.4). Each pair gives job 1, then job 2:
 
 ## The charts of the README
 
-The README shows three charts of the latest release. This section says how each is measured and
+The README shows four charts of the latest release. This section says how each is measured and
 how to read it, and gives the version of each server. It quotes no number of a chart, so a new
 release's charts leave no text here stale (decision 185).
 
-Each release tag runs the three runs of `bench.yml` that draw the charts, on GitHub's
+Each release tag runs the four runs of `bench.yml` that draw the charts, on GitHub's
 `ubuntu-24.04-arm` runner, an Arm Neoverse-N2, each on two runners. The job `charts` draws them with
 `bench/chart_release.py` (design §8 step 94). It attaches each chart and its file of values to the
 tag's GitHub release, and writes them to the branch `charts`, which the README shows them from. The
@@ -352,6 +356,14 @@ recent release:
 - Fastify 5.12.8 on Node 26.13.1.
 - quic-go's h3 server, from its QUIC Interop Runner image.
 
+The WebSocket chart has servers of its own, each an echo server on its library:
+
+- uWebSockets v20.81.0 with its uSockets, built with no TLS.
+- gorilla/websocket 1.5.3, on one thread of Go's runtime.
+- tokio-tungstenite 0.30.0 on tokio 1.54.2, on one thread. It implements no
+  permessage-deflate.
+- ws 8.23.4 on Node.
+
 **CPU time a request.** The time the server's threads ran, in user space and in the kernel, for
 each request of a load of many requests: `bench/run.sh --competitors --h11 --h3`. Shorter is
 better. Each panel gives each other server's time as a multiple of colibri's, and its title says
@@ -376,6 +388,25 @@ paila named itself the limit in most rounds, since its own sends left late (desi
 13f.10). A rate it leaves out that the server held still counts as held. The report names each
 status other than 200 and each of paila's errors of a round that was not all 200
 (https://github.com/c4milo/colibri/issues/172).
+
+**WebSocket.** `bench/run.sh --websocket --competitors`: each server echoes each binary message
+on `GET /echo`, in cleartext (decision 193, design §8 step 128). The chart gives the time the
+server's threads ran for each message that it echoed, as the first chart gives a request's.
+Shorter is better. Its three panels are three loads:
+
+- messages of 64 bytes, 16 on their way on each connection;
+- messages of 16 KiB, 4 on their way on each connection;
+- messages of 1 KiB that compress, under permessage-deflate with no context takeover, where the
+  server inflates each message and compresses its echo.
+
+`bench/websocket/load`, a program of this tree, sends them from two other cores on 8
+connections, and compares each echo with what it sent. A run where one message has no echo gives
+no report. A panel has no bar for a server whose library lacks the extension, and the chart's
+subtitle names it. colibri's echo goes through its test-only route, the `server` module and
+`websocket.Connection`.
+
+The chart gives a cost and no rate. With one load tool, a server that answers fast leaves the
+tool as the limit, and the bar would then be the tool's.
 
 ## Memory per connection
 
@@ -505,7 +536,8 @@ bench/run.sh [--filter] [--base <tree>] [--competitors] [--h11] [--h3] [--rounds
 bench/run.sh [--h3] --latency [--network | --waits | --bulk] [--rounds <n>] [report.md]
 bench/run.sh --throughput [--competitors] [--h11] [--h3] [--rounds <n>] [report.md]
 bench/run.sh --profile [--h11] [--h3] [report.md]
-python3 bench/chart.py cpu|throughput|latency <report.md> <run> [out.svg] [--release <tag>] [--previous <file>]
+bench/run.sh --websocket [--filter] [--base <tree>] [--competitors] [--rounds <n>] [report.md]
+python3 bench/chart.py cpu|throughput|latency|websocket <report.md> <run> [out.svg] [--release <tag>] [--previous <file>]
 zig build bench-memory
 tools/h3load.sh [requests] [port]
 tools/interop.sh [peers] [tests]
