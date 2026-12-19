@@ -20,7 +20,9 @@ const big_body_len_text = std.fmt.comptimePrint("{d}", .{limits.big_body_len});
 
 /// Requests an honest client sends: with no body, with a body of a declared length whole or in
 /// later pieces, chunked with and without a trailer section (RFC 9112 §7.1), one that expects a
-/// 100 (RFC 9110 §10.1.1), one that closes (RFC 9112 §9.6), and one of HTTP/1.0.
+/// 100 (RFC 9110 §10.1.1), one that closes (RFC 9112 §9.6), one of HTTP/1.0, and one that asks
+/// the websocket upgrade (RFC 6455 §4.1). The bytes after that one are a tunnel's once the
+/// program answers 101, and requests after any other answer, so the peer writes on either way.
 const honest = [_]Message{
     .{ .bytes = "GET / HTTP/1.1\r\nHost: example.test\r\n\r\n" },
     .{ .bytes = "GET /a?b=1 HTTP/1.1\r\nHost: example.test\r\nAccept: */*\r\n\r\n" },
@@ -34,11 +36,14 @@ const honest = [_]Message{
     .{ .bytes = "GET /last HTTP/1.1\r\nHost: example.test\r\nConnection: close\r\n\r\n" },
     .{ .bytes = "GET /old HTTP/1.0\r\n\r\n" },
     .{ .bytes = "OPTIONS * HTTP/1.1\r\nHost: example.test\r\n\r\n" },
+    .{ .bytes = "GET /ws HTTP/1.1\r\nHost: example.test\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" ++
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n" },
 };
 
 /// Requests no honest client sends: no Host (RFC 9112 §3.2), a version colibri does not speak,
 /// two framings at once and a length that is no number (§6.1, §6.3), a chunk size that is no
 /// hex number (§7.1), a bare line feed in the head (§2.2), an upgrade, and half of h2's preface.
+/// A CONNECT is here too: the bytes after it are a tunnel's when the program answers so.
 const false_values = [_]Message{
     .{ .bytes = "GET / HTTP/1.1\r\n\r\n" },
     .{ .bytes = "GET / HTTP/3.0\r\nHost: example.test\r\n\r\n" },

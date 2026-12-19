@@ -42,6 +42,8 @@ pub const Violation = error{
     EventAfterEnding,
     /// A `body` or `trailers` event came after the event that ended the request's body.
     BodyAfterEnd,
+    /// The engine took a 101 for a request that asked no websocket upgrade (RFC 9110 §7.8).
+    SwitchTaken,
     /// The `finished` after the program's `cancel` gave another reason than `program`.
     CancelNotReported,
     /// An event carried another word than the program set for its request (decision 119).
@@ -116,6 +118,9 @@ pub const Counts = struct {
     sends: u64 = 0,
     half_closes: u64 = 0,
     closes: u64 = 0,
+    /// The 101 responses that opened a tunnel, and the `body` events of those tunnels.
+    tunnels: u64 = 0,
+    tunnel_bodies: u64 = 0,
     /// Bytes the peers wrote that the engine consumed, and bytes the engine wrote.
     bytes_in: u64 = 0,
     bytes_out: u64 = 0,
@@ -208,6 +213,10 @@ pub const Request = struct {
     body_ended: bool,
     /// The word the program set (decision 119).
     word: usize,
+    /// The request asked the websocket upgrade, so a 101 may answer it (decision 191).
+    upgrade: bool = false,
+    /// The engine took the program's 101: the request's `body` events hold the tunnel's bytes.
+    tunnel: bool = false,
 };
 
 /// What the engine secure hostile check adds to the driver (`engine_secure_hostile_world.zig`):

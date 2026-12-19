@@ -108,6 +108,7 @@ fn start_request(connection: *Connection, request: h11.Connection.Request) Conne
             .headers = .{ .lines = &connection.header_lines, .first = 0 },
             .body = connection.body_readers.of(end),
             .end = end,
+            .websocket = request.websocket,
         },
     };
 }
@@ -153,9 +154,8 @@ pub fn respond(connection: *Connection, id: Number, status: u16, fields: []const
     const reserve: usize = if (end and !interim) constants.protocol.last_chunk_len else 0;
     const room = internal.room(connection);
     if (room.len <= reserve) return error.NoSpaceLeft;
-    // RFC 9110 §15.2.2: h11 writes a 101 to a request that asked the websocket upgrade, and holds
-    // a tunnel after it (decision 191). This call reads no tunnel, so it refuses that 101.
-    if (status == @intFromEnum(Code.switching_protocols) and session.asked == .websocket) return error.StatusInvalid;
+    // RFC 9110 §15.2.2: h11 writes a 101 to a request that asked the websocket upgrade alone, and
+    // the connection is a tunnel after it (decision 191). It refuses each other 101.
     const written = session.write_response(room[0 .. room.len - reserve], status, reason.of(status), framed) catch |failure| {
         return send_error(connection, failure);
     };
@@ -163,6 +163,17 @@ pub fn respond(connection: *Connection, id: Number, status: u16, fields: []const
     // An interim response leaves no body open, and neither does one without content.
     if (!end or !session.writer.open()) return;
     internal.wrote(connection, session.write_end(internal.room(connection), &.{}) catch |failure| return send_error(connection, failure));
+    end_tunnel(connection);
+}
+
+/// Stops the connection once the program ended a tunnel's bytes. RFC 9112 §9.6: h11 ends a
+/// tunnel with the close of its connection alone, so the connection reads nothing more, and
+/// closes once `send` wrote what the output holds.
+fn end_tunnel(connection: *Connection) void {
+    const session = &connection.session.h11;
+    if (session.phase != .tunnel) return;
+    assert(!session.writer.open());
+    connection.stopped = true;
 }
 
 /// The array `respond` gives `complete`, with its bytes left as they are. ReleaseSafe would
@@ -184,6 +195,13 @@ pub fn complete(connection: *const Connection, status: u16, fields: []const Fiel
     if (framing(connection, code, fields, end)) |line| {
         added[added_len] = line;
         added_len += 1;
+    }
+    // RFC 9110 §15.2.2: a 101 names the protocol in Upgrade, with the upgrade option in
+    // Connection (RFC 9110 §7.8). The server writes both lines, and the caller names neither.
+    // h11 refuses the 101 of a request that asked no websocket upgrade (decision 191).
+    if (code == Code.switching_protocols) {
+        added[added_len..][0..upgrade_lines.len].* = upgrade_lines;
+        added_len += upgrade_lines.len;
     }
     // RFC 7838 §3: any response may carry Alt-Svc, and the server puts it on each final one.
     if (connection.advert.value()) |value| if (code.class() != .informational) {
@@ -212,8 +230,12 @@ fn framing(connection: *const Connection, code: http.Status, fields: []const Fie
     return if (connection.chunked_allowed) transfer_encoding_chunked else null;
 }
 
-/// The framing field and the Alt-Svc line, the most the server adds to a response's section.
+/// The framing field and the Alt-Svc line, or the two lines of a 101: the most the server adds
+/// to a response's section. A 101 is an interim response, which takes neither of the first two.
 const lines_added_max: usize = 2;
+
+/// The lines that name the WebSocket Protocol in a 101 (RFC 6455 §4.2.2 item 5).
+const upgrade_lines = [_]Field{ .{ .name = "upgrade", .value = "websocket" }, .{ .name = "connection", .value = "Upgrade" } };
 
 /// Whether the caller framed the content itself (RFC 9112 §6.1, RFC 9110 §8.6).
 fn names_framing(fields: []const Field) bool {
@@ -245,6 +267,7 @@ pub fn write_body(connection: *Connection, id: Number, octets: []const u8, end: 
     internal.wrote(connection, written);
     if (end and taken == octets.len) {
         internal.wrote(connection, session.write_end(internal.room(connection), &.{}) catch |failure| return send_error(connection, failure));
+        end_tunnel(connection);
     }
     return taken;
 }
@@ -255,6 +278,7 @@ pub fn write_trailers(connection: *Connection, id: Number, fields: []const Field
     // RFC 9110 §6.5: a trailer section follows the content, after a final response. h11 refuses
     // one anywhere else with `NoBody`.
     internal.wrote(connection, connection.session.h11.write_end(internal.room(connection), fields) catch |failure| return send_error(connection, failure));
+    end_tunnel(connection);
 }
 
 /// h11 cannot end one request and keep the connection (RFC 9112 §9.6), so a cancel ends both.

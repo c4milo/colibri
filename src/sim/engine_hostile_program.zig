@@ -59,8 +59,8 @@ const kinds = [_]Kind{
 };
 
 /// The statuses a final response carries, two of which take no content (RFC 9110 §15.3.5,
-/// §15.4.5), and the interim ones (§15.2). 101 is one colibri
-/// refuses.
+/// §15.4.5), and the interim ones (§15.2). A 101 opens the tunnel of a request that asked the
+/// websocket upgrade, and colibri refuses each other one (decision 191).
 const statuses_final = [_]server.Status{ .ok, .ok, .no_content, .not_modified, .not_found };
 /// 103 (Early Hints), RFC 8297 §2, a code `Status` gives no name.
 const status_early_hints: u16 = 103;
@@ -151,9 +151,12 @@ fn is(failure: ?anyerror, expected: anyerror) bool {
     return failure != null and failure.? == expected;
 }
 
-fn head(world: *World, status: server.Status) Violation!void {
+fn head(world: *World, drawn: server.Status) Violation!void {
     const id = target(world);
     const keeps_reading = world.coin();
+    // Decision 191: one answer in two to a request that asked the websocket upgrade is the 101.
+    const asked = if (world.request_of(id)) |request| request.upgrade else false;
+    const status: server.Status = if (asked and world.coin()) .switching_protocols else drawn;
     const response: server.ResponseHeader = .{
         .status = status,
         .headers = world.pick([]const server.Header, &header_sections),
@@ -162,6 +165,18 @@ fn head(world: *World, status: server.Status) Violation!void {
     };
     const failure: ?anyerror = if (world.engine.respond(id, response)) |_| null else |refused| refused;
     try answered(world, id, failure);
+    if (failure == null and status == .switching_protocols) try switched(world, id, response.end);
+}
+
+/// The engine took a 101. RFC 9110 §7.8: a server switches only to a protocol that the request
+/// named, so the request asked the websocket upgrade, and its `body` events are the tunnel's
+/// from here. A 101 that ended with its head closed the tunnel at once.
+fn switched(world: *World, id: RequestId, end: bool) Violation!void {
+    const request = world.request_of(id).?;
+    if (!request.upgrade or request.tunnel) return error.SwitchTaken;
+    request.tunnel = true;
+    request.body_ended = end;
+    world.counts.tunnels += 1;
 }
 
 fn body(world: *World) Violation!void {

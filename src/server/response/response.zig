@@ -42,7 +42,8 @@ const internal = @import("response_internal.zig");
 
 pub const Response = struct {
     /// The status of the head, which a program sets before the head goes out. The engine refuses
-    /// a code outside 100 to 599 and 101 (RFC 9110 §15).
+    /// a code outside 100 to 599 (RFC 9110 §15), and a 101 to a request that did not ask the
+    /// WebSocket upgrade (RFC 9110 §7.8, decision 191).
     status: http.Status = .ok,
 
     // Each field below is colibri's. A program reads none of them.

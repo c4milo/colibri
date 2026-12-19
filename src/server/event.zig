@@ -187,6 +187,12 @@ pub const Request = struct {
     body: *std.Io.Reader,
     /// Whether the head ended the request, so no content follows.
     end: bool,
+    /// Whether the request asks the WebSocket upgrade (RFC 6455 §4.2.1), which an HTTP/1.1
+    /// connection alone carries (decision 191). A response with the status 101 then opens a
+    /// tunnel, and any other status answers the request as HTTP/1.1 (RFC 9110 §7.8). In a
+    /// tunnel, each `body` event of the request holds bytes of the peer, the response's body
+    /// holds the program's bytes, and the end of the response closes the connection.
+    websocket: bool = false,
 };
 
 /// The readers at which a connection's request events point `body` (decision 163 ruling 4). A

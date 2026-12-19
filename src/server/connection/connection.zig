@@ -461,6 +461,7 @@ test {
     _ = @import("connection_cleartext.zig");
     _ = @import("connection_cleartext_test.zig");
     _ = @import("connection_h11_test.zig");
+    _ = @import("connection_upgrade_test.zig");
     _ = @import("connection_h2_test.zig");
     _ = @import("connection_h2_fields_test.zig");
     _ = @import("connection_h2_limits_test.zig");

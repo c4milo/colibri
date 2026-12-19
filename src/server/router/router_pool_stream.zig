@@ -9,6 +9,11 @@
 //! once the body ended and `on_data` ran with the last piece, unless the route declares `next`. A
 //! route with `next` ends its response itself, and its `next` runs while the request body is open
 //! too (decision 127 as amended).
+//!
+//! A route's `on_request` may answer a request that asks the WebSocket upgrade with the status
+//! 101 (decision 191). The 101 goes out at once, and the request's body is then the tunnel:
+//! `on_data` runs with the peer's bytes, the response's body is the route's bytes, and the end of
+//! the response closes the connection.
 const std = @import("std");
 const assert = std.debug.assert;
 const event = @import("../event.zig");
@@ -46,7 +51,20 @@ pub inline fn start(comptime P: type, pool: *P, comptime index: usize, entry: *P
     const state = router_pool.state_of(P, handler, entry);
     const outcome = router_call.call_on_request(handler, options.path, options.query, context, &entry.request_context, state, request, &pool.parameters, &pool.query, &entry.response);
     if (!router_pool.after(P, pool, entry, context, engine, request, outcome)) return;
+    if (entry.response.status == .switching_protocols) return open_tunnel(entry, engine);
     if (request.end) on_body(P, pool, index, entry, context, engine, "", true);
+}
+
+/// Sends the 101 that `on_request` answered with, and leaves the request's body open (decision
+/// 191). The body is then the tunnel: each `body` event holds the peer's bytes, `on_data` runs
+/// with them, and no end follows. The route ends its response to close the connection. The
+/// engine refuses the 101 of a request that asked no WebSocket upgrade, which cancels it.
+fn open_tunnel(entry: anytype, engine: anytype) void {
+    const response = &entry.response;
+    // RFC 9110 §15.2.2: a 101 has no content of its own, so its head goes out with no body byte,
+    // and the route adds no header after it.
+    if (!response.body_started) response_internal.start_body(response);
+    response_internal.push_open(response) catch engine.cancel(response.id);
 }
 
 /// Whether the route ended its response: `end` or `trailers` returned, or the router ended it.

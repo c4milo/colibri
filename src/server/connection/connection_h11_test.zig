@@ -128,20 +128,6 @@ test "RFC 9110 §15.2: an interim response comes before the final one, and needs
     try testing.expectEqualStrings("HTTP/1.1 103 \r\n\r\nHTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n", support.drain());
 }
 
-test "decision 191: a request that asks the websocket upgrade gets no 101 from this call" {
-    try support.start_cleartext(.h11);
-    const upgrade_request = "GET /chat HTTP/1.1\r\nHost: example.test\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n";
-    _ = try expect_request(upgrade_request, 1);
-    // RFC 9110 §15.2.2: h11 would write this 101 and hold a tunnel, which this call does not read.
-    const upgrade_fields = [_]support.Field{ .{ .name = "upgrade", .value = "websocket" }, .{ .name = "connection", .value = "Upgrade" } };
-    const switching: http.Status = .switching_protocols;
-    try testing.expectError(error.StatusInvalid, connection.respond(1, .{ .status = switching, .headers = &upgrade_fields, .end = true }));
-    try testing.expectEqualStrings("", support.drain());
-    // RFC 9110 §7.8: a server MAY ignore Upgrade, and the request then gets an HTTP/1.1 response.
-    try connection.respond(1, .{ .status = ok, .end = true });
-    try testing.expectEqualStrings("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n", support.drain());
-}
-
 test "RFC 9112 §6.1: a request's content arrives as body events, then its end" {
     try support.start_cleartext(.h11);
     const request = "POST /upload HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhello";

@@ -29,6 +29,7 @@ pub fn on_event(world: *World, reported: *const server.Event) Violation!void {
             if (request.body_ended) return error.BodyAfterEnd;
             request.body_ended = body.end;
             world.counts.bodies += 1;
+            world.counts.tunnel_bodies += @intFromBool(request.tunnel);
             world.fold(tag_body, body.bytes.len);
         },
         .trailers => |*trailers| {
@@ -101,7 +102,9 @@ fn on_request(world: *World, request: *const server.Request) Violation!void {
     // `body` events (decision 109). So its `end` ends no body the check can hold it to.
     const tunnel = std.mem.eql(u8, request.method, "CONNECT");
     const entry = free_request(world) orelse return error.LedgerFull;
-    entry.* = .{ .id = request.id, .open = true, .cancelled = false, .body_ended = request.end and !tunnel, .word = 0 };
+    // Decision 191: a request that asks the websocket upgrade has no content either, and its
+    // tunnel's bytes come only after the program's 101, which opens its body again.
+    entry.* = .{ .id = request.id, .open = true, .cancelled = false, .body_ended = request.end and !tunnel, .word = 0, .upgrade = request.websocket };
     world.counts.requests += 1;
     fold_id(world, request.id);
     // The program reads what the event points at, as a route does.

@@ -649,6 +649,7 @@ library.
 | <a id="step-120"></a>[120](design/steps/step-120.md) | Step 120 — the QUIC stream table keeps the slots of the counts it advertises, 2026-12-14 |
 | <a id="step-121"></a>[121](design/steps/step-121.md) | Step 121 — h11 takes part in the websocket upgrade, 2026-12-19 |
 | <a id="step-122"></a>[122](design/steps/step-122.md) | Step 122 — the `websocket` module and its hostile check, 2026-12-19 |
+| <a id="step-123"></a>[123](design/steps/step-123.md) | Step 123 — the server opens a tunnel at the websocket upgrade, 2026-12-19 |
 
 ## 9. Test-only entry points
 

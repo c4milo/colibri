@@ -83,6 +83,29 @@ and the owner may change it.
 - **`quic` may not import `websocket`.** `zig build graph-check` compiles a fixture for it, as
   for each HTTP module (decision 5).
 
+Design §8 step 123 chose each value below for `server`, and the owner may change it.
+
+- **`server` gains a tunnel, and no call and no import.** `server.Request.websocket` says that a
+  request asks the upgrade. A response with the status 101 opens the tunnel. The peer's bytes
+  are `body` events of the request, and the program's bytes are the response's body. The program
+  holds the `websocket.Connection` over those bytes, so `server` does not import `websocket`.
+- **The server writes Upgrade and Connection in a 101.** The program names neither, as it names
+  no other connection-specific field. It adds Sec-WebSocket-Accept and the other lines of the
+  handshake, which `websocket.handshake` gives it.
+- **The end of the response closes the connection.** h11 ends a tunnel with its connection
+  alone (RFC 9112 §9.6). The request ends first as a response that is whole. The tunnel of a 2xx
+  to CONNECT ends the same way: before, it stayed open until the peer closed it.
+- **No deadline runs on a tunnel that waits.** A WebSocket connection may carry no byte for
+  hours, and a program that wants a limit sends Pings on its own clock (RFC 6455 §5.5.2). The
+  send deadline of decision 110 still holds bytes that the peer does not read, and the drain
+  deadline of a shutdown cuts a tunnel that the program does not end.
+- **h2 refuses a 101** with `StatusInvalid` (RFC 9113 §8.6), as h3 did. Before, an h2
+  connection wrote one as an interim response.
+- **A stream route holds the tunnel.** Its `on_request` sets the status 101, and the router
+  sends the head at once. `on_data` runs with each piece of the peer's bytes, and the route ends
+  its response to close the connection. A function route ends its response when it returns, so
+  it cannot hold a tunnel.
+
 ## What it beat
 
 - **For ruling 1.**

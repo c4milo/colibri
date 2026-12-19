@@ -45,7 +45,7 @@ pub const Violation = engine_secure_hostile_world.Violation || error{
 /// The CRC-32 of the runs of seeds `[0, check_seeds_default)`, in order. It changes when the
 /// engine, a connection, chapulin, a writer or a draw changes, and is committed with the new
 /// value after both build modes agree.
-pub const census_crc32_expected: u32 = 0xd7cb1516;
+pub const census_crc32_expected: u32 = 0xfe80f632;
 
 /// The storage one seed runs in, outside any stack frame (decision 35).
 pub const Storage = struct {
@@ -210,6 +210,8 @@ test "engine secure hostile check: each call returns over TLS and QUIC, and each
     try testing.expect(counts.ended > 0 and counts.failed > 0 and counts.recycled > 0);
     try testing.expect(counts.closed > 0 and counts.lives > counts.closed);
     try testing.expect(counts.requests > 0 and counts.bodies > 0 and counts.sent > 0 and counts.cancelled > 0);
+    // Decision 191: a 101 opens a tunnel over TLS too, and the peer's bytes come through it.
+    try testing.expect(counts.tunnels > 0 and counts.tunnel_bodies > 0);
     try testing.expect(counts.stale_calls > 0 and counts.bytes_out > 0);
     try testing.expectEqual(census_crc32_expected, census.crc32.final());
 }

@@ -119,6 +119,8 @@ fn write_owed_first(connection: *Connection) void {
 pub fn respond(connection: *Connection, id: Number, status: u16, fields: []const Field, end: bool) SendError!void {
     const stream_id = try stream_of(id);
     try check_count(fields);
+    // RFC 9113 §8.6: HTTP/2 does not support the 101 (Switching Protocols) status code.
+    if (status == @intFromEnum(http.Status.switching_protocols)) return error.StatusInvalid;
     write_owed_first(connection);
     // RFC 9113 §8.1: only the final response ends the stream, so an interim one carries no
     // END_STREAM whatever the caller asked.

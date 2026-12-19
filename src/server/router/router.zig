@@ -182,6 +182,7 @@ test {
     _ = @import("router_stream_test.zig");
     _ = @import("router_stream_h3_test.zig");
     _ = @import("router_duplex_test.zig");
+    _ = @import("router_tunnel_test.zig");
     _ = @import("router_duplex_h3_test.zig");
     _ = @import("router_whole_test.zig");
     _ = @import("router_whole_head_test.zig");

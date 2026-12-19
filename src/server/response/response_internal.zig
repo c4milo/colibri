@@ -334,7 +334,9 @@ const decimal_radix = 10;
 pub fn push(response: *Response) Error!void {
     if (response.complete) return;
     if (!response.head_out) {
-        if (!response.ended and response.piece_count == 0) return;
+        // RFC 9110 §15.2.2: a 101 has no content of its own, so its head goes out alone.
+        const switches = response.status == .switching_protocols;
+        if (!response.ended and response.piece_count == 0 and !switches) return;
         if (!try push_head(response)) return;
         if (response.complete) return;
     }
