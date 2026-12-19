@@ -40,12 +40,14 @@ from the commit it pins.
 | [`client_exchange`](client_exchange) | One `client.ConnectionPool` that opens QUIC first and falls back to TCP: `open`, `send`, `close`, tickets, a refused connect and `transport_closed`. |
 | [`client_pool`](client_pool) | A pool of four TCP connections over h11, and `set_destination` after a later DNS answer. |
 | [`client_stream`](client_stream) | Streamed bodies: `write_body`, `release_body`, and the request's and the response's trailers. |
+| [`websocket`](websocket) | A WebSocket echo over h11's upgrade: a stream route that answers 101 and a pool that asks it, `websocket.Connection`, `websocket.handshake`, permessage-deflate, and a Ping from the request's timer. |
 | [`h11_exchange`](h11_exchange) | The `h11` module by itself: a pipelined GET and PUT, and `count_body`. |
 | [`h2_exchange`](h2_exchange) | The `h2` module by itself: the prefaces, SETTINGS, and the `receive` and `write_pending` loop. |
 | [`dnssec_check`](dnssec_check) | The `dnssec` module by itself: an RRSIG check over a streamed `dnssec.Hash`, and a DS digest. |
 
 Each file's `//!` header says what it does, step by step. A project's other files are parts of it,
-not examples by themselves: the peer each one answers or sends to, such as `peer.zig`, and
+not examples by themselves: the peer each one answers or sends to, such as `peer.zig`, the route
+and the client of `websocket` in `echo.zig` and `client.zig`, and
 `server_exchange`'s `server.ResumeProvider` in `resume.zig`, which keeps RFC 9959's saved sets for
 each client host ([decision 149](../docs/decisions/0149-colibris-quic-connections-may-resume-congestion.md)).
 

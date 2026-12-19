@@ -25,7 +25,7 @@ The name is Spanish for hummingbird.
 
 | | |
 | --- | --- |
-| Protocols | h11 ([RFC 9112](https://www.rfc-editor.org/rfc/rfc9112), as [RFC 9931](https://www.rfc-editor.org/rfc/rfc9931) updates it), h2 ([RFC 9113](https://www.rfc-editor.org/rfc/rfc9113)) with HPACK ([RFC 7541](https://www.rfc-editor.org/rfc/rfc7541)), h3 ([RFC 9114](https://www.rfc-editor.org/rfc/rfc9114)) with QPACK ([RFC 9204](https://www.rfc-editor.org/rfc/rfc9204)), and QUIC versions 1 and 2 ([RFC 9000](https://www.rfc-editor.org/rfc/rfc9000), [9001](https://www.rfc-editor.org/rfc/rfc9001), [9002](https://www.rfc-editor.org/rfc/rfc9002), [9369](https://www.rfc-editor.org/rfc/rfc9369)) |
+| Protocols | h11 ([RFC 9112](https://www.rfc-editor.org/rfc/rfc9112), as [RFC 9931](https://www.rfc-editor.org/rfc/rfc9931) updates it), h2 ([RFC 9113](https://www.rfc-editor.org/rfc/rfc9113)) with HPACK ([RFC 7541](https://www.rfc-editor.org/rfc/rfc7541)), h3 ([RFC 9114](https://www.rfc-editor.org/rfc/rfc9114)) with QPACK ([RFC 9204](https://www.rfc-editor.org/rfc/rfc9204)), QUIC versions 1 and 2 ([RFC 9000](https://www.rfc-editor.org/rfc/rfc9000), [9001](https://www.rfc-editor.org/rfc/rfc9001), [9002](https://www.rfc-editor.org/rfc/rfc9002), [9369](https://www.rfc-editor.org/rfc/rfc9369)), and WebSocket ([RFC 6455](https://www.rfc-editor.org/rfc/rfc6455)) with permessage-deflate ([RFC 7692](https://www.rfc-editor.org/rfc/rfc7692)), over h11's upgrade |
 | Roles | Client and server, for every protocol |
 | Memory | No allocator anywhere in `src/`, tests included. Your program owns every struct and buffer. Each size is a comptime constant, or a `memory_bytes` function of the counts your program sets. |
 | I/O | None. colibri parses bytes you already read and writes into buffers you own. A call that would block returns what it needs instead. |
@@ -264,6 +264,7 @@ if (!std.mem.eql(u8, greeting, body[0..got.body_len])) return error.ResponseWron
 | Use the router: middleware, request values, queries and bodies | [Router](docs/usage.md#router) | [`server_exchange`](examples/server_exchange) |
 | Read a request body as it arrives, as gRPC and Connect need | [Router](docs/usage.md#router) | [`server_stream`](examples/server_stream) |
 | Stream a request body or a response body from a client | [Streamed bodies](docs/usage.md#streamed-bodies) | [`client_stream`](examples/client_stream) |
+| Serve or call a WebSocket | [WebSocket](docs/usage.md#websocket) | [`websocket`](examples/websocket) |
 | Read a form or an uploaded file, or post one | [Forms](docs/usage.md#forms) | [`server_form`](examples/server_form), [`server_signup`](examples/server_signup) |
 | Run colibri on your own loop (`.hosted`) | [Host colibri on your own loop](docs/usage.md#host-colibri-on-your-own-loop) | [`colibri_hosted`](examples/colibri_hosted) |
 | Drive `server.Engine` or `client.ConnectionPool` yourself | [The server](docs/usage.md#the-server), [The client](docs/usage.md#the-client) | [`server_exchange`](examples/server_exchange), [`client_exchange`](examples/client_exchange) |

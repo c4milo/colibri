@@ -1,0 +1,17 @@
+.{
+    .name = .websocket,
+    .version = "0.0.0",
+    .fingerprint = 0x42ce80b9ce63cd1d,
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        // `zig fetch --save git+https://github.com/c4milo/colibri` writes this, as it does for any
+        // project. Inside colibri's tree, `zig build examples` builds the tree in its place.
+        .colibri = .{
+            .url = "git+https://github.com/c4milo/colibri#d63563673efe999d57d93defd4a937ad5040119b",
+            .hash = "colibri-0.28.4-Wo-AvkFo1gRihTvWHFF_ZltyjVfwOUAziJf3g43XQhfU",
+        },
+        // The in-memory links, which stand in for sockets. A program of your own has sockets.
+        .harness = .{ .path = "../harness" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "README.md", "main.zig", "echo.zig", "client.zig" },
+}

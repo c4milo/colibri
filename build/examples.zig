@@ -33,6 +33,7 @@ pub const projects = [_]Project{
     .{ .name = "client_exchange", .description = "Run a client.ConnectionPool over QUIC and TCP" },
     .{ .name = "client_pool", .description = "Run a pool of four TCP connections over h11" },
     .{ .name = "client_stream", .description = "Stream request and response bodies with trailers" },
+    .{ .name = "websocket", .description = "Run a WebSocket echo through a stream route and a pool" },
     .{ .name = "h11_exchange", .description = "Run the h11 module by itself" },
     .{ .name = "h2_exchange", .description = "Run the h2 module by itself" },
     .{ .name = "dnssec_check", .description = "Check an RRSIG and a DS digest with the dnssec module" },

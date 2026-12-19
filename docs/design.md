@@ -652,6 +652,7 @@ library.
 | <a id="step-123"></a>[123](design/steps/step-123.md) | Step 123 — the server opens a tunnel at the websocket upgrade, 2026-12-19 |
 | <a id="step-124"></a>[124](design/steps/step-124.md) | Step 124 — a pool asks the websocket upgrade, 2026-12-19 |
 | <a id="step-125"></a>[125](design/steps/step-125.md) | Step 125 — a request has one timer, 2026-12-19 |
+| <a id="step-126"></a>[126](design/steps/step-126.md) | Step 126 — the WebSocket example, 2026-12-19 |
 
 ## 9. Test-only entry points
 

@@ -2091,6 +2091,294 @@ fn on_finished(ended: client.Finished) !void {
 - The client offers no content coding for a streamed response.
 - Each `release_body` starts a new run of `receive_events_without_input_max`.
 
+## WebSocket
+
+WebSocket (RFC 6455) starts as an HTTP/1.1 GET that asks the upgrade. After the server's 101
+(Switching Protocols) the connection is a tunnel, and HTTP frames none of its bytes ([decision
+191](decisions/0191-websocket-over-an-http11-upgrade.md)). Three modules share the work:
+
+| Module | What it does |
+| --- | --- |
+| `server` | Reports `Request.websocket`, takes the status 101, and gives the tunnel's bytes as the request's body |
+| `client` | Sends a request that sets `websocket`, reports the 101 as its `headers` event, and carries the tunnel's bytes as the two bodies |
+| `websocket` | The fields of the handshake, `permessage-deflate` (RFC 7692), and the frames: `websocket.Connection` |
+
+`websocket` does no I/O, as each protocol module. Your program holds one `websocket.Connection`
+for each tunnel, passes it the bytes that arrive, and sends the frames that it writes.
+[`examples/websocket`](../examples/websocket) is an echo with both ends: the route in `echo.zig`
+and the client in `client.zig`.
+
+- The upgrade is h11's. Over h2 and h3 a request never asks it, and colibri does not build RFC
+  8441's extended CONNECT ([decision 19](decisions/0019-extended-connect-no.md)).
+- One tunnel takes one connection, until the connection closes.
+- No deadline runs on a tunnel that waits, in the server or in a pool. The server's send
+  deadline still bounds bytes that the peer does not read. A program bounds a tunnel's silence
+  with a Ping.
+
+### Answer the upgrade
+
+A stream route answers the handshake in `on_request`. `websocket.handshake.read_request` holds the
+request to RFC 6455 §4.2.1, and `accept_of` gives the Sec-WebSocket-Accept of its key. The server
+writes `upgrade: websocket` and `connection: Upgrade` itself.
+
+```zig
+// RFC 6455 §4.2.1: the key and the version of the handshake.
+const opening = websocket.handshake.read_request(request.headers) catch |failure| {
+    response.status = websocket.handshake.status_of(failure);
+    // RFC 6455 §4.2.2 item 4: the answer to another version names the one the server speaks.
+    if (failure == error.VersionUnsupported) try response.header(websocket.handshake.names.version, websocket.handshake.version);
+    return response.end();
+};
+// RFC 7692 §5: the first offer of the extension that colibri takes, or none.
+const agreed = websocket.deflate.accept(request.headers);
+// The server adds `upgrade: websocket` and `connection: Upgrade` to a 101 itself, and
+// `header` copies each value.
+response.status = .switching_protocols;
+try response.header(websocket.handshake.names.accept, &websocket.handshake.accept_of(opening.key));
+if (agreed) |extension| {
+    var value: [websocket.deflate.response_len_max]u8 = undefined;
+    try response.header(websocket.handshake.names.extensions, try websocket.deflate.write_response(extension, &value));
+}
+state.connection.init(.{
+    .role = .server,
+    .message_len_max = message_len_max,
+    .deflate = agreed,
+    .decoders = if (agreed != null) app.decoders.storage() else null,
+    .cpu_features = app.cpu_features,
+});
+```
+
+- Read `request.websocket` first. A 101 to a request that did not ask the upgrade is refused.
+- A route that names subprotocols reads the client's list with `websocket.handshake.protocols`,
+  and adds the one it selects as Sec-WebSocket-Protocol.
+- A program that calls the engine passes the status 101 to `respond`. The tunnel's bytes are then
+  the request's `body` events, and `write_body` writes the program's.
+- A function route ends its response when it returns, so its 101 opens the tunnel and closes it.
+  Use a stream route.
+- The route's `State` holds the connection for as long as the tunnel.
+- `message_len_max` bounds one message after decompression. A longer one fails the connection
+  with the status code 1009.
+
+### Read the frames
+
+`on_data` runs at each piece of the tunnel's bytes. `receive` unmasks a payload in place, so the
+route copies each piece into memory of its own, and passes it from there. Each call reads one
+event at most.
+
+```zig
+const received = state.connection.receive(state.input[offset..state.input_len], &decoded) catch {
+    // The client's bytes broke a rule of RFC 6455 or RFC 7692, which `connection.failure`
+    // names. The connection owes the Close frame with the rule's status code, and reads
+    // nothing more.
+    state.failed = true;
+    offset = state.input_len;
+    break;
+};
+offset += received.consumed;
+const event = received.event orelse {
+    if (received.consumed == 0) break;
+    continue;
+};
+try take_event(app, state, event, response);
+```
+
+- Present again only the bytes that the call did not consume. `receive` reads a frame's header,
+  and a control frame, only once all their bytes are there: 14 bytes and 125 more at most.
+- A compressed message is decompressed into `decoded`, one piece for each call.
+- A message comes as `message`, then `data` events, then `end`. A `data` slice is valid until
+  the next call.
+
+```zig
+switch (event) {
+    .message => |kind| {
+        state.kind = kind;
+        state.message_len = 0;
+    },
+    // The bytes are valid until the next `receive`, so the route copies them. The
+    // connection gives `message_len_max` bytes of one message at most.
+    .data => |bytes| {
+        @memcpy(state.message[state.message_len..][0..bytes.len], bytes);
+        state.message_len += bytes.len;
+    },
+    .end => try echo(app, state, response),
+    // The connection owes the Pong itself, which `write_owed` writes.
+    .ping => {},
+    .pong => |payload| app.pongs += @intFromBool(std.mem.eql(u8, payload, ping_payload)),
+    // The connection owes the Close frame that answers this one, and reads nothing after it.
+    .close => |close| app.close_code = close.code,
+}
+```
+
+### Write the frames
+
+`write_data` writes one frame of a message into your buffer, with as many bytes of the payload as
+the buffer holds. Call it again with the rest until `Sent.ended`. The route then writes the frame
+to its response and flushes it.
+
+```zig
+for (0..frames_per_message_max) |_| {
+    const sent = try state.connection.write_data(&frame, rest, .{ .kind = state.kind, .encoder = encoder });
+    try write(response, frame[0..sent.written]);
+    rest = rest[sent.consumed..];
+    if (sent.ended) break;
+} else return error.WorkUnfinished;
+```
+
+- With `.last = false` a call does not end the message, so a program writes a message whose
+  length it does not know yet.
+- With an `encoder` the message goes compressed. Only a connection whose handshake agreed the
+  extension takes one. Each side chooses for each message.
+- An encoder holds bytes, so a call may take the whole payload and not end the message. Call
+  again with no payload.
+- One encoder writes one message at a time. A route that writes each message whole in one
+  callback shares one encoder among the connections of its loop.
+- The decoders come from a `websocket.deflate.Pool`, which you place and `init` once. One pool
+  serves many connections: a connection takes a decoder only while it reads a compressed message.
+- A text message's bytes are your UTF-8. `receive` checks the peer's.
+
+The connection owes two frames by itself: the Pong of a Ping, and the Close frame that answers
+the peer's or names a failure. Write them after each read:
+
+```zig
+for (0..owed_frames_max) |_| {
+    if (!state.connection.owes()) return;
+    const written = state.connection.write_pending(&frame, null);
+    try write(response, frame[0..written]);
+}
+```
+
+### Ping from the request's timer
+
+A route sees no clock. It sets the request's timer, and its `on_timer` runs once the timer has
+passed ([decision 192](decisions/0192-a-request-has-one-timer.md)). The timer is a deadline of the
+engine: `deadline_ns` names its instant.
+
+```zig
+pub fn on_timer(app: *App, _: *server.RequestContext, state: *State, response: *server.Response) !void {
+    var frame: [websocket.constants.protocol.frame_header_len_max + ping_payload.len]u8 = undefined;
+    // RFC 6455 §5.5.2: a Ping may carry application data. A server masks no frame (§5.1).
+    const written = state.connection.write_ping(&frame, ping_payload, null) catch |failure| switch (failure) {
+        // The Close frames pass, so the route sends no Ping more and sets no timer.
+        error.Closing => return,
+        else => return failure,
+    };
+    try write(response, frame[0..written]);
+    app.pings += 1;
+    response.set_timer(app.ping_interval_ns);
+}
+```
+
+### Close
+
+`write_close` writes your Close frame, and the connection writes no data frame after it. A Close
+frame that arrives is the `close` event, and the connection then owes the answer. Once both
+passed, `closed()` is true, and the server closes the transport first (RFC 6455 §7.1.1): the
+route ends its response, and the end of a tunnel's bytes closes its connection.
+
+```zig
+// RFC 6455 §7.1.1: once both Close frames passed, the server closes the transport. The
+// end of the route's bytes closes the tunnel's connection. A failed connection closes
+// after the Close frame that names the failure (§7.1.7).
+if (state.connection.closed() or state.failed) return response.end();
+```
+
+- The server reports `close` for the connection, and your program closes the socket.
+- `on_finished` runs once the tunnel is over. Call `transport_closed` there: a message that
+  was being decompressed gives its decoder back, and the result says whether the close was clean.
+- `on_finished` runs for a request that the route refused too. Such a request has no connection,
+  so the route keeps whether it answered 101.
+- A program that waits for the peer's Close frame bounds the wait with the timer.
+
+### Ask the upgrade
+
+A pool takes the upgrade while its `Config.protocols` allows h11 alone. The request is a GET that
+streams both bodies and sets `websocket`. The pool writes `Upgrade` and `Connection` itself, and
+your program adds the handshake's lines. The key is the base64 of 16 random bytes, new for each
+connection.
+
+```zig
+var nonce: websocket.handshake.Nonce = undefined;
+random.bytes(&nonce);
+key = websocket.handshake.key_of(&nonce);
+handshake_lines = .{
+    .{ .name = websocket.handshake.names.key, .value = &key },
+    .{ .name = websocket.handshake.names.version, .value = websocket.handshake.version },
+    // RFC 7692 §7: the offer of permessage-deflate, with no context takeover.
+    .{ .name = websocket.handshake.names.extensions, .value = websocket.deflate.offer },
+};
+// The upgrade is a GET that streams both bodies. The pool writes `Upgrade: websocket` and
+// `Connection: Upgrade` itself.
+upgrade = .{
+    .method = "GET",
+    .path = echo.path,
+    .headers = &handshake_lines,
+    .streamed = .{ .request = true, .response = true },
+    .websocket = true,
+};
+upgrade_id = try pool.request(&upgrade, &response);
+```
+
+The `headers` event is the response's head. Check it before you write: `write_body` returns
+`TunnelNotOpen` until that event.
+
+```zig
+// RFC 6455 §4.1: any status but 101 is a response of HTTP, and no tunnel opens.
+if (response.status != .switching_protocols) return error.HandshakeWrong;
+// RFC 6455 §4.1: a 101 whose Sec-WebSocket-Accept does not answer the key fails the
+// connection.
+websocket.handshake.check_accept(&response.headers, &key) catch return error.HandshakeWrong;
+// RFC 6455 §4.1: so does a subprotocol, since the client offered none.
+_ = websocket.handshake.response_protocol(&response.headers, null) catch return error.HandshakeWrong;
+// RFC 7692 §5: what the server accepted of the offer, or null for no extension.
+const agreed = websocket.deflate.read_response(&response.headers, true) catch return error.HandshakeWrong;
+connection.init(.{
+    .role = .client,
+    .message_len_max = echo.message_len_max,
+    .deflate = agreed,
+    .decoders = if (agreed != null) decoders.storage() else null,
+    .cpu_features = config.cpu_features,
+});
+```
+
+- Any other status is a response as any other, and the connection stays in HTTP/1.1.
+- Each `body` event holds bytes of the server. Copy them out, release the piece, and pass them
+  to `receive`, as the route does.
+- A client masks each frame: pass `write_data`, `write_ping`, `write_close` and `write_pending`
+  a new key of four random bytes for each frame (RFC 6455 §5.3).
+- The pool sends no second copy of an upgrade whose connection closed with no answer, since the
+  key is yours. That exchange ends `closed`.
+
+`write_body` sends your frames, with no framing of HTTP. The pool copies no piece, so the frames
+stay in place until `body_taken`:
+
+```zig
+fn hand_frames() !void {
+    if (frames_handed > 0 or frames_used == 0) return;
+    // The tunnel's bytes are the request's body, with no framing of HTTP. `.more`: the client
+    // ends the body only to close the connection itself.
+    try pool.write_body(upgrade_id, frames[0..frames_used], .more);
+    frames_handed = frames_used;
+}
+```
+
+After both Close frames, a client waits for the server to close the socket (RFC 6455 §7.1.1).
+Your program then tells the pool, and the exchange ends with the result `response`:
+
+```zig
+pub fn transport_closed() void {
+    const closed = socket orelse return;
+    socket = null;
+    // RFC 6455 §7.1.4: the connection closed cleanly when both Close frames passed.
+    clean = connection.transport_closed().clean;
+    pool.transport_closed(closed);
+}
+```
+
+- A piece handed with `.last` closes the connection from the client's side, once it went out.
+  The pool reads no byte that the server wrote after it. Use it when the server does not close.
+- `cancel` closes the connection too.
+- Over TLS, a tunnel whose transport closes with no close_notify ends `closed`.
+
 ## Forms
 
 `colibri.http` reads and writes the two bodies of an HTML form ([decision
