@@ -12,9 +12,27 @@ pub const requests_max: u32 = 8;
 /// past 65,535 bytes, so a frame's 64-bit length is read and written (RFC 6455 §5.2).
 pub const message_len_max: usize = 70_000;
 
-/// Bytes of a tunnel that a route of the `--routes websocket` mode holds until it read them, and
-/// bytes of a compressed message that it decompresses in one pass.
-pub const input_len: usize = 16_384;
+/// Bytes of the largest message of `bench/run.sh --websocket`, which a client sends in one frame.
+const bench_message_len: usize = 16_384;
+
+/// Bytes of the longest header of a frame: two bytes, a 64-bit length, and a masking key (RFC
+/// 6455 §5.2).
+const frame_header_len_max: usize = 14;
+
+/// The frames of `bench_message_len` bytes of payload that a route's input holds whole.
+const input_frames: usize = 4;
+
+/// Bytes of a tunnel that a route of the `--routes websocket` mode holds until it read them. A
+/// route echoes a message of one frame from these bytes, where the connection unmasked them
+/// (design §8 step 130). So they hold `input_frames` frames of the benchmark's largest message:
+/// such a frame ends in the input when it starts before the last of them. A frame that would
+/// end past the input moves to its start first, and a message that fills the input is copied
+/// into the message. With room for whole frames, the frame that moves holds few bytes when the
+/// frames follow one another with no byte between them.
+pub const input_len: usize = input_frames * (bench_message_len + frame_header_len_max);
+
+/// Bytes of a compressed message that a route of the `--routes websocket` mode decompresses in
+/// one pass.
 pub const decoded_len: usize = 4096;
 
 /// Passes over one run of a tunnel's bytes, at most. A pass reads a byte, gives up to
