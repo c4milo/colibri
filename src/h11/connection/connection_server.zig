@@ -23,6 +23,11 @@
 //! A final response to CONNECT other than 2xx ends the connection too (RFC 9931 §8, decision 109).
 //! A client may have sent the tunnel's first bytes before the answer, so nothing after a refused
 //! CONNECT is read as a request.
+//!
+//! A 101 (Switching Protocols) answers a request that asked the websocket upgrade, and no other
+//! (decision 191). The connection is then the tunnel that a 2xx to CONNECT opens. Any other
+//! answer to such a request is an answer to a GET, and the connection reads the next request
+//! (RFC 9931 §5): a client sends nothing after its handshake until the answer (RFC 6455 §4.1).
 const std = @import("std");
 const assert = std.debug.assert;
 const core = @import("core");
@@ -58,10 +63,12 @@ fn read_request(target: *Connection, input: []const u8) connection.Connection.Er
         return target.fail(failure, @enumFromInt(status_of(failure)));
     };
     const request = read orelse return .{ .consumed = 0, .event = null };
+    // One pass over the lines reads the close option and finds an Upgrade line (decision 191).
+    const lines = message.request_lines(&target.section);
     // RFC 9112 §9.3 and §9.6: a request with the close option is the last, and so is an HTTP/1.0
     // one, because colibri honours no HTTP/1.0 keep-alive (decision 92).
-    target.close_after = request.line.version.minor == 0 or connection.section_asks_close(&target.section);
-    target.asked = connection.asked_of(request.line.method);
+    target.close_after = request.line.version.minor == 0 or lines.close;
+    target.asked = asked_of(&request, &target.section, lines.upgrade);
     target.answered = false;
     target.responded = false;
     target.request_body = .discard;
@@ -76,7 +83,17 @@ fn read_request(target: *Connection, input: []const u8) connection.Connection.Er
         .line = request.line,
         .form = request.form,
         .body = request.body,
+        .websocket = target.asked == .websocket,
     } } };
+}
+
+/// What `request` asks of its response's body (RFC 9112 §6.3 rules 1 and 2), or that it asks
+/// the websocket upgrade, which a 101 may answer (decision 191).
+fn asked_of(request: *const message.Request, section: *const http.FieldSection, upgrade_line: bool) message.Asked {
+    const asked = connection.asked_of(request.line.method);
+    // Most requests have no Upgrade line, and the rules of the upgrade read none of those.
+    if (asked != .other or !upgrade_line) return asked;
+    return if (message.request_asks_websocket(request.line, request.body, section)) .websocket else .other;
 }
 
 fn read_body(target: *Connection, input: []const u8, decoded: []u8) connection.Connection.Error!Received {
@@ -136,8 +153,8 @@ pub fn write_response(target: *Connection, output: []u8, status: u16, reason: []
     if (target.phase == .closed or target.failure != null) return error.ConnectionClosed;
     // RFC 9112 §9.2: each response answers the request read last, and one final response does.
     if (target.phase == .head or target.phase == .tunnel or target.answered) return error.NoRequest;
-    // RFC 9110 §15.2.2: 101 switches to the protocol Upgrade names, which h11 does not implement.
-    if (status == @intFromEnum(Code.switching_protocols)) return error.UpgradeUnsupported;
+    // RFC 9110 §15.2.2: 101 switches to the protocol that its Upgrade names (decision 191).
+    if (status == @intFromEnum(Code.switching_protocols)) return switch_protocols(target, output, reason, fields);
     // RFC 9110 §15: a status code is three digits from 100 to 599.
     const code = http.Status.from_code(status) catch return error.StatusInvalid;
     if (code.class() == .informational) return message.write_response_head(output, status, reason, fields);
@@ -157,6 +174,28 @@ pub fn write_response(target: *Connection, output: []u8, status: u16, reason: []
     target.writer = writer;
     if (writer.kind == .tunnel) target.phase = .tunnel;
     if (!writer.open()) finish_response(target);
+    return written;
+}
+
+/// Writes the 101 (Switching Protocols) that answers a request that asked the websocket upgrade
+/// (decision 191). The bytes after its head are the tunnel's in each direction, as after a 2xx to
+/// CONNECT. A refusal changes nothing, so the program may answer with another status.
+fn switch_protocols(target: *Connection, output: []u8, reason: []const u8, fields: []const Field) connection.Connection.SendError!usize {
+    // RFC 9110 §7.8: a server MUST NOT switch to a protocol that was not indicated by the client
+    // in the corresponding request's Upgrade header field. Decision 191 takes `websocket` alone.
+    if (target.asked != .websocket) return error.UpgradeUnsupported;
+    var checked: message.Checked = .{};
+    checked.add(fields);
+    // RFC 9110 §15.2.2: the server MUST generate an Upgrade header field that names the protocol
+    // in effect after the 101, and RFC 9110 §7.8: with the upgrade option in Connection.
+    if (!checked.upgrade.names_websocket_alone()) return error.UpgradeUnsupported;
+    // `asked_of` gave `.websocket` to a request with no content alone, so no body of it is open.
+    assert(target.phase == .waiting and !target.answered);
+    const written = try message.write_response_head_checked(output, @intFromEnum(Code.switching_protocols), reason, fields, &checked);
+    // The head is written, so the connection's state changes now and not on a refusal.
+    target.answered = true;
+    target.writer = .{ .kind = .tunnel };
+    target.phase = .tunnel;
     return written;
 }
 
@@ -337,4 +376,5 @@ test "the close option colibri adds is a valid line that names no framing field 
     checked.add(&.{close_field});
     try std.testing.expect(checked.invalid == null and checked.close);
     try std.testing.expect(!checked.names_framing() and checked.host.value == null);
+    try std.testing.expect(!checked.upgrade.present and !checked.upgrade.option);
 }

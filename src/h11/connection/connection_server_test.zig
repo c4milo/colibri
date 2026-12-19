@@ -166,7 +166,7 @@ test "RFC 9112 §6.3: HEAD, 204 and 304 responses carry no body, and a response 
     try testing.expect(target.should_close());
 }
 
-test "interim responses precede the final one, 101 is refused, and one final response answers a request" {
+test "interim responses precede the final one, a 101 to a request that asked no upgrade is refused, and one final response answers a request" {
     const target = server();
     _ = try expect_request(target, "GET / HTTP/1.1\r\nHost: h\r\n\r\n", "GET");
     try testing.expectError(error.UpgradeUnsupported, target.write_response(&test_output, 101, "", &.{}));

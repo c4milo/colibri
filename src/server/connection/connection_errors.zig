@@ -48,8 +48,8 @@ pub const SendError = error{
     RequestUnknown,
     /// The connection is closing and writes no more responses.
     ConnectionClosed,
-    /// The status is not a code from 100 to 599 (RFC 9110 §15), or is 101, which colibri does not
-    /// implement (RFC 9110 §15.2.2).
+    /// The status is not a code from 100 to 599 (RFC 9110 §15), or is 101, which this call does
+    /// not write (RFC 9110 §15.2.2, decision 191).
     StatusInvalid,
     /// A field line h11 or h2 refuses to send (RFC 9110 §5.1, §5.5, RFC 9113 §8.2).
     FieldLineInvalid,

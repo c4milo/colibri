@@ -12,6 +12,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const http = @import("http");
+const message_upgrade = @import("message_upgrade.zig");
 
 const Field = http.Field;
 
@@ -20,11 +21,12 @@ const host_name = "Host";
 const connection_name = "Connection";
 const content_length_name = http.content_length.name;
 const transfer_encoding_name = "Transfer-Encoding";
+const upgrade_name = message_upgrade.name;
 
 comptime {
     // The pass picks the one name it compares by the length of a line's name, so no two of the
     // names have one length.
-    const lengths = [_]usize{ host_name.len, connection_name.len, content_length_name.len, transfer_encoding_name.len };
+    const lengths = [_]usize{ host_name.len, connection_name.len, content_length_name.len, transfer_encoding_name.len, upgrade_name.len };
     for (lengths, 0..) |length, index| {
         for (lengths[index + 1 ..]) |other| assert(length != other);
     }
@@ -64,6 +66,9 @@ pub const Checked = struct {
     content_length_octets: ?u64 = null,
     /// A Connection line carries the close option (RFC 9110 §7.6.1).
     close: bool = false,
+    /// What the Upgrade lines name, and whether a Connection line carries the upgrade option
+    /// (RFC 9110 §7.8, decision 191).
+    upgrade: message_upgrade.Upgrade = .{},
 
     /// Reads each line of `fields` once, and records what the rules read. The record of a head
     /// starts as `.{}`.
@@ -99,9 +104,11 @@ fn check_line(line: Field) ?Invalid {
 fn name_line(checked: *Checked, line: Field) void {
     switch (line.name.len) {
         host_name.len => if (http.field.names_equal(line.name, host_name)) checked.host.add(line.value),
-        connection_name.len => if (line_asks_close(line)) {
-            checked.close = true;
+        connection_name.len => {
+            if (line_asks_close(line)) checked.close = true;
+            checked.upgrade.add(line);
         },
+        upgrade_name.len => checked.upgrade.add(line),
         content_length_name.len => if (http.field.names_equal(line.name, content_length_name)) checked.content_length.add(line.value),
         transfer_encoding_name.len => if (http.field.names_equal(line.name, transfer_encoding_name)) checked.transfer_encoding.add(line.value),
         else => {},
@@ -172,6 +179,18 @@ test "RFC 9110 §7.6.1: the close option is found in any Connection line, in any
     }).close);
     try testing.expect(!checked_of(&.{.{ .name = "Connection", .value = "keep-alive, closed" }}).close);
     try testing.expect(!checked_of(&.{.{ .name = "Proxy-Close", .value = "close" }}).close);
+}
+
+test "RFC 9110 §7.8: the pass records the Upgrade lines and the upgrade option of Connection" {
+    const checked = checked_of(&.{
+        .{ .name = "upgrade", .value = "WebSocket" },
+        .{ .name = "Connection", .value = "keep-alive, Upgrade" },
+    });
+    try testing.expect(checked.upgrade.names_websocket_alone() and !checked.close);
+    try testing.expect(!checked_of(&.{.{ .name = "Upgradx", .value = "websocket" }}).upgrade.present);
+    const both = checked_of(&.{.{ .name = "Connection", .value = "close, upgrade" }});
+    try testing.expect(both.close and both.upgrade.option and !both.upgrade.present);
+    try testing.expectEqual(message_upgrade.Upgrade{}, checked_of(&.{.{ .name = "Connection", .value = "close" }}).upgrade);
 }
 
 test "RFC 9110 §5.1 and §5.5: the first line that is not valid is kept, and the names after it are read" {

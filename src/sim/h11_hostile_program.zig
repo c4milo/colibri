@@ -43,11 +43,11 @@ const draws = [_]Kind{
 };
 
 /// The statuses a response carries: two that RFC 9110 §15 does not allow, two interim ones, 101,
-/// which h11 refuses (decision 109), and final ones, two of which take no content (§15.3.5,
-/// §15.4.5).
+/// which answers a websocket upgrade alone (decision 191), and final ones, two of which take no
+/// content (§15.3.5, §15.4.5).
 const status_below: u16 = 99;
 const status_continue: u16 = 100;
-const status_switching_protocols: u16 = 101;
+const status_switching_protocols = h11_hostile_world.status_switching_protocols;
 const status_early_hints: u16 = 103;
 const status_ok: u16 = 200;
 const status_no_content: u16 = 204;
@@ -99,6 +99,10 @@ const targets_odd = [_][]const u8{ "/", "*", "a.example:443", "", "/a b" };
 const host: Field = .{ .name = "Host", .value = "a.example" };
 const pad: Field = .{ .name = "X-Pad", .value = "v" };
 
+/// The lines that ask the websocket upgrade in a request, and name it in a 101 (RFC 9110 §7.8).
+const upgrade_lines = [_]Field{ .{ .name = "Upgrade", .value = "websocket" }, .{ .name = "Connection", .value = "Upgrade" } };
+const upgrade_request_lines = [_]Field{host} ++ upgrade_lines;
+
 /// More field lines than a head holds: `core.constants.limits.field_count_max` and one more.
 const many_len = h11.core.constants.limits.field_count_max + 1;
 const many_lines: [many_len]Field = @splat(pad);
@@ -110,7 +114,7 @@ const lines_added_max: usize = 3;
 
 /// The field lines of the requests the program writes. `write_request` takes the first
 /// `request_fields_taken`, and refuses each of the others or takes it by the count of its lines.
-const request_fields_taken: usize = 6;
+const request_fields_taken: usize = 7;
 const request_fields = [_][]const Field{
     &.{host},
     &.{ host, .{ .name = "Content-Length", .value = "5" } },
@@ -118,7 +122,10 @@ const request_fields = [_][]const Field{
     &.{ host, .{ .name = "Transfer-Encoding", .value = "chunked" } },
     &.{ host, .{ .name = "Expect", .value = "100-continue" }, .{ .name = "Content-Length", .value = "5" } },
     &.{ host, .{ .name = "Connection", .value = "close" } },
+    // Decision 191: a GET takes these lines, and each other method refuses them.
+    &upgrade_request_lines,
     &.{ host, .{ .name = "Upgrade", .value = "websocket" } },
+    &.{ host, .{ .name = "Upgrade", .value = "h2c" }, .{ .name = "Connection", .value = "Upgrade" } },
     &.{},
     &.{ host, host },
     &.{.{ .name = "Host", .value = "a b" }},
@@ -152,6 +159,7 @@ const response_fields = [_][]const Field{
     &.{.{ .name = "Content-Length", .value = "18446744073709551616" }},
     &.{.{ .name = "Transfer-Encoding", .value = "gzip" }},
     &.{.{ .name = "Bad Name", .value = "x" }},
+    &upgrade_lines,
     many_lines[0 .. many_len - lines_added_max],
     many_lines[0 .. many_len - lines_added_max + 1],
     many_lines[0 .. many_len - 1],
@@ -262,6 +270,8 @@ fn request(world: *World) Violation!void {
     }
     // The connection reads what a request asks from its method (RFC 9112 §6.3 rules 1 and 2).
     if (std.mem.eql(u8, line.method, "CONNECT")) line.asked = .connect else if (!std.mem.eql(u8, line.method, "HEAD")) line.asked = .other;
+    // A GET with the lines of the websocket upgrade asks it, and waits for a 101 (decision 191).
+    if (fields.ptr == &upgrade_request_lines and std.mem.eql(u8, line.method, "GET")) line.asked = .websocket;
     const room = draw_room(world);
     const result = world.connection.write_request(room, line.method, line.target, fields);
     // The peer answers each request the client wrote (RFC 9112 §9.2).
@@ -280,8 +290,17 @@ fn respond(world: *World) Violation!void {
         reason = world.pick([]const u8, &reasons);
         fields = world.pick([]const Field, &response_fields);
     }
+    // The request read last asked the websocket upgrade: one draw in two answers it with the 101
+    // that names it (decision 191). The connection refuses the 101 where the request is answered.
+    if (world.connection.asked == .websocket and world.coin()) {
+        status = status_switching_protocols;
+        fields = &upgrade_lines;
+    }
     const room = draw_room(world);
-    try world.sent(world.connection.write_response(room, status, reason, fields), room.len);
+    const result = world.connection.write_response(room, status, reason, fields);
+    // The connection writes a 101 only where it then holds a tunnel (decision 191).
+    if (status == status_switching_protocols) world.counts.switches_written += @intFromBool(!std.meta.isError(result));
+    try world.sent(result, room.len);
 }
 
 /// A room for a write: all of `output_len` at most draws, and any room of `write_rooms` at the

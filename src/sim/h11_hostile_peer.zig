@@ -134,7 +134,8 @@ const status_lines_false = [_][]const u8{
 };
 
 /// Interim responses an honest server sends before a final one (RFC 9110 §15.2). It sends no
-/// 101 to a request that carried no Upgrade (§15.2.2).
+/// 101 to a request that carried no Upgrade (§15.2.2): `switch_protocols` writes the 101 that
+/// answers a websocket upgrade.
 const interim_heads = [_][]const u8{
     "HTTP/1.1 100 Continue\r\n\r\n",
     "HTTP/1.1 102 Processing\r\n\r\n",
@@ -162,6 +163,19 @@ const response_extras = [_]Extra{
     .{ .text = "X-Fold: a\r\n b\r\n" },
     .{ .text = "X-Empty:\r\n" },
     .{ .text = "Upgrade: h2c\r\n" },
+    .{ .text = "Upgrade: websocket\r\nConnection: Upgrade\r\n" },
+};
+
+/// The field lines of a 101 that names the websocket upgrade (RFC 6455 §4.2.2), and lines of a
+/// 101 that does not, or that declares a length (RFC 9110 §8.6).
+const switch_lines = "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n";
+const switch_lines_false = [_][]const u8{
+    "",
+    "Upgrade: websocket\r\n",
+    "Connection: Upgrade\r\n",
+    "Upgrade: h2c\r\nConnection: Upgrade\r\n",
+    "Upgrade: websocket, h2c\r\nConnection: Upgrade\r\n",
+    "Upgrade: websocket\r\nConnection: Upgrade\r\nContent-Length: 5\r\n",
 };
 
 const hosts_false = [_][]const u8{ "Host: a b\r\n", "Host : a.example\r\n", "Host: b.example:x\r\n", "Host:\r\n" };
@@ -293,6 +307,9 @@ fn response(world: *World) void {
         world.asked_pop();
     } else if (!world.hostile() or !world.one_in(unrequested_one_in)) return;
     interims(world);
+    // RFC 6455 §4.2.2: a server answers a request that asked the websocket upgrade with a 101 that
+    // names it, at one draw in two here. At the others it answers as it answers a GET.
+    if (asked == .websocket and world.coin()) return switch_protocols(world);
     const start = world.pick(Start, &status_lines);
     const false_value = head_false(world);
     start_line(world, start, false_value, "HTTP/1.1 200 ", &status_lines_false);
@@ -309,6 +326,15 @@ fn response(world: *World) void {
     world.append("\r\n");
     h11_hostile_peer_body.bytes(world, body);
     after_response(world, body, tunnel or close or start.http10);
+}
+
+/// A 101 (Switching Protocols) to a request that asked the websocket upgrade. The client reads a
+/// tunnel after it, so the peer then sends any bytes (RFC 9110 §15.2.2, decision 191).
+fn switch_protocols(world: *World) void {
+    world.append("HTTP/1.1 101 Switching Protocols\r\n");
+    world.append(if (world.hostile()) world.pick([]const u8, &switch_lines_false) else switch_lines);
+    world.append("\r\n");
+    world.peer_mode = .free;
 }
 
 /// What the peer may send after a response (RFC 9112 §6.3 rules 2 and 8, §9.6).

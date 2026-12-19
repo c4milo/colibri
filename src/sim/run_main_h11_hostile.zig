@@ -49,4 +49,5 @@ fn print_counts(counts: *const h11_hostile_world.Counts) void {
         counts.lives,    counts.failures, counts.closes,               counts.units, counts.units_blocked, counts.receives,
         counts.consumed, counts.events,   counts.events_after_failure, counts.calls, counts.calls_refused,
     });
+    std.debug.print("h11-hostile: switches_written={d} switches_read={d}\n", .{ counts.switches_written, counts.switches_read });
 }

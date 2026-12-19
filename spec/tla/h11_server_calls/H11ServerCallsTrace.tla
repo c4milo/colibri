@@ -24,7 +24,9 @@ EventToken(st, e) ==
             \* The value `request_body` holds when the call is made.
             ":" \o Flag(WithField(st, e).keep, "k") \o ":" \o e.room
       [] e.kind \in {"interim", "pending"} -> e.kind \o ":" \o e.room
-      [] e.kind \in {"upgrade", "badstatus", "closed"} -> e.kind
+      \* "n" for a 101 whose field lines name the websocket upgrade.
+      [] e.kind = "upgrade" -> "upgrade:" \o Flag(e.named, "n") \o ":" \o e.room
+      [] e.kind \in {"badstatus", "closed"} -> e.kind
       [] e.kind \in {"body", "chunkhead"} -> e.kind \o ":" \o ToString(e.len) \o ":" \o e.room
       [] e.kind = "count" -> "count:" \o ToString(e.len)
       [] e.kind = "end" -> "end:" \o Flag(e.trailers, "t") \o ":" \o e.room

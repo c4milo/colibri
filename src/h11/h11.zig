@@ -90,6 +90,7 @@ test {
     _ = @import("message/message_fields.zig");
     _ = @import("message/message_target.zig");
     _ = @import("message/message_body.zig");
+    _ = @import("message/message_upgrade.zig");
     _ = @import("chunked/chunked_line.zig");
     _ = @import("message/message_write.zig");
     _ = @import("message/message_write_fields.zig");
@@ -103,4 +104,5 @@ test {
     _ = @import("connection/connection_coding_test.zig");
     _ = @import("connection/connection_init_test.zig");
     _ = @import("connection/connection_fields_test.zig");
+    _ = @import("connection/connection_upgrade_test.zig");
 }

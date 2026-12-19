@@ -138,7 +138,7 @@ test "RFC 9112 §9.2: octets with no request outstanding are refused, unless the
     try testing.expect(!target.has_pending());
 }
 
-test "101 and malformed responses fail the connection, and a 2xx to CONNECT tunnels" {
+test "a 101 to a request that asked no upgrade and malformed responses fail the connection, and a 2xx to CONNECT tunnels" {
     var target = client(.{ .cpu_features = .none(), .role = .client });
     try get(target, "GET");
     try testing.expectError(error.ConnectionFailed, target.receive("HTTP/1.1 101 Switching Protocols\r\n\r\n", &.{}));
@@ -166,14 +166,6 @@ test "RFC 9931 §8: a client writes nothing after a CONNECT until its 2xx" {
     _ = try expect_status(target, "HTTP/1.1 407 \r\nContent-Length: 0\r\n\r\n", 407);
     try testing.expectError(error.NoBody, target.write_body(&test_output, "raw"));
     try testing.expectEqual(connection.Phase.head, target.phase);
-    try get(target, "GET");
-}
-
-test "decision 109: h11 implements no upgrade, so a request carrying Upgrade is not written" {
-    const target = client(.{ .cpu_features = .none(), .role = .client });
-    const upgrade = [_]Field{ host[0], .{ .name = "upgrade", .value = "websocket" }, .{ .name = "Connection", .value = "upgrade" } };
-    try testing.expectError(error.UpgradeUnsupported, target.write_request(&test_output, "GET", "/", &upgrade));
-    try testing.expectEqual(0, target.outstanding_len);
     try get(target, "GET");
 }
 

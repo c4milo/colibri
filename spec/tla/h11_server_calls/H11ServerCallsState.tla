@@ -10,14 +10,15 @@
 \*   "0" "r" "n" "r" "n"       the last chunk and an empty trailer section (RFC 9112 §7.1)
 \*   "g"  a lone LF where a chunk-size line starts, which the code refuses (RFC 9112 §2.2)
 \*   "G"  bytes that are no request head
-\*   "t"  a byte a client sends after a CONNECT head
+\*   "t"  a byte a client sends after a CONNECT head, or after a head that asks the websocket
+\*        upgrade: a byte of a tunnel, which starts no request head
 EXTENDS Naturals, Sequences, FiniteSets, TLC
 
 CONSTANTS
     BodyMax,        \* the longest Content-Length of a request and of a response, in bytes
     ChunksMax,      \* the chunks of a chunked request body beside the last chunk, at most
     RequestsMax,    \* the request heads the peer sends on one connection, at most
-    TunnelMax,      \* the bytes the peer sends after a CONNECT head, at most
+    TunnelMax,      \* the tunnel bytes the peer sends after a CONNECT or an upgrade head, at most
     WireMax,        \* the tokens the peer has sent and the connection has not consumed, at most
     DiscardChoices, \* the values of `Options.discard_len_max` a connection starts with
     HeadBytes,      \* the bytes a head counts as: more than each small discard bound
@@ -32,14 +33,16 @@ ASSUME /\ BodyMax \in Nat \ {0} /\ ChunksMax \in Nat /\ RequestsMax \in Nat \ {0
 Min(a, b) == IF a < b THEN a ELSE b
 
 -------------------------------------------------------------------------------
-\* The request heads the peer sends. `asked` is what the method asks of the response's body
-\* (RFC 9112 §6.3 rules 1 and 2). `body` is the request body's framing (RFC 9112 §6.3 rules 4 to
-\* 7). `close` is the close option (RFC 9112 §9.6).
+\* The request heads the peer sends. `asked` is what the request asks of the response's body
+\* (RFC 9112 §6.3 rules 1 and 2), and "websocket" is a GET with no content that asks the
+\* websocket upgrade (RFC 6455 §4.1, decision 191). `body` is the request body's framing (RFC
+\* 9112 §6.3 rules 4 to 7). `close` is the close option (RFC 9112 §9.6).
 
 HeadShapes ==
     {[name |-> "n", asked |-> "other", body |-> "none", len |-> 0],
      [name |-> "h", asked |-> "head", body |-> "none", len |-> 0],
      [name |-> "c", asked |-> "connect", body |-> "none", len |-> 0],
+     [name |-> "w", asked |-> "websocket", body |-> "none", len |-> 0],
      [name |-> "k", asked |-> "other", body |-> "chunked", len |-> 0]} \cup
     {[name |-> "f" \o ToString(n), asked |-> "other", body |-> "fixed", len |-> n] :
         n \in 1..BodyMax}
@@ -108,7 +111,7 @@ TypeOK(st) ==
     /\ st.reply \in {0, 400, 408} /\ st.discardMax \in DiscardChoices
     /\ st.discardLeft \in 0..st.discardMax
     /\ st.delivered \in 0..Len(st.wire) /\ Len(st.wire) <= WireMax
-    /\ st.asked \in {"other", "head", "connect"} /\ st.heads \in 0..RequestsMax
+    /\ st.asked \in {"other", "head", "connect", "websocket"} /\ st.heads \in 0..RequestsMax
 
 \* What a call may change of the connection itself. A refused call changes none of it.
 Connection(st) ==

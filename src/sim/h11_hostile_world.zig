@@ -54,7 +54,8 @@ pub const Plan = struct {
 };
 
 /// What a request asked, which decides what an honest response's body is (RFC 9112 §6.3).
-pub const Asked = enum(u8) { head, connect, other };
+/// `websocket` is a GET that asks the websocket upgrade, which a 101 may answer (decision 191).
+pub const Asked = enum(u8) { head, connect, other, websocket };
 
 /// What the peer may send next.
 pub const PeerMode = enum(u8) {
@@ -66,6 +67,9 @@ pub const PeerMode = enum(u8) {
     /// Nothing: a coded body that ends at the close has ended (RFC 9112 §6.3 rule 8).
     silent,
 };
+
+/// 101 (Switching Protocols), RFC 9110 §15.2.2.
+pub const status_switching_protocols: u16 = 101;
 
 /// What a run did, which the census adds up.
 pub const Counts = struct {
@@ -85,6 +89,10 @@ pub const Counts = struct {
     /// The program's calls that can refuse, and those that did.
     calls: u64 = 0,
     calls_refused: u64 = 0,
+    /// The 101 responses that left HTTP/1.1 for the websocket upgrade (decision 191): those a
+    /// server's program wrote, and those a client read.
+    switches_written: u64 = 0,
+    switches_read: u64 = 0,
 
     pub fn add(counts: *Counts, other: Counts) void {
         inline for (std.meta.fields(Counts)) |field| @field(counts, field.name) += @field(other, field.name);
@@ -380,8 +388,19 @@ pub const World = struct {
                 if (data.len > 0 and !within(input, data) and !within(decoded, data)) return error.DataOutsideBuffers;
                 world.crc32.update(data);
             },
-            // The program reads the lines a head's event names, as a route does.
-            .request, .response, .interim => world.fold(tag_section, world.connection.section.len()),
+            // The program reads the lines a head's event names, as a route does, and whether a
+            // request asks the websocket upgrade (decision 191).
+            .request => |request| {
+                world.fold(tag_section, world.connection.section.len());
+                world.fold(tag_section, @intFromBool(request.websocket));
+            },
+            .response => |response| {
+                world.fold(tag_section, world.connection.section.len());
+                // RFC 9110 §15.2.2: the connection returns a 101 as a response only where it
+                // then reads a tunnel.
+                world.counts.switches_read += @intFromBool(@intFromEnum(response.line.status) == status_switching_protocols);
+            },
+            .interim => world.fold(tag_section, world.connection.section.len()),
             .end => world.fold(tag_section, world.connection.trailers.len()),
         }
     }

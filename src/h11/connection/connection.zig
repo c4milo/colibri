@@ -178,7 +178,7 @@ pub const Connection = struct {
         CodingUndecoded,
         /// Bytes other than CRLF arrived at a client with no request outstanding (RFC 9112 §9.2).
         ResponseUnexpected,
-        /// A 101 (Switching Protocols), which h11 does not implement (decision 109).
+        /// A 101 (Switching Protocols) that answers no websocket upgrade (decision 191).
         UpgradeUnsupported,
         /// The record layer failed: a record did not open or seal, or an error alert arrived (RFC
         /// 9846 §6).
@@ -202,7 +202,8 @@ pub const Connection = struct {
         data: []const u8,
         /// The body ended. A chunked body's trailer fields are in `Connection.trailers`.
         end,
-        /// Bytes of a tunnel after a 2xx to CONNECT (RFC 9112 §6.3 rule 2), a slice of the input.
+        /// Bytes of a tunnel, a slice of the input: after a 2xx to CONNECT (RFC 9112 §6.3 rule
+        /// 2), and after the 101 of a websocket upgrade (RFC 9110 §15.2.2, decision 191).
         tunnel: []const u8,
     };
 
@@ -212,6 +213,9 @@ pub const Connection = struct {
         line: message.RequestLine,
         form: message.Form,
         body: message.Body,
+        /// The request asks the websocket upgrade (RFC 6455 §4.1), so `write_response` takes a
+        /// 101 that names it (decision 191). The caller judges the handshake's other fields.
+        websocket: bool,
     };
 
     /// What `receive` returns: the bytes of `input` it read, and the event they made, if any.
@@ -243,8 +247,8 @@ pub const Connection = struct {
         PipelineFull,
         /// Decision 88 forbids pipelining this request now.
         PipelineBlocked,
-        /// An upgrade, which h11 does not implement: a server's 101 Switching Protocols, or a
-        /// client's request carrying Upgrade (decision 109).
+        /// An upgrade other than `websocket` on a GET with no content: a server's 101 to another
+        /// request, or a client's request that names another protocol (decision 191).
         UpgradeUnsupported,
         /// More field lines than `field_count_max`, with the one colibri adds.
         TooManyFields,

@@ -646,6 +646,7 @@ library.
 | <a id="step-118"></a>[118](design/steps/step-118.md) | Step 118 — the peer of the h3 hostile check keeps a slot for each stream colibri may open, 2026-12-14 |
 | <a id="step-119"></a>[119](design/steps/step-119.md) | Step 119 — a long header's Length field holds the largest packet of its room, 2026-12-14 |
 | <a id="step-120"></a>[120](design/steps/step-120.md) | Step 120 — the QUIC stream table keeps the slots of the counts it advertises, 2026-12-14 |
+| <a id="step-121"></a>[121](design/steps/step-121.md) | Step 121 — h11 takes part in the websocket upgrade, 2026-12-19 |
 
 ## 9. Test-only entry points
 

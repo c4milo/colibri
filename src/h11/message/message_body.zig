@@ -13,6 +13,9 @@
 //! A CONNECT request that declares content is refused: RFC 9110 §9.3.6 gives it none, so every
 //! byte after its head belongs to the tunnel a 2xx opens (decision 109).
 //!
+//! A 101 (Switching Protocols) to a request that asked the websocket upgrade opens the same
+//! tunnel (RFC 9110 §15.2.2, decision 191). Every other 1xx has no body, and ends no exchange.
+//!
 //! Decision 91 limits the codings: chunked, and at most one of gzip or deflate. A coding h11 does
 //! not decode is `CodingUnsupported`, which RFC 9112 §6.1 has a server answer with 501. A request
 //! whose final coding is not chunked is `ChunkedNotLast` whatever codings it names, because
@@ -56,7 +59,8 @@ pub const Length = union(enum) {
     chunked,
     /// Every byte until the server closes the connection; a response only.
     close_delimited,
-    /// The connection becomes a tunnel after the head; a 2xx response to CONNECT only.
+    /// The connection becomes a tunnel after the head: a 2xx response to CONNECT, and a 101 to a
+    /// request that asked the websocket upgrade (decision 191).
     tunnel,
 };
 
@@ -69,7 +73,14 @@ pub const Body = struct {
 };
 
 /// What a client asked, which decides what a response's body can be (RFC 9112 §6.3).
-pub const Asked = enum { head, connect, other };
+pub const Asked = enum {
+    head,
+    connect,
+    /// A GET with no content that asks the websocket upgrade (RFC 6455 §4.1), which a 101 may
+    /// answer (decision 191). Any other response to it is a response to a GET.
+    websocket,
+    other,
+};
 
 /// The field names RFC 9112 §6.1 and RFC 9110 §8.6 define. Names compare case-insensitively.
 const transfer_encoding_name = "Transfer-Encoding";
@@ -99,29 +110,42 @@ pub fn request_body(version: Version, section: *const FieldSection) Error!Body {
     return .{ .length = .none };
 }
 
-/// Refuses the body of a CONNECT request unless it has none. `Content-Length: 0` declares none.
-pub fn check_connect(body: Body) Error!void {
-    const content = switch (body.length) {
+/// Whether a request's body declares content. `Content-Length: 0` declares none.
+pub fn declares_content(body: Body) bool {
+    return switch (body.length) {
         .none => false,
         .fixed => |octets| octets > 0,
         .chunked, .close_delimited, .tunnel => true,
     };
+}
+
+/// Refuses the body of a CONNECT request unless it has none.
+pub fn check_connect(body: Body) Error!void {
     // RFC 9110 §9.3.6: a CONNECT request message does not have content.
-    if (content) return error.ConnectWithContent;
+    if (declares_content(body)) return error.ConnectWithContent;
+}
+
+/// The length of a response that no field line frames (RFC 9112 §6.3 rules 1 and 2, RFC 9110
+/// §15.2.2), or null for a response that its field lines frame.
+fn unframed(asked: Asked, status: http.Status) ?Length {
+    const code = @intFromEnum(status);
+    // RFC 9112 §6.3 rule 2 and RFC 9110 §6.4.1: every 2xx to CONNECT makes the connection a
+    // tunnel, a 204 too. Rule 1 ends a 204 at the empty line as well, so only the tunnel is new.
+    if (asked == .connect and status.class() == .successful) return .tunnel;
+    // RFC 9110 §15.2.2: after a 101, the protocol that its Upgrade names is in effect, so the
+    // bytes after its empty line are that protocol's. Decision 191 takes the websocket upgrade.
+    if (asked == .websocket and code == @intFromEnum(http.Status.switching_protocols)) return .tunnel;
+    const no_content = @intFromEnum(http.Status.no_content);
+    const not_modified = @intFromEnum(http.Status.not_modified);
+    // RFC 9112 §6.3 rule 1: a response to HEAD, and a 1xx, 204 or 304, ends at the empty line.
+    if (asked == .head or status.class() == .informational or code == no_content or code == not_modified) return .none;
+    return null;
 }
 
 /// A response's body (RFC 9112 §6.3 rules 1 to 6 and 8), to a request that asked `asked`.
 pub fn response_body(asked: Asked, status: http.Status, version: Version, section: *const FieldSection) Error!Body {
     assert(version.major == 1);
-    const code = @intFromEnum(status);
-    const no_content = @intFromEnum(http.Status.no_content);
-    const not_modified = @intFromEnum(http.Status.not_modified);
-    const bodiless = asked == .head or status.class() == .informational or code == no_content or code == not_modified;
-    // RFC 9112 §6.3 rule 2 and RFC 9110 §6.4.1: every 2xx to CONNECT makes the connection a
-    // tunnel, a 204 too. Rule 1 ends a 204 at the empty line as well, so only the tunnel is new.
-    if (asked == .connect and status.class() == .successful) return .{ .length = .tunnel };
-    // RFC 9112 §6.3 rule 1: a response to HEAD, and a 1xx, 204 or 304, ends at the empty line.
-    if (bodiless) return .{ .length = .none };
+    if (unframed(asked, status)) |length| return .{ .length = length };
     if (try transfer_codings(section)) |codings| {
         // RFC 9112 §6.1: an HTTP/1.0 message with Transfer-Encoding has faulty framing.
         if (version.minor == 0) return error.TransferEncodingInHttp10;
@@ -332,6 +356,28 @@ test "RFC 9112 §6.3 rules 1 and 2: HEAD, 1xx, 204 and 304 have no body, and any
     try testing.expectEqual(Length.none, (try response_body(.connect, status_of(304), http11, framed)).length);
     try testing.expectEqual(Length{ .fixed = 5 }, (try response_body(.connect, status_of(407), http11, framed)).length);
     try testing.expectEqual(Length{ .fixed = 5 }, (try response_body(.other, status_of(205), http11, framed)).length);
+}
+
+test "RFC 9110 §15.2.2: a 101 opens the tunnel for a request that asked the websocket upgrade alone" {
+    const none = try section_of(&.{});
+    try testing.expectEqual(Length.tunnel, (try response_body(.websocket, status_of(101), http11, none)).length);
+    // A 101 to another request is a 1xx with no body: the connection judges it (decision 191).
+    for ([_]Asked{ .other, .head, .connect }) |asked| {
+        try testing.expectEqual(Length.none, (try response_body(asked, status_of(101), http11, none)).length);
+    }
+    // Any other answer to the request is the answer to a GET.
+    const framed = try section_of(&.{.{ .name = "Content-Length", .value = "5" }});
+    try testing.expectEqual(Length.none, (try response_body(.websocket, status_of(100), http11, framed)).length);
+    try testing.expectEqual(Length{ .fixed = 5 }, (try response_body(.websocket, status_of(200), http11, framed)).length);
+    try testing.expectEqual(Length{ .fixed = 5 }, (try response_body(.websocket, status_of(426), http11, framed)).length);
+    try testing.expectEqual(Length.none, (try response_body(.websocket, status_of(204), http11, framed)).length);
+}
+
+test "a request declares content with a length above 0 or with chunked" {
+    try testing.expect(!declares_content(try request_body(http11, try section_of(&.{}))));
+    try testing.expect(!declares_content(try request_body(http11, try section_of(&.{.{ .name = "Content-Length", .value = "0" }}))));
+    try testing.expect(declares_content(try request_body(http11, try section_of(&.{.{ .name = "Content-Length", .value = "1" }}))));
+    try testing.expect(declares_content(try request_body(http11, try section_of(&.{.{ .name = "Transfer-Encoding", .value = "chunked" }}))));
 }
 
 test "RFC 9110 §9.3.6: a CONNECT request declares no content, and Content-Length: 0 declares none" {

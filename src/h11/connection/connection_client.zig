@@ -7,8 +7,14 @@
 //! goes out before the next head. A request carrying `Connection: close` is the last (§9.6).
 //!
 //! A response that arrives with no request outstanding is refused, unless it is only CRLF, which
-//! §2.2 lets the client discard (§9.2). h11 implements no upgrade: a request carrying Upgrade is
-//! refused before it is written, and 101 Switching Protocols fails the connection (decision 109).
+//! §2.2 lets the client discard (§9.2).
+//!
+//! The one upgrade a request may ask is `websocket`, on a GET with no content (decision 191,
+//! which amends decision 109). The client writes no request after it until its final response
+//! (RFC 6455 §4.1, RFC 9931 §6.2). A 101 that names `websocket` in answer to it opens the tunnel,
+//! and any other 101 fails the connection. A request that names another protocol in Upgrade is
+//! refused before it is written.
+//!
 //! After a CONNECT, the client writes nothing until the answer: CONNECT is not idempotent, so
 //! nothing is pipelined after it, and the tunnel opens only on a 2xx (RFC 9931 §8).
 const std = @import("std");
@@ -28,15 +34,13 @@ const Code = http.Status;
 pub const Error = error{
     /// Bytes other than CRLF with no request outstanding (RFC 9112 §9.2).
     ResponseUnexpected,
-    /// 101 Switching Protocols, which h11 does not implement (RFC 9110 §15.2.2).
+    /// A 101 (Switching Protocols) to a request that asked no websocket upgrade, or one that
+    /// does not name `websocket` (RFC 9110 §7.8, decision 191).
     UpgradeUnsupported,
 };
 
 /// The line end a client may discard before a response it has no request for (RFC 9112 §2.2).
 const line_end = "\r\n";
-
-/// The field that invites a switch of protocol (RFC 9110 §7.8). Names compare case-insensitively.
-const upgrade_name = "Upgrade";
 
 /// RFC 9112 §7.4: a client that decodes gzip and deflate names them in TE, and names TE in
 /// Connection, so no intermediary forwards it.
@@ -54,31 +58,44 @@ pub fn write_request(target: *Connection, output: []u8, method: []const u8, targ
     // RFC 9112 §9.2: a client keeps its outstanding requests in order, in a queue colibri bounds.
     if (target.outstanding_len == constants.limits.pipeline_depth_max) return error.PipelineFull;
     if (target.outstanding_len > 0) try check_pipelining(target);
-    // RFC 9110 §7.8: Upgrade invites the server to switch protocols, which h11 cannot follow, and
-    // RFC 9931 §4.1: the server would read what the client sends next in the protocol it chose.
-    if (names_upgrade(fields)) return error.UpgradeUnsupported;
-    // The head writer, the body and the close option read this one pass over the lines.
+    // The head writer, the body, the close option and the upgrade read this one pass over the
+    // lines.
     var checked: message.Checked = .{};
     checked.add(fields);
+    const upgrades = checked.upgrade.present;
+    if (upgrades) try check_upgrade(method, &checked);
     const written = try write_head(target, output, method, target_uri, fields, &checked);
-    push(target, .{ .asked = connection.asked_of(method), .idempotent = connection.is_idempotent(method) });
+    // RFC 6455 §4.1: once the client's opening handshake has been sent, the client MUST wait for
+    // a response from the server before sending any further data. So the request counts as one
+    // that is not idempotent, and decision 88 pipelines nothing after it.
+    const idempotent = !upgrades and connection.is_idempotent(method);
+    push(target, .{ .asked = if (upgrades) .websocket else connection.asked_of(method), .idempotent = idempotent });
     // write_head refused a Content-Length that is not 1*DIGIT in a u64 (RFC 9110 §8.6).
     target.writer = connection_body.declared(&checked, .none) catch unreachable;
     target.close_sent = checked.close;
     return written;
 }
 
-/// Whether `fields` carry an Upgrade field line.
-fn names_upgrade(fields: []const Field) bool {
-    for (fields) |line| {
-        if (http.field.names_equal(line.name, upgrade_name)) return true;
-    }
-    return false;
+/// The rule of a request that carries Upgrade (decision 191): it asks the websocket upgrade as
+/// RFC 6455 §4.1 has a client ask it, and no other.
+fn check_upgrade(method: []const u8, checked: *const message.Checked) error{UpgradeUnsupported}!void {
+    // RFC 9110 §7.8: a server switches to a protocol of the client's list, and h11 follows a
+    // switch to `websocket` alone. A sender of Upgrade MUST also send the upgrade option, and
+    // RFC 9931 §4.1: a server that read what follows in another protocol could take it wrongly.
+    if (!checked.upgrade.names_websocket_alone()) return error.UpgradeUnsupported;
+    // RFC 6455 §4.1: the method of the request MUST be GET.
+    if (http.method.standard(method) != .get) return error.UpgradeUnsupported;
+    // The head writer refuses a Content-Length that is no count of bytes.
+    const content_len = checked.content_length_octets orelse 0;
+    // RFC 9931 §7.1: the websocket upgrade token is specified only for a GET with no content.
+    if (checked.transfer_encoding.value != null or content_len > 0) return error.UpgradeUnsupported;
 }
 
-/// The request head, with TE when the connection has decoders to offer (decision 91).
+/// The request head, with TE when the connection has decoders to offer (decision 91). A request
+/// that asks the upgrade names no TE: the answer it waits for is a 101, which has no content.
 fn write_head(target: *const Connection, output: []u8, method: []const u8, target_uri: []const u8, fields: []const Field, checked: *const message.Checked) connection.Connection.SendError!usize {
-    if (target.decoders == null) return message.write_request_head_checked(output, method, target_uri, fields, checked);
+    const offers_codings = target.decoders != null and !checked.upgrade.present;
+    if (!offers_codings) return message.write_request_head_checked(output, method, target_uri, fields, checked);
     var with_te: [core.constants.limits.field_count_max]Field = undefined;
     // RFC 9110 §5.4: no predefined limit on a section, so colibri's applies to what it sends.
     if (fields.len + te_fields.len > with_te.len) return error.TooManyFields;
@@ -118,12 +135,17 @@ fn read_response(target: *Connection, input: []const u8) connection.Connection.E
         return target.fail(failure, null);
     };
     const response = read orelse return .{ .consumed = 0, .event = null };
-    // RFC 9110 §15.2.2: 101 switches to the protocol Upgrade names, which h11 does not implement.
     if (@intFromEnum(response.line.status) == @intFromEnum(Code.switching_protocols)) {
-        return target.fail(error.UpgradeUnsupported, null);
+        // RFC 9110 §7.8: a server MUST NOT switch to a protocol that the client did not
+        // indicate, and RFC 6455 §4.1: a 101 whose Upgrade is not `websocket`, or whose
+        // Connection lacks the upgrade option, fails the connection. `response_body` gave the
+        // tunnel to a request that asked the websocket upgrade alone (decision 191).
+        const switches = response.body.length == .tunnel and message.upgrade_of_section(&target.section).names_websocket_alone();
+        if (!switches) return target.fail(error.UpgradeUnsupported, null);
+    } else if (response.line.status.class() == .informational) {
+        // RFC 9112 §9.2: an interim response precedes the final one to the same request.
+        return .{ .consumed = response.head_len, .event = .{ .interim = response.line } };
     }
-    // RFC 9112 §9.2: an interim response precedes the final one to the same request.
-    if (response.line.status.class() == .informational) return .{ .consumed = response.head_len, .event = .{ .interim = response.line } };
     // RFC 9112 §7.4: with no TE sent, chunked is the only acceptable coding, and a client sends TE
     // only when it has decoders; with them, a coded body takes one (decision 91).
     connection.begin_decoding(target, response.body) catch |failure| return target.fail(failure, null);
@@ -134,7 +156,8 @@ fn read_response(target: *Connection, input: []const u8) connection.Connection.E
     target.trailers.init();
     target.reader = connection_body.Reader.start(response.body.length);
     if (response.body.length == .tunnel) {
-        // RFC 9112 §6.3 rule 2: after a 2xx to CONNECT, every byte each way is the tunnel's.
+        // RFC 9112 §6.3 rule 2: after a 2xx to CONNECT, every byte each way is the tunnel's, and
+        // RFC 9110 §15.2.2: after a 101 too, in the protocol that it names.
         pop(target);
         target.phase = .tunnel;
         target.writer = .{ .kind = .tunnel };
@@ -202,4 +225,5 @@ test "the TE lines colibri adds are valid, and name no field the pass records" {
     checked.add(&te_fields);
     try std.testing.expect(checked.invalid == null and !checked.close);
     try std.testing.expect(!checked.names_framing() and checked.host.value == null);
+    try std.testing.expect(!checked.upgrade.present and !checked.upgrade.option);
 }

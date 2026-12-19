@@ -34,13 +34,13 @@ pub const More = enum { held, one, all };
 pub const Framing = enum { zero, fixed, chunked, close_delimited, both };
 
 /// A request head of the peer: its method and its body's framing, the Content-Length of a
-/// `fixed` one, and whether it carries the close option.
+/// `fixed` one, and whether it carries the close option. `w` asks the websocket upgrade.
 pub const Head = struct {
     shape: Shape,
     len: u8,
     close: bool,
 
-    pub const Shape = enum { n, h, c, k, f };
+    pub const Shape = enum { n, h, c, k, w, f };
 };
 
 /// A unit of the peer's bytes.
@@ -68,13 +68,16 @@ pub const Response = struct {
 pub const Sized = struct { len: u8, room: Room };
 pub const End = struct { trailers: bool, room: Room };
 
+/// A 101 (Switching Protocols) head: whether its field lines name the websocket upgrade.
+pub const Switch = struct { named: bool, room: Room };
+
 pub const Event = union(enum) {
     init,
     peer: Unit,
     receive: More,
     response: Response,
     interim: Room,
-    upgrade,
+    upgrade: Switch,
     badstatus,
     body: Sized,
     count: u8,
@@ -178,7 +181,7 @@ fn parse_event(text: []const u8) Error!Event {
     const kind = word(std.meta.Tag(Event), parts.first()) catch return error.WalkInvalid;
     return switch (kind) {
         .init => .init,
-        .upgrade => .upgrade,
+        .upgrade => .{ .upgrade = .{ .named = try flag(try next(&parts), "n"), .room = try word(Room, try next(&parts)) } },
         .badstatus => .badstatus,
         .closed => .closed,
         .peer => .{ .peer = try parse_unit(try next(&parts)) },
@@ -316,9 +319,18 @@ test "a head's token names its shape, its length and the close option" {
     try std.testing.expect(fixed.shape == .f and fixed.close and fixed.len != 0);
     const plain = (try parse_event("peer:Hn")).peer.head;
     try std.testing.expect(plain.shape == .n and !plain.close);
+    try std.testing.expect((try parse_event("peer:Hw!")).peer.head.shape == .w);
     try std.testing.expect((try parse_event("peer:g")).peer == .garbage_chunk);
     try std.testing.expectError(error.WalkInvalid, parse_event("peer:H"));
     try std.testing.expectError(error.WalkInvalid, parse_event("stop"));
+}
+
+test "a 101's event names whether its field lines name the upgrade, and its room" {
+    const named = (try parse_event("upgrade:n:full")).upgrade;
+    try std.testing.expect(named.named and named.room == .full);
+    const bare = (try parse_event("upgrade:-:zero")).upgrade;
+    try std.testing.expect(!bare.named and bare.room == .zero);
+    try std.testing.expectError(error.WalkInvalid, parse_event("upgrade"));
 }
 
 test "config gives a walk's discard bound, and null for another line" {

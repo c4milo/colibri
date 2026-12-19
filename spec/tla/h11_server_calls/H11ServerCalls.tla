@@ -13,6 +13,8 @@
 \*
 \* The model leaves out: the client role, TLS, the `gzip` and `deflate` codings, a request head
 \* that arrives in pieces, HTTP/1.0, each limit of a head or a line, and the bytes a call writes.
+\* Of the websocket upgrade it holds what h11 does (decision 191): which request a 101 answers,
+\* and the tunnel after it. The handshake's own field lines and the frames are not h11's.
 EXTENDS H11ServerCallsRead
 
 VARIABLE s
@@ -27,14 +29,28 @@ ResponseRefusal(st) ==
     ELSE IF st.phase \in {"head", "tunnel"} \/ (st.answered /\ Mutant # "second_response")
     THEN "NoRequest" ELSE "none"
 
-\* An interim response (1xx) changes nothing. 101 switches protocols, which h11 does not
-\* implement (decision 109). A status is three digits from 100 to 599 (RFC 9110 §15).
+\* An interim response (1xx) changes nothing. A status is three digits from 100 to 599 (RFC
+\* 9110 §15).
 SmallResponse(st, e) ==
     LET refusal == ResponseRefusal(st)
     IN Result(st, IF refusal # "none" THEN refusal
-                  ELSE IF e.kind = "upgrade" THEN "UpgradeUnsupported"
                   ELSE IF e.kind = "badstatus" THEN "StatusInvalid"
                   ELSE IF e.room = "zero" THEN "OutputTooSmall" ELSE "wrote")
+
+\* 101 (Switching Protocols) answers the request that asked the websocket upgrade, and no other
+\* (decision 191). RFC 9110 §7.8: a server MUST NOT switch to a protocol that the client did not
+\* indicate, and its 101 names the protocol in Upgrade, with the upgrade option in Connection:
+\* `e.named` is whether the head's field lines do. RFC 9110 §15.2.2: the bytes after the 101's
+\* head are the new protocol's, so the connection is the tunnel that a 2xx to CONNECT opens.
+SwitchResponse(st, e) ==
+    LET refusal == ResponseRefusal(st)
+        asked == st.asked = "websocket" \/ Mutant = "switch_unasked"
+        switched == [st EXCEPT !.answered = TRUE, !.finals = @ + 1, !.wkind = "tunnel",
+                               !.wleft = 0, !.wcrlf = FALSE, !.phase = "tunnel"]
+    IN IF refusal # "none" THEN Result(st, refusal)
+       ELSE IF ~asked \/ ~e.named THEN Result(st, "UpgradeUnsupported")
+       ELSE IF e.room = "zero" THEN Result(st, "OutputTooSmall")
+       ELSE Result(switched, "wrote")
 
 \* The framing a final head declares: "zero" is `Content-Length: 0`, "fixed" a Content-Length
 \* of `e.len`, "chunked" is `Transfer-Encoding: chunked`, "close_delimited" names neither, and
@@ -176,7 +192,8 @@ ProgramEvents ==
     ResponseEvents \cup
     {[kind |-> "receive", more |-> more] : more \in {"held", "one", "all"}} \cup
     {[kind |-> "interim", room |-> room] : room \in Rooms} \cup
-    {[kind |-> "upgrade"], [kind |-> "badstatus"], [kind |-> "closed"]} \cup
+    {[kind |-> "upgrade", named |-> named, room |-> room] : named \in BOOLEAN, room \in Rooms} \cup
+    {[kind |-> "badstatus"], [kind |-> "closed"]} \cup
     {[kind |-> "body", len |-> len, room |-> room] : len \in 0..BodyMax + 1, room \in Rooms} \cup
     {[kind |-> "count", len |-> len] : len \in 0..BodyMax + 1} \cup
     {[kind |-> "chunkhead", len |-> len, room |-> room] : len \in 0..BodyMax, room \in Rooms} \cup
@@ -195,7 +212,8 @@ Apply(st, e) ==
     CASE e.kind = "peer" -> Result(PeerSend(st, e.unit), "sent")
       [] e.kind = "receive" -> Receive(st, e.more)
       [] e.kind = "response" -> FinalResponse(st, e)
-      [] e.kind \in {"interim", "upgrade", "badstatus"} -> SmallResponse(st, e)
+      [] e.kind \in {"interim", "badstatus"} -> SmallResponse(st, e)
+      [] e.kind = "upgrade" -> SwitchResponse(st, e)
       [] e.kind = "body" -> WriteBody(st, e)
       [] e.kind = "count" -> CountBody(st, e)
       [] e.kind = "chunkhead" -> WriteChunkHead(st, e)
@@ -251,7 +269,7 @@ Shape ==
     /\ s.phase = "body" => s.rkind # "none"
     /\ s.phase = "waiting" => s.rkind = "none"
     /\ s.phase = "discard" => s.answered /\ s.responded /\ s.wkind = "none" /\ s.rkind # "none"
-    /\ s.phase = "tunnel" => s.answered /\ s.asked = "connect"
+    /\ s.phase = "tunnel" => s.answered /\ s.asked \in {"connect", "websocket"}
     /\ s.wkind # "none" => s.answered /\ ~s.responded
     /\ s.reply # 0 => s.failed
     /\ s.failed => s.phase = "closed" /\ s.wkind = "none"

@@ -35,7 +35,7 @@ pub const Violation = h11_hostile_world.Violation || error{
 /// The CRC-32 of the runs of seeds `[0, check_seeds_default)`, in order. It changes when the
 /// connection, a writer or a draw changes, and is committed with the new value after both build
 /// modes agree.
-pub const census_crc32_expected: u32 = 0x9446e53b;
+pub const census_crc32_expected: u32 = 0xeebcbb2a;
 
 /// The storage one seed runs in, outside any stack frame (decision 35).
 pub const Storage = struct {
@@ -167,5 +167,8 @@ test "h11 hostile check: each call returns whatever the peer and the program do,
     try testing.expect(census.counts.failures > 0 and census.counts.lives > census.counts.failures);
     try testing.expect(census.counts.closes > 0 and census.counts.consumed > 0);
     try testing.expect(census.counts.calls_refused > 0 and census.counts.calls > census.counts.calls_refused);
+    // A server's program writes the 101 of the websocket upgrade, and a client reads one
+    // (decision 191).
+    try testing.expect(census.counts.switches_written > 0 and census.counts.switches_read > 0);
     try testing.expectEqual(census_crc32_expected, census.crc32.final());
 }

@@ -153,6 +153,9 @@ pub fn respond(connection: *Connection, id: Number, status: u16, fields: []const
     const reserve: usize = if (end and !interim) constants.protocol.last_chunk_len else 0;
     const room = internal.room(connection);
     if (room.len <= reserve) return error.NoSpaceLeft;
+    // RFC 9110 §15.2.2: h11 writes a 101 to a request that asked the websocket upgrade, and holds
+    // a tunnel after it (decision 191). This call reads no tunnel, so it refuses that 101.
+    if (status == @intFromEnum(Code.switching_protocols) and session.asked == .websocket) return error.StatusInvalid;
     const written = session.write_response(room[0 .. room.len - reserve], status, reason.of(status), framed) catch |failure| {
         return send_error(connection, failure);
     };

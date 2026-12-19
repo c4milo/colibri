@@ -14,26 +14,30 @@ UnitTokens(st, unit) ==
       [] unit = "chunk" -> ChunkTokens
       [] unit = "last" -> LastTokens
       [] unit = "tunnel" -> <<"t">>
-      [] unit = "garbage" -> IF st.peer = "idle" THEN <<"G">> ELSE <<"g">>
+      [] unit = "garbage" -> IF st.peer \in {"idle", "upgrade"} THEN <<"G">> ELSE <<"g">>
       [] OTHER -> <<unit>>
 
 PeerUnits(st) ==
     LET units ==
-            (IF st.peer = "idle" /\ st.heads < RequestsMax
+            (IF st.peer \in {"idle", "upgrade"} /\ st.heads < RequestsMax
              THEN {h.token : h \in Heads} \cup {"garbage"} ELSE {}) \cup
             (IF st.peer = "fixed" THEN {"byte"} ELSE {}) \cup
             (IF st.peer = "chunked" THEN {"last", "garbage"} ELSE {}) \cup
             (IF st.peer = "chunked" /\ st.peerLeft > 0 THEN {"chunk"} ELSE {}) \cup
-            (IF st.peer = "tunnel" /\ st.peerLeft > 0 THEN {"tunnel"} ELSE {})
+            (IF st.peer \in {"tunnel", "upgrade"} /\ st.peerLeft > 0 THEN {"tunnel"} ELSE {})
     IN IF st.shut THEN {}
        ELSE {u \in units : Len(st.wire) + Len(UnitTokens(st, u)) <= WireMax}
 
-\* What the peer may send after a head: its body, a tunnel's bytes, or the next head.
+\* What the peer may send after a head: its body, a tunnel's bytes, or the next head. RFC 6455
+\* §4.1: a client that asked the websocket upgrade waits for the answer, and then sends the
+\* tunnel's bytes after a 101 and its next request after another response. The model's peer
+\* does not see the answer, so after such a head it sends either one, in any order.
 AfterHead(st, head) ==
     CASE head.asked = "connect" -> [st EXCEPT !.peer = "tunnel", !.peerLeft = TunnelMax]
+      [] head.asked = "websocket" -> [st EXCEPT !.peer = "upgrade", !.peerLeft = TunnelMax]
       [] head.body = "fixed" -> [st EXCEPT !.peer = "fixed", !.peerLeft = head.len]
       [] head.body = "chunked" -> [st EXCEPT !.peer = "chunked", !.peerLeft = ChunksMax]
-      [] OTHER -> st
+      [] OTHER -> [st EXCEPT !.peer = "idle"]
 
 PeerSend(st, unit) ==
     LET sent == [st EXCEPT !.wire = @ \o UnitTokens(st, unit)]
@@ -160,7 +164,8 @@ Receive(st0, more) ==
     IN IF st.endOwed THEN Result([st EXCEPT !.endOwed = FALSE], ReceiveResult(0, "end"))
        ELSE CASE st.phase \in {"closed", "waiting"} -> Result(st, ReceiveResult(0, "none"))
               [] st.phase = "tunnel" ->
-                   \* RFC 9112 §6.3 rule 2: every byte of a tunnel is the application's.
+                   \* RFC 9112 §6.3 rule 2 and RFC 9110 §15.2.2: every byte of a tunnel is the
+                   \* application's, a later request head of the peer too.
                    IF input = <<>> THEN Result(st, ReceiveResult(0, "none"))
                    ELSE Result(Take(st, held), ReceiveResult(held, "tunnel" \o ToString(held)))
               [] st.phase = "head" -> ReadHead(st, input)

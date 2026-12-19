@@ -43,7 +43,13 @@ const chunk_bytes = "1\r\nx\r\n";
 const last_bytes = "0\r\n\r\n";
 const line_end_len = "\r\n".len;
 
+/// A byte of a tunnel: the first byte of a WebSocket text frame (RFC 6455 §5.2). No token holds
+/// it (RFC 9110 §5.6.2), so it starts no request head.
+const tunnel_bytes = "\x81";
+
 const close_field: Field = .{ .name = "Connection", .value = "close" };
+/// The field lines of a 101 that names the websocket upgrade (RFC 9110 §7.8).
+const upgrade_fields = [_]Field{ .{ .name = "Upgrade", .value = "websocket" }, .{ .name = "Connection", .value = "Upgrade" } };
 const chunked_field: Field = .{ .name = "Transfer-Encoding", .value = "chunked" };
 const trailer_fields = [_]Field{.{ .name = "X-Trailer", .value = "t" }};
 
@@ -81,7 +87,7 @@ pub const World = struct {
             .receive => |more| world.receive(more),
             .response => |response| world.respond(response),
             .interim => |named| written(connection.write_response(world.room_of(named), limits.status_interim, "Continue", &.{})),
-            .upgrade => written(connection.write_response(&world.output, limits.status_upgrade, "Switch", &.{})),
+            .upgrade => |switched| written(connection.write_response(world.room_of(switched.room), limits.status_upgrade, "Switch", if (switched.named) &upgrade_fields else &.{})),
             .badstatus => written(connection.write_response(&world.output, limits.status_invalid, "None", &.{})),
             .body => |body| written(connection.write_body(world.room_of(body.room), try data(body.len))),
             .count => |len| written(counted(connection.count_body(len))),
@@ -102,7 +108,7 @@ pub const World = struct {
         switch (unit) {
             .head => |head| try world.send_head(head),
             .byte => try world.token("x"),
-            .tunnel => try world.token("t"),
+            .tunnel => try world.token(tunnel_bytes),
             // RFC 9112 §3: a request line has a method, a target and a version.
             .garbage_head => try world.token("G\r\n\r\n"),
             // RFC 9112 §2.2: a lone LF, which colibri takes as no line end.
@@ -120,6 +126,8 @@ pub const World = struct {
             .h => "HEAD / HTTP/1.1\r\nHost: a\r\n",
             .c => "CONNECT a:1 HTTP/1.1\r\nHost: a:1\r\n",
             .k => "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n",
+            // RFC 6455 §4.1: a GET that offers the websocket upgrade.
+            .w => "GET / HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n",
             .f => "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: ",
         };
         if (head.len >= lengths.len) return error.BodyTooLong;
@@ -159,7 +167,7 @@ pub const World = struct {
 
     /// Calls `receive` with the tokens the program holds after it takes `more`. The result is
     /// the tokens consumed and the event: `none`, `request`, `data<bytes>`, `end` or
-    /// `tunnel<bytes>`, or `failed` for the connection's error.
+    /// `tunnel<tokens>`, or `failed` for the connection's error.
     fn receive(world: *World, more: h11_calls_walk.More) Error!Applied {
         world.delivered_tokens = switch (more) {
             .held => world.delivered_tokens,
@@ -170,14 +178,23 @@ pub const World = struct {
         const received = world.connection.receive(input, &.{}) catch return .{ .result = "failed" };
         var name: []const u8 = "none";
         var len: usize = 0;
+        var tunnel = false;
         if (received.event) |event| switch (event) {
-            .data, .tunnel => |bytes| {
+            .data => |bytes| {
                 name = @tagName(event);
                 len = bytes.len;
+            },
+            .tunnel => |bytes| {
+                // A tunnel's event holds each byte that the call consumed.
+                if (bytes.len != received.consumed) return .{ .result = "tunnel_bytes_differ" };
+                name = @tagName(event);
+                tunnel = true;
             },
             else => name = @tagName(event),
         };
         const tokens = try world.consume(received.consumed);
+        // The model counts a tunnel in tokens, and a request head inside one is one token.
+        if (tunnel) len = tokens;
         const with_len = len > 0;
         const result = if (with_len)
             std.fmt.bufPrint(&world.result, "{d}:{s}{d}", .{ tokens, name, len })

@@ -154,6 +154,8 @@ pub const atom = struct {
     pub const host_invalid: Field = .{ .name = "HOST", .value = "u@a" };
     pub const host_near: Field = .{ .name = "Hosx", .value = "a" };
     pub const upgrade: Field = .{ .name = "Upgrade", .value = "h2c" };
+    pub const upgrade_websocket: Field = .{ .name = "upgrade", .value = "WebSocket" };
+    pub const upgrade_option: Field = .{ .name = "CONNECTION", .value = "keep-alive, Upgrade" };
 };
 
 pub const atoms = [_]Field{
@@ -165,7 +167,7 @@ pub const atoms = [_]Field{
     atom.value_invalid,          atom.name_empty,              atom.content_length_near,
     atom.transfer_encoding_near, atom.connection_near,         atom.host,
     atom.host_port,              atom.host_invalid,            atom.host_near,
-    atom.upgrade,
+    atom.upgrade,                atom.upgrade_websocket,       atom.upgrade_option,
 };
 
 /// The longest list a test builds.

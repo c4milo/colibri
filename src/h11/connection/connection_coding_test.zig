@@ -178,6 +178,13 @@ test "RFC 9112 §7.4: a client with decoders sends TE and reads a gzip response;
     test_connection.init(.{ .cpu_features = .none(), .role = .client, .decoders = storage });
     const written = try test_connection.write_request(&test_output, "GET", "/", host);
     try testing.expectEqualStrings("GET / HTTP/1.1\r\nHost: h\r\nTE: gzip, deflate\r\nConnection: TE\r\n\r\n", test_output[0..written]);
+    // Decision 191: a request that asks the websocket upgrade names no TE.
+    test_connection.init(.{ .cpu_features = .none(), .role = .client, .decoders = storage });
+    const upgrade = [_]Field{ host[0], .{ .name = "Upgrade", .value = "websocket" }, .{ .name = "Connection", .value = "Upgrade" } };
+    const handshake = try test_connection.write_request(&test_output, "GET", "/", &upgrade);
+    try testing.expectEqualStrings("GET / HTTP/1.1\r\nHost: h\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n", test_output[0..handshake]);
+    test_connection.init(.{ .cpu_features = .none(), .role = .client, .decoders = storage });
+    _ = try test_connection.write_request(&test_output, "GET", "/", host);
     var coded_room: [test_input_len]u8 = undefined;
     const input = try chunked_message("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n", try gzip_of(test_text, &coded_room));
     var body: [test_text.len]u8 = undefined;

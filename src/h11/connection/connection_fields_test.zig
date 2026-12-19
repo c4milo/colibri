@@ -33,8 +33,8 @@ const reference = struct {
         if (target.phase == .closed or target.failure != null) return error.ConnectionClosed;
         // RFC 9112 §9.2: each response answers the request read last, and one final response does.
         if (target.phase == .head or target.phase == .tunnel or target.answered) return error.NoRequest;
-        // RFC 9110 §15.2.2: 101 switches to the protocol Upgrade names.
-        if (status == switching_protocols) return error.UpgradeUnsupported;
+        // RFC 9110 §15.2.2: 101 switches to the protocol Upgrade names (decision 191).
+        if (status == switching_protocols) return switch_protocols(target, output, reason, fields);
         // RFC 9110 §15: a status code is three digits from 100 to 599.
         const code = http.Status.from_code(status) catch return error.StatusInvalid;
         if (code.class() == .informational) return message_reference.write_response_head(output, status, reason, fields);
@@ -49,6 +49,37 @@ const reference = struct {
         if (writer.kind == .tunnel) target.phase = .tunnel;
         if (!writer.open()) connection_server.finish_response(target);
         return written;
+    }
+
+    /// Decision 191: a 101 answers the request that asked the websocket upgrade, names
+    /// `websocket` alone, and opens the tunnel.
+    fn switch_protocols(target: *Connection, output: []u8, reason: []const u8, fields: []const Field) SendError!usize {
+        // RFC 9110 §7.8: no switch to a protocol that the request did not name.
+        if (target.asked != .websocket) return error.UpgradeUnsupported;
+        // RFC 9110 §15.2.2: the 101 names the protocol in effect after it.
+        if (!upgrade_is_websocket(fields) or !fields_name_option(fields, "upgrade")) return error.UpgradeUnsupported;
+        const written = try message_reference.write_response_head(output, switching_protocols, reason, fields);
+        target.answered = true;
+        target.writer = .{ .kind = .tunnel };
+        target.phase = .tunnel;
+        return written;
+    }
+
+    /// Whether an Upgrade line of `fields` lists `websocket`, and none lists another protocol
+    /// (RFC 9110 §7.8).
+    fn upgrade_is_websocket(fields: []const Field) bool {
+        var found = false;
+        for (fields) |line| {
+            if (!http.field.names_equal(line.name, "Upgrade")) continue;
+            var members = std.mem.splitScalar(u8, line.value, ',');
+            for (0..line.value.len + 1) |_| {
+                const member = std.mem.trim(u8, members.next() orelse break, " \t");
+                if (member.len == 0) continue;
+                if (!std.ascii.eqlIgnoreCase(member, "websocket")) return false;
+                found = true;
+            }
+        }
+        return found;
     }
 
     /// RFC 9110 §10.1.1 and decision 160: whether the `discard` phase may read the rest of the
@@ -91,12 +122,27 @@ const reference = struct {
     }
 
     fn write_request(target: *Connection, output: []u8, method: []const u8, target_uri: []const u8, fields: []const Field) SendError!usize {
-        // RFC 9110 §7.8: Upgrade invites the server to switch protocols, which h11 cannot follow.
-        if (message_reference.find(fields, "Upgrade") != null) return error.UpgradeUnsupported;
+        // Decision 191: a request that carries Upgrade asks the websocket upgrade, and no other.
+        if (message_reference.find(fields, "Upgrade") != null) try check_upgrade(method, fields);
         const written = try message_reference.write_request_head(output, method, target_uri, fields);
         target.writer = declared(fields, .none) catch unreachable;
         target.close_sent = fields_ask_close(fields);
         return written;
+    }
+
+    /// RFC 6455 §4.1 and RFC 9931 §7.1: `websocket` alone, with the upgrade option, on a GET
+    /// with no content.
+    fn check_upgrade(method: []const u8, fields: []const Field) error{UpgradeUnsupported}!void {
+        // RFC 9110 §7.8: Upgrade goes with the upgrade option, and decision 191 takes one name.
+        if (!upgrade_is_websocket(fields) or !fields_name_option(fields, "upgrade")) return error.UpgradeUnsupported;
+        // RFC 6455 §4.1: the method of the request MUST be GET.
+        if (!std.mem.eql(u8, method, "GET")) return error.UpgradeUnsupported;
+        // RFC 9931 §7.1: the upgrade is specified for a GET with no content.
+        if (message_reference.find(fields, "Transfer-Encoding") != null) return error.UpgradeUnsupported;
+        const length = message_reference.find(fields, "Content-Length") orelse return;
+        const octets = std.fmt.parseUnsigned(u64, length, http.constants.protocol.content_length_radix) catch return;
+        // RFC 9931 §7.1: a length above 0 declares content.
+        if (octets > 0) return error.UpgradeUnsupported;
     }
 
     fn declared(fields: []const Field, otherwise: connection_body.Writer.Kind) error{FramingInvalid}!connection_body.Writer {
@@ -108,12 +154,17 @@ const reference = struct {
     }
 
     fn fields_ask_close(fields: []const Field) bool {
+        return fields_name_option(fields, "close");
+    }
+
+    /// Whether a Connection line of `fields` carries the option `named` (RFC 9110 §7.6.1).
+    fn fields_name_option(fields: []const Field, named: []const u8) bool {
         for (fields) |line| {
             if (!http.field.names_equal(line.name, "Connection")) continue;
             var options = std.mem.splitScalar(u8, line.value, ',');
             for (0..line.value.len + 1) |_| {
                 const option = options.next() orelse break;
-                if (std.ascii.eqlIgnoreCase(std.mem.trim(u8, option, " \t"), "close")) return true;
+                if (std.ascii.eqlIgnoreCase(std.mem.trim(u8, option, " \t"), named)) return true;
             }
         }
         return false;
@@ -134,20 +185,23 @@ const requests = [_][]const u8{
     "CONNECT a:443 HTTP/1.1\r\nHost: a:443\r\n\r\n",
     "GET / HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n",
     "POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 3\r\n\r\n",
+    "GET / HTTP/1.1\r\nHost: h\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
 };
 /// A status below 100.
 const status_below_min: u16 = 99;
 const statuses = [_]u16{
-    status_below_min,              @intFromEnum(Code.@"continue"),  @intFromEnum(Code.ok),
-    @intFromEnum(Code.no_content), @intFromEnum(Code.not_modified), @intFromEnum(Code.not_found),
+    status_below_min,             @intFromEnum(Code.@"continue"), @intFromEnum(Code.switching_protocols),
+    @intFromEnum(Code.ok),        @intFromEnum(Code.no_content),  @intFromEnum(Code.not_modified),
+    @intFromEnum(Code.not_found),
 };
 const reasons = [_][]const u8{ "OK", "O\r\nK" };
 
 /// The lines of the lists of three: the faults that a connection's rules read before the head
 /// writer does, and the lines those rules read.
 const connection_atoms = [_]Field{
-    atom.plain,   atom.content_length, atom.content_length_letter, atom.content_length_underscore,
-    atom.chunked, atom.close,          atom.name_invalid,          atom.value_invalid,
+    atom.plain,   atom.content_length,    atom.content_length_letter, atom.content_length_underscore,
+    atom.chunked, atom.close,             atom.name_invalid,          atom.value_invalid,
+    atom.upgrade, atom.upgrade_websocket, atom.upgrade_option,
 };
 
 fn expect_same_state(new: *const Connection, old: *const Connection) !void {
@@ -207,8 +261,9 @@ const targets = [_][]const u8{ "/", "a:1" };
 
 /// The lines of the requests of three lines: a Host, and the lines the client's rules read.
 const client_atoms = [_]Field{
-    atom.host,    atom.host_port, atom.content_length, atom.content_length_letter,
-    atom.chunked, atom.close,     atom.name_invalid,   atom.upgrade,
+    atom.host,              atom.host_port,      atom.content_length,      atom.content_length_letter,
+    atom.chunked,           atom.close,          atom.name_invalid,        atom.upgrade,
+    atom.upgrade_websocket, atom.upgrade_option, atom.content_length_zero,
 };
 
 fn expect_same_request(method: []const u8, target: []const u8, fields: []const Field) !void {
