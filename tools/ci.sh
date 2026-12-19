@@ -220,6 +220,10 @@ forms_lines="${forms_lines}"$'\n'"$(grep -E "^large_uploads.sh: (h11|h2|h3|every
 # test-only client's fetches each move at least 10 MiB a second (design §8 step 84).
 section "h2 windows at a round trip of 50 ms" tools/h2_windows.sh
 window_lines="$(grep -E "^h2_windows.sh: (h2|every) " "${scratch}/last.log")"
+# Design §8 step 127: WebSocket and permessage-deflate against Python's websockets, as a server and
+# as a client, in cleartext and over TLS.
+section "WebSocket against Python's websockets, cleartext and TLS" tools/websocket_interop.sh
+websocket_lines="$(grep -E "^websocket_interop.sh: (cleartext|TLS|every) " "${scratch}/last.log")"
 section "TLS handshake, colibri as client" tools/tls_handshake.sh
 tls_lines="$(grep -E "^tls-handshake:|^tls_handshake: a refused handshake" "${scratch}/last.log")"
 section "TLS handshake, colibri as server" tools/tls_accept.sh
@@ -380,6 +384,7 @@ fi
     echo "${large_transfer_lines}"
     echo "${forms_lines}"
     echo "${window_lines}"
+    echo "${websocket_lines}"
   } | fenced
   echo
   echo "## TLS, both directions"

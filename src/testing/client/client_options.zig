@@ -42,6 +42,9 @@ pub const Run = struct {
     /// Whether the client offers gzip and deflate, and decodes a response coded in either:
     /// `--coded` (decision 101).
     coded: bool,
+    /// The path whose WebSocket upgrade the run asks, in place of a plan: `--websocket`
+    /// (`websocket_loop.zig`, design §8 step 127). The upgrade is h11's, so it needs `--h11`.
+    websocket: ?[]const u8,
 };
 
 /// How many bytes an IPv4 address has (RFC 791 §3.1).
@@ -75,6 +78,8 @@ pub const usage =
     \\                 [--pool [--fallback-ms <milliseconds>] [--tcp-first]]
     \\                 [--connections <count>] [--tcp-connections <count>]
     \\                 (--get <path> | --post <path> <octets>)...
+    \\       http-client --h11 [--address <ipv4>] [--port <port>] [--authority <name>]
+    \\                 [--tls <anchor-prefix> --seconds <unix-seconds>] --websocket <path>
     \\
 ;
 
@@ -96,6 +101,7 @@ pub fn read_run(arguments: anytype) ?Run {
         .fallback_delay_ns = constants.pool_fallback_delay_ns,
         .prefer = .quic,
         .coded = false,
+        .websocket = null,
     };
     for (0..constants.client_arguments_max) |_| {
         const option = arguments.next() orelse break;
@@ -114,7 +120,15 @@ fn run_ok(run: *const Run) bool {
     const pool_ok = !run.pool or (run.anchor_prefix != null and run.connections_count == 1 and run.tcp_connections == 1);
     // `--tcp-first` orders the transports of a pool that offers both, so it needs `--pool`.
     if (!run.pool and run.prefer == .tcp) return false;
+    if (run.websocket != null) return websocket_ok(run) and tls_ok;
     return run.plans_count > 0 and connections_ok and tls_ok and pool_ok and slots_ok(run);
+}
+
+/// Whether a run that asks a WebSocket upgrade names h11 and nothing that a plan needs: the
+/// upgrade is HTTP/1.1's (RFC 6455 §4.1), on one connection.
+fn websocket_ok(run: *const Run) bool {
+    const alone = run.plans_count == 0 and !run.pool and !run.coded;
+    return alone and run.protocol == .h11 and run.connections_count == 1 and run.tcp_connections == 1;
 }
 
 /// Whether the run's pools fit the sockets a run holds.
@@ -165,6 +179,8 @@ fn read_setting(run: *Run, option: []const u8, value: []const u8) ?void {
         run.address = read_address(value) orelse return null;
     } else if (eql(u8, option, "--authority")) {
         run.authority = value;
+    } else if (eql(u8, option, "--websocket")) {
+        run.websocket = value;
     } else if (eql(u8, option, "--port")) {
         run.port = std.math.cast(u16, read_number(value) orelse return null) orelse return null;
     } else if (eql(u8, option, "--tls")) {
@@ -264,4 +280,18 @@ test "decision 125: --tcp-connections sets each pool's TCP slots, within the soc
     try testing.expect(test_read(&[_][]const u8{ "--connections", "5", "--tcp-connections", "16", "--get", "/" }) == null);
     // `--pool` holds one TCP connection.
     try testing.expect(test_read(&([_][]const u8{ "--pool", "--tcp-connections", "2" } ++ test_tls)) == null);
+}
+
+test "design §8 step 127: --websocket asks one upgrade over h11, with no plan" {
+    const run = test_read(&[_][]const u8{ "--h11", "--websocket", "/echo" }).?;
+    try testing.expectEqualStrings("/echo", run.websocket.?);
+    try testing.expectEqual(0, run.plans_count);
+    try testing.expect(test_read(&[_][]const u8{ "--h11", "--get", "/" }).?.websocket == null);
+    // RFC 6455 §4.1: the upgrade is HTTP/1.1's.
+    try testing.expect(test_read(&[_][]const u8{ "--websocket", "/echo" }) == null);
+    try testing.expect(test_read(&[_][]const u8{ "--h11", "--websocket", "/echo", "--get", "/" }) == null);
+    try testing.expect(test_read(&[_][]const u8{ "--h11", "--connections", "2", "--websocket", "/echo" }) == null);
+    // Over TLS the run names the instant that the server's chain is judged at.
+    try testing.expect(test_read(&[_][]const u8{ "--h11", "--tls", "prefix", "--websocket", "/echo" }) == null);
+    try testing.expect(test_read(&[_][]const u8{ "--h11", "--tls", "prefix", "--seconds", "1", "--websocket", "/echo" }) != null);
 }

@@ -139,6 +139,9 @@ pub const forms_small_len_max: u64 = 1024;
 /// Bytes of the file that `GET /form` of the `--routes forms` mode writes as a part.
 pub const forms_file_len: usize = 2048;
 
+/// The sizes of the WebSocket modes of the server and the client (design §8 step 127).
+pub const websocket = @import("constants_websocket.zig");
+
 /// Bytes of each request's copy of its header in the `--routes` mode. A POST route takes the
 /// copy, because its body comes after the header (decision 163 ruling 5). h2load's POST header
 /// holds about 171 bytes of live parts, so this leaves room for a larger header.

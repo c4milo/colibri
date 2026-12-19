@@ -24,6 +24,7 @@ const server_mode = @import("server_mode.zig");
 const server_session = @import("server_session.zig");
 const server_routes = @import("server_routes.zig");
 const server_forms = @import("server_forms.zig");
+const server_websocket = @import("server_websocket.zig");
 const server_socket = @import("server_socket.zig");
 
 const Socket = server_socket.Socket;
@@ -83,6 +84,8 @@ var github_pools: [constants.workers_max]server_routes.github.Pool align(@alignO
 var kubernetes_pools: [constants.workers_max]server_routes.kubernetes.Pool align(@alignOf(server_routes.kubernetes.Pool)) = undefined;
 /// Each worker's router pool in the `--routes forms` mode (design §8 step 82).
 var forms_pools: [constants.workers_max]server_forms.Pool align(@alignOf(server_forms.Pool)) = undefined;
+/// Each worker's router pool in the `--routes websocket` mode (design §8 step 127).
+var websocket_pools: [constants.workers_max]server_websocket.Pool align(@alignOf(server_websocket.Pool)) = undefined;
 
 comptime {
     // The loop's memory leads the struct, so its alignment is the struct's, and every worker
@@ -166,6 +169,10 @@ fn begin(worker: *Worker, now: server.Timestamp) server.StartError!void {
         .forms => {
             forms_pools[worker.index].init();
             worker.session.routes = .{ .forms = &forms_pools[worker.index] };
+        },
+        .websocket => {
+            websocket_pools[worker.index].init();
+            worker.session.routes = .{ .websocket = &websocket_pools[worker.index] };
         },
     }
 }

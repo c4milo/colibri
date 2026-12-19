@@ -10,6 +10,8 @@ pub const client_exchange = @import("client/client_exchange.zig");
 pub const client_tls = @import("tls/client_tls.zig");
 pub const pool_loop = @import("client/pool_loop.zig");
 pub const pool_tcp = @import("client/pool_tcp.zig");
+pub const websocket_loop = @import("client/websocket_loop.zig");
+pub const websocket_tunnel = @import("client/websocket_tunnel.zig");
 
 pub const main = client_loop.main;
 
@@ -22,4 +24,6 @@ test {
     _ = client_tls;
     _ = pool_loop;
     _ = pool_tcp;
+    _ = websocket_loop;
+    _ = websocket_tunnel;
 }

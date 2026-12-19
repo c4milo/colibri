@@ -70,7 +70,7 @@ core, tls_provider, crypto <- sim
 core, wire, sim, h2, qpack, h3, quic, client, server, tls, websocket <- sim_run
 core, sim, quic  <- sim_run_quic
 core, wire, hpack, quic <- golden
-core, h2, tls, server, rotor <- testing, testing_client
+core, h2, tls, server, websocket, rotor <- testing, testing_client
 core, h2, tls    <- testing_tls, testing_tls_server
 h2, h3, tls, rotor <- testing_udp
 h2, quic, tls    <- testing_quic
@@ -106,7 +106,7 @@ testdata <- tls_keylog, sim_run, and the roots the tests of tls, server and clie
 | `sim_run` | the checks of §8 run over `sim`, and the `zig build sim` command line | `core`, `wire`, `sim`, then each module a check drives: `h2` at step 4, `qpack` at step 11, `h3` and `quic` at step 12, `h11` at step 15a, stdx's `gzip` and `zlib` encoders at step 15c, which code the bodies the h11 coding check sends (the owner's ruling of 2026-09-26), and `client` and `tls` at step 17d, whose client trace run drives the client's connections over chapulin (decision 105, the owner's ruling of 2026-09-28), with `testdata` for the identity its servers present, and `server` at step 17e, whose content-coding check runs the client against it (the owner's ruling of 2026-09-29), and `websocket` at step 122, whose hostile check drives its connection | — |
 | `sim_run_quic` | the QUIC checks of §8 run over `sim`, from step 7 on | `core`, `sim`, `quic`, and no HTTP module | — |
 | `golden` | the byte-exact corpus and its manifest | what it checks | — |
-| `testing` | the test-only endpoints of §9, and the only socket in the tree | `core`, then each module an endpoint serves, `tls` for its TLS mode, `server`, which its h11 and h2 server runs on from step 17a, and `rotor` ([decision 83](decisions/0083-the-h2-endpoints-run-on-rotor.md)) | — |
+| `testing` | the test-only endpoints of §9, and the only socket in the tree | `core`, then each module an endpoint serves, `tls` for its TLS mode, `server`, which its h11 and h2 server runs on from step 17a, `websocket` from step 127, which its WebSocket routes and its WebSocket client hold a connection of, and `rotor` ([decision 83](decisions/0083-the-h2-endpoints-run-on-rotor.md)) | — |
 | `testing_client` | the same directory under a second root, because an executable has one `main`: the h2 client of §9 | what `testing` imports | — |
 | `testing_tls`, `testing_tls_server` | the two one-connection TLS checks of §8 step 5, a root each for its `main` | `core`, `h2` for the shared constants, `tls_provider` and `tls` | — |
 | `testing_qif` | the two QPACK command-line tools of §9, `.qif` to encoded and back | `core`, `qpack` | — |
@@ -653,6 +653,7 @@ library.
 | <a id="step-124"></a>[124](design/steps/step-124.md) | Step 124 — a pool asks the websocket upgrade, 2026-12-19 |
 | <a id="step-125"></a>[125](design/steps/step-125.md) | Step 125 — a request has one timer, 2026-12-19 |
 | <a id="step-126"></a>[126](design/steps/step-126.md) | Step 126 — the WebSocket example, 2026-12-19 |
+| <a id="step-127"></a>[127](design/steps/step-127.md) | Step 127 — WebSocket against another implementation, 2026-12-19 |
 
 ## 9. Test-only entry points
 

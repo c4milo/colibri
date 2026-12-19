@@ -3,7 +3,7 @@
 //!
 //!     http-server [--port <port>] [--address <ipv4>] [--h11 | --h2] [--echo] [--coded]
 //!         [--tls <identity-prefix> [--seconds <unix-seconds>]] [--h3-port <port>]
-//!         [--routes github | kubernetes | forms] [--body <bytes>] [--pattern]
+//!         [--routes github | kubernetes | forms | websocket] [--body <bytes>] [--pattern]
 //!
 //! A `--port` of 0 takes the port the kernel chooses, which the server's `listening on port` line
 //! names (https://github.com/c4milo/colibri/issues/94). `--h11`, `--h2`, `--echo`, `--coded` and
@@ -18,8 +18,9 @@
 //! the Unix time it starts at: the server then draws a ticket key and issues session tickets
 //! (RFC 9846 §4.7.1, decision 161). Without it the server issues none. `--routes` names the route
 //! table that `server.Router` answers every request through: the GitHub API's 203 routes (design §8
-//! step 13f), 463 of the Kubernetes API's (design §8 step 13l), or the four routes that read and
-//! write forms (`server_forms.zig`, design §8 step 82). `--body` makes every answer
+//! step 13f), 463 of the Kubernetes API's (design §8 step 13l), the four routes that read and
+//! write forms (`server_forms.zig`, design §8 step 82), or the three routes that answer the
+//! WebSocket upgrade (`server_websocket.zig`, design §8 step 127). `--body` makes every answer
 //! carry that many bytes, from 1 to `constants.answer_body_len_max`, in place of its fixed body,
 //! so the judge measures responses longer than the output (design §8 step 13n). `--pattern` makes
 //! every content say where each of its bytes is (`server_content_pattern.zig`, design §8 step
@@ -55,7 +56,7 @@ const pattern_option = "--pattern";
 /// The base the Unix seconds are written in on the command line.
 const decimal: u8 = 10;
 /// The route tables `--routes` names, or none.
-pub const Routes = enum { none, github, kubernetes, forms };
+pub const Routes = enum { none, github, kubernetes, forms, websocket };
 
 /// What the command line asked for.
 pub const Options = struct {
@@ -186,7 +187,7 @@ fn parse_body_len(value: []const u8) ?u32 {
     return if (len == 0 or len > constants.answer_body_len_max) null else len;
 }
 
-pub const usage = "usage: http-server [--port <port>] [--address <ipv4>] [--h11 | --h2] [--echo] [--coded] [--tls <identity-prefix> [--seconds <unix-seconds>]] [--h3-port <port>] [--routes github | kubernetes | forms] [--body <octets>] [--pattern]\n";
+pub const usage = "usage: http-server [--port <port>] [--address <ipv4>] [--h11 | --h2] [--echo] [--coded] [--tls <identity-prefix> [--seconds <unix-seconds>]] [--h3-port <port>] [--routes github | kubernetes | forms | websocket] [--body <octets>] [--pattern]\n";
 
 const testing = std.testing;
 
@@ -246,6 +247,7 @@ test "design §8 step 13f: --routes takes github, kubernetes or forms, and no ot
     try testing.expectEqual(Routes.forms, test_read(&.{ "--h2", "--routes", "forms" }).?.routes);
     try testing.expectEqual(Routes.github, test_read(&.{ "--h2", "--routes", "github" }).?.routes);
     try testing.expectEqual(Routes.kubernetes, test_read(&.{ "--routes", "kubernetes" }).?.routes);
+    try testing.expectEqual(Routes.websocket, test_read(&.{ "--h11", "--routes", "websocket" }).?.routes);
     try testing.expectEqual(Routes.none, test_read(&.{}).?.routes);
     try testing.expectEqual(null, test_read(&.{ "--routes", "gitlab" }));
     try testing.expectEqual(null, test_read(&.{ "--routes", "none" }));

@@ -363,6 +363,7 @@ pub fn add(
     testing_client.addImport("client", client);
     // The client session's tests run the client against §9's server, which runs on `server`.
     testing_client.addImport("server", server);
+    for ([_]*std.Build.Module{ testing, testing_client }) |endpoint| endpoint.addImport("websocket", websocket); // Design §8 step 127.
     testing_client.addImport("stdx", stdx.module("stdx"));
     // `socket`, `connect`, `send` and `recv` are libc's, as they are for the server above.
     testing_client.link_libc = true;

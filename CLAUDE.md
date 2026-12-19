@@ -829,6 +829,18 @@ Everything below exists. Change this section when a step adds or renames a comma
   be the pattern's. Each transfer must move at least 10 MiB a second, which a window of 65,535
   bytes that never grows cannot. It needs curl with HTTP/2, `go` and `python3`, and `tools/ci.sh`
   runs it.
+- WebSocket: `tools/websocket_interop.sh` runs WebSocket (RFC 6455) and permessage-deflate (RFC
+  7692) against Python's websockets library, pinned and installed into a cached virtual
+  environment, in cleartext and over TLS (design §8 step 127). The test-only server runs with
+  `--routes websocket`, whose routes `GET /echo`, `GET /ping` and `GET /close` answer through
+  `websocket.Connection`. The cases of `tools/websocket_interop/client_cases.py` must hold: each
+  refused handshake, the subprotocol, each offer of permessage-deflate, messages at each length
+  of a frame's header, fragmented messages, Pings, each close and the status code of each
+  failure. The server's log must hold one line for each tunnel. The test-only client then runs
+  with `--h11 --websocket <path>` against `tools/websocket_interop/echo_server.py`, and its
+  report and the server's line must be the ones that the script names. In cleartext the server
+  also sends a frame with a mask, and must read the client's Close frame with 1002. It needs
+  `python3`, and `tools/ci.sh` runs it.
 - QUIC check: `tools/quic_loopback.sh` runs a colibri client and a colibri server over the QUIC
   object in one process, through one handshake and one stream, and writes the secrets to
   `$SSLKEYLOGFILE` when it is set. It needs a Go toolchain, and `tools/ci.sh` runs it.

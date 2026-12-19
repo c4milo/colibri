@@ -29,6 +29,7 @@ const client_exchange = @import("client_exchange.zig");
 const client_tls = @import("../tls/client_tls.zig");
 const pool_loop = @import("pool_loop.zig");
 const pool_tcp = @import("pool_tcp.zig");
+const websocket_loop = @import("websocket_loop.zig");
 const entropy = @import("../entropy.zig");
 const cpu = @import("../cpu.zig");
 const alpn = @import("../alpn.zig");
@@ -325,6 +326,10 @@ pub fn main(init: std.process.Init.Minimal) !void {
     if (run.anchor_prefix) |prefix| pool_config.tls = try client_tls.read(&tls_anchors, prefix, run.authority);
     if (run.pool) {
         if (!try pool_loop.run_pool(&run, &pool_config)) std.process.exit(exit_failed);
+        return;
+    }
+    if (run.websocket) |path| {
+        if (!try websocket_loop.run_tunnel(&run, &pool_config, path)) std.process.exit(exit_failed);
         return;
     }
     const succeeded = try run_connections(&run);
