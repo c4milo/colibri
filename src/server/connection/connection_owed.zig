@@ -39,9 +39,13 @@ pub fn should_send(connection: *Connection) bool {
 }
 
 /// Whether the connection reads no more of what the transport brings: it stopped or closed, the
-/// peer's close_notify ended its data (RFC 9846 §6.1), or h11 closed (RFC 9112 §9.6).
+/// peer's close_notify ended its data (RFC 9846 §6.1), its own close_notify is sealed, or h11
+/// closed (RFC 9112 §9.6).
 pub fn reads_no_input(connection: *const Connection) bool {
     if (stops_requests(connection) or connection.peer_closed) return true;
+    // RFC 9846 §6.1: "Each party MUST send a "close_notify" alert before closing its write side",
+    // so no answer to a frame goes out after it. The connection had finished, and reads no more.
+    if (connection.close_sent) return true;
     return connection.session == .h11 and connection.session.h11.phase == .closed;
 }
 

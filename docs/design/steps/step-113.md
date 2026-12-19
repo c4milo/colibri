@@ -127,3 +127,34 @@ by the builder of the check before the fixes:
 | Delete the line that lowers `records_len` in `take_output` | CAUGHT, seed `0x0`: the assertion in `owed_octets` |
 | Delete `state.sendable.remove(slot)` in `end` of `engine_state_quic.zig` | CAUGHT, seed `0x0`: the assertion in `send_datagram` |
 | Report `failed` for each QUIC connection that ends with no reason | NOT CAUGHT by a violation: no QUIC connection of an honest seed reached its `ended`. The census CRC-32 differs, so the pinned test fails |
+
+## What it found on 2026-12-19
+
+Step 125 added a call to the driver, which changed what each seed draws. Seed `0xb88` then
+failed with `HonestFailed`, with no halt. The driver of this step reaches the failure in no
+honest seed below 4,096, and in hostile seeds, so the census changes.
+
+| What failed | Fix |
+| --- | --- |
+| The program shut down an h2 connection over TLS that held no request. The connection sealed its GOAWAY and its close_notify. It then read a frame that the peer sent before it read either, such as a SETTINGS frame, and queued the acknowledgment. chapulin seals nothing after the close_notify, so the seal failed, and `ended` said `failed` for a connection that closed in order. A frame that an earlier record left unread did the same | `connection_tls.zig`: `read` reads nothing once the close_notify is sealed (RFC 9846 §6.1). `connection_owed.zig`: `reads_no_input` then holds, so the engine drops the bytes |
+
+Run on x86-64 Linux, Zig 0.16.0, on 2026-12-19.
+
+- `zig build sim -- --engine-secure-hostile-check` over seeds 0 to 255: no halt and no
+  violation. The census CRC-32 changes from `0xfe80f632`, the value of step 123, to
+  `0x02dbd529`, and `zig build sim -Drelease` gives the same.
+- `zig build test-sim-run` runs the same seeds and pins that CRC-32.
+- `zig build sim -Drelease -- --engine-secure-hostile-check 4096`: no halt and no violation.
+- `zig build sim -- --engine-hostile-check`: the census CRC-32 of step 123 is still
+  `0x0cceafba`. That check runs in cleartext.
+- `bench/call/run_time.sh`, its `inside` half with no container, as step 123 ran it:
+  `reads_no_input` reads one field more at each read, in cleartext too. `wrk` goes from 9,807
+  instructions to 9,813, `get` from 11,977 to 11,983, and `post`, which reads twice, from 18,049
+  to 18,061. They are a filter's numbers (decision 32), and the judge has not measured it.
+
+Mutations of the fix, each against `zig build test-server`:
+
+| Mutation | Result |
+| --- | --- |
+| Delete the test of `close_sent` in `reads_no_input` | CAUGHT: the engine leaves the frame's bytes with the program |
+| Delete the test of `close_sent` in `read` | CAUGHT: `tls_failed` holds after the PING that an earlier record left |

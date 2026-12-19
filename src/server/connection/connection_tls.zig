@@ -79,6 +79,10 @@ pub fn protocol_of(selected: ?[]const u8, versions: Protocols) Protocol {
 /// Opens the records of `input` that fit, then reads at most one event from what they held.
 pub fn read(connection: *Connection, input: []u8, now_ns: u64) Error!ConnectionResult {
     internal.drop_read_plaintext(connection);
+    // RFC 9846 §6.1: the close_notify closed this side's write side. The protocol reads nothing
+    // after it, of a record or of the bytes an earlier record left: the provider seals no answer,
+    // such as h2's acknowledgment of a SETTINGS frame (RFC 9113 §6.5.3).
+    if (connection.close_sent) return .{ .consumed = 0, .event = null };
     const consumed = try open_records(connection, input, now_ns);
     const read_event = try internal.read_protocol(connection, connection.tls_session.?.plain_in[0..connection.plain_in_len], now_ns);
     connection.plain_in_read = read_event.consumed;

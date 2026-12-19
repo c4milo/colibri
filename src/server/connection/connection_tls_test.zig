@@ -116,6 +116,30 @@ test "RFC 9846 §6.1: the peer's close_notify ends its data, and this side's fol
     try testing.expect(connection.should_close());
 }
 
+/// A PING frame of eight zero bytes, which a receiver must answer (RFC 9113 §6.7).
+const ping_frame = "\x00\x00\x08\x06\x00\x00\x00\x00\x00" ++ "\x00" ** h2.constants.protocol.ping_len;
+
+test "RFC 9846 §6.1: after the close_notify, a frame that an earlier record left unread gets no answer" {
+    try support.start_tls(&support.protocols_both, &support.protocols_h2);
+    // The request is the event of this read, and the PING behind it waits for the next one.
+    const received = try support.receive_sealed(client_preface ++ get_frame ++ ping_frame);
+    try testing.expectEqual(1, received.event.?.request.id.number);
+    try connection.respond(1, .{ .status = ok, .end = true });
+    connection.shutdown();
+    // The response and the GOAWAY, then the close_notify: no request is open.
+    _ = try support.open_sent();
+    try testing.expect(support.client_saw_alert);
+    try testing.expect(connection.close_sent);
+    const done = try connection.receive(&.{}, support.now_ns);
+    try testing.expectEqual(1, done.event.?.done.id.number);
+    const quiet = try connection.receive(&.{}, support.now_ns);
+    try testing.expectEqual(null, quiet.event);
+    // The PING's answer cannot be sealed, so none is queued, and the record layer has not failed.
+    try testing.expectEqual(0, connection.send(support.to_client[support.to_client_len..], support.now_ns));
+    try testing.expect(!connection.session.h2.tls_failed);
+    try testing.expect(connection.should_close());
+}
+
 test "RFC 7301 §3.2: a handshake with no protocol in common ends with the server's alert" {
     try support.server_config.init(.{
         .identities = &support.identities,

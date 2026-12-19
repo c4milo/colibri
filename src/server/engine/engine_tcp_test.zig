@@ -278,6 +278,35 @@ test "RFC 9846 §6.1: a TLS connection shut down with no request sends its close
     try testing.expect(support.client_saw_alert);
 }
 
+/// h2's client preface with an empty SETTINGS frame, and a second empty SETTINGS frame, which a
+/// receiver must acknowledge (RFC 9113 §3.4, §6.5.3). Test-only.
+const settings_frame = "\x00\x00\x00\x04\x00\x00\x00\x00\x00";
+const h2_preface = h2.constants.protocol.client_preface ++ settings_frame;
+
+test "RFC 9846 §6.1: a frame that arrives after a shutdown's close_notify is dropped, and the connection ends in order" {
+    try support.start(support.identity(), .{});
+    const handle = engine.accept(.{}, support.now_ns).?;
+    try support.start_client(&tcp_support.protocols_h2);
+    try testing.expect(try support.handshake(handle));
+    try testing.expectEqual(0, try support.give_sealed(handle, h2_preface));
+    // The socket's send seals the GOAWAY and the close_notify, and takes one byte of them. The
+    // engine reports no `close` while the others wait, so it reads a frame that the peer sent
+    // before it read either.
+    support.flushing = false;
+    engine.shutdown(support.now_ns);
+    const slot = handle.slot;
+    support.sent_len[slot] += engine.send_stream(handle, support.sent[slot][support.sent_len[slot]..][0..1], support.now_ns);
+    try testing.expect(engine.tcp[slot].close_sent);
+    try testing.expectEqual(0, try support.give_sealed(handle, settings_frame));
+    support.flush(handle);
+    support.collect();
+    try testing.expect(support.index_of(.close).? < support.index_of(.ended).?);
+    // The acknowledgment had no key to seal it, and its seal would have failed the record layer.
+    try testing.expect(!support.nth(.ended, 0).?.failed);
+    _ = try support.open_sent(handle.slot);
+    try testing.expect(support.client_saw_alert);
+}
+
 /// An application_data header over bytes no key sealed (RFC 9846 §5.2). Test-only.
 const forged_record = "\x17\x03\x03\x00" ++ [_]u8{forged_len} ++ "\x00" ** forged_len;
 const forged_len: u8 = 32;
