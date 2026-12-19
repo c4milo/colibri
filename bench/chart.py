@@ -175,6 +175,9 @@ def heading(title, lines):
     title_lines = [title]
     if len(title) > TITLE_LEN_MAX:
         cut = max(title.rfind(mark, 0, TITLE_LEN_MAX) for mark in (", and ", "; ", ", "))
+        if cut < 0:
+            # No clause ends within the width, so the line ends with its last whole word.
+            cut = title.rfind(" ", 0, TITLE_LEN_MAX) - 1
         title_lines = [title[:cut + 1], title[cut + 2:]]
     parts, y = [], 34
     for line in title_lines:
@@ -814,6 +817,18 @@ def test_websocket():
     # colibri's bar is first in its panel, and the other servers follow, the best first.
     small = drawn[drawn.index(">64-byte messages<"):drawn.index(">16 KiB messages<")]
     assert small.index(">colibri<") < small.index(">uWebSockets<") < small.index(">tungstenite<") < small.index(">gorilla<"), small
+    # A title whose first clause is longer than the width breaks after a word, and keeps each
+    # character: colibri ties in two loads and loses the third.
+    tied = WEBSOCKET_REPORT.replace("| websocket-small-many | message | change | 5 | 1 | 1 | 1 | 1 | 800.0 (1.00%) |",
+                                    "| websocket-small-many | message | change | 5 | 1 | 1 | 1 | 1 | 800.0 (60.00%) |")
+    tied = tied.replace("| websocket-large-many | message | tungstenite | 5 | 1 | 1 | 1 | 1 | 10,100.0 (2.00%) |",
+                        "| websocket-large-many | message | tungstenite | 5 | 1 | 1 | 1 | 1 | 5,000.0 (2.00%) |")
+    tied = tied.replace("| websocket-deflate-many | message | uwebsockets | 5 | 1 | 1 | 1 | 1 | 7,700.0 (1.00%) |",
+                        "| websocket-deflate-many | message | uwebsockets | 5 | 1 | 1 | 1 | 1 | 7,000.0 (1.00%) |")
+    assert tied != WEBSOCKET_REPORT
+    broken = websocket_chart(tied, "77")
+    assert (">colibri ties for the least CPU time a message in 64-byte messages and compressed 1 KiB<" in broken
+            and ">messages; another server is better in 16 KiB messages<" in broken), broken
     # The subtitle names the server that has no bar among the compressed messages.
     assert ">tungstenite has no permessage-deflate.<" in drawn, drawn
     whole = WEBSOCKET_REPORT + "| websocket-deflate-many | message | tungstenite | 5 | 1 | 1 | 1 | 1 | 9,000.0 (1.00%) |\n"

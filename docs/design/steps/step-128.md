@@ -106,18 +106,41 @@ to one core and counts each thread of it.
 - The README shows the fourth chart from the branch `charts`, and `docs/performance.md` says
   how to read it. Neither quotes a number of it.
 
-## What the check found
+## What the judge found
 
-Each of these comes from a filter run on a virtual machine, whose numbers no document
-publishes (decision 32). The judge decides each.
+Run [50540601901](https://github.com/c4milo/colibri/actions/runs/50540601901) of `bench.yml`,
+2026-12-19, with the inputs `websocket` and `competitors`: two jobs on `ubuntu-24.04-arm`, a
+Neoverse-N2 of 4 cores, Linux 7.0.0-1020-azure, at commit `2c6a3d83`, 5 rounds. Each cell is
+the median CPU time of one message in nanoseconds, with its spread, in job 1 and in job 2.
 
-- colibri took less CPU time a message than gorilla/websocket, tokio-tungstenite and ws in
-  each input that each serves.
-- uWebSockets took less than colibri for the messages of 64 bytes and of 16 KiB, and the two
-  were close for the compressed ones.
-- colibri's test route copies each message four times: into its input, into the message,
-  into a frame and into the response body. Step 129's count gives the `websocket` module
-  1,026 instructions for an echo of 64 bytes. Neither is changed here.
+| Server | 64 bytes | 16 KiB | compressed 1 KiB |
+|---|---|---|---|
+| colibri | 696.7 (50.95%), 749.5 (6.37%) | 15,503.2 (4.05%), 17,568.8 (3.01%) | 6,325.9 (10.16%), 6,257.3 (6.59%) |
+| uWebSockets | 394.4 (4.92%), 400.5 (4.51%) | 6,850.5 (3.73%), 7,138.5 (0.91%) | 6,951.4 (1.37%), 7,166.7 (1.59%) |
+| tokio-tungstenite | 4,634.4 (1.78%), 4,785.5 (1.51%) | 10,075.5 (3.84%), 11,333.8 (5.81%) | no extension |
+| gorilla/websocket | 5,380.8 (4.28%), 5,539.6 (7.71%) | 20,726.2 (1.99%), 23,745.8 (9.57%) | 12,860.3 (1.22%), 13,940.9 (2.98%) |
+| ws | 11,647.0 (34.60%), 13,097.1 (6.04%) | 26,717.0 (12.20%), 30,497.2 (3.56%) | 209,944.2 (5.39%), 232,386.7 (5.10%) |
+
+- **Compressed messages.** colibri takes the fewest instructions, 62,672 against uWebSockets's
+  72,955, and the least time in both jobs. In job 1 the difference is within colibri's spread.
+- **Messages of 64 bytes.** uWebSockets takes 2,082 instructions a message against colibri's
+  4,043, and 0.53 to 0.57 of its time. Each other server takes 6 to 18 times colibri's time.
+- **Messages of 16 KiB.** colibri loses to two servers. uWebSockets takes 0.41 to 0.44 of its
+  time, and tokio-tungstenite 0.65. The loss is in user space: colibri runs 37,462 user
+  instructions a message, against 9,439 and 12,463. The kernel's part is close for the three.
+- **One noisy round.** In job 1, colibri's time for 64 bytes has a spread of 50.95%, and its
+  instructions one of 0.17%. The chart's rule of a tie reads the spread, so the chart of job 1
+  says that colibri ties in that load, where uWebSockets is ahead in both jobs.
+- **Where colibri's cost is.** The run does not say. The test route copies each message four
+  times: into its input, into the message, into a frame and into the response body. Step
+  129 counts the `websocket` module's part of an echo on x86-64: 1,026 instructions for 64
+  bytes and 22,481 for 16 KiB. `--websocket` has no `--profile` mode. This step changes none
+  of it.
+
+Drawing the chart from this run showed one fault of `bench/chart.py`, which this step fixed. A
+title longer than the chart's width broke after its first clause. Where no clause ended within
+the width, the first line was empty and the second lost its first character. The line now
+ends with its last whole word.
 
 ## What the check does not hold
 
@@ -141,9 +164,9 @@ judge's own measure did not run here.
   the block `websocket` with 14 rows, and `bench/chart.py websocket` drew it.
 - `shellcheck bench/run.sh bench/run_websocket.sh`: no new finding.
 
-The judge had not run this step when this entry was written. A run of `bench.yml` with the
-input `websocket` on the `ubuntu-24.04-arm` runner gives the first numbers, and the next `v*`
-tag draws the first chart.
+The numbers of that filter run are not published (decision 32). The judge then ran the mode:
+"What the judge found" above holds run 50540601901. `python3 bench/chart.py websocket` drew
+its two reports. The next `v*` tag draws the first chart of a release.
 
 ## Mutations
 
@@ -178,4 +201,5 @@ The report, the chart and the release, each against its `--test`:
 | `chart.py`: no line names a server with no permessage-deflate | CAUGHT |
 | `chart.py`: a longer time is better in the title | CAUGHT |
 | `chart.py`: the bars order the longest time first | CAUGHT |
+| `chart.py`: a title with no clause in its width breaks at no word | CAUGHT |
 | `chart_release.py`: a release draws no WebSocket chart | CAUGHT |
