@@ -1,7 +1,11 @@
 //! The h11 messages of the pool hostile check's servers (`pool_hostile_peer.zig`): a response
 //! with a Content-Length or chunked (RFC 9112 §6), now and then after an interim response, and
 //! about one in `hostile_one_in` with a false value: a status line no server sends, a length
-//! that differs from the content, a chunk size that is no number, or a response to no request.
+//! that differs from the content, a chunk size that is no number, a 101 that names no
+//! protocol, or a response to no request.
+//!
+//! A server answers one websocket upgrade in two with a 101 (RFC 6455 §4.2.2). Each byte it
+//! writes after that is the tunnel's: the content's pattern, which goes on where it stopped.
 //!
 //! A server writes each response whole. The program passes it to the pool in pieces
 //! (`pool_hostile_peer.deliver`).
@@ -16,6 +20,7 @@ const Connection = pool_hostile_world.Connection;
 const Out = pool_hostile_peer.Out;
 
 /// The final statuses a server answers with (RFC 9110 §15). A 204 has no content (§15.3.5).
+const status_switching: u16 = 101;
 const status_ok: u16 = 200;
 const status_no_content: u16 = 204;
 const status_not_found: u16 = 404;
@@ -38,6 +43,8 @@ const False = enum {
     past_room,
     /// A final status under 200, which only an interim response carries.
     status_interim,
+    /// A 101 with no Upgrade line, which switches to no protocol (RFC 9110 §15.2.2).
+    switching_unnamed,
 };
 
 const status_lines_false = [_][]const u8{ "HTTP/9.9 200 OK\r\n", "HTTP/1.1 2x0 OK\r\n", "HTTP/1.1 20 OK\r\n", "HTP/1.1 200 OK\r\n", "\r\n\r\n" };
@@ -49,26 +56,52 @@ const Shape = struct {
     chunked: bool,
     interim: bool,
     trailers: bool,
+    /// The server takes the websocket upgrade of a request that asks it.
+    switches: bool,
     false_value: ?False,
 };
 
 /// Writes the response to the next request the pool sent. An honest server waits for the whole
 /// request. One that is not answers early, and now and then answers no request.
 pub fn write(world: anytype, server: *Server, connection: *Connection) void {
-    const shape = draw(world);
+    if (server.tunnel) return tunnel_bytes(world, server);
+    var shape = draw(world);
     const slot = pool_hostile_peer.next_request(world, server, connection) orelse {
         if (shape.false_value != null) unasked(world, server, &shape);
         return;
     };
     const early = world.hostile();
     if (!early and !pool_hostile_peer.request_whole(connection, slot)) return;
+    const switches = shape.switches and shape.false_value == null and pool_hostile_peer.asks_upgrade(slot);
+    if (switches) shape.status = status_switching;
     var out = Out.init(server);
     response(&out, world, &shape);
     if (!out.commit(world, server)) return;
     server.answered = pool_hostile_peer.order_of(world, slot);
     world.counts.replies += 1;
     world.counts.false_values += @intFromBool(shape.false_value != null);
-    pool_hostile_peer.expect(world, slot, shape.status, shape.len, @intFromBool(shape.interim));
+    if (!switches) return pool_hostile_peer.expect(world, slot, shape.status, shape.len, @intFromBool(shape.interim));
+    // RFC 6455 §4.2.2: the 101 has no content, and the connection is the tunnel's after it.
+    pool_hostile_peer.expect(world, slot, status_switching, 0, @intFromBool(shape.interim));
+    server.tunnel = true;
+    server.tunnel_id = pool_hostile_peer.program_id(world, slot);
+    server.tunnel_written = 0;
+}
+
+/// The bytes a server writes into its tunnel: some of the content's pattern, from the byte
+/// after the last it wrote. A tunnel carries any byte, so none of them is false.
+fn tunnel_bytes(world: anytype, server: *Server) void {
+    const len = world.pick(u32, &limits.server_pieces);
+    const first = server.tunnel_written % limits.pattern_modulus;
+    var out = Out.init(server);
+    out.bytes(pool_hostile_world.payload[first..][0..len]);
+    if (!out.commit(world, server)) return;
+    server.tunnel_written += len;
+    world.counts.tunnel_writes += 1;
+    if (!world.honest()) return;
+    // The exchange's `finished` event reports no more bytes than its server wrote.
+    const exchange = world.exchange_of(server.tunnel_id) orelse return;
+    if (exchange.expected) |*expected| expected.len += len;
 }
 
 fn draw(world: anytype) Shape {
@@ -78,6 +111,7 @@ fn draw(world: anytype) Shape {
         .chunked = world.one_in(limits.chunked_one_in),
         .interim = world.one_in(limits.interim_one_in),
         .trailers = world.one_in(limits.reply_trailers_one_in),
+        .switches = world.coin(),
         .false_value = null,
     };
     const drawn = world.pick(False, std.enums.values(False));
@@ -98,7 +132,10 @@ fn response(out: *Out, world: anytype, shape: *const Shape) void {
     status_line(out, world, shape);
     out.bytes("x-a: 1\r\n");
     if (pool_hostile_peer.alternative_named(world)) out.bytes(alt_svc_line);
-    if (shape.status == status_no_content and shape.false_value == null) {
+    // RFC 6455 §4.2.2: the 101 names the protocol in Upgrade and the option in Connection.
+    if (shape.status == status_switching) out.bytes("upgrade: websocket\r\nconnection: Upgrade\r\n");
+    const bodiless = shape.status == status_no_content or shape.status == status_switching;
+    if (bodiless and shape.false_value == null) {
         out.bytes("\r\n");
         return;
     }
@@ -113,6 +150,7 @@ fn status_line(out: *Out, world: anytype, shape: *const Shape) void {
     switch (false_value) {
         .status_line => out.bytes(world.pick([]const u8, &status_lines_false)),
         .status_interim => out.bytes("HTTP/1.1 199 Reason\r\n"),
+        .switching_unnamed => out.bytes("HTTP/1.1 101 Reason\r\n"),
         else => out.print("HTTP/1.1 {d} Reason\r\n", .{shape.status}),
     }
 }

@@ -221,6 +221,8 @@ test "decision 153: WriteBodyError names what ConnectionPool.write_body returns,
                 error.PieceHeld => "PieceHeld",
                 error.BodyEnded => "BodyEnded",
                 error.BodyStopped => "BodyStopped",
+                // Design §8 step 124: a piece before the head of a websocket upgrade's response.
+                error.TunnelNotOpen => "TunnelNotOpen",
             };
         }
     };
@@ -264,6 +266,7 @@ test {
     _ = @import("pool/pool_body_quic_test.zig");
     _ = @import("pool/pool_body_quic_goaway_test.zig");
     _ = @import("pool/pool_grow_test.zig");
+    _ = @import("pool/pool_tunnel_test.zig");
     _ = @import("pool/pool_connection.zig");
     _ = @import("pool/pool_links.zig");
     _ = @import("pool/pool_state.zig");

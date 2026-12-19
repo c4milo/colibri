@@ -213,6 +213,9 @@ pub const Connection = struct {
         // identifiers or said it closes opens no new request.
         if (connection.draining) return error.Draining;
         try check_request(message);
+        // The pool takes a request that asks the websocket upgrade only while it speaks h11
+        // alone, so no h2 connection holds one (decision 191).
+        assert(!message.websocket or connection.session != .h2);
         event_internal.clear(response);
         const id = connection.slots.take(message, response) orelse return error.Full;
         assert(connection.slots.of_id(id).?.stage == .queued);
@@ -480,4 +483,5 @@ test {
     _ = @import("connection_streamed_test.zig");
     _ = @import("connection_body_test.zig");
     _ = @import("connection_trailers_test.zig");
+    _ = @import("connection_tunnel_test.zig");
 }

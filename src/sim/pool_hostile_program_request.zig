@@ -26,11 +26,18 @@ const Shape = struct {
     trailers: []const Header = &.{},
     /// The request has content (RFC 9110 §9.3).
     content: bool = false,
+    /// The request asks the websocket upgrade, with these values of `Request.streamed`
+    /// (`Request.websocket`).
+    upgrade: ?client.Streamed = null,
     refusal: ?client.RequestError = null,
 };
 
 const header_lines = [_]Header{.{ .name = "x-b", .value = "2" }};
 const trailer_lines = [_]Header{.{ .name = "x-r", .value = "1" }};
+/// RFC 6455 §4.1: the lines of the opening handshake that the program writes.
+const handshake_lines = [_]Header{ .{ .name = "sec-websocket-key", .value = "dGhlIHNhbXBsZSBub25jZQ==" }, .{ .name = "sec-websocket-version", .value = "13" } };
+/// The values of `Request.streamed` the upgrade has: both bodies in pieces, and no length.
+const upgrade_streamed: client.Streamed = .{ .request = true, .response = true };
 
 /// The requests an honest program makes.
 const shapes = [_]Shape{
@@ -40,11 +47,12 @@ const shapes = [_]Shape{
     .{ .method = "POST", .content = true },
     .{ .method = "POST", .content = true, .headers = &header_lines },
     .{ .method = "PUT", .content = true, .trailers = &trailer_lines },
+    .{ .method = "GET", .path = "/chat", .headers = &handshake_lines, .upgrade = upgrade_streamed },
 };
 
-/// The requests `request` refuses (`connection_request.check_request`), and three that no
-/// protocol sends: a method that is no token, and a field name and a field value RFC 9110 §5
-/// does not allow.
+/// The requests `request` refuses (`connection_request.check_request`), the upgrade in each
+/// shape it does not have among them, and three that no protocol sends: a method that is no
+/// token, and a field name and a field value RFC 9110 §5 does not allow.
 const shapes_false = [_]Shape{
     .{ .method = "", .refusal = error.RequestUnsupported },
     .{ .method = "GET", .path = "", .refusal = error.RequestUnsupported },
@@ -54,6 +62,12 @@ const shapes_false = [_]Shape{
     .{ .method = "GET", .headers = &.{.{ .name = "connection", .value = "close" }}, .refusal = error.FieldReserved },
     .{ .method = "POST", .trailers = &.{.{ .name = "content-length", .value = "1" }}, .refusal = error.InvalidTrailer },
     .{ .method = "POST", .trailers = &.{.{ .name = "X-Upper", .value = "1" }}, .refusal = error.InvalidTrailer },
+    .{ .method = "POST", .upgrade = upgrade_streamed, .refusal = error.RequestUnsupported },
+    .{ .method = "GET", .upgrade = .{ .request = true, .response = false }, .refusal = error.RequestUnsupported },
+    .{ .method = "GET", .upgrade = .{ .request = false, .response = true }, .refusal = error.RequestUnsupported },
+    .{ .method = "GET", .upgrade = .{ .request = true, .response = true, .request_len = 0 }, .refusal = error.RequestUnsupported },
+    .{ .method = "GET", .upgrade = upgrade_streamed, .trailers = &trailer_lines, .refusal = error.RequestUnsupported },
+    .{ .method = "GET", .upgrade = upgrade_streamed, .headers = &.{.{ .name = "te", .value = "trailers" }}, .refusal = error.RequestUnsupported },
     .{ .method = "G T" },
     .{ .method = "GET", .headers = &.{.{ .name = "x y", .value = "1" }} },
     .{ .method = "GET", .headers = &.{.{ .name = "x-v", .value = "1\r\nx-w: 2" }} },
@@ -68,25 +82,37 @@ pub fn request(world: anytype) Violation!bool {
     const exchange = world.free_exchange() orelse return false;
     if (!exchange.untouched()) return error.WrittenAfterEnding;
     const shape = draw(world, exchange);
+    const refused = refusal_of(world, shape);
     const full = world.live_count() == world.config.requests;
     const id = world.pool.request(&exchange.request, &exchange.response) catch |refusal| {
         exchange.retire();
         world.called(true);
         world.counts.requests_full += @intFromBool(refusal == error.Full);
         world.counts.requests_refused += @intFromBool(refusal != error.Full);
-        const expected: client.RequestError = shape.refusal orelse error.Full;
-        if (refusal != expected or (shape.refusal == null and !full)) return error.ResultWrong;
+        const expected: client.RequestError = refused orelse error.Full;
+        if (refusal != expected or (refused == null and !full)) return error.ResultWrong;
         return true;
     };
     world.called(false);
     // `RequestId`: a pool numbers its requests from 1, in the order `request` took them.
-    if (shape.refusal != null or full or @intFromEnum(id) != world.last_id + 1) return error.ResultWrong;
+    if (refused != null or full or @intFromEnum(id) != world.last_id + 1) return error.ResultWrong;
     world.last_id += 1;
     exchange.live = true;
     exchange.id = id;
     world.counts.requests += 1;
+    world.counts.upgrades += @intFromBool(shape.upgrade != null);
     world.fold(tag_request, @intFromEnum(id));
     return true;
+}
+
+/// The error `request` returns for `shape` whatever the pool holds, or null. A pool takes the
+/// upgrade only while its protocols allow h11 alone (`Request.websocket`).
+fn refusal_of(world: anytype, shape: *const Shape) ?client.RequestError {
+    if (shape.refusal) |refusal| return refusal;
+    const protocols = &world.config.protocols;
+    const h11_alone = protocols.h11 and !protocols.h2 and !protocols.h3;
+    if (shape.upgrade != null and !h11_alone) return error.RequestUnsupported;
+    return null;
 }
 
 /// Sets every field of the exchange's request and response from the seed's draws.
@@ -98,6 +124,8 @@ fn draw(world: anytype, exchange: *Exchange) *const Shape {
     const states = world.one_in(limits.stated_one_in);
     const stated = world.random.between(0, limits.stated_len_max);
     const body_len = world.pick(u32, &limits.request_pieces);
+    const drawn: client.Streamed = .{ .request = pieces, .response = streams_response, .request_len = if (pieces and states) stated else null };
+    const streamed = shape.upgrade orelse drawn;
     exchange.request = .{
         .method = shape.method,
         .path = shape.path,
@@ -105,9 +133,10 @@ fn draw(world: anytype, exchange: *Exchange) *const Shape {
         .trailers = shape.trailers,
         .never_indexed = .{ .path = world.coin() },
         .body = if (shape.content and !pieces) pool_hostile_world.payload[0..body_len] else "",
-        .streamed = .{ .request = pieces, .response = streams_response, .request_len = if (pieces and states) stated else null },
+        .streamed = streamed,
+        .websocket = shape.upgrade != null,
     };
-    rooms(world, exchange, streams_response);
+    rooms(world, exchange, streamed.response);
     exchange.handed = exchange.request.body.len;
     exchange.piece_held = false;
     exchange.pieces_ended = false;
@@ -140,9 +169,10 @@ fn rooms(world: anytype, exchange: *Exchange, streamed: bool) void {
 }
 
 /// The refusal of `write_body` for an exchange the pool holds: it names them in this order.
-fn refusal_expected(held: bool, ended: bool) client.WriteBodyError {
+fn refusal_expected(held: bool, ended: bool, waits: bool) client.WriteBodyError {
     if (held) return error.PieceHeld;
     if (ended) return error.BodyEnded;
+    if (waits) return error.TunnelNotOpen;
     return error.BodyStopped;
 }
 
@@ -164,17 +194,24 @@ pub fn body(world: anytype) Violation!bool {
     const piece = pool_hostile_world.payload[0..len];
     const held = exchange.piece_held;
     const ended = exchange.pieces_ended;
+    // `WriteBodyError.TunnelNotOpen`: an upgrade takes no piece before its `headers` event, and
+    // `Request.websocket`: none after a final status other than 101.
+    const upgrade = exchange.request.websocket;
+    const waits = upgrade and !exchange.headers_seen;
+    const stopped = upgrade and exchange.headers_seen and !exchange.tunnel();
     world.pool.write_body(exchange.id, piece, if (last) .last else .more) catch |refusal| {
         world.called(true);
-        if (refusal != refusal_expected(held, ended)) return error.ResultWrong;
+        if (refusal != refusal_expected(held, ended, waits)) return error.ResultWrong;
+        world.counts.tunnel_waits += @intFromBool(refusal == error.TunnelNotOpen);
         return true;
     };
     world.called(false);
-    if (held or ended) return error.ResultWrong;
+    if (held or ended or waits or stopped) return error.ResultWrong;
     exchange.handed += len;
     exchange.piece_held = true;
     exchange.pieces_ended = last;
     world.counts.pieces += 1;
+    world.counts.tunnel_pieces += @intFromBool(upgrade);
     world.fold(tag_piece, len);
     return true;
 }

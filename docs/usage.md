@@ -2033,6 +2033,8 @@ fn hand_next() !void {
 - `BodyEnded`: an earlier piece ended the body.
 - `BodyStopped`: the exchange ended, or an h3 server sent STOP_SENDING; the exchange still
   finishes.
+- `TunnelNotOpen`: the request asked the WebSocket upgrade, and its `headers` event has not
+  come.
 
 ```zig
 // The response's status and headers arrived, before any of its body.

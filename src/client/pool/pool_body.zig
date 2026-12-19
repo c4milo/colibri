@@ -108,6 +108,9 @@ fn movable(pool: anytype, entry: *const Entry, slot: u32, response_began: bool) 
 /// RFC 9110 §9.2.2: "PUT, DELETE, and safe request methods are idempotent", and §9.2.1 names GET,
 /// HEAD, OPTIONS and TRACE safe. A method that RFC 9110 §9.1 does not define is not known to be.
 fn idempotent(request: *const event.Request) bool {
+    // RFC 6455 §4.1: the key of the handshake "MUST be selected randomly for each connection",
+    // so a written request that asks the upgrade does not go out again (decision 191).
+    if (request.websocket) return false;
     const method = http.method.standard(request.method) orelse return false;
     return switch (method) {
         .get, .head, .options, .trace, .put, .delete => true,

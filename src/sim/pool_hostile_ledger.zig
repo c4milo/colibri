@@ -90,6 +90,13 @@ pub const Counts = struct {
     calls_refused: u64 = 0,
     stale_calls: u64 = 0,
     shutdowns: u64 = 0,
+    upgrades: u64 = 0,
+    tunnels: u64 = 0,
+    tunnel_waits: u64 = 0,
+    tunnel_pieces: u64 = 0,
+    tunnel_writes: u64 = 0,
+    tunnel_bodies: u64 = 0,
+    tunnels_ended: u64 = 0,
 
     pub fn add(counts: *Counts, other: Counts) void {
         inline for (std.meta.fields(Counts)) |field| @field(counts, field.name) += @field(other, field.name);
@@ -128,6 +135,12 @@ pub const Exchange = struct {
     body_held: bool,
     received: u64,
     expected: ?Expected,
+
+    /// Whether the exchange asked the websocket upgrade and its server answered 101, so its
+    /// two bodies are a tunnel's bytes (`Request.websocket`).
+    pub fn tunnel(exchange: *const Exchange) bool {
+        return exchange.request.websocket and exchange.response.status == .switching_protocols;
+    }
 
     /// Sets every field, for a run that reads nothing of the run before it.
     pub fn clear(exchange: *Exchange) void {
@@ -210,6 +223,11 @@ pub const Server = struct {
     replies: [limits.replies_max]Reply,
     /// h2: the bytes of DATA an honest server may still write.
     data_budget: u32,
+    /// h11: the server answered an upgrade with a 101, so each byte it writes after it is the
+    /// tunnel's (RFC 6455 §4.1). The exchange that asked, and the bytes of the tunnel so far.
+    tunnel: bool,
+    tunnel_id: client.RequestId,
+    tunnel_written: u64,
 
     pub const Socket = enum {
         none,
@@ -229,6 +247,9 @@ pub const Server = struct {
         server.answered = 0;
         server.replies = @splat(.{});
         server.data_budget = limits.data_budget;
+        server.tunnel = false;
+        server.tunnel_id = @enumFromInt(0);
+        server.tunnel_written = 0;
     }
 
     /// The room left for the bytes the server writes.

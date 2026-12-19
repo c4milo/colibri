@@ -139,7 +139,15 @@ pub fn order_of(world: anytype, slot: *const Slot) u64 {
 /// took each byte the connection owed.
 pub fn request_whole(connection: *const Connection, slot: *const Slot) bool {
     if (slot.stage != .sent) return connection.output_len == 0;
+    // RFC 6455 §4.1: a client sends nothing after its opening handshake until the response.
+    if (slot.request.websocket) return connection.output_len == 0;
     return slot.content_done() and connection.output_len == 0;
+}
+
+/// Whether the request of `slot` asks the websocket upgrade. A connection ends at the cancel
+/// of such a request, so only a slot whose exchange is live holds one.
+pub fn asks_upgrade(slot: *const Slot) bool {
+    return slot.stage == .sent and slot.request.websocket;
 }
 
 /// Notes what an honest server wrote for the exchange of `slot`, which its `finished` event
@@ -149,6 +157,14 @@ pub fn expect(world: anytype, slot: *const Slot, status: u16, len: u32, interims
     const exchange = world.exchange_at(slot.request) orelse return;
     assert(exchange.live);
     exchange.expected = .{ .status = status, .len = len, .interims = interims };
+}
+
+/// The id the program holds for the exchange of `slot`, whose request asks the upgrade
+/// (`asks_upgrade`). A pool numbers its requests from 1, so 0 names none.
+pub fn program_id(world: anytype, slot: *const Slot) pool_hostile_world.RequestId {
+    assert(asks_upgrade(slot));
+    const exchange = world.exchange_at(slot.request) orelse return @enumFromInt(0);
+    return if (exchange.live) exchange.id else @enumFromInt(0);
 }
 
 /// Whether the response a server writes now names an h3 alternative in Alt-Svc (RFC 7838 §3).

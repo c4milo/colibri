@@ -108,6 +108,37 @@ Design §8 step 123 chose each value below for `server`, and the owner may chang
   its response to close the connection. A function route ends its response when it returns, so
   it cannot hold a tunnel.
 
+Design §8 step 124 chose each value below for `client`, and the owner may change it.
+
+- **`client` gains a tunnel, one field and one error, and no call and no import.**
+  `client.Request.websocket` asks the upgrade. A 101 is the head of the exchange's streamed
+  response. The server's bytes are the pieces of that response, and the program's bytes go out
+  through `write_body`. The program holds the `websocket.Connection` over those bytes.
+- **The request has one shape.** It is a GET that streams both bodies and states no length,
+  with no trailer and no TE line. `request` returns `RequestUnsupported` for each other one.
+- **A pool takes the upgrade only while `Config.protocols` allows h11 alone.** A pool chooses
+  the version of each exchange, and the upgrade is h11's. A rule on the configuration is one
+  that a program can read. A rule on what the pool learned of its server would change the
+  answer of `request` from one call to the next.
+- **The client writes Upgrade and Connection.** The program adds Sec-WebSocket-Key and the
+  other lines of the handshake, which `websocket.handshake` gives it.
+- **`write_body` waits for the head.** It returns the new error `TunnelNotOpen` until the
+  `headers` event came. The program then holds the response to the handshake before it writes a
+  frame, and colibri sends no byte of a tunnel that did not open.
+- **A status that is not 101 is a response as any other.** `write_body` returns `BodyStopped`
+  for it, and the connection stays in HTTP/1.1.
+- **The connection carries the tunnel alone.** Each request that waited on it goes on another
+  connection. A pool of one TCP connection has no other, so such a request waits for the
+  tunnel's end.
+- **The program's last piece closes the connection.** The exchange ends with the result
+  `response`, and the pool does not read what the server wrote after that. A program that wants
+  the server's last bytes reads them before it hands its last piece, as RFC 6455 §7.1.1 has a
+  client wait for the server's Close.
+- **A close of the transport ends the tunnel.** The exchange ends with the result `response` in
+  cleartext. Over TLS it does so after the server's close_notify alone (RFC 9846 §6.1).
+- **A written upgrade does not go out again.** RFC 6455 §4.1 requires a new key for each
+  connection, and the program wrote the key.
+
 ## What it beat
 
 - **For ruling 1.**

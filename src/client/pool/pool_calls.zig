@@ -8,6 +8,7 @@ const assert = std.debug.assert;
 const tls = @import("tls");
 const constants = @import("../constants.zig");
 const event_internal = @import("../event_internal.zig");
+const protocols_module = @import("../protocols.zig");
 const connection_module = @import("../connection/connection.zig");
 const quic_connection = @import("../quic/quic_connection.zig");
 const quic_streamed = @import("../quic/quic_connection_streamed.zig");
@@ -118,6 +119,9 @@ pub fn request(pool: anytype, message: *const Request, response: *Response) Requ
     pool.quiet = null;
     assert(!pool.shut);
     try connection_module.check_request(message);
+    // Decision 191: the websocket upgrade is h11's (RFC 6455 §4.1), and the pool chooses the
+    // version of each exchange, so a pool that may speak h2 or h3 takes no such request.
+    if (message.websocket and !protocols_module.h11_alone(pool.config.protocols)) return error.RequestUnsupported;
     const entry = free_entry(pool) orelse return error.Full;
     event_internal.clear(response);
     entry.* = .{ .stage = .waiting, .id = @enumFromInt(pool.next_id), .request = message, .response = response };
@@ -139,6 +143,9 @@ pub fn write_body(pool: anytype, id: RequestId, piece: []const u8, end: bool) po
     if (entry.piece_held) return error.PieceHeld;
     // RFC 9112 §7.1, RFC 9113 §8.1 and RFC 9114 §4.1: nothing follows the end of the content.
     if (entry.body_ended) return error.BodyEnded;
+    // RFC 6455 §4.1: the client "MUST wait for a response from the server before sending any
+    // further data", and the program checks that response before it writes a frame.
+    if (entry.request.websocket and !entry.headers_reported) return error.TunnelNotOpen;
     // RFC 9113 §8.7: the pool refused the exchange unprocessed, so no more of it goes out.
     if (entry.stage == .ended) return error.BodyStopped;
     const handed = entry.handed_len + piece.len;

@@ -18,6 +18,7 @@ const constants = @import("../constants.zig");
 const connection_module = @import("connection.zig");
 const internal = @import("connection_internal.zig");
 const connection_h11_streamed = @import("connection_h11_streamed.zig");
+const connection_h11_tunnel = @import("connection_h11_tunnel.zig");
 const connection_body = @import("connection_body.zig");
 const slots_module = @import("../slots.zig");
 const response_write = @import("../response_write.zig");
@@ -97,8 +98,11 @@ fn record(connection: *Connection, h11_event: h11.Connection.Event, now_ns: u64)
             return false;
         },
         .end => return on_end(connection, slot),
-        // A client reads no request, and sends no CONNECT to be tunnelled (`check_request`).
-        .request, .tunnel => unreachable,
+        // Decision 191: after a 101 to the websocket upgrade, the server's bytes are the pieces
+        // of the exchange's streamed response. The client sends no CONNECT (`check_request`).
+        .tunnel => |octets| return hold(connection, slot, octets),
+        // A client reads no request.
+        .request => unreachable,
     }
 }
 
@@ -127,6 +131,11 @@ fn on_response(connection: *Connection, slot: *Slot, status: u16, length: h11.me
     if (slot.stage == .sent) {
         if (record_final(connection, slot, status, length, now_ns)) return true;
     }
+    // A slot that drops its response reads its request no more.
+    if (slot.stage == .sent and slot.request.websocket) connection_h11_tunnel.on_final_head(connection, slot);
+    // RFC 9110 §15.2.2: a 101 has no content, and the tunnel's bytes follow it. Its head is the
+    // event of a streamed response's head (decision 191).
+    if (connection.session.h11.phase == .tunnel) return true;
     // A response without a body is read whole with its head (RFC 9112 §6.3).
     if (connection.session.h11.phase == .body) {
         // Decision 153 ruling 7: a streamed response's head is an event of its own.
@@ -294,9 +303,11 @@ pub fn transport_closed(connection: *Connection) void {
         assert(received.event.? == .end);
         _ = on_end(connection, slot);
     }
+    // Decision 191: a tunnel's bytes end with the connection (RFC 9112 §9.6).
+    const tunnel_ended = connection_h11_tunnel.ended_by_close(connection);
     const closed = session.transport_closed();
     const slot = connection.slots.oldest_awaiting() orelse return;
-    if (closed.ended_body) _ = finish(connection, slot);
+    if (closed.ended_body or tunnel_ended) _ = finish(connection, slot);
 }
 
 /// Cancels a written exchange. Its response is read and dropped, or, while its content is going
@@ -397,6 +408,13 @@ fn request_fields(
     // h11 compresses nothing, so a never-indexed header goes out as any other.
     @memcpy(lines[1 + request.headers.len ..][0..never.len], never);
     var count = 1 + request.headers.len + never.len;
+    if (request.websocket) {
+        // RFC 6455 §4.1: the request names the upgrade, and no line that frames content: it has
+        // none (RFC 9931 §7.1). `check_request` refused a TE of the program's own.
+        const added = connection_h11_tunnel.request_lines;
+        @memcpy(lines[count..][0..added.len], &added);
+        return lines[0 .. count + added.len];
+    }
     // RFC 9112 §7.1: a body whose length is not known in advance goes in the chunked coding, and
     // RFC 9112 §6.1 names it in Transfer-Encoding, in place of Content-Length (decision 153). RFC
     // 9112 §7.1.2: only a chunked body carries a trailer section (decision 152).

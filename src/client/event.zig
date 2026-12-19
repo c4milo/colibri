@@ -76,6 +76,16 @@ pub const Request = struct {
     /// RFC 9114 §4.1). The client names each field in a Trailer header field (RFC 9110 §6.6.2),
     /// and `request` refuses a field RFC 9110 §6.5.1 forbids here with `InvalidTrailer`.
     trailers: []const Header = &.{},
+    /// The request asks the WebSocket upgrade (RFC 6455 §4.1, decision 191). It is a GET that
+    /// streams both bodies, with no stated length, no trailers and no TE, and a pool takes it
+    /// while `Config.protocols` allows h11 alone: `request` refuses each other one with
+    /// `RequestUnsupported`. The client writes Upgrade and Connection itself, and the program
+    /// adds the lines of the handshake, such as Sec-WebSocket-Key. A 101 opens the tunnel: the
+    /// `headers` event reports it, each `body` event then holds bytes of the server, and
+    /// `ConnectionPool.write_body` sends the program's. It takes no piece before that event
+    /// (`WriteBodyError.TunnelNotOpen`). The last piece closes the connection. Any other status
+    /// is a response as any other.
+    websocket: bool = false,
 };
 
 /// Whether a piece that `ConnectionPool.write_body` hands is the last of the request body

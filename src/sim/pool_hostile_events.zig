@@ -33,6 +33,12 @@ fn status_final(status: client.Status) bool {
     return code < status_interim_first or code > status_interim_last;
 }
 
+/// Whether the exchange's status is the one its response ends the head with: a final status,
+/// or the 101 that answers a websocket upgrade (RFC 6455 §4.2.2, `Request.websocket`).
+fn head_ended(exchange: *const Exchange) bool {
+    return exchange.tunnel() or status_final(exchange.response.status);
+}
+
 pub fn on_event(world: *World, reported: *const client.Event) Violation!void {
     if (world.closed) return error.EventAfterClosed;
     world.fold(tag_event, @intFromEnum(std.meta.activeTag(reported.*)));
@@ -87,8 +93,9 @@ fn on_send(world: *World, handle: client.ConnectionHandle) Violation!void {
 fn on_close(world: *World, handle: client.ConnectionHandle) Violation!void {
     const server = world.server_of(handle) orelse return error.EventUnknownConnection;
     // An honest server closes nothing, so a pool closes a connection only once it was shut
-    // down or the program cancelled an exchange over h11 (`ConnectionPool.cancel`).
-    if (world.honest() and !world.shut_down and !world.cancel_cut) return error.HonestConnectionEnded;
+    // down, or the program cancelled an exchange over h11 (`ConnectionPool.cancel`), or the
+    // connection carried a tunnel, which ends with it (`Request.websocket`).
+    if (world.honest() and !world.shut_down and !world.cancel_cut and !server.tunnel) return error.HonestConnectionEnded;
     world.drop_server(server);
     world.counts.closes += 1;
     world.fold(tag_value, @as(u64, @bitCast(handle)));
@@ -115,13 +122,14 @@ pub fn on_body_taken(world: anytype, id: client.RequestId) Violation!void {
 pub fn on_headers(world: anytype, id: client.RequestId) Violation!void {
     const exchange = world.exchange_of(id) orelse return error.EventUnknownExchange;
     if (!exchange.request.streamed.response or exchange.headers_seen) return error.HeadersUnexpected;
-    if (!status_final(exchange.response.status)) return error.HeadersUnexpected;
+    if (!head_ended(exchange)) return error.HeadersUnexpected;
     try rooms_kept(exchange);
     if (exchange.expected) |expected| {
         if (@intFromEnum(exchange.response.status) != expected.status) return error.HonestResponseWrong;
     }
     exchange.headers_seen = true;
     world.counts.headers += 1;
+    world.counts.tunnels += @intFromBool(exchange.tunnel());
 }
 
 /// `Event.body`: a piece of a streamed response, after its `headers`, with no other piece held.
@@ -135,6 +143,7 @@ pub fn on_body(world: anytype, piece: client.Event.Piece) Violation!void {
     exchange.body_held = true;
     exchange.received += piece.len;
     world.counts.bodies += 1;
+    world.counts.tunnel_bodies += @intFromBool(exchange.tunnel());
     world.fold(tag_value, piece.len);
 }
 
@@ -164,6 +173,7 @@ pub fn on_finished(world: anytype, finished: *const client.Finished) Violation!v
     if (response.result == .response) try finished_response(exchange);
     if (world.honest()) try finished_honest(world, exchange);
     world.counts.finished += 1;
+    world.counts.tunnels_ended += @intFromBool(response.result == .response and exchange.tunnel());
     world.counts.responses += @intFromBool(response.result == .response);
     world.counts.failures += @intFromBool(response.result != .response);
     world.fold(tag_result, @intFromEnum(response.result));
@@ -175,7 +185,7 @@ pub fn on_finished(world: anytype, finished: *const client.Finished) Violation!v
 /// lines the program can walk.
 fn finished_response(exchange: *const Exchange) Violation!void {
     const response = &exchange.response;
-    if (!status_final(response.status)) return error.FinishedWrong;
+    if (!head_ended(exchange)) return error.FinishedWrong;
     if (exchange.request.streamed.response) {
         if (exchange.body_held or response.body_len != 0 or !exchange.headers_seen) return error.FinishedWrong;
     }
@@ -204,6 +214,7 @@ fn finished_honest(world: anytype, exchange: *const Exchange) Violation!void {
     }
     const expected = exchange.expected orelse return error.HonestResponseWrong;
     if (@intFromEnum(response.status) != expected.status or response.interims != expected.interims) return error.HonestResponseWrong;
+    if (exchange.tunnel()) return finished_tunnel(exchange, expected.len);
     if (exchange.request.streamed.response) {
         if (exchange.received != expected.len) return error.HonestResponseWrong;
         return;
@@ -211,6 +222,14 @@ fn finished_honest(world: anytype, exchange: *const Exchange) Violation!void {
     if (response.body_len != expected.len) return error.HonestResponseWrong;
     if (!content_matches(response.body[0..response.body_len], 0)) return error.HonestResponseWrong;
     if (response.body_sent != exchange.handed) return error.HonestResponseWrong;
+}
+
+/// An honest server closes no tunnel, so only the program's last piece ends one whole, after
+/// each piece before it went out. The pool reads no byte the server wrote after that
+/// (`Request.websocket`), so the pieces hold at most what the server wrote.
+fn finished_tunnel(exchange: *const Exchange, written: u32) Violation!void {
+    if (!exchange.pieces_ended or exchange.response.body_sent != exchange.handed) return error.HonestResponseWrong;
+    if (exchange.received > written) return error.HonestResponseWrong;
 }
 
 /// `Event.closed`: once, after `shutdown`, with each exchange ended and each socket closed.

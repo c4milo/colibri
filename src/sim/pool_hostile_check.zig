@@ -6,9 +6,10 @@
 //! table of exchanges, its h11 drops and its shutdown.
 //!
 //! A step is a step of one server (`pool_hostile_peer.zig`) or a call of the program
-//! (`pool_hostile_program.zig`). Each life of the pool speaks h11 or h2 (decision 117). Once
-//! the pool reported `closed`, or a while after `shutdown`, a new pool starts in the same
-//! storage.
+//! (`pool_hostile_program.zig`). Each life of the pool speaks h11 or h2 (decision 117). A life
+//! that speaks h11 takes the websocket upgrade, which its server answers with a 101 at one
+//! draw in two, and the two then pass the bytes of a tunnel (decision 191). Once the pool
+//! reported `closed`, or a while after `shutdown`, a new pool starts in the same storage.
 //!
 //! The check requires that each call returns: assertions stay on, so a halt stops the run. It
 //! requires what `pool_hostile_events.zig` names of each event, and of each call that no write
@@ -43,7 +44,7 @@ pub const Violation = pool_hostile_world.Violation || error{
 /// The CRC-32 of the runs of seeds `[0, check_seeds_default)`, in order. It changes when the
 /// pool, a connection, a writer or a draw changes, and is committed with the new value after
 /// both build modes agree.
-pub const census_crc32_expected: u32 = 0x534d2aad;
+pub const census_crc32_expected: u32 = 0x2d6b621c;
 
 /// The storage one seed runs in, outside any stack frame (decision 35).
 pub const Storage = struct {
@@ -187,5 +188,14 @@ test "pool hostile check: each call returns whatever the servers and the program
     try testing.expect(counts.responses > 0 and counts.failures > 0 and counts.cancelled > 0);
     try testing.expect(counts.calls_refused > 0 and counts.calls > counts.calls_refused);
     try testing.expect(counts.stale_calls > 0 and counts.bytes_out > 0 and counts.false_values > 0);
+    try expect_tunnels(counts);
     try testing.expectEqual(census_crc32_expected, census.crc32.final());
+}
+
+/// The pool takes upgrades, a piece waits for its tunnel, and tunnels open, carry bytes each
+/// way and end whole.
+fn expect_tunnels(counts: *const Counts) !void {
+    try testing.expect(counts.upgrades > 0 and counts.tunnels > 0 and counts.tunnel_waits > 0);
+    try testing.expect(counts.tunnel_pieces > 0 and counts.tunnel_writes > 0 and counts.tunnel_bodies > 0);
+    try testing.expect(counts.tunnels_ended > 0);
 }

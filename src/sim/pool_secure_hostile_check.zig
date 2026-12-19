@@ -8,8 +8,9 @@
 //! A step is a step of one TCP server (`pool_secure_hostile_tcp.zig`), a step of the QUIC
 //! server (`pool_secure_hostile_quic.zig`), or a call of the program
 //! (`pool_secure_hostile_program.zig`). Each life of the pool draws its protocols, the transport
-//! it prefers and its timeouts. Once the pool reported `closed`, or a while after `shutdown`, a
-//! new pool starts in the same storage.
+//! it prefers and its timeouts. A life whose protocols are h11 alone takes the websocket
+//! upgrade, and its tunnel runs under TLS (decision 191). Once the pool reported `closed`, or a
+//! while after `shutdown`, a new pool starts in the same storage.
 //!
 //! The check requires that each call returns: assertions stay on, so a halt stops the run. It
 //! requires what `pool_secure_hostile_events.zig` names of each event, and of each call that no
@@ -48,7 +49,7 @@ pub const Violation = pool_secure_hostile_world.Violation || error{
 /// The CRC-32 of the runs of seeds `[0, check_seeds_default)`, in order. It changes when the
 /// pool, a connection, a TLS session, a writer or a draw changes, and is committed with the new
 /// value after both build modes agree.
-pub const census_crc32_expected: u32 = 0xd7a9dcc7;
+pub const census_crc32_expected: u32 = 0x2e57706c;
 
 /// The storage one seed runs in, outside any stack frame (decision 35).
 pub const Storage = struct {
@@ -217,6 +218,11 @@ fn expect_exchanges(counts: *const Counts) !void {
     try testing.expect(counts.responses > 0 and counts.failures > 0 and counts.cancelled > 0);
     try testing.expect(counts.calls_refused > 0 and counts.calls > counts.calls_refused);
     try testing.expect(counts.stale_calls > 0 and counts.bytes_out > 0 and counts.false_values > 0);
+    // A pool that speaks h11 alone takes upgrades, a piece waits for its tunnel, and tunnels
+    // open, carry bytes each way and end whole.
+    try testing.expect(counts.upgrades > 0 and counts.tunnels > 0 and counts.tunnel_waits > 0);
+    try testing.expect(counts.tunnel_pieces > 0 and counts.tunnel_writes > 0 and counts.tunnel_bodies > 0);
+    try testing.expect(counts.tunnels_ended > 0);
 }
 
 /// Handshakes complete, stall and fail over TCP and over QUIC, each version is selected, both

@@ -15,6 +15,7 @@ const constants = @import("../constants.zig");
 const connection_module = @import("connection.zig");
 const internal = @import("connection_internal.zig");
 const connection_tls = @import("connection_tls.zig");
+const connection_h11_tunnel = @import("connection_h11_tunnel.zig");
 const slots_module = @import("../slots.zig");
 const event_internal = @import("../event_internal.zig");
 
@@ -43,6 +44,7 @@ pub fn end_content(connection: *Connection, slot: *Slot) bool {
     if (slot.content_done()) return true;
     if (!slot.piece_end or slot.piece_sent < slot.piece.len) return false;
     const session = &connection.session.h11;
+    const tunnel = session.phase == .tunnel;
     // RFC 9112 §6.2: a body of a declared length ends with its last byte, and RFC 9112 §7.1: a
     // chunked body ends with the last chunk. The next head may follow.
     // RFC 9112 §7.1.2: the last chunk carries the request's trailer section (decision 152).
@@ -56,6 +58,8 @@ pub fn end_content(connection: *Connection, slot: *Slot) bool {
     slot.content_ended = true;
     // An empty last piece went out with the end.
     slot.piece_written();
+    // Decision 191: the end of the program's bytes ends a tunnel, and its connection with it.
+    if (tunnel) connection_h11_tunnel.end_written(connection, slot);
     return true;
 }
 

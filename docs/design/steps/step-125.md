@@ -5,8 +5,8 @@
 Step 123 opened a tunnel at the WebSocket upgrade, and decision 191 left each deadline of a
 tunnel to the program's clock. A route of `server.Router` has no clock. This step builds
 [decision 192](../../decisions/0192-a-request-has-one-timer.md), which the owner has not ruled:
-the engine keeps one timer for each open request. Step 124, the client's half of the upgrade, is
-not built yet.
+the engine keeps one timer for each open request. Step 124, the client's half of the upgrade, was
+built after this step.
 
 ## Goal
 

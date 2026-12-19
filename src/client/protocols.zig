@@ -33,10 +33,26 @@ pub fn cleartext(versions: Protocols) ?Protocol {
     return null;
 }
 
+/// Whether `versions` allows h11 and no other version: what a pool speaks that carries a websocket
+/// upgrade (decision 191). The upgrade is h11's, and colibri builds no WebSocket over h2 or h3
+/// (decision 19), so a pool that may choose either refuses the request.
+pub fn h11_alone(versions: Protocols) bool {
+    return versions.h11 and !versions.h2 and !versions.h3;
+}
+
 test "decision 117: a client in cleartext speaks h11 when allowed, and h2 with prior knowledge when not" {
     try testing.expectEqual(.h11, cleartext(.{}).?);
     try testing.expectEqual(.h11, cleartext(.{ .h2 = false }).?);
     try testing.expectEqual(.h2, cleartext(.{ .h11 = false }).?);
     // RFC 9114 §3.1: h3 alone leaves a TCP connection nothing to speak.
     try testing.expectEqual(null, cleartext(.{ .h11 = false, .h2 = false }));
+}
+
+test "decision 191: only a pool that allows h11 and no other version carries the websocket upgrade" {
+    try testing.expect(h11_alone(.{ .h2 = false, .h3 = false }));
+    try testing.expect(!h11_alone(.{}));
+    try testing.expect(!h11_alone(.{ .h2 = false }));
+    try testing.expect(!h11_alone(.{ .h3 = false }));
+    // No version at all is no h11 either.
+    try testing.expect(!h11_alone(.{ .h11 = false, .h2 = false, .h3 = false }));
 }

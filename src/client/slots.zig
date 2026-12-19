@@ -9,6 +9,7 @@ const http = @import("http");
 const coding_pool = @import("coding_pool.zig");
 const constants = @import("constants.zig");
 const event = @import("event.zig");
+const event_internal = @import("event_internal.zig");
 
 const RequestId = event.RequestId;
 const Request = event.Request;
@@ -134,8 +135,10 @@ pub const Slot = struct {
 /// more of the content goes out: the exchange ended, or the protocol refused the rest.
 pub fn hand(slot: *Slot, piece: []const u8, last: bool) error{BodyStopped}!void {
     assert(slot.request.streamed.request);
-    // The pool refuses a second piece while one is held, and a piece after the end.
+    // The pool refuses a second piece while one is held, and a piece after the end. It refuses
+    // one of a websocket upgrade before the final head (decision 191), which sets the status.
     assert(!slot.piece_held and !slot.taken_owed and !slot.piece_end);
+    assert(!slot.request.websocket or slot.response.result != .pending or slot.response.status != event_internal.no_status);
     // RFC 9113 §8.1 and RFC 9112 §9.5: once the exchange ended, no more of its request goes out.
     if (slot.stage != .queued and slot.stage != .sent) return error.BodyStopped;
     // RFC 9113 §5.1 and RFC 9114 §4.1: the stream takes no more of the request.
