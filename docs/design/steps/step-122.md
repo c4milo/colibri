@@ -31,7 +31,12 @@ The list came before the code: the tests of `src/websocket/websocket.zig` hold i
   `ReadError`, `header_len`, `mask`, `read_header` and `write_header`.
 - **`handshake`**, the fields that h11 does not read: `Accept`, `Key`, `Nonce`, `Protocols`,
   `Request`, `RequestError`, `ResponseError`, `accept_of`, `check_accept`, `key_of`, `names`,
-  `protocols`, `read_request`, `response_protocol`, `status_of` and `version`.
+  `protocols`, `read_request`, `response_protocol`, `status_of` and `version`. Each call that
+  reads fields takes any lines whose `iterator()` gives an `http.Field` for each line: an
+  `http.FieldSection`, the `server.Headers` of a route, the `client.Headers` of a response, or a
+  program's own. `Protocols` is a type function over the type of those lines, and
+  `deflate.accept` and `deflate.read_response` take the same lines. The server's route and the
+  client's program hold no `http.FieldSection`, so a call that took one alone served neither.
 - **`deflate`**, permessage-deflate: `Agreed`, `CpuFeatures`, `Encoder`, `Error`, `Header`,
   `Pool`, `PoolOptions`, `ResponseError`, `Slot`, `Storage`, `accept`, `name`, `offer`,
   `read_response`, `response_len_max` and `write_response`. A `Pool` has `init` and `storage`,
@@ -180,12 +185,12 @@ Run on x86-64 Linux, Zig 0.16.0, on 2026-12-19.
 
 ### Mutations against the unit tests
 
-167 mutations of the module, each measured against `zig build test-websocket`, and each CAUGHT.
+168 mutations of the module, each measured against `zig build test-websocket`, and each CAUGHT.
 
 | File | Mutations | What they break |
 | --- | ---: | --- |
 | `frame/frame.zig` | 21 | each refusal of `read_header`, each boundary of the three length forms, the reserved bits, FIN, the mask bit, and the offset and the last bytes of `mask` |
-| `handshake.zig` | 17 | the key that is missing, repeated or invalid, the version, the accept value, a subprotocol that is repeated or was not offered, the status of each refusal, and the list's members |
+| `handshake.zig` | 18 | the key that is missing, repeated or invalid, the version, the accept value and its name's case, a subprotocol that is repeated or was not offered, the status of each refusal, and the list's members |
 | `deflate_offer.zig` | 20 | each parameter's rule, the bounds of a window, the offer a server takes, the answer it writes, and each response a client fails |
 | `deflate.zig` | 11 | the agreed window, a block with BFINAL, the four bytes at each end, the empty window of a message, and the pool's free list |
 | `connection/connection_receive.zig` | 49 | each rule of a header, the closing handshake, the status code of each failure, the limit, UTF-8, the mask of a payload read in pieces, and the decoder's release |

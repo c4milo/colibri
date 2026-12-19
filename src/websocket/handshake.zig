@@ -3,6 +3,11 @@
 //! request's method, version and content (decision 191 ruling 1). `deflate.zig` reads
 //! Sec-WebSocket-Extensions.
 //!
+//! Each call that reads a request or a response takes its field lines as `lines`: a value, or
+//! a pointer to one, whose `iterator()` gives each line as an `http.Field` in arrival order. An
+//! `http.FieldSection`, its `Slice`, the `Headers` of a server's request and the `Headers` of a
+//! client's response are such values. So a program passes the lines as it holds them.
+//!
 //! The accept value is the base64 of the SHA-1 of the key and a fixed text (RFC 6455 §4.2.2).
 //! The hash is Zig's `std.crypto.hash.Sha1`: both inputs are public, so the hash holds no key,
 //! and chapulin hashes SHA-1 for DNSSEC's digests alone (decision 191).
@@ -37,6 +42,20 @@ pub const Accept = [protocol.accept_len]u8;
 
 /// The space and the tab that surround a member of a list (RFC 9110 §5.6.1).
 const list_padding = " \t";
+
+/// The most field lines one section holds, which bounds each walk of `lines`.
+const lines_max: usize = core.constants.limits.field_count_max;
+
+/// The iterator of `Lines`, a type that a handshake call takes as its `lines`.
+pub fn Iterator(comptime Lines: type) type {
+    const Holder = switch (@typeInfo(Lines)) {
+        .pointer => |pointer| pointer.child,
+        else => Lines,
+    };
+    const Walk = @typeInfo(@TypeOf(Holder.iterator)).@"fn".return_type.?;
+    comptime assert(@typeInfo(@TypeOf(Walk.next)).@"fn".return_type.? == ?http.Field);
+    return Walk;
+}
 
 /// The Sec-WebSocket-Key of `nonce`: its base64 (RFC 6455 §4.1 item 7). The nonce comes from
 /// the caller's random source, a new one for each connection.
@@ -93,14 +112,14 @@ pub const Request = struct {
 };
 
 /// Reads the key and the version of a request whose Upgrade h11 judged (decision 191).
-pub fn read_request(section: *const http.FieldSection) RequestError!Request {
+pub fn read_request(lines: anytype) RequestError!Request {
     var key: ?[]const u8 = null;
     var versions: u32 = 0;
     var version_ours = false;
-    var lines = section.iterator();
+    var each: Iterator(@TypeOf(lines)) = lines.iterator();
     // Bounded by the section's lines.
-    for (0..section.len()) |_| {
-        const line = lines.next() orelse break;
+    for (0..lines_max) |_| {
+        const line = each.next() orelse break;
         if (http.field.names_equal(line.name, names.key)) {
             // RFC 6455 §11.3.1: the field MUST NOT appear more than once in a request.
             if (key != null) return error.KeyRepeated;
@@ -143,60 +162,82 @@ pub const ResponseError = error{
 };
 
 /// Checks the Sec-WebSocket-Accept of a 101 against the key the client sent.
-pub fn check_accept(section: *const http.FieldSection, key: *const Key) ResponseError!void {
+pub fn check_accept(lines: anytype, key: *const Key) ResponseError!void {
     // RFC 6455 §4.1: a response that lacks Sec-WebSocket-Accept fails the connection.
-    const line = section.find(names.accept) orelse return error.AcceptMissing;
+    const value = first_value(lines, names.accept) orelse return error.AcceptMissing;
     const expected = accept_of(key);
     // RFC 6455 §4.1: the value is the base64 of the SHA-1 of the key and the fixed text, with
     // leading and trailing whitespace ignored. Any other value fails the connection.
-    if (!std.mem.eql(u8, std.mem.trim(u8, line.value, list_padding), &expected)) return error.AcceptWrong;
+    if (!std.mem.eql(u8, std.mem.trim(u8, value, list_padding), &expected)) return error.AcceptWrong;
+}
+
+/// The value of the first line of `lines` that `name` names, or null (RFC 9110 §5.1: names
+/// compare with no case).
+fn first_value(lines: anytype, name: []const u8) ?[]const u8 {
+    var each: Iterator(@TypeOf(lines)) = lines.iterator();
+    // Bounded by the section's lines.
+    for (0..lines_max) |_| {
+        const line = each.next() orelse return null;
+        if (http.field.names_equal(line.name, name)) return line.value;
+    }
+    return null;
 }
 
 /// Walks the members of each line of one list field, in the order the section holds them. RFC
 /// 9110 §5.3: several lines of one name are one list, whose members commas separate (§5.6.1).
-pub const Members = struct {
-    lines: http.FieldSection.Iterator,
-    /// The name of the field.
-    name: []const u8,
-    /// What is left of the line being read.
-    rest: ?[]const u8 = null,
+/// `Lines` is the type of the lines, as a handshake call takes them.
+pub fn Members(comptime Lines: type) type {
+    return struct {
+        lines: Iterator(Lines),
+        /// The name of the field.
+        name: []const u8,
+        /// What is left of the line being read.
+        rest: ?[]const u8 = null,
 
-    /// The next member, or null after the last. RFC 9110 §5.6.1.2: a recipient ignores a
-    /// member of no bytes.
-    pub fn next(members: *Members) ?[]const u8 {
-        // Bounded: each pass takes one member of a line, or one line of the section.
-        for (0..core.constants.limits.field_section_size_max + 1) |_| {
-            const value = members.rest orelse {
-                const line = members.lines.next() orelse return null;
-                if (http.field.names_equal(line.name, members.name)) members.rest = line.value;
-                continue;
-            };
-            const end = std.mem.indexOfScalar(u8, value, ',');
-            members.rest = if (end) |comma| value[comma + 1 ..] else null;
-            const member = std.mem.trim(u8, value[0 .. end orelse value.len], list_padding);
-            if (member.len > 0) return member;
+        /// The next member, or null after the last. RFC 9110 §5.6.1.2: a recipient ignores a
+        /// member of no bytes.
+        pub fn next(members: *@This()) ?[]const u8 {
+            return next_member(&members.lines, members.name, &members.rest);
         }
-        unreachable;
+    };
+}
+
+/// The next member of the lines that `name` names, or null after the last. `rest` is what is left
+/// of the line being read.
+fn next_member(lines: anytype, name: []const u8, rest: *?[]const u8) ?[]const u8 {
+    // Bounded: each pass takes one member of a line, or one line of the section.
+    for (0..core.constants.limits.field_section_size_max + 1) |_| {
+        const value = rest.* orelse {
+            const line = lines.next() orelse return null;
+            if (http.field.names_equal(line.name, name)) rest.* = line.value;
+            continue;
+        };
+        const end = std.mem.indexOfScalar(u8, value, ',');
+        rest.* = if (end) |comma| value[comma + 1 ..] else null;
+        const member = std.mem.trim(u8, value[0 .. end orelse value.len], list_padding);
+        // RFC 9110 §5.6.1.2: a recipient ignores a member of no bytes.
+        if (member.len > 0) return member;
     }
-};
+    unreachable;
+}
 
 /// The subprotocols of each Sec-WebSocket-Protocol line, in the client's order of preference
 /// (RFC 6455 §4.1 item 10, §11.3.4: several lines are one list).
 pub const Protocols = Members;
 
 /// The subprotocols a request offers.
-pub fn protocols(section: *const http.FieldSection) Protocols {
-    return .{ .lines = section.iterator(), .name = names.protocol };
+pub fn protocols(lines: anytype) Protocols(@TypeOf(lines)) {
+    return .{ .lines = lines.iterator(), .name = names.protocol };
 }
 
 /// The subprotocol a 101 selects, or null when it selects none. `offered` is the value of the
 /// Sec-WebSocket-Protocol the client sent, or null when it sent none.
-pub fn response_protocol(section: *const http.FieldSection, offered: ?[]const u8) ResponseError!?[]const u8 {
+pub fn response_protocol(lines: anytype, offered: ?[]const u8) ResponseError!?[]const u8 {
     var selected: ?[]const u8 = null;
-    var lines = section.iterator();
+    var each: Iterator(@TypeOf(lines)) = lines.iterator();
     // Bounded by the section's lines.
-    for (0..section.len()) |_| {
-        const line = lines.next() orelse break;
+    for (0..lines_max) |_| {
+        const line = each.next() orelse break;
         if (!http.field.names_equal(line.name, names.protocol)) continue;
         // RFC 6455 §11.3.4: the field MUST NOT appear more than once in a response.
         if (selected != null) return error.ProtocolRepeated;
@@ -316,4 +357,49 @@ test "RFC 6455 §4.1: a client takes a subprotocol it offered alone, from one li
     try testing.expectError(error.ProtocolUnoffered, response_protocol(try section_of(&.{.{ .name = names.protocol, .value = "chat" }}), "superchat"));
     try testing.expectError(error.ProtocolUnoffered, response_protocol(try section_of(&.{.{ .name = names.protocol, .value = "" }}), "chat"));
     try testing.expectError(error.ProtocolRepeated, response_protocol(try section_of(&.{ chosen, chosen }), "chat, superchat"));
+}
+
+/// Field lines in an array, as a program's own type may hold them: a client's `Headers` is such
+/// a type, with an iterator of its own.
+const ArrayLines = struct {
+    fields: []const http.Field,
+
+    const Walk = struct {
+        fields: []const http.Field,
+        index: usize = 0,
+
+        fn next(walk: *Walk) ?http.Field {
+            if (walk.index == walk.fields.len) return null;
+            walk.index += 1;
+            return walk.fields[walk.index - 1];
+        }
+    };
+
+    fn iterator(lines: *const ArrayLines) Walk {
+        return .{ .fields = lines.fields };
+    }
+};
+
+test "decision 191: each call reads a section, its slice, and a program's own lines alike" {
+    const fields = [_]http.Field{
+        .{ .name = names.key, .value = "dGhlIHNhbXBsZSBub25jZQ==" },
+        .{ .name = names.version, .value = "13" },
+        .{ .name = names.protocol, .value = "chat" },
+        .{ .name = names.accept, .value = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" },
+    };
+    const section = try section_of(&fields);
+    const slice = section.slice();
+    const array: ArrayLines = .{ .fields = &fields };
+    const key = key_of("the sample nonce");
+    inline for (.{ section, slice, &slice, array, &array }) |lines| {
+        try testing.expectEqualStrings(&key, (try read_request(lines)).key);
+        try check_accept(lines, &key);
+        try testing.expectEqualStrings("chat", (try response_protocol(lines, "chat")).?);
+        var offered = protocols(lines);
+        try testing.expectEqualStrings("chat", offered.next().?);
+        try testing.expectEqual(null, offered.next());
+    }
+    // A second key is found in a program's own lines too.
+    const twice: ArrayLines = .{ .fields = &.{ fields[0], fields[0], fields[1] } };
+    try testing.expectError(error.KeyRepeated, read_request(twice));
 }

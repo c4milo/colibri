@@ -114,31 +114,35 @@ fn window_bits(text: []const u8) ?u4 {
     return @intCast(value);
 }
 
-/// Walks the elements of each Sec-WebSocket-Extensions line (RFC 6455 §9.1).
-const Elements = struct {
-    members: handshake.Members,
+/// One element of Sec-WebSocket-Extensions: an extension's name, and its parameters as text.
+const Element = struct { name: []const u8, parameters: ?[]const u8 };
 
-    const Element = struct { name: []const u8, parameters: ?[]const u8 };
+/// Walks the elements of each Sec-WebSocket-Extensions line (RFC 6455 §9.1). `Lines` is the
+/// type of the lines, as `handshake.zig` describes it.
+fn Elements(comptime Lines: type) type {
+    return struct {
+        members: handshake.Members(Lines),
 
-    fn init(section: *const http.FieldSection) Elements {
-        return .{ .members = .{ .lines = section.iterator(), .name = handshake.names.extensions } };
-    }
+        fn init(lines: Lines) @This() {
+            return .{ .members = .{ .lines = lines.iterator(), .name = handshake.names.extensions } };
+        }
 
-    fn next(elements: *Elements) ?Element {
-        const member = elements.members.next() orelse return null;
-        const name_end = std.mem.indexOfScalar(u8, member, ';') orelse member.len;
-        return .{
-            .name = std.mem.trim(u8, member[0..name_end], padding),
-            .parameters = if (name_end == member.len) null else member[name_end + 1 ..],
-        };
-    }
-};
+        fn next(elements: *@This()) ?Element {
+            const member = elements.members.next() orelse return null;
+            const name_end = std.mem.indexOfScalar(u8, member, ';') orelse member.len;
+            return .{
+                .name = std.mem.trim(u8, member[0..name_end], padding),
+                .parameters = if (name_end == member.len) null else member[name_end + 1 ..],
+            };
+        }
+    };
+}
 
 /// A server's reading of a request: the first offer of the extension that colibri takes, in the
 /// client's order of preference (RFC 7692 §5), or null when it takes none. A server ignores each
 /// other extension, which declines it (RFC 6455 §9.1).
-pub fn accept(section: *const http.FieldSection) ?Agreed {
-    var elements = Elements.init(section);
+pub fn accept(lines: anytype) ?Agreed {
+    var elements = Elements(@TypeOf(lines)).init(lines);
     // Bounded: a request offers `extensions_max` elements at most.
     for (0..limits.extensions_max) |_| {
         const element = elements.next() orelse return null;
@@ -186,8 +190,8 @@ pub const ResponseError = error{
 
 /// A client's reading of a 101: what the server accepted, or null when it accepted no
 /// extension. `offered` says whether the client sent `offer`.
-pub fn read_response(section: *const http.FieldSection, offered: bool) ResponseError!?Agreed {
-    var elements = Elements.init(section);
+pub fn read_response(lines: anytype, offered: bool) ResponseError!?Agreed {
+    var elements = Elements(@TypeOf(lines)).init(lines);
     var agreed: ?Agreed = null;
     // Bounded: a response of more elements than `extensions_max` holds one that the client did
     // not offer, or the extension twice.
