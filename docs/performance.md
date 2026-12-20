@@ -324,9 +324,8 @@ release. The first line under each chart's title names the version and the commi
 `colibri v0.26.3, commit 5e94ced4`. A run past a tag names the tag and the count of commits after
 it, as `v0.26.3+4` (design §8 step 102).
 
-Each bar chart gives the first of its run's two jobs, and the latency chart the worse of both. The
-WebSocket latency chart gives each server's row from the job where its p99 is the higher. Each
-server runs on a core of its own, and the load generator runs on two other cores. colibri's numbers
+Each bar chart gives the first of its run's two jobs. Each latency chart gives each server's row
+from the job where its p99 is the higher. Each server runs on a core of its own, and the load generator runs on two other cores. colibri's numbers
 come from its test-only servers ([design §9](design.md)), which serve through the `server` module
 on Rotor's loop. The sections above say how each number is measured and what limits it. Each bar
 chart draws a dashed line at colibri's value in the previous release. A chart compares nothing with
@@ -384,14 +383,26 @@ limit, and the server serves at least that rate.
 **Latency.** `bench/run.sh --latency`: paila sends GET requests over the GitHub API's routes at
 fixed rates, from 2,000 to 320,000 a second. It plans each request at an instant, and times each
 from that instant. It runs a worker on each of its 2 cores, and keeps 512 requests in flight over
-h2, h2 with TLS and h3, 32 connections of 16 streams, and 128 connections over h11. The chart
-gives each server's p99 at each rate, the worse of the run's two jobs. A filled point is a rate the
-server sustained: every request answered 200, 95% of the rate reached in every round, and p99
-under 10 ms. A hollow point is a rate it did not sustain. The chart leaves out each rate where
-paila named itself the limit in most rounds, since its own sends left late (design §8 step
-13f.10). A rate it leaves out that the server held still counts as held. The report names each
-status other than 200 and each of paila's errors of a round that was not all 200
-(https://github.com/c4milo/colibri/issues/172).
+h2, h2 with TLS and h3, 32 connections of 16 streams, and 128 connections over h11.
+
+- **The chart draws latency distributions,** as the WebSocket latency chart below does (design §8
+  step 134). Each protocol has one row for each server. The row counts the server's responses by
+  their time over the counted rounds, in bins that are each 1/20 of a decade wide.
+- **paila counts each time in a counter of its histogram,** 1 µs wide up to 2,047 µs and 0.1% of
+  its time wide at most above. The report counts each counter in the bin that holds it. A counter
+  that lies across two bins counts in each by the part of its width there.
+- **Each protocol draws one rate.** It is the highest that every server sustained in every job:
+  every request answered 200, 95% of the rate reached in every round, and p99 under 10 ms. Where
+  no rate held for every server, the chart draws the lowest rate and says so.
+- **A rate where paila was the limit is never the rate drawn.** paila names itself the limit of a
+  rate where its own sends left late in most rounds (design §8 step 13f.10). Such a rate that the
+  server held still counts as held in the chart's file of values.
+- **The marks of a row are the WebSocket chart's:** the row of the job with the higher p99, the
+  band of the rounds' p99 of both jobs, the share of its core that the server ran, and a triangle
+  at the p99.9 of paila's own send lateness.
+
+The report names each status other than 200 and each of paila's errors of a round that was not all
+200 (https://github.com/c4milo/colibri/issues/172).
 
 **WebSocket.** `bench/run.sh --websocket --competitors`: each server echoes each binary message
 on `GET /echo`, in cleartext (decision 193, design §8 step 128). The chart gives the time the

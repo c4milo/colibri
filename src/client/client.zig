@@ -246,6 +246,7 @@ test {
     _ = @import("alt_svc.zig");
     _ = @import("protocols.zig");
     _ = @import("slots.zig");
+    _ = @import("slots_test.zig");
     _ = @import("response_write.zig");
     _ = @import("coding.zig");
     _ = @import("coding_pool.zig");

@@ -56,7 +56,7 @@ fn open(connection: *QuicConnection, slot: *Slot, now_ns: u64) bool {
     stream.prefix_len = @intCast(writer.written().len);
     stream.supplied_end = stream.prefix_len;
     slot.stream_id = id;
-    slot.stage = .sent;
+    slot.head_written();
     slot.holds_octets = true;
     if (!write_trailers(connection, slot, &writer, now_ns)) return true;
     // The stream just opened, so its sending part takes bytes (RFC 9000 §3.1).

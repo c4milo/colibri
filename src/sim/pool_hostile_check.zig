@@ -44,7 +44,7 @@ pub const Violation = pool_hostile_world.Violation || error{
 /// The CRC-32 of the runs of seeds `[0, check_seeds_default)`, in order. It changes when the
 /// pool, a connection, a writer or a draw changes, and is committed with the new value after
 /// both build modes agree.
-pub const census_crc32_expected: u32 = 0x2d6b621c;
+pub const census_crc32_expected: u32 = 0xfd1939b3;
 
 /// The storage one seed runs in, outside any stack frame (decision 35).
 pub const Storage = struct {
@@ -163,6 +163,14 @@ test "pool hostile check: a status under 100 is a final status, in the seeds tha
             return failure;
         };
     }
+}
+
+test "pool hostile check: a request that waits behind an upgrade keeps its empty piece, in the seed that found it" {
+    const seed = limits.seed_empty_piece_behind_upgrade;
+    _ = run_seed(&test_storage, seed) catch |failure| {
+        std.debug.print("pool hostile check: seed 0x{x} failed: {t}\n", .{ seed, failure });
+        return failure;
+    };
 }
 
 test "pool hostile check: each call returns whatever the servers and the program do, and each seed replays" {

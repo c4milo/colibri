@@ -62,6 +62,11 @@ fn get(body: []u8) Exchange {
     return .{ .request = .{ .method = "GET", .path = "/" }, .response = .{ .body = body } };
 }
 
+/// A request whose body goes in pieces, which the pool sends again while it took none of them.
+fn streamed_put(body: []u8) Exchange {
+    return .{ .request = .{ .method = "PUT", .path = "/", .streamed = .{ .request = true } }, .response = .{ .body = body } };
+}
+
 /// Passes the pool what the peer sent, in calls until one takes nothing and reports nothing,
 /// with `.none` once no byte is left. Starts the connection an `open` event asks for, and keeps
 /// the events.
@@ -95,6 +100,13 @@ fn find(tag: std.meta.Tag(Event)) ?Event {
 fn count(tag: std.meta.Tag(Event)) usize {
     var counted: usize = 0;
     for (events[0..events_len]) |reported| counted += @intFromBool(reported == tag);
+    return counted;
+}
+
+/// How many `body_taken` events the pool reported for exchange `id`.
+fn taken_count(id: event.RequestId) usize {
+    var counted: usize = 0;
+    for (events[0..events_len]) |reported| counted += @intFromBool(reported == .body_taken and reported.body_taken == id);
     return counted;
 }
 
@@ -287,6 +299,39 @@ fn Tests(comptime Pool: type) type {
             try testing.expectEqual(.response, exchange.response.result);
             try testing.expectEqual(1, count(.close));
             try testing.expectEqual(2, count(.open));
+            try testing.expectEqual(.pending, waiting.response.result);
+        }
+
+        test "decision 153 ruling 3: a streamed request behind the upgrade keeps its empty piece, and goes on the next connection" {
+            var exchange = upgrade(&bodies[0]);
+            var waiting = streamed_put(&bodies[1]);
+            try init_counts(h11_alone, one, &single_memory);
+            const id = try pool.request(&exchange.request, &exchange.response);
+            const behind = try pool.request(&waiting.request, &waiting.response);
+            try collect(&pool);
+            send();
+            // No byte of the request that waits went out, so the pool reports no piece taken:
+            // after a `body_taken` event it sends the request on no other connection.
+            try pool.write_body(behind, "", .more);
+            try collect(&pool);
+            try testing.expectEqual(0, taken_count(behind));
+            try give(switching);
+            // The 101 refuses the request that waited, and the pool keeps it with its piece.
+            try testing.expectEqual(0, count(.finished));
+            try testing.expectEqual(0, taken_count(behind));
+            try testing.expectEqual(.pending, waiting.response.result);
+            try testing.expectError(error.PieceHeld, pool.write_body(behind, "x", .more));
+            // The tunnel ends, and the request goes out on the connection the pool then opens.
+            try pool.write_body(id, "", .last);
+            send();
+            try collect(&pool);
+            try testing.expectEqual(.response, exchange.response.result);
+            try testing.expectEqual(2, count(.open));
+            support.to_peer_len = 0;
+            send();
+            try testing.expect(std.mem.startsWith(u8, support.to_peer[0..support.to_peer_len], "PUT / HTTP/1.1\r\n"));
+            try collect(&pool);
+            try testing.expectEqual(1, taken_count(behind));
             try testing.expectEqual(.pending, waiting.response.result);
         }
 

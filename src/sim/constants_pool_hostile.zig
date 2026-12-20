@@ -15,6 +15,11 @@ pub const seed_status_000_headers: u64 = 0x6b1dc3fa;
 pub const seed_status_004_headers: u64 = 0x6b1dc759;
 pub const status_under_100_seeds = [_]u64{ seed_status_000_finished, seed_status_000_headers, seed_status_004_headers };
 
+/// The seed of the nightly run of 2026-12-20 in which the program hands an empty piece to a
+/// streamed request that waits behind a websocket upgrade, in an honest life of one connection
+/// (design §8 step 133). The 101 refuses the request, which then goes on the next connection.
+pub const seed_empty_piece_behind_upgrade: u64 = 0x6b27c11e;
+
 /// The steps of one seed. Each is one step of a server or one call of the program, or a few
 /// calls of one kind.
 pub const steps: u32 = 2048;

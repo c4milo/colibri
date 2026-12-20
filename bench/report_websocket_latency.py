@@ -36,6 +36,7 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 
 import report_latency
+import report_latency_bins
 
 FIRST_COUNTED_ROUND = 1
 # Microseconds in a millisecond: the load reports microseconds, and the tables give milliseconds.
@@ -53,8 +54,8 @@ LATENCY_DIGITS = 3
 SHARE_DIGITS = 3
 # The title of the section of distributions, and the sentence that names the width of a bin, which
 # bench/chart.py reads.
-DISTRIBUTIONS = "Latency distributions"
-BIN_WIDTH = "A bin is 1/{} of a decade wide"
+DISTRIBUTIONS = report_latency_bins.DISTRIBUTIONS
+BIN_WIDTH = report_latency_bins.BIN_WIDTH
 
 
 def read_ladder(path):
@@ -141,20 +142,6 @@ def details(runs, inputs, servers):
     return lines
 
 
-def merged_bins(measurements):
-    """The first bin that holds an echo of the rounds, and the echoes of each bin from there, summed
-    over the rounds: (0, []) with no echo."""
-    counts = {}
-    for measurement in measurements:
-        bins = measurement["bins"]
-        for index, count in enumerate(bins["counts"]):
-            counts[bins["first"] + index] = counts.get(bins["first"] + index, 0) + count
-    held = [bin_ for bin_, count in counts.items() if count]
-    if not held:
-        return 0, []
-    return min(held), [counts.get(bin_, 0) for bin_ in range(min(held), max(held) + 1)]
-
-
 def distributions(runs, inputs, servers):
     """The section of each rate's latency distribution, which bench/chart.py draws."""
     widths = {measurement["bins"]["per_decade"] for measurements in runs.values() for measurement in measurements}
@@ -172,9 +159,9 @@ def distributions(runs, inputs, servers):
         for server in servers:
             for rate in rates_of(runs, input_name, server):
                 measurements = runs[(input_name, server, rate)]
-                first, counts = merged_bins(measurements)
+                first, counts = report_latency_bins.merged_bins(measurements)
                 medians = " | ".join(f"{statistics.median(m[name] for m in measurements):.{LATENCY_DIGITS}f}" for name in ("p50", "p99"))
-                lines.append(f"| {server} | {rate} | {medians} | {first} | {' '.join(map(str, counts)) or '—'} |")
+                lines.append(report_latency_bins.row(server, rate, medians, first, counts))
         lines.append("")
     return lines[:-1]
 

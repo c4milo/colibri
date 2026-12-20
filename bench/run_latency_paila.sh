@@ -15,17 +15,20 @@
 # 34 as amended): each rate is a step of `seconds` on the connections that paila opened once, with
 # no bound, so each step runs. Each step names its first instant on the system's clock, and a
 # sampler reads the server's threads and the UDP counts each `sample_seconds` beside it.
-# bench/report_latency_ladder.py cuts the samples by step.
+# bench/report_latency_ladder.py cuts the samples by step. Each step holds its latency histogram
+# too, which the report counts in bins for bench/chart.py (design §8 step 134).
 
-# The version of github.com/c4milo/paila that the script builds, and the commit on its main that
-# the version's tag names.
-readonly paila_version=v0.3.2
-readonly paila_commit=8c167f9a73ba67d59999de50a587338aa65b329e
+# The version of github.com/c4milo/paila that the script builds, and the commit that names it.
+# paila 0.4.0 writes each step's latency histogram (paila's decision 34 as amended on 2026-12-20),
+# from which bench/report_latency.py writes the latency distributions (design §8 step 134).
+readonly paila_version=v0.4.0
+readonly paila_commit=bba12504d194bc136ffaae34c545b4fee5ed2ce2
 # paila keeps 512 requests in flight over h2, h2-tls and h3 as 32 connections of 16 streams, as
 # it has since design §8 step 13f.8. A run of 16 streams holds clients of 16 requests, which map
-# less memory than clients of 100. paila v0.3.2 imports colibri v0.26.3, whose client reads its
-# slots up to the last one held (https://github.com/c4milo/colibri/issues/175), so the two take
-# about the same CPU. Over h11 it keeps `h11_connections`, each with one request at a time.
+# less memory than clients of 100. paila imports colibri v0.26.3 since its v0.3.2, and v0.26.5 in
+# its v0.4.0, whose client reads its slots up to the last one held
+# (https://github.com/c4milo/colibri/issues/175), so the two take about the same CPU. Over h11 it
+# keeps `h11_connections`, each with one request at a time.
 readonly paila_connections=32
 readonly paila_streams=16
 # The exit status of a paila whose plan ran and wrote its report, while no request got a response
