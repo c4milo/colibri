@@ -200,11 +200,7 @@ fn read_data_header(connection: *Connection, comptime in_place: bool, input: Inp
         // RFC 6455 §5.4: a continuation frame continues a fragmented message, and none is open.
         if (connection.reading == null) return fail(connection, error.ContinuationUnexpected);
     }
-    // RFC 6455 §10.4: an implementation limits the size of a message after reassembly. A
-    // frame that is not compressed states its bytes in its header.
-    if (!connection.reading_compressed and header.payload_len > connection.message_len_max - connection.reading_len) {
-        return fail(connection, error.MessageTooBig);
-    }
+    try check_payload_len(connection, header);
     connection.frame_left = header.payload_len;
     connection.frame_offset = 0;
     connection.frame_key = header.mask_key;
@@ -218,11 +214,33 @@ fn read_data_header(connection: *Connection, comptime in_place: bool, input: Inp
     return .{ .consumed = read.len + received.consumed, .event = received.event };
 }
 
+/// Holds a data frame's payload to `message_len_max` at its header, before a byte of the payload
+/// is read. A compressed message is held to the limit twice: its payload here, and its bytes
+/// after decompression in `take_data`.
+inline fn check_payload_len(connection: *Connection, header: *const frame.Header) Error!void {
+    if (!connection.reading_compressed) {
+        // RFC 6455 §10.4: an implementation limits the size of a message after reassembly. A
+        // frame that is not compressed states its bytes in its header.
+        if (header.payload_len > connection.message_len_max - connection.reading_len) return fail(connection, error.MessageTooBig);
+        return;
+    }
+    // `start_message` took the message's decoder. The message's end, a failure, the peer's Close
+    // frame and the transport's close give it back, and no frame of the message comes after one.
+    assert(connection.inflating.active());
+    // RFC 6455 §10.4: an implementation SHOULD impose a limit on frame sizes and on the total
+    // message size after reassembly. The payload of a compressed message's frames is its size
+    // before decompression (decision 191 as amended on 2026-12-20).
+    if (header.payload_len > connection.message_len_max - connection.reading_compressed_len) return fail(connection, error.MessageTooBig);
+    connection.reading_compressed_len += header.payload_len;
+    assert(connection.reading_compressed_len <= connection.message_len_max);
+}
+
 inline fn start_message(connection: *Connection, header: *const frame.Header) Error!void {
     assert(connection.reading == null and !connection.inflating.active());
     connection.reading = if (header.opcode == .text) .text else .binary;
     connection.reading_compressed = header.rsv1;
     connection.reading_len = 0;
+    connection.reading_compressed_len = 0;
     connection.text = .{};
     if (!header.rsv1) return;
     // RFC 7692 §6: RSV1 on the first frame marks a compressed message, which takes a decoder.

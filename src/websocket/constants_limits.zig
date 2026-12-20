@@ -5,9 +5,10 @@
 const std = @import("std");
 const protocol = @import("constants_protocol.zig");
 
-/// The most bytes of one message a connection reads by default, after decompression. RFC 6455
-/// §10.4 lets an implementation limit the size of a message after reassembly, so this is
-/// policy. A program sets its own in `Connection.Options.message_len_max`.
+/// The most bytes of one message a connection reads by default, after decompression, and the
+/// most payload bytes of a compressed message's frames (decision 191 as amended on 2026-12-20).
+/// RFC 6455 §10.4 lets an implementation limit the size of a message after reassembly, so this
+/// is policy. A program sets its own in `Connection.Options.message_len_max`.
 pub const message_len_default: u64 = 4 * 1024 * 1024;
 
 /// The decoders of a pool by default: the most compressed messages that the connections given
