@@ -881,6 +881,8 @@ a code from 100 to 599. `end` sends a head with the Content-Length of the whole 
 | `body()` | Returns the `std.Io.Writer` of the body |
 | `body().flush()` | Sends what the writer holds as one run |
 | `write_kept(bytes)` | Sends bytes the program keeps valid until `finished`, with no copy |
+| `place(len_min)` | Gives the room where the connection's next bytes go, or null |
+| `placed(len)` | Counts the bytes that the program wrote in that room as bytes of the body |
 | `end()` | Ends the response |
 | `trailers(section)` | Ends the response with a trailer section |
 
@@ -907,6 +909,23 @@ h11 and h2, and over h3 once the client acknowledges them (RFC 9000 §3.1). So
   110](decisions/0110-the-servers-defences-against-denial-of.md)'s `send_rate_min`).
 
 [Design §8 step 46](design/steps/step-46.md) holds the run and slot rules in full.
+
+`place` and `placed` write body bytes with no copy by the engine
+([decision 195](decisions/0195-a-response-gives-room-in-its-connections-output.md)). `body`
+copies each byte into the response's memory, and over HTTP/1.1 the connection copies it again
+into its output. `place(len_min)` gives the free part of that output, `len_min` bytes or more. The
+program writes at its start, and `placed(len)` counts what it wrote.
+
+- Call `placed` once for each room, before any other call of the response. `placed(0)` gives the
+  room back.
+- Null is no failure: write through `body`. The response gives room once its head went out,
+  while no byte waits in the writer or for the engine, and no middleware wraps the body.
+- The room is there for an uncoded response over HTTP/1.1 whose content is not chunked: a
+  tunnel, a body with a Content-Length, and one that the close ends. h2 and h3 give none.
+- The room holds `server.constants.limits.output_len` bytes at most, less the bytes that wait
+  for the socket.
+- `placed` returns `error.ContentLengthMismatch` for bytes past the Content-Length that the head
+  declared (RFC 9112 §6.2), and counts none of them.
 
 A program that answers requests itself calls the engine by the request's id:
 
@@ -2114,6 +2133,10 @@ and the client in `client.zig`.
 - No deadline runs on a tunnel that waits, in the server or in a pool. The server's send
   deadline still bounds bytes that the peer does not read. A program bounds a tunnel's silence
   with a Ping.
+- While a tunnel's response waits for `writable`, the server's engine consumes none of the
+  tunnel's bytes. A program passes them again after the `writable`, as it passes any bytes that
+  the engine did not consume ([decision
+  196](decisions/0196-a-tunnel-whose-response-waits-reads-no-byte.md)).
 
 ### Answer the upgrade
 
@@ -2269,6 +2292,12 @@ let a route read a piece where the server gives it, and copy each byte of a mess
 The echo route of the test-only server, `src/testing/server/server_websocket.zig`, reads and
 writes with the four. [`examples/websocket`](../examples/websocket) keeps `receive` and
 `write_data`, which are the calls to start with.
+
+That route also writes each echo that a run of bytes holds whole where the connection's next
+bytes go, with `Response.place` and `Response.placed`
+([The response](#the-response)). `echo_room` and `count_direct` of
+`src/testing/server/server_websocket_tunnel.zig` ask for the room once for a run, and count its
+echoes once.
 
 ### Ping from the request's timer
 

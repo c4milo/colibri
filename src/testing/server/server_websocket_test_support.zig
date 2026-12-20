@@ -108,7 +108,62 @@ pub fn open_route(comptime path: []const u8, deflate: bool) !Tunnel {
     sent_len = 0;
     read_len = 0;
     pongs = 0;
+    flood_read_len = 0;
+    flood_sent_len = 0;
     return .{ .worker = worker, .index = index };
+}
+
+/// Where the body's writer of the tunnel's response writes next in the response's memory. It
+/// moves by each byte that leaves through the writer, and stays for a byte that the route wrote
+/// where the connection's next bytes go (decision 195). A fresh worker's first request takes
+/// the pool's first entry. Test-only.
+pub fn writer_start(tunnel: Tunnel) usize {
+    const response = &tunnel.worker.session.routes.websocket.entries[0].response;
+    assert(response.writer.end == 0);
+    return @intFromPtr(response.writer.buffer.ptr);
+}
+
+/// The runs of the tunnel's response that wait for the engine. Test-only.
+pub fn runs_waiting(tunnel: Tunnel) usize {
+    const response = &tunnel.worker.session.routes.websocket.entries[0].response;
+    return response.piece_count - response.piece_sent;
+}
+
+/// Hands the worker each of the client's frames in one run, and takes nothing of what it
+/// sends: `take_sent` does. Test-only.
+pub fn hand_held(tunnel: Tunnel) void {
+    assert(frames_len > handed_len and frames_len - handed_len <= run_len_max);
+    support.deliver(tunnel.worker, tunnel.index, frames[handed_len..frames_len], constants.tick_ns);
+    frames_len = 0;
+    handed_len = 0;
+}
+
+/// The client of `flood_turn`. It sends the one frame that `frames` holds, over and over, and
+/// reads each byte it is sent, which must be the one echo that `sent` holds, over and over.
+/// `flood_read_len` counts the bytes of its frames that the worker's socket read, and
+/// `flood_sent_len` the bytes of the echoes that the worker sent. Test-only.
+pub var flood_read_len: usize = 0;
+pub var flood_sent_len: usize = 0;
+var flood_run: [run_len_max]u8 = undefined;
+
+/// One turn of a loop whose client sends as fast as the worker reads, when `sends` says so:
+/// the socket's receive fills the room that its input has, as `arm` submits it. Then the
+/// socket's send takes each byte in flight. Test-only.
+pub fn flood_turn(tunnel: Tunnel, sends: bool) !void {
+    const socket = &tunnel.worker.sockets[tunnel.index];
+    const frame = frames[0..frames_len];
+    const free = run_len_max - socket.unread().len;
+    if (sends and free > 0) {
+        for (flood_run[0..free], flood_read_len..) |*octet, at| octet.* = frame[at % frame.len];
+        support.deliver(tunnel.worker, tunnel.index, flood_run[0..free], constants.tick_ns);
+        flood_read_len += free;
+    }
+    const staged = support.staged(tunnel.worker, tunnel.index);
+    if (staged.len == 0) return;
+    const echo = sent[0..sent_len];
+    for (staged, flood_sent_len..) |octet, at| try testing.expectEqual(echo[at % echo.len], octet);
+    flood_sent_len += staged.len;
+    support.send_took(tunnel.worker, tunnel.index, staged.len);
 }
 
 /// `len` bytes that no period of a frame or of a key repeats. Test-only.

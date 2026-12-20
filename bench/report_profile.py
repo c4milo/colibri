@@ -1,10 +1,11 @@
-"""The report of bench/run.sh --profile (design §8 step 13h).
+"""The report of bench/run.sh --profile (design §8 steps 13h and 135).
 
 It reads the stacks that `perf script -F comm,ip,sym,dso` wrote for each input, as
-bench/run_profile.sh lists them in profiles.csv. For each input it writes two tables to the report:
-the functions that took the most samples themselves, and the functions that were on the most
-stacks. It also writes the folded stacks, one line for each stack with its count, which a flame
-graph reads, to `<report>-profile/<input>.folded` beside the report.
+bench/run_profile.sh lists them in profiles.csv. For each input it writes the share of the samples
+that the kernel took, and two tables: the functions that took the most samples themselves, and
+the functions that were on the most stacks. It also writes the folded stacks, one line for each
+stack with its count, which a flame graph reads, to `<report>-profile/<input>.folded` beside the
+report. With --websocket and --competitors, an alternative's section is `<input>-<server>`.
 
     python3 bench/report_profile.py <scratch> <report.md>
     python3 bench/report_profile.py --test
@@ -17,6 +18,8 @@ import tempfile
 
 # The rows of each table.
 ROWS = 25
+# What ends the name of a kernel function.
+KERNEL_MARK = " [k]"
 
 
 def frame_name(line):
@@ -30,7 +33,7 @@ def frame_name(line):
     symbol = parts[1] if len(parts) > 1 else "[unknown]"
     if symbol == "[unknown]":
         return "[unknown] " + pathlib.PurePath(dso).name if dso else symbol
-    return symbol + " [k]" if dso.startswith("[kernel") else symbol
+    return symbol + KERNEL_MARK if dso.startswith("[kernel") else symbol
 
 
 def read_stacks(text):
@@ -57,7 +60,9 @@ def input_section(name, stacks):
     own = collections.Counter(stack[-1] for stack in stacks)
     # A function counts once on each stack, however many of its frames the stack holds.
     on_stack = collections.Counter(name for stack in stacks for name in set(stack))
-    lines = [f"## {name}", "", f"{total} samples.", ""]
+    # A sample is the kernel's when its innermost frame is: the server's own code waits there.
+    kernel = sum(1 for stack in stacks if stack[-1].endswith(KERNEL_MARK))
+    lines = [f"## {name}", "", f"{total} samples, {100 * kernel / total:.1f}% of them in the kernel.", ""]
     lines += table("By self", own, on_stack, total, "Inclusive")
     lines += table("By inclusive", on_stack, own, total, "Self")
     return lines
@@ -72,7 +77,7 @@ def report(scratch, report_path):
     scratch = pathlib.Path(scratch)
     out_dir = pathlib.Path(str(report_path).removesuffix(".md") + "-profile")
     out_dir.mkdir(parents=True, exist_ok=True)
-    lines = ["# Profile of colibri's server (design §8 step 13h)", "",
+    lines = ["# Profile of each server (design §8 steps 13h and 135)", "",
              "A profile shows where the time goes. No document publishes its numbers.", "",
              "```text", (scratch / "machine.txt").read_text().strip(), "```", ""]
     for row in (scratch / "profiles.csv").read_text().splitlines():
@@ -116,7 +121,8 @@ def test():
         (root / "h2-many.stacks").write_text(SAMPLE)
         (root / "profiles.csv").write_text(f"h2-many,{root / 'h2-many.stacks'}\n")
         text = report(scratch, root / "report.md")
-        assert "5 samples." in text, text
+        # One of the five samples ends in the kernel.
+        assert "5 samples, 20.0% of them in the kernel." in text, text
         # receive holds three samples itself, and counts once on the stack that holds it twice.
         # run is on four stacks and holds none itself.
         assert "| 60.0% | 60.0% | `h2.Connection.receive` |" in text, text

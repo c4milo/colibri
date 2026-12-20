@@ -263,6 +263,8 @@ test {
     _ = @import("engine/engine_staged_close_test.zig");
     _ = @import("engine/engine_tcp_send_test.zig");
     _ = @import("engine/engine_tcp_output_test.zig");
+    _ = @import("engine/engine_place_test.zig");
+    _ = @import("engine/engine_tunnel_test.zig");
     _ = @import("engine/engine_tcp_output_tls_test.zig");
     _ = @import("engine/engine_tcp_writable_test.zig");
     _ = @import("engine/engine_timer_test.zig");

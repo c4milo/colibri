@@ -28,7 +28,7 @@ const engine_requests = @import("engine_requests.zig");
 const engine_state_quic = @import("engine_state_quic.zig");
 const engine_state_tcp = @import("engine_state_tcp.zig");
 const engine_tls_sessions = @import("engine_tls_sessions.zig");
-const quic_connection_h3_room = @import("../quic/quic_connection_h3_room.zig");
+const engine_state_response = @import("engine_state_response.zig");
 
 const QuicConnection = quic_connection.QuicConnection;
 const Connection = connection_module.Connection;
@@ -293,31 +293,17 @@ pub const State = struct {
         state.unarm(slot, id.number);
     }
 
-    /// Bytes of the program's content that the engine still reads in place for request `id`
-    /// (design §8 step 46): none over TCP, whose connections copy them inside `write_body`, and
-    /// those of an uncoded h3 response that the peer has not acknowledged (RFC 9000 §3.1). The
-    /// router's response reads it, and `Engine` has no call for it.
-    pub fn held_len(state: *State, id: RequestId) usize {
-        const slot = state.open_slot(id) orelse return 0;
-        if (state.is_tcp(slot)) return 0;
-        return quic_connection_h3_room.held_len(state.connections.at(slot), id.number);
-    }
-
-    /// Request `id` waits until the engine reads fewer of its bytes in place: its `writable`
-    /// comes once the peer acknowledges some (design §8 step 46). A wait above `maxInt(u32)`
-    /// bytes begins at that count.
-    pub fn wait_release(state: *State, id: RequestId) void {
-        const slot = state.open_slot(id) orelse return;
-        // A TCP connection holds none, and a request that ended waits for nothing.
-        if (state.is_tcp(slot) or state.entry_of(slot, id.number) == null) return;
-        const held = state.held_len(id);
-        assert(held > 0);
-        state.arm(slot, id.number, .release, held);
-    }
+    /// What the router's response asks, with no call of `Engine` (`engine_state_response.zig`):
+    /// the bytes that the engine still reads in place and the wait for their release (design §8
+    /// step 46), and room in a TCP connection's output for content written there (decision 195).
+    pub const held_len = engine_state_response.held_len;
+    pub const wait_release = engine_state_response.wait_release;
+    pub const place_body = engine_state_response.place_body;
+    pub const placed_body = engine_state_response.placed_body;
 
     /// Notes that request `number` found no room for `wait`: its `writable` comes once the slot's
     /// room counter moves and the connection takes it.
-    fn arm(state: *State, slot: u32, number: event.Number, wait: Wait, waiting_len: usize) void {
+    pub fn arm(state: *State, slot: u32, number: event.Number, wait: Wait, waiting_len: usize) void {
         const len = std.math.cast(u32, waiting_len) orelse std.math.maxInt(u32);
         const since = state.room[slot];
         if (state.is_tcp(slot)) {
@@ -459,7 +445,7 @@ pub const State = struct {
         return state.open_slot(id) orelse error.RequestUnknown;
     }
 
-    fn open_slot(state: *State, id: RequestId) ?u32 {
+    pub fn open_slot(state: *State, id: RequestId) ?u32 {
         const slot = state.slots.resolve(id.connection) orelse return null;
         const entry = state.entry_of(slot, id.number) orelse return null;
         if (entry.cancel_owed) return null;
@@ -467,12 +453,12 @@ pub const State = struct {
     }
 
     /// The table entry of request `number` on `slot`, or null.
-    fn entry_of(state: *State, slot: u32, number: event.Number) ?*Entry {
+    pub fn entry_of(state: *State, slot: u32, number: event.Number) ?*Entry {
         if (state.is_tcp(slot)) return engine_state_tcp.table_of(state, slot).find(number);
         return engine_state_quic.table_of(state, slot).find(number);
     }
 
-    fn is_tcp(state: *const State, slot: u32) bool {
+    pub fn is_tcp(state: *const State, slot: u32) bool {
         return state.slots.kind_of(slot) == .tcp;
     }
 };

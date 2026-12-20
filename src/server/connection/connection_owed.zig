@@ -81,6 +81,12 @@ fn h11_reads_with_no_input(connection: *const Connection, session: *const h11.Co
     return session.end_owed;
 }
 
+/// Whether the connection carries a tunnel: h11 sent the 101 of an upgrade, and the bytes after
+/// it are the tunnel's (RFC 9110 §7.8, decision 191).
+pub fn tunnels(connection: *const Connection) bool {
+    return connection.session == .h11 and connection.session.h11.phase == .tunnel;
+}
+
 /// Whether the connection serves no more of its requests: it stopped or closed. A peer that
 /// closed its side after a request still waits for the response.
 pub fn stops_requests(connection: *const Connection) bool {

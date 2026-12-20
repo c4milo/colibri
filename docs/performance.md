@@ -86,7 +86,9 @@ Performance section states the rules, and design §11 holds the method's numbers
   `bench.yml`'s `profile` input, sample the server at 1,999 Hz with `perf record`, through ten loads of each input after the
   warm-up. They walk each stack by its frame pointers (design §8 step 13h). The report names the functions with the most samples, and the artifact holds the
   folded stacks for a flame graph. A change takes its price from the counts above, never from a
-  profile.
+  profile. With `--websocket`, the profile samples the WebSocket inputs, and with `--competitors`
+  each alternative under them too. Each section gives the share of its samples that the kernel
+  took (design §8 step 135).
 - A laptop run is a filter: it orders candidates and never lands in a document.
   `bench/run.sh --filter` needs neither perf nor taskset, and reads the server's CPU time from
   each thread's `/proc` schedstat.
@@ -633,6 +635,7 @@ bench/run.sh [--filter] [--base <tree>] [--competitors] [--h11] [--h3] [--rounds
 bench/run.sh [--h3] --latency [--network | --waits | --bulk] [--rounds <n>] [report.md]
 bench/run.sh --throughput [--competitors] [--h11] [--h3] [--rounds <n>] [report.md]
 bench/run.sh --profile [--h11] [--h3] [report.md]
+bench/run.sh --websocket --profile [--competitors] [report.md]
 bench/run.sh --websocket [--filter] [--base <tree>] [--competitors] [--rounds <n>] [report.md]
 bench/run.sh --websocket [--competitors] --throughput [--rounds <n>] [report.md]
 bench/run.sh --websocket [--competitors] --latency [--rounds <n>] [report.md]

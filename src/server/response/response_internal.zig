@@ -23,62 +23,8 @@ pub const EndAsked = enum { none, end, trailers };
 /// The digits of the largest Content-Length value.
 pub const length_digits_max = std.fmt.count("{d}", .{std.math.maxInt(u64)});
 
-/// The engine's three calls that write a response, without its type, so one `Response`
-/// serves every `Engine`, the two the ring of its body reads (design §8 step 46): the bytes the
-/// engine still reads in place, and the wait for their release, and the request's timer.
-pub const Sink = struct {
-    context: *anyopaque,
-    respond: *const fn (context: *anyopaque, id: event.RequestId, response: event.ResponseHeader) connection_errors.SendError!void,
-    write_body: *const fn (context: *anyopaque, id: event.RequestId, body: event.ResponseBody) connection_errors.SendError!usize,
-    write_trailers: *const fn (context: *anyopaque, id: event.RequestId, headers: []const http.Field) connection_errors.SendError!void,
-    held_len: *const fn (context: *anyopaque, id: event.RequestId) usize,
-    wait_release: *const fn (context: *anyopaque, id: event.RequestId) void,
-    set_timer: *const fn (context: *anyopaque, id: event.RequestId, after_ns: ?u64) void,
-
-    /// The sink of `engine`, an `*Engine(capacity)`.
-    pub fn init(comptime Engine: type, engine: *Engine) Sink {
-        const calls = struct {
-            fn respond(context: *anyopaque, id: event.RequestId, response: event.ResponseHeader) connection_errors.SendError!void {
-                return engine_of(Engine, context).respond(id, response);
-            }
-            fn write_body(context: *anyopaque, id: event.RequestId, body: event.ResponseBody) connection_errors.SendError!usize {
-                return engine_of(Engine, context).write_body(id, body);
-            }
-            fn write_trailers(context: *anyopaque, id: event.RequestId, headers: []const http.Field) connection_errors.SendError!void {
-                return engine_of(Engine, context).write_trailers(id, headers);
-            }
-            // `Engine` has no call for these two: its state answers. A test's engine answers
-            // itself, or copies each write and holds none, and may keep no timer (decision 192).
-            fn held_len(context: *anyopaque, id: event.RequestId) usize {
-                const held_by = engine_of(Engine, context);
-                if (comptime @hasField(Engine, "state")) return held_by.state.held_len(id);
-                if (comptime @hasDecl(Engine, "held_len")) return held_by.held_len(id);
-                return 0;
-            }
-            fn wait_release(context: *anyopaque, id: event.RequestId) void {
-                const held_by = engine_of(Engine, context);
-                if (comptime @hasField(Engine, "state")) return held_by.state.wait_release(id);
-                if (comptime @hasDecl(Engine, "wait_release")) return held_by.wait_release(id);
-            }
-            fn set_timer(context: *anyopaque, id: event.RequestId, after_ns: ?u64) void {
-                if (comptime @hasDecl(Engine, "set_timer")) engine_of(Engine, context).set_timer(id, after_ns) catch {};
-            }
-        };
-        return .{
-            .context = engine,
-            .respond = calls.respond,
-            .write_body = calls.write_body,
-            .write_trailers = calls.write_trailers,
-            .held_len = calls.held_len,
-            .wait_release = calls.wait_release,
-            .set_timer = calls.set_timer,
-        };
-    }
-};
-
-fn engine_of(comptime Engine: type, context: *anyopaque) *Engine {
-    return @ptrCast(@alignCast(context));
-}
+/// The engine's calls that write a response, without its type (`response_sink.zig`).
+pub const Sink = @import("response_sink.zig").Sink;
 
 const vtable: std.Io.Writer.VTable = .{ .drain = drain, .flush = flush, .rebase = std.Io.Writer.failingRebase };
 
@@ -134,6 +80,15 @@ pub fn has_room(response: *Response) Error!bool {
     if (response.writer.end < response.writer.buffer.len) return true;
     if (!try send(response)) return false;
     return ring.refill(response, 1);
+}
+
+/// Whether bytes of the body may go where the connection's next bytes go (decision 195): the head
+/// went out, the response is open, no middleware wraps the body, and each byte written before
+/// went to the engine. Bytes that wait in the writer or in a run go out first, through `body`. A
+/// cut that kept its bytes left them in the writer.
+pub fn places(response: *const Response) bool {
+    if (!response.head_out or response.ended or response.wrapped != null) return false;
+    return response.writer.end == 0 and response.piece_sent == response.piece_count;
 }
 
 /// Whether the engine took the whole response.
@@ -337,6 +292,8 @@ const decimal_radix = 10;
 /// Sends what waits, in order: the head, each run of the body, and the end or the trailers. It
 /// stops where the engine takes no more, and the request's `writable` calls it again.
 pub fn push(response: *Response) Error!void {
+    // The program gave back the room of `place` before it wrote another way (decision 195).
+    assert(response.place_len == 0);
     if (response.complete) return;
     if (!response.head_out) {
         // RFC 9110 §15.2.2: a 101 has no content of its own, so its head goes out alone.

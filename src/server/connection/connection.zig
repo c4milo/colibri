@@ -299,6 +299,21 @@ pub const Connection = struct {
         return connection_coding.write_body(connection, id, content);
     }
 
+    /// Room of `len_min` bytes or more for content of the response to request `id`, where the
+    /// connection's next bytes go, or null (decision 195). `connection_h11.body_room` names the
+    /// content that gets room: h2 frames its own, and a coded response is chunked.
+    pub fn place_body(connection: *Connection, id: Number, len_min: usize) ?[]u8 {
+        connection.check_writable() catch return null;
+        return connection_h11.body_room(connection, id, len_min);
+    }
+
+    /// Counts the `len` bytes written at the start of the room that `place_body` gave, as
+    /// content of the response to request `id`.
+    pub fn placed_body(connection: *Connection, id: Number, len: usize) SendError!void {
+        try connection.check_writable();
+        return connection_h11.body_placed(connection, id, len);
+    }
+
     /// Ends the response to request `id` with a trailer section (RFC 9110 §6.5). A coded
     /// response's trailer section waits, with `error.Blocked`, until its coded bytes are written.
     pub fn write_trailers(connection: *Connection, id: Number, fields: []const Field) SendError!void {
@@ -450,10 +465,10 @@ test "design §8 step 17f: the connection's public functions are the calls the m
     // may call.
     const public_names = @import("core").public_names;
     try public_names.expect(Connection, &.{
-        "init",        "receive",      "respond",      "write_body",   "write_trailers",
-        "expect_body", "cancel",       "shutdown",     "send",         "deadline_ns",
-        "on_instant",  "set_timeouts", "close_reason", "should_close", "transport_closed",
-        "protocol",    "server_name",
+        "init",         "receive",          "respond",     "write_body",   "place_body",
+        "placed_body",  "write_trailers",   "expect_body", "cancel",       "shutdown",
+        "send",         "deadline_ns",      "on_instant",  "set_timeouts", "close_reason",
+        "should_close", "transport_closed", "protocol",    "server_name",
     });
 }
 
@@ -462,6 +477,7 @@ test {
     _ = @import("connection_cleartext_test.zig");
     _ = @import("connection_h11_test.zig");
     _ = @import("connection_upgrade_test.zig");
+    _ = @import("connection_place_test.zig");
     _ = @import("connection_h2_test.zig");
     _ = @import("connection_h2_fields_test.zig");
     _ = @import("connection_h2_limits_test.zig");

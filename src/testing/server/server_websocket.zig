@@ -22,6 +22,11 @@
 //! longer than a frame of an echo. The engine reads each frame of an echo in the response's
 //! memory (design §8 step 130).
 //!
+//! `GET /echo` writes the echo of a message that a piece holds whole where the connection's next
+//! bytes go, while the response gives that room (decision 195, design §8 step 135): the engine
+//! then copies no byte of it. `server_websocket_tunnel.zig` holds that room, and what a route
+//! keeps for a tunnel.
+//!
 //! When a tunnel ends, the server's log gets one line for the script: the route, whether the
 //! close was clean, the status code of the client's Close frame, and the rule that failed the
 //! connection.
@@ -31,9 +36,14 @@ const assert = std.debug.assert;
 const server = @import("server");
 const websocket = @import("websocket");
 const constants = @import("../constants.zig");
+const tunnels = @import("server_websocket_tunnel.zig");
 const upgrade = @import("server_websocket_upgrade.zig");
 
 const protocol = websocket.constants.protocol;
+const Tunnel = tunnels.Tunnel;
+const echo_room = tunnels.echo_room;
+const count_direct = tunnels.count_direct;
+const write_owed = tunnels.write_owed;
 
 /// The subprotocol each route selects when a handshake offers it (RFC 6455 §4.2.2 item 5).
 pub const subprotocol = upgrade.subprotocol;
@@ -65,12 +75,6 @@ const echo_frames_max = constants.websocket.message_len_max / constants.websocke
 /// Pieces one `on_data` takes. With no middleware's wrapper, the first `next` gives every byte
 /// that has arrived in one piece, and the second returns null.
 const pieces_per_event_max = 4;
-/// The frames a connection owes at once, at most: a Pong and a Close frame.
-const owed_frames_max = 2;
-
-/// Bytes of a frame that a tunnel holds between two pieces, at most: a header whole, and a
-/// control frame whole (RFC 6455 §5.2, §5.5). The connection reads each byte of a payload.
-const cut_len_max = protocol.frame_header_len_max + protocol.control_payload_len_max;
 
 comptime {
     assert(constants.websocket.response_buffer_bytes > echo_frames_max * frame_len);
@@ -90,37 +94,6 @@ threadlocal var encoder: websocket.deflate.Encoder align(@alignOf(websocket.defl
 /// connection also gets it as room once a tunnel's `message` is full: a decoder ends a message
 /// there, and the connection finds the byte past the limit there (RFC 6455 §10.4).
 threadlocal var spare_frame: [frame_len]u8 = undefined;
-
-/// What a route holds for one tunnel, in the request's pool entry.
-const Tunnel = struct {
-    /// The route answered 101, so `connection` is set.
-    upgraded: bool = false,
-    /// The connection failed (RFC 6455 §7.1.7): the route sends the Close frame it owes and ends.
-    failed: bool = false,
-    /// The handshake agreed permessage-deflate.
-    deflate: bool = false,
-    /// `GET /ping` read the Pong of its Ping, and `GET /close` sent its Close frame.
-    ponged: bool = false,
-    closing: bool = false,
-    kind: websocket.Kind = .text,
-    /// The status code of the client's Close frame, or 0 with none.
-    peer_code: u16 = 0,
-    /// The route places the message being read in the response's memory, as the payload of the
-    /// frame that echoes it: `placed_len` of its `placing_len` bytes arrived.
-    placing: bool = false,
-    placing_len: usize = 0,
-    placed_len: usize = 0,
-    /// The bytes of `cut` that wait for the next piece: the start of a header or of a control
-    /// frame, which a piece's end cut.
-    cut_len: usize = 0,
-    /// The bytes of `message` that hold the message being read, when the route does not place
-    /// it.
-    message_len: usize = 0,
-    // A field whose default is `undefined` costs no store at each request (decision 163).
-    connection: websocket.Connection = undefined,
-    cut: [cut_len_max]u8 = undefined,
-    message: [constants.websocket.message_len_max]u8 = undefined,
-};
 
 /// The stream route of one path, which does what `mode` names.
 fn Route(comptime mode: Mode) type {
@@ -162,7 +135,10 @@ fn read_tunnel(comptime mode: Mode, state: *Tunnel, body: *server.RequestBodyStr
     for (0..pieces_per_event_max) |_| {
         const piece = body.next() orelse break;
         try take_piece(mode, state, piece, response);
+        // `read_frames` counted the piece's echoes, before the bytes that it read last.
+        assert(state.direct.len == 0);
     }
+    state.direct_refused = false;
     try write_owed(state, response);
     try response.body().flush();
     // RFC 6455 §7.1.1: once both Close frames passed, the server closes the transport. A failed
@@ -174,7 +150,7 @@ fn read_tunnel(comptime mode: Mode, state: *Tunnel, body: *server.RequestBodyStr
 fn write_ping(state: *Tunnel, response: *server.Response) !void {
     if (state.ponged) return;
     // `GET /echo` alone places an echo's bytes where a Ping would go, and it sets no timer.
-    assert(!state.placing);
+    assert(!state.placing and state.direct.len == 0);
     var frame: [protocol.frame_header_len_max + ping_payload.len]u8 = undefined;
     // RFC 6455 §5.5.2: a Ping may carry application data. A server masks no frame (§5.1).
     const written = state.connection.write_ping(&frame, ping_payload, null) catch |failure| switch (failure) {
@@ -205,7 +181,8 @@ fn take_piece(comptime mode: Mode, state: *Tunnel, piece: []const u8, response: 
 /// route reads no byte more of the piece: `cut` still waits, or the connection failed.
 fn join_cut(comptime mode: Mode, state: *Tunnel, piece: []const u8, response: *server.Response) !?[]const u8 {
     const waited = state.cut_len;
-    assert(waited > 0 and waited < state.cut.len);
+    // The route counted the echoes of the piece before, so what this call reads follows them.
+    assert(waited > 0 and waited < state.cut.len and state.direct.len == 0);
     const added = @min(state.cut.len - waited, piece.len);
     @memcpy(state.cut[waited..][0..added], piece[0..added]);
     const received = state.connection.receive_into(state.cut[0 .. waited + added], output_of(state, response)) catch {
@@ -239,6 +216,8 @@ fn read_frames(comptime mode: Mode, state: *Tunnel, input: []const u8, response:
                 continue;
             }
         }
+        // What this call reads goes through the writer, after the echoes before it.
+        try count_direct(state, response);
         const received = state.connection.receive_into(input[read_len..], output_of(state, response)) catch {
             fail(state);
             return input.len;
@@ -254,23 +233,24 @@ fn read_frames(comptime mode: Mode, state: *Tunnel, input: []const u8, response:
 }
 
 /// Echoes the message at the start of `input`, when a frame holds it whole there and one frame
-/// echoes it as it came: the connection unmasks its bytes into the response's memory, after
-/// the place of the echo's header. Returns the bytes of the frame read, or null when
+/// echoes it as it came: the connection unmasks its bytes into the room `echo_room` gives,
+/// after the place of the echo's header. Returns the bytes of the frame read, or null when
 /// `receive_into` reads the input.
 fn echo_whole(state: *Tunnel, input: []const u8, response: *server.Response) !?usize {
     const message = state.connection.peek_message(input) orelse return null;
     if (!echoes_as_came(state, message.len)) return null;
     // A frame that the connection owes goes before the echo.
     if (state.connection.owes()) try write_owed(state, response);
-    const writer = response.body();
-    const room = writer.unusedCapacitySlice();
     const header_len = websocket.frame.header_len(message.len, false);
-    if (room.len < header_len + message.len) return null;
+    const echo_len: usize = @intCast(header_len + message.len);
+    const room = try echo_room(state, response, echo_len);
+    if (room.len < echo_len) return null;
     // RFC 6455 §8.1: text that is not UTF-8 fails the connection, and the next read says so.
+    // The room's bytes then count for nothing, and the connection owes its Close frame.
     state.connection.take_message(input, message, room[header_len..][0..message.len]) catch return message.frame_len;
     const written = try state.connection.write_data_header(room[0..header_len], message.len, .{ .kind = message.kind });
     assert(written == header_len);
-    writer.advance(header_len + message.len);
+    if (state.direct.len > 0) state.direct_len += echo_len else response.body().advance(echo_len);
     return message.frame_len;
 }
 
@@ -427,22 +407,6 @@ fn write_echo_frame(state: *Tunnel, writer: *std.Io.Writer, rest: []const u8, da
     const sent = try state.connection.write_data(output, rest, data);
     if (in_place) writer.advance(sent.written) else try writer.writeAll(output[0..sent.written]);
     return sent;
-}
-
-/// Writes each frame that the connection owes: the Pong of the last Ping, and the Close frame
-/// that answers the client's or names a failure.
-fn write_owed(state: *Tunnel, response: *server.Response) !void {
-    // Bounded: the connection owes a Pong and a Close frame at most.
-    for (0..owed_frames_max) |_| {
-        if (!state.connection.owes()) return;
-        // A frame is owed before a message of one frame starts, or once a failure dropped the
-        // bytes placed: no frame goes over them.
-        assert(!state.placing);
-        // The frame's memory is declared here, so a run of bytes that owes none fills none.
-        var frame: [protocol.frame_header_len_max + protocol.control_payload_len_max]u8 = undefined;
-        const written = state.connection.write_pending(&frame, null);
-        try response.body().writeAll(frame[0..written]);
-    }
 }
 
 /// A route's error ends its request. The server's log names it, for the script that reads it.

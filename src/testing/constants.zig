@@ -6,17 +6,20 @@ const h2 = @import("h2");
 const h11 = @import("h11");
 const testing_options = @import("testing_options");
 
-/// Bytes the server reads from a socket at once: one whole h2 frame, header included, so a
-/// connection always makes progress on the largest frame colibri accepts (RFC 9113 §4.2).
-pub const read_buffer_len: u32 = h2.constants.protocol.frame_header_len + h2.constants.limits.frame_size_max;
+/// Bytes the server reads from a socket at once: 64 KiB, the MTU of Linux's loopback, so one read
+/// takes what one segment brought. It holds more than one whole h2 frame, header included, so a
+/// connection always makes progress on the largest frame colibri accepts (RFC 9113 §4.2). It
+/// was the bytes of that one frame, 16,393, until design §8 step 135: a read then cut each
+/// WebSocket message of 16 KiB in two, and now holds three of them whole.
+pub const read_buffer_len: u32 = 65_536;
 
-/// Bytes the server writes at once: a whole field block cut into frames, and the DATA frame of a
-/// response body after it.
+/// Bytes the client writes at once: a whole field block cut into frames, and after it as many
+/// bytes of content as one read takes.
 pub const write_buffer_len: u32 = h2.constants.limits.send_block_len_max + read_buffer_len;
 
 /// Bytes a connection of the server reads from its socket at once. A cleartext connection reads
-/// an h2 frame, and a TLS connection a whole record, which is what chapulin opens (RFC 9846
-/// §5.1), so this is the larger of the two.
+/// `read_buffer_len` bytes, and a TLS connection a whole record at least, which is what chapulin
+/// opens (RFC 9846 §5.1), so this is the larger of the two.
 pub const wire_read_len: u32 = @max(read_buffer_len, h2.tls_provider.constants.protocol.record_write_len_min);
 
 /// The instant one step of the server reports, in nanoseconds, and how far the next one is. The

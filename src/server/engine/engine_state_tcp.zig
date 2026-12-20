@@ -102,6 +102,8 @@ pub fn take_stream(state: *State, input: StreamBytes, now_ns: u64) Taken {
     // call would read nothing again, and the slot's last poll asked it everything else.
     if (input.bytes.len == 0 and reads_nothing(state, slot, now_ns)) return .{ .consumed = 0, .reported = false };
     const connection = &state.tcp[slot];
+    // Decision 196: the poll after this call reports the `writable` once a send gave room.
+    if (holds_tunnel(table, connection)) return .{ .consumed = 0, .reported = false };
     engine_state.touch(state, slot);
     const received = connection.receive(input.bytes, now_ns) catch {
         // The connection reads nothing more, and `ended` says it failed.
@@ -114,6 +116,13 @@ pub fn take_stream(state: *State, input: StreamBytes, now_ns: u64) Taken {
     const consumed = if (connection_owed.reads_no_input(connection)) input.bytes.len else received.consumed;
     const reported = if (received.event) |*reported| reported else return .{ .consumed = consumed, .reported = false };
     return .{ .consumed = consumed, .reported = engine_state_events.pass(state, slot, table, reported, @This()) };
+}
+
+/// Whether the connection carries a tunnel whose response waits for room, which reads no byte
+/// until the response waits no more (decision 196). The test of the table comes first, so each
+/// other read pays one compare.
+inline fn holds_tunnel(table: *const TcpTable, connection: *const Connection) bool {
+    return table.waiting > 0 and connection_owed.tunnels(connection);
 }
 
 /// Writes the next event TCP slot `slot` owes the program into the engine's `event`, and returns

@@ -55,6 +55,8 @@
 //!     sim --h11-hostile-check [seeds]  connection (decision 187)
 //!     sim --websocket-hostile-seed <hex>     one seed's hostile peer and program against one
 //!     sim --websocket-hostile-check [seeds]  websocket connection (decisions 187 and 191)
+//!     sim --tunnel-flood-seed <hex>    one seed's peers flooding their tunnels through one server
+//!     sim --tunnel-flood-check [seeds] engine (decision 196)
 //!     sim --tcp-trace-check [seeds]    a client and a server connection in the h2 model's terms (#79)
 //!     sim --tcp-trace-write <directory> each seed's trace as TLA+, for tools/tcp_trace.sh
 //!     sim --endpoint-seed <hex>        one seed's TCP and QUIC peers through one endpoint
@@ -104,6 +106,7 @@ pub const usage = "usage: sim --chunk-seed <hex> | --chunk-check [seeds]" ++
     " | --pool-secure-hostile-seed <hex> | --pool-secure-hostile-check [seeds]" ++
     " | --h11-hostile-seed <hex> | --h11-hostile-check [seeds]" ++
     " | --websocket-hostile-seed <hex> | --websocket-hostile-check [seeds]" ++
+    " | --tunnel-flood-seed <hex> | --tunnel-flood-check [seeds]" ++
     " | --hostile-from <hex>" ++
     " | --tcp-trace-check [seeds] | --tcp-trace-write <directory>" ++
     " | --endpoint-seed <hex> | --endpoint-check [seeds]" ++
@@ -165,6 +168,8 @@ pub const Command = union(enum) {
     h11_hostile_check: u64,
     websocket_hostile_seed: u64,
     websocket_hostile_check: u64,
+    tunnel_flood_seed: u64,
+    tunnel_flood_check: u64,
     tcp_trace_check: u64,
     tcp_trace_write: []const u8,
     endpoint_seed: u64,
@@ -321,6 +326,13 @@ fn parse_h11_hostile(flag: []const u8, value: ?[]const u8) error{Usage}!Command 
 fn parse_websocket_hostile(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
     if (std.mem.eql(u8, flag, "--websocket-hostile-seed")) return .{ .websocket_hostile_seed = try parse_seed(value) };
     if (std.mem.eql(u8, flag, "--websocket-hostile-check")) return .{ .websocket_hostile_check = if (value == null) constants.websocket_hostile.check_seeds_default else try parse_seeds(value) };
+    return parse_tunnel_flood(flag, value);
+}
+
+/// The commands of the tunnel flood check, decision 196.
+fn parse_tunnel_flood(flag: []const u8, value: ?[]const u8) error{Usage}!Command {
+    if (std.mem.eql(u8, flag, "--tunnel-flood-seed")) return .{ .tunnel_flood_seed = try parse_seed(value) };
+    if (std.mem.eql(u8, flag, "--tunnel-flood-check")) return .{ .tunnel_flood_check = if (value == null) constants.tunnel_flood.check_seeds_default else try parse_seeds(value) };
     return parse_tcp_trace(flag, value);
 }
 

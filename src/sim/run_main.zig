@@ -30,6 +30,7 @@ const run_main_pool_hostile = @import("run_main_pool_hostile.zig");
 const run_main_pool_secure_hostile = @import("run_main_pool_secure_hostile.zig");
 const run_main_h11_hostile = @import("run_main_h11_hostile.zig");
 const run_main_websocket_hostile = @import("run_main_websocket_hostile.zig");
+const run_main_tunnel_flood = @import("run_main_tunnel_flood.zig");
 const run_main_hostile_from = @import("run_main_hostile_from.zig");
 const run_main_client_trace = @import("run_main_client_trace.zig");
 const run_main_tcp_trace = @import("run_main_tcp_trace.zig");
@@ -137,6 +138,8 @@ pub fn main(init: std.process.Init) !void {
         .h11_hostile_check => |seeds| try run_main_h11_hostile.check(seeds),
         .websocket_hostile_seed => |seed| try run_main_websocket_hostile.seed(seed),
         .websocket_hostile_check => |seeds| try run_main_websocket_hostile.check(seeds),
+        .tunnel_flood_seed => |seed| try run_main_tunnel_flood.seed(seed),
+        .tunnel_flood_check => |seeds| try run_main_tunnel_flood.check(seeds),
         .hostile_from => |first| try run_main_hostile_from.run(first),
         .tcp_trace_check => |seeds| try run_main_tcp_trace.check(seeds),
         .tcp_trace_write => |directory| try tcp_trace_write(init.io, directory),

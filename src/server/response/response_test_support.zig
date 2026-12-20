@@ -42,6 +42,10 @@ pub const Recorder = struct {
     copies: bool = false,
     held: usize = 0,
     release_waits: usize = 0,
+    /// The room that `place_body` gives, as a TCP connection's output (decision 195), or none.
+    /// Each byte that `placed_body` counts joins `stream`.
+    place: []u8 = &.{},
+    placed_calls: usize = 0,
 
     pub fn respond(recorder: *Recorder, _: event.RequestId, response: event.ResponseHeader) connection_errors.SendError!void {
         if (recorder.failure) |failure| return failure;
@@ -69,6 +73,17 @@ pub const Recorder = struct {
         // `State.wait_release` asserts it too: a wait for a release needs bytes that are held.
         std.debug.assert(recorder.held > 0);
         recorder.release_waits += 1;
+    }
+
+    pub fn place_body(recorder: *Recorder, _: event.RequestId, len_min: usize) ?[]u8 {
+        return if (recorder.place.len < len_min) null else recorder.place;
+    }
+
+    pub fn placed_body(recorder: *Recorder, _: event.RequestId, len: usize) connection_errors.SendError!void {
+        if (recorder.failure) |failure| return failure;
+        recorder.placed_calls += 1;
+        @memcpy(recorder.stream[recorder.stream_len..][0..len], recorder.place[0..len]);
+        recorder.stream_len += len;
     }
 
     pub fn write_trailers(recorder: *Recorder, _: event.RequestId, headers: []const http.Field) connection_errors.SendError!void {
