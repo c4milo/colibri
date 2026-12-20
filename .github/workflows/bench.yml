@@ -1,9 +1,9 @@
 # The judge of design §8 step 13a (decision 33 as amended on 2026-09-30): bench/run.sh on the
 # ubuntu-24.04-arm runner, a Neoverse N2, started by a person, and by a release tag alone among
-# pushes (decision 47 as amended, decision 185). On a tag, the jobs run the four runs of the
+# pushes (decision 47 as amended, decision 185). On a tag, the jobs run the six runs of the
 # README's charts, each on both runners, and the job `charts` draws and publishes them with
-# bench/chart_release.py (design §8 steps 94 and 128). A person names a tag in `release` to do the
-# same, and names its four runs in `reports` to draw their reports again with no job measuring. With `base`,
+# bench/chart_release.py (design §8 steps 94, 128 and 131). A person names a tag in `release` to do the
+# same, and names its six runs in `reports` to draw their reports again with no job measuring. With `base`,
 # each job builds that commit beside the change and measures the two in
 # turns, so that a ratio compares two builds on one machine. The two jobs run on two runners, and
 # a change stays only when it wins past the noise in both. With `competitors`, nginx's mainline,
@@ -26,7 +26,10 @@
 # h2load or wrk at full speed for a fixed time, and the report gives the requests a second and how
 # busy the server's core was (design §8 step 13q). With `websocket`, each server echoes the
 # messages of bench/websocket/load, and with `competitors` too, uWebSockets, gorilla/websocket,
-# tokio-tungstenite and Node's ws answer in turns with colibri's server (design §8 step 128). The work is bench/run.sh, which a person on
+# tokio-tungstenite and Node's ws answer in turns with colibri's server (design §8 step 128). With
+# `websocket` and `throughput`, the load keeps each input's messages on their way for a fixed time,
+# and with `websocket` and `latency`, it sends them at fixed rates and times each echo (design §8
+# step 131). The work is bench/run.sh, which a person on
 # Linux with perf runs for the same answer; this file only installs what it needs.
 name: Bench
 on:
@@ -55,7 +58,7 @@ on:
         type: boolean
         default: false
       latency:
-        description: "Measure the latency of servers that route at fixed rates under paila, in place of the other inputs"
+        description: "Measure the latency of servers that route at fixed rates under paila, in place of the other inputs; with websocket, of an echo at fixed rates"
         type: boolean
         default: false
       network:
@@ -75,7 +78,7 @@ on:
         type: boolean
         default: false
       throughput:
-        description: "Load each server at full speed for a fixed time, and count its requests a second, in place of the counts"
+        description: "Load each server at full speed for a fixed time, and count its requests a second, in place of the counts; with websocket, its messages a second"
         type: boolean
         default: false
       websocket:
@@ -87,11 +90,11 @@ on:
         type: boolean
         default: false
       release:
-        description: "A release tag: measure the four runs of its charts on it, as its push does, and publish the charts"
+        description: "A release tag: measure the six runs of its charts on it, as its push does, and publish the charts"
         type: string
         default: ""
       reports:
-        description: "With release, its cpu, throughput, latency and websocket runs, joined by commas: no job measures, and charts draws their reports"
+        description: "With release, its cpu, throughput, latency, websocket, websocket-throughput and websocket-latency runs, joined by commas: no job measures, and charts draws their reports"
         type: string
         default: ""
 permissions:
@@ -116,8 +119,8 @@ jobs:
       fail-fast: false
       matrix:
         job: [1, 2]
-        # A release's tag runs each of the four charts of the README; a person's run runs one.
-        chart: ${{ fromJSON((github.event_name == 'push' || inputs.release != '') && '["cpu", "throughput", "latency", "websocket"]' || '["none"]') }}
+        # A release's tag runs each of the six charts of the README; a person's run runs one.
+        chart: ${{ fromJSON((github.event_name == 'push' || inputs.release != '') && '["cpu", "throughput", "latency", "websocket", "websocket-throughput", "websocket-latency"]' || '["none"]') }}
     runs-on: ubuntu-24.04-arm
     # The latency inputs ran 60 minutes with h11, h2 and h3, and h2-tls adds about 20. The bulk
     # inputs with colibri-newreno did not end within 120 minutes at 3 rounds (run 42043605974),
@@ -129,17 +132,18 @@ jobs:
       ROUNDS: ${{ inputs.rounds || '5' }}
       # The CPU chart reads bench/run.sh --competitors --h11 --h3, the throughput chart the same with
       # --throughput, the latency chart bench/run.sh --latency, and the WebSocket chart bench/run.sh
-      # --websocket --competitors (bench/chart.py).
-      COMPETITORS: ${{ matrix.chart == 'cpu' || matrix.chart == 'throughput' || matrix.chart == 'websocket' || inputs.competitors == true }}
+      # --websocket --competitors. The WebSocket throughput chart reads that with --throughput, and
+      # the WebSocket latency chart with --latency (bench/chart.py).
+      COMPETITORS: ${{ matrix.chart == 'cpu' || matrix.chart == 'throughput' || startsWith(matrix.chart, 'websocket') || inputs.competitors == true }}
       H11: ${{ matrix.chart == 'cpu' || matrix.chart == 'throughput' || inputs.h11 == true }}
       H3: ${{ matrix.chart == 'cpu' || matrix.chart == 'throughput' || inputs.h3 == true }}
-      LATENCY: ${{ matrix.chart == 'latency' || inputs.latency == true }}
+      LATENCY: ${{ matrix.chart == 'latency' || matrix.chart == 'websocket-latency' || inputs.latency == true }}
       NETWORK: ${{ inputs.network }}
       WAITS: ${{ inputs.waits }}
       BULK: ${{ inputs.bulk }}
       PROFILE: ${{ inputs.profile }}
-      THROUGHPUT: ${{ matrix.chart == 'throughput' || inputs.throughput == true }}
-      WEBSOCKET: ${{ matrix.chart == 'websocket' || inputs.websocket == true }}
+      THROUGHPUT: ${{ matrix.chart == 'throughput' || matrix.chart == 'websocket-throughput' || inputs.throughput == true }}
+      WEBSOCKET: ${{ startsWith(matrix.chart, 'websocket') || inputs.websocket == true }}
       # https://github.com/c4milo/colibri/issues/123: bench/run_bulk.sh writes colibri's qlog here.
       BENCH_BULK_QLOG: ${{ inputs.qlog && 'bench-report-qlog' || '' }}
     steps:
@@ -262,6 +266,8 @@ jobs:
           if [ "${COMPETITORS}" = true ]; then arguments+=(--competitors); fi
           if [ "${H11}" = true ]; then arguments+=(--h11); fi
           if [ "${H3}" = true ]; then arguments+=(--h3); fi
+          # --websocket goes before --latency, which then times the WebSocket inputs at fixed rates.
+          if [ "${WEBSOCKET}" = true ]; then arguments+=(--websocket); fi
           # --latency runs bench/run_latency.sh in place of the other inputs.
           if [ "${LATENCY}" = true ] || [ "${NETWORK}" = true ] || [ "${WAITS}" = true ] || [ "${BULK}" = true ]; then
             arguments+=(--latency)
@@ -271,7 +277,6 @@ jobs:
           if [ "${BULK}" = true ]; then arguments+=(--bulk); fi
           if [ "${PROFILE}" = true ]; then arguments+=(--profile); fi
           if [ "${THROUGHPUT}" = true ]; then arguments+=(--throughput); fi
-          if [ "${WEBSOCKET}" = true ]; then arguments+=(--websocket); fi
           bench/run.sh "${arguments[@]}" bench-report.md
       - name: Publish the report
         if: always()
@@ -332,8 +337,9 @@ jobs:
             exit 0
           fi
           mkdir -p reports
-          IFS=, read -r cpu throughput latency websocket <<<"${REPORTS}"
-          for pair in "cpu ${cpu}" "throughput ${throughput}" "latency ${latency}" "websocket ${websocket}"; do
+          IFS=, read -r cpu throughput latency websocket websocket_throughput websocket_latency <<<"${REPORTS}"
+          for pair in "cpu ${cpu}" "throughput ${throughput}" "latency ${latency}" "websocket ${websocket}" \
+            "websocket-throughput ${websocket_throughput}" "websocket-latency ${websocket_latency}"; do
             read -r chart run <<<"${pair}"
             download "${run}" 'bench-report-*' "taken-${chart}"
             for folder in "taken-${chart}"/bench-report-*; do
