@@ -317,7 +317,7 @@ Interop Runner every Monday.
 
 ## Performance
 
-The README shows four charts of the latest release. Each comes from that release's runs of
+The README shows six charts of the latest release. Each comes from that release's runs of
 `bench.yml`, on GitHub's `ubuntu-24.04-arm` runner, an Arm Neoverse-N2. Each server runs on a core
 of its own. colibri's numbers come from its test-only servers, which serve through the `server`
 module on Rotor's loop.
@@ -328,8 +328,9 @@ module on Rotor's loop.
   `colibri v0.26.3, commit 5e94ced4` (design §8 step 102).
 - Each bar chart draws a dashed line at colibri's value in the previous release.
 - ▲ or ▼ marks a value of colibri that moved 5% or more since the previous release in every job
-  of both runs. In the latency chart, the value is the highest rate at which colibri's p99 stays
-  under 10 ms. A value that the load tool and not the server set gets no mark.
+  of both runs. In the two latency charts, the value is the share of its core that colibri's
+  server ran, at the highest rate that every job held (decision 190). A value that the load tool
+  and not the server set gets no mark.
 
 [`docs/performance.md`](docs/performance.md#the-charts-of-the-readme) names each other server's
 version, says how to read each chart, and says how each number is measured and what limits it.
@@ -350,6 +351,16 @@ version, says how to read each chart, and says how each number is measured and w
 better.
 
 ![Bars of the CPU time a message of each WebSocket server on one Neoverse-N2 core, one panel for each of 64-byte messages, 16 KiB messages and compressed 1 KiB messages](https://raw.githubusercontent.com/c4milo/colibri/charts/websocket.svg)
+
+**WebSocket throughput** on one core, in messages a second that the server echoes. Longer is
+better.
+
+![Bars of the messages a second each WebSocket server echoes on one Neoverse-N2 core, one panel for each of 64-byte messages, 16 KiB messages and compressed 1 KiB messages](https://raw.githubusercontent.com/c4milo/colibri/charts/websocket-throughput.svg)
+
+**WebSocket latency**: each server's echoes by their time, at the highest rate that every server
+sustained. A row further left is better.
+
+![A histogram of the time of an echo for each WebSocket server, with a line at its p50 and at its p99 and the bound of 10 ms, one panel for each of 64-byte messages, 16 KiB messages and compressed 1 KiB messages](https://raw.githubusercontent.com/c4milo/colibri/charts/websocket-latency.svg)
 
 ## Platforms
 

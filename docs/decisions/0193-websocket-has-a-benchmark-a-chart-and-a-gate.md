@@ -87,3 +87,60 @@ each one. The owner has not ruled the choices below, and may change or refuse ea
 - The baseline names its counter, its Zig release and its target. When Ubuntu's valgrind
   package moves to another release, the tool refuses to judge, and CI fails until a commit
   writes the baseline anew.
+
+## Amended on 2026-12-20: a throughput chart and a latency chart
+
+The owner ruled two things on 2026-12-20, for the notes of v0.29.0:
+
+1. a release shows the throughput and the latency of colibri's WebSocket against the other
+   servers, beside the CPU time;
+2. the latency chart draws latency distributions, as a histogram.
+
+The first reverses "Requests a second as the chart's measure" under "What it beat", which stays
+above as it was written. Design §8 step 131 chose how to meet both. As with the choices above,
+the owner has not ruled the points below, and may change or refuse each.
+
+1. **Each release draws a fifth and a sixth chart.** A `v*` tag runs `--websocket --competitors
+   --throughput` and `--websocket --competitors --latency` on the judge's two runners, beside the
+   four runs before. The job `charts` draws `websocket-throughput.svg` and
+   `websocket-latency.svg`, and publishes them with the others.
+2. **The throughput chart says where the load was the limit.** The objection above holds: one
+   load tool on two cores loads each server. So the chart marks ≥ on a bar whose server ran
+   under 0.95 of its core, as the throughput chart of the other servers does (design §8 step
+   13q), and such a bar gets no mark (decision 185, rule 5).
+3. **The latency run sends at fixed rates.** `bench/websocket/load` plans each message at an
+   instant, and times it from that instant to the end of its echo. A connection keeps 64
+   messages on their way at most. A message that finds no room waits, and its time still counts
+   from its instant, so a server that falls behind shows the wait.
+4. **The latency chart draws one rate of each load.** Each server has a row, which counts its
+   echoes by their time in bins of 1/20 of a decade, with a line at its p50 and at its p99. The
+   rate is the highest that every server of the load sustained in every job, so each row answers
+   the same messages. Each row is of the job where the server's p99 is the higher.
+5. **The load names the side that was the limit of each rate.** It takes the two shares and
+   their order from paila's design §9. It differs in one point: it counts a message's lateness
+   at the turn that first finds it due, with room or without. paila counts the sends that found
+   room. Once a window stays full, a few sends find room, and in a trial their share named the
+   load the limit of a server whose core was 0.99 busy.
+6. **The marks follow decision 190.** The latency chart's file keeps colibri's highest sustained
+   rate with no mark, and a panel's name marks colibri's busy share.
+
+### What the amendment beat
+
+- **The p99 at each rate, as the latency chart of the other servers draws it.** It was this
+  step's first draft. The owner asked for distributions in its place.
+- **A histogram at each server's own highest rate.** The rows of one load would then answer
+  different loads, and would not compare.
+- **A fixed rate for each load, named in the script.** The rate would not move between two
+  releases. But a server that does not hold it would show its queue, and no judge run had
+  measured which rate each server holds.
+- **paila as the load.** It speaks HTTP and no WebSocket.
+- **The histogram of both jobs, summed.** Two runners differ in speed, so the sum would show two
+  peaks that no one server has.
+
+### What the amendment costs
+
+- Each release tag runs twelve jobs on the judge's runners, four more than before.
+- `bench/websocket/load` gains two modes, a timed run and a ladder, and their tests.
+- The latency chart's rate follows the slowest server of each load. When that server's limit
+  moves a step between two releases, colibri's row moves with the rate, and the chart marks no
+  change of a row.

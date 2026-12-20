@@ -681,13 +681,32 @@ Everything below exists. Change this section when a step adds or renames a comma
   needs Go, and for the alternatives a C++ compiler with zlib's headers, cargo, Node and npm, and
   the network to clone uWebSockets at its pinned tag. The workflow's `websocket` input runs it on
   the judge. `tools/ci.sh` runs the load tool's tests, `go -C bench/websocket/load test ./...`.
+  `bench/run.sh --websocket [--competitors] --throughput [--rounds <n>] [report.md]` gives the
+  messages a second in place of the counts (`bench/run_websocket_rates.sh`, design §8 step 131,
+  decision 193 as amended). The load tool keeps each input's messages on their way for 10 s, and
+  counts the echoes that it read inside that time. The report marks a server whose core ran under
+  0.95 of the time: the load was the limit there.
+  `bench/run.sh --websocket [--competitors] --latency [--rounds <n>] [report.md]` sends each
+  input at fixed rates, as one ladder on the same 8 connections, 5 s a rate. `--websocket` comes
+  before `--latency`. The load tool times each message from its planned instant to the end of its
+  echo, keeps 64 messages on their way on a connection at most, and names the side that was the
+  limit of each rate. The report gives each rate's p50, p99 and p99.9, each server's highest
+  sustained rate under a p99 of 10 ms, and each rate's echoes by their time, in bins of 1/20 of a
+  decade. The workflow's `websocket` input with `throughput` or `latency` runs each on the judge.
+  `python3 bench/report_websocket_latency.py --test` checks the latency report, and `tools/ci.sh`
+  runs it.
 - README charts: `python3 bench/chart.py cpu <report.md> <run> [out.svg] [--release <tag>]
   [--previous <file>]` draws the CPU time a request of each server from a judge's report of
   `--competitors --h11 --h3`. `throughput` draws
   the requests a second each server reached from a report of `--throughput`, and `latency` each
   server's p99 at each rate from a report of `--latency` (design §8 steps 13m and 13q).
   `websocket` draws the CPU time a message of each server from a report of `--websocket
-  --competitors`, as `cpu` draws a request's (design §8 step 128). Each bar
+  --competitors`, as `cpu` draws a request's (design §8 step 128). `websocket-throughput` draws
+  the messages a second of each server from a report of `--websocket --competitors --throughput`.
+  `websocket-latency` draws latency distributions from the reports of `--websocket --competitors
+  --latency`: for each input, one row for each server, which counts its echoes by their time at
+  the highest rate that every server sustained in every job, with its p50 and its p99. Each row is
+  of the job with the higher p99 (design §8 step 131). Each bar
   chart draws the first job of its run. `latency` takes the reports of each job of that run,
   joined by commas, and draws the worse job's point (`bench/chart_jobs.py`, design §8 step 13f.7).
   Each chart writes colibri's values beside its SVG as
@@ -697,23 +716,26 @@ Everything below exists. Change this section when a step adds or renames a comma
   job's value. A value gets a mark only where every job moved, and not where the load tool set it,
   a ≥ bar or a rate where paila, or oha before design §8 step 13f.10, set the latency (decision 185,
   rule 5). The latency chart's method holds the load, which names its tool, so a release under
-  another tool marks no latency change. The latency chart marks colibri's busy share at the
+  another tool marks no latency change. Each latency chart marks colibri's busy share at the
   highest rate that every job of both releases held, and no highest sustained rate. Each file
   names the CPU model of each job, and a mark reads only the jobs of the previous release's model
   (decision 190, design §8 step 13u). The first line under each title names the version and
   the commit it measured, as `colibri v0.26.3, commit 5e94ced4`, from the report's `version=`,
   which `bench/run_version.sh` writes, or else from `--release`. A chart exits with no version
   (design §8 step 102).
-  `python3 bench/chart.py --test` checks the four charts, and `tools/ci.sh` runs it.
-- Release charts: each `v*` tag runs `bench.yml`'s four runs of the charts, each on two runners,
+  `python3 bench/chart.py --test` checks the six charts, and `tools/ci.sh` runs it.
+- Release charts: each `v*` tag runs `bench.yml`'s six runs of the charts, each on two runners,
   and its job `charts` runs `python3 bench/chart_release.py <reports> <tag> <runs> --publish`
-  (decisions 185 and 193, design §8 steps 94 and 128). It draws each chart against the previous
-  release's file of
+  (decisions 185 and 193, design §8 steps 94, 128 and 131). It draws each chart against the
+  previous release's file of
   values, attaches the charts and the files to the tag's release, puts a section "Charts" with
   what moved 5% or more in its notes, and writes them as the one commit of the branch `charts`,
-  which the README shows them from. The README and docs/performance.md quote no number of a chart.
+  which the README shows them from. The section shows each chart as an image, from that commit by
+  its hash, and the script keeps the commit under `refs/charts/<tag>` so that a later release
+  leaves it reachable. The README and docs/performance.md quote no number of a chart.
   The workflow's `release` input runs the same for a tag a person names, and `reports` names its
-  four runs, cpu, throughput, latency and websocket, to draw their reports with no job measuring.
+  six runs, cpu, throughput, latency, websocket, websocket-throughput and websocket-latency, to
+  draw their reports with no job measuring.
   `python3 bench/chart_release.py --test` checks it, and `tools/ci.sh` runs it.
 - Instructions: `zig build instructions` runs pepegrillo's `instructions` tool
   (`tools/instructions.zig`, design §8 step 129, decision 193). It counts the instructions of one

@@ -309,11 +309,11 @@ p99 at one rate inside one job (§11.4). Each pair gives job 1, then job 2:
 
 ## The charts of the README
 
-The README shows four charts of the latest release. This section says how each is measured and
+The README shows six charts of the latest release. This section says how each is measured and
 how to read it, and gives the version of each server. It quotes no number of a chart, so a new
 release's charts leave no text here stale (decision 185).
 
-Each release tag runs the four runs of `bench.yml` that draw the charts, on GitHub's
+Each release tag runs the six runs of `bench.yml` that draw the charts, on GitHub's
 `ubuntu-24.04-arm` runner, an Arm Neoverse-N2, each on two runners. The job `charts` draws them with
 `bench/chart_release.py` (design §8 step 94). It attaches each chart and its file of values to the
 tag's GitHub release, and writes them to the branch `charts`, which the README shows them from. The
@@ -322,7 +322,8 @@ release. The first line under each chart's title names the version and the commi
 `colibri v0.26.3, commit 5e94ced4`. A run past a tag names the tag and the count of commits after
 it, as `v0.26.3+4` (design §8 step 102).
 
-Each bar chart gives the first of its run's two jobs, and the latency chart the worse of both. Each
+Each bar chart gives the first of its run's two jobs, and the latency chart the worse of both. The
+WebSocket latency chart gives each server's row from the job where its p99 is the higher. Each
 server runs on a core of its own, and the load generator runs on two other cores. colibri's numbers
 come from its test-only servers ([design §9](design.md)), which serve through the `server` module
 on Rotor's loop. The sections above say how each number is measured and what limits it. Each bar
@@ -330,19 +331,20 @@ chart draws a dashed line at colibri's value in the previous release. A chart co
 a release that ran on another CPU model or was measured another way (design §8 step 13u).
 
 Each chart marks a value of colibri that moved 5% or more since the previous release, ▲ when it is
-better and ▼ when it is worse. The latency chart marks the highest rate colibri sustains in each
-panel. Two runs of `bench.yml` run on different runners, and one value can differ by 9% between the
+better and ▼ when it is worse. Each latency chart marks the share of its core that colibri's server
+ran in each panel. Two runs of `bench.yml` run on different runners, and one value can differ by 9% between the
 two jobs of one run. So a mark follows these rules (decision 185, rule 5):
 
 - A bar chart's file of values keeps colibri's value in each job. A value gets a mark only when
   every job of the release moved 5% or more against every job of the previous one, in one
   direction. The mark gives the least of those changes.
 - A throughput bar marked ≥ in a job is the load tool's value, and gets no mark.
-- The latency chart's value is a rate of the load tool's ladder, so a change moves a whole step,
-  25% or more. A change across a rate where the load tool and not the server set colibri's latency,
-  in either release, gets no mark. The release's notes name both rates of a change.
-- The latency chart's method names its load tool. So the first release measured under paila marks
-  no change against a release measured under oha (design §8 step 13f.10).
+- A latency chart's mark compares colibri's busy share at the highest rate that every job of both
+  releases held, where each share is under 0.95. Its file keeps colibri's highest sustained rate
+  too, which gets no mark: near a limit that rate measures the runner (decision 190).
+- A latency chart's method names its load tool, its rates and its count of jobs. A release
+  measured another way marks no change: the first one under paila marked none against a release
+  under oha (design §8 step 13f.10).
 
 Each other server is at its latest release, or at its latest commit where the project has no
 recent release:
@@ -356,7 +358,7 @@ recent release:
 - Fastify 5.12.8 on Node 26.13.1.
 - quic-go's h3 server, from its QUIC Interop Runner image.
 
-The WebSocket chart has servers of its own, each an echo server on its library:
+The three WebSocket charts have servers of their own, each an echo server on its library:
 
 - uWebSockets v20.81.0 with its uSockets, built with no TLS.
 - gorilla/websocket 1.5.3, on one thread of Go's runtime.
@@ -405,8 +407,43 @@ no report. A panel has no bar for a server whose library lacks the extension, an
 subtitle names it. colibri's echo goes through its test-only route, the `server` module and
 `websocket.Connection`.
 
-The chart gives a cost and no rate. With one load tool, a server that answers fast leaves the
-tool as the limit, and the bar would then be the tool's.
+That chart gives a cost and no rate. The two charts below give the rate and the latency, by the
+owner's ruling of 2026-12-20 (decision 193 as amended, design §8 step 131).
+
+**WebSocket throughput.** `bench/run.sh --websocket --competitors --throughput`:
+`bench/websocket/load` keeps each load's messages on their way for 10 s, on the 8 connections of
+the chart above and with as many messages on their way. The chart gives the messages a second
+whose echoes the load read inside that time. Longer is better. One load tool on two cores loads
+each server, so a server that echoes faster than the tool sends leaves the tool as the limit. A
+bar marked ≥ is one where the server's core ran under 0.95 of the time: the server echoes at least
+that rate, and the bar gets no mark.
+
+**WebSocket latency.** `bench/run.sh --websocket --competitors --latency`: `bench/websocket/load`
+sends each load's messages at fixed rates, as one ladder on 8 connections, 5 s a rate. It plans
+each message at an instant, and times it from that instant to the end of its echo. A connection
+keeps 64 messages on their way at most, and a message that finds no room waits, with its time
+still counted from its instant. So a server that falls behind shows the wait. The rates rise from
+10,000 to 1,280,000 a second for the 64-byte messages, from 2,000 to 80,000 for the 16 KiB ones,
+and from 2,000 to 60,000 for the compressed ones.
+
+- **The chart draws latency distributions.** Each load has one row for each server. The row
+  counts the server's echoes by their time, in bins that are each 1/20 of a decade wide, and draws
+  a line at its p50 and a dashed one at its p99. A row further left is better, and a narrower one
+  is steadier.
+- **Each load draws one rate.** It is the highest that every server of the load sustained in
+  every job: every message echoed, 95% of the rate reached in every round, and the median p99
+  under 10 ms. So each row of a load answers the same messages. Where no rate held for every
+  server, the chart draws the lowest rate and says so.
+- **Each row is of one job.** With two jobs, the row is of the job where the server's p99 is the
+  higher.
+- **The load names the side that was the limit of each rate.** Each of its two threads sends
+  what is due and reads what arrived, in turns. The turn that first finds a message due finds it
+  late by the load's own work. Where a tenth of the messages were 100 µs late or more then, the
+  load was the limit, and the chart draws no such rate. Where a tenth had no room then, the
+  server was.
+
+The report gives each rate's distribution, and each server's highest sustained rate, which the
+chart's file of values keeps for colibri.
 
 ### The gate of a WebSocket echo
 
@@ -554,7 +591,9 @@ bench/run.sh [--h3] --latency [--network | --waits | --bulk] [--rounds <n>] [rep
 bench/run.sh --throughput [--competitors] [--h11] [--h3] [--rounds <n>] [report.md]
 bench/run.sh --profile [--h11] [--h3] [report.md]
 bench/run.sh --websocket [--filter] [--base <tree>] [--competitors] [--rounds <n>] [report.md]
-python3 bench/chart.py cpu|throughput|latency|websocket <report.md> <run> [out.svg] [--release <tag>] [--previous <file>]
+bench/run.sh --websocket [--competitors] --throughput [--rounds <n>] [report.md]
+bench/run.sh --websocket [--competitors] --latency [--rounds <n>] [report.md]
+python3 bench/chart.py cpu|throughput|latency|websocket|websocket-throughput|websocket-latency <report.md> <run> [out.svg] [--release <tag>] [--previous <file>]
 zig build bench-memory
 zig build instructions
 zig build instructions-rewrite

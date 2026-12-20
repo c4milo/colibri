@@ -64,9 +64,23 @@ ruled:
   load, and the load names its tool. So that release's chart measured under another method than
   the release before it, and marks nothing. The release after it compares as rule 5 says.
 
+Amended on 2026-12-20, for design §8 step 131 and
+[decision 193](0193-websocket-has-a-benchmark-a-chart-and-a-gate.md) as amended: a release draws
+six charts, and its notes show them.
+
+- **A tag runs six runs.** Decision 193 added the WebSocket chart's run, and its amendment the
+  runs of WebSocket throughput and latency.
+- **The section "Charts" shows each chart as an image.** The owner asked for the charts in the
+  notes of v0.29.0. A release's files are downloads, so each image comes from the commit that
+  the job wrote to the branch `charts`, named by its hash: a later release's commit does not
+  change an earlier release's notes.
+- **The job keeps that commit under `refs/charts/<tag>`.** The branch `charts` holds one commit,
+  so the next release leaves this one's commit with no branch. The ref keeps it reachable.
+
 ## What it costs
 
-- Each release tag runs six jobs on the judge's runners, about four hours of runner time.
+- Each release tag runs six jobs on the judge's runners, about four hours of runner time. Since
+  the amendment of 2026-12-20 it runs twelve.
 - The job `charts` holds `contents: write` for the length of one run of a script.
 
 ## Alternatives
