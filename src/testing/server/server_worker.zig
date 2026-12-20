@@ -70,7 +70,7 @@ pub const Worker = struct {
     /// What the worker's engine serves under: the identity or none, the versions, and the
     /// decoders.
     config: server.Config,
-    /// The engine and what each socket's connection owes. It stays where `start` found it.
+    /// The engine and what each socket's connection has to send. It stays where `start` found it.
     session: server_session.WorkerSession,
 };
 
@@ -333,7 +333,7 @@ fn serve_entry(worker: *Worker, index: usize, now_ns: u64) void {
     if (worker.session.entries[index].half_closing) socket.half_closing = true;
 }
 
-/// Begins the send of the records that the TLS connection of the socket at `index` owes
+/// Begins the send of the unsent records of the TLS connection of the socket at `index`
 /// (decision 176). The call seals the connection's output, which frees its room, and the engine
 /// then reports what the room brings. So the worker calls it once every entry of the turn was
 /// stepped: no step of the turn reads those events before the socket sends (design §8 step 80).

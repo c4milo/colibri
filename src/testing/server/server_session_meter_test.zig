@@ -3,7 +3,7 @@
 //! wrote before it reads again, so the stream's send meter never waits on the output, and the
 //! engine cuts the stream at the send rate (decision 110 as amended). Then the calls the session
 //! does not make: no read for a socket with no unread bytes, and no `output_stream` for an entry
-//! that owes nothing. The last tests pass a session whose engine is a stand-in that counts each
+//! with no unsent bytes. The last tests pass a session whose engine is a stand-in that counts each
 //! call: a step passes its unread bytes once, and answers a request that its read of the
 //! engine's events reports.
 const std = @import("std");
@@ -99,24 +99,25 @@ test "a step begins a send of the response it wrote, and one with no bytes asks 
     @memcpy(test_input[0..get_h11.len], get_h11);
     const answered = test_session.step(0, test_input[0..get_h11.len], true, first_ns);
     try testing.expectEqual(get_h11.len, answered.consumed);
-    // The step began a send of the response it wrote, so the entry owes nothing.
+    // The step began a send of the response it wrote, so the entry has no unsent bytes.
     try testing.expect(std.mem.startsWith(u8, answered.to_send, "HTTP/1.1 200 OK\r\n"));
-    try testing.expect(!test_session.entries[0].send_owed and !answered.done);
+    try testing.expect(!test_session.entries[0].has_unsent and !answered.done);
     test_session.sent(0, answered.to_send.len, first_ns);
     // At a later instant no deadline is due, and the engine has nothing to report.
     test_session.on_instant(later_ns);
     try testing.expectEqual(@as(?u64, first_ns), asked_ns());
-    // The socket has no unread bytes and the entry owes nothing, so the step passes the engine
-    // no bytes and asks it for none to send.
+    // The socket has no unread bytes and the entry has no unsent bytes, so the step passes the
+    // engine no bytes and asks it for none to send.
     const idle = test_session.step(0, test_input[0..0], true, later_ns);
     try testing.expectEqual(0, idle.consumed + idle.to_send.len);
     try testing.expectEqual(@as(?u64, first_ns), asked_ns());
     try testing.expectEqual(null, test_session.next_pending());
-    // The connection ends while its entry owes, and the entry's next connection owes nothing.
+    // The connection ends while its entry has unsent bytes, and the entry's next connection has
+    // none.
     test_session.peer_closed(0, later_ns);
-    test_session.entries[0].send_owed = true;
+    test_session.entries[0].has_unsent = true;
     try testing.expect(test_session.accept(0, false, null, later_ns));
-    try testing.expect(!test_session.entries[0].send_owed);
+    try testing.expect(!test_session.entries[0].has_unsent);
 }
 
 const get_h11_close = "GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n";
@@ -292,7 +293,7 @@ test "design §8 step 80: a step begins a send of the response it wrote before i
     try testing.expectEqualStrings("rwbe", session.calls()[0..4]);
     try testing.expectEqualStrings(counted_output, stepped.to_send);
     try testing.expectEqual(1, session.engine.begun);
-    try testing.expect(!session.entries[0].send_owed and !session.pending.isSet(0));
+    try testing.expect(!session.entries[0].has_unsent and !session.pending.isSet(0));
 }
 
 test "design §8 step 80: each part of a response that the engine took goes in flight in its step" {
@@ -329,19 +330,20 @@ test "design §8 step 80: an engine that reports a send after each send begins i
         const to_send = if (tls) session_module.begin_send_sealed_entry(session, 0) else stepped.to_send;
         try testing.expectEqualStrings(counted_output, to_send);
         try testing.expectEqual(1, session.engine.begun);
-        // In cleartext the step read the `send`, and its entry owes until the send ends.
-        try testing.expectEqual(!tls, session.entries[0].send_owed);
+        // In cleartext the step read the `send`, and its entry keeps `has_unsent` until the send
+        // ends.
+        try testing.expectEqual(!tls, session.entries[0].has_unsent);
         try testing.expect(!session.pending.isSet(0));
     }
 }
 
-test "decision 176: a socket with a send in flight begins no other, and its entry stays owing" {
+test "decision 176: a socket with a send in flight begins no other, and its entry keeps has_unsent" {
     const session = try counted_session(1);
     session.engine.queued = &one_event;
     const held = session_module.step_entry(session, 0, test_input[0..input_len], false, 0);
     try testing.expectEqual(0, held.to_send.len + session.engine.begun);
-    try testing.expect(session.entries[0].send_owed);
-    // The send ended: the next step begins a send of what the entry owes.
+    try testing.expect(session.entries[0].has_unsent);
+    // The send ended: the next step begins a send of the entry's unsent bytes.
     const stepped = session_module.step_entry(session, 0, test_input[0..0], true, 0);
     try testing.expectEqualStrings(counted_output, stepped.to_send);
     try testing.expectEqual(1, session.engine.begun);
@@ -366,21 +368,21 @@ test "decision 119 as amended: over TLS a step begins no send, and the worker's 
     cleartext.engine.queued = &two_events;
     _ = session_module.step_entry(cleartext, 0, test_input[0..input_len], true, 0);
     try testing.expectEqualStrings("rwbeewee", cleartext.calls());
-    try testing.expect(cleartext.entries[0].send_owed);
+    try testing.expect(cleartext.entries[0].has_unsent);
     // The worker's call takes nothing of an entry in cleartext, whose step begins its send.
     try testing.expectEqual(0, session_module.begin_send_sealed_entry(cleartext, 0).len);
-    try testing.expect(cleartext.engine.begun == 1 and cleartext.entries[0].send_owed);
+    try testing.expect(cleartext.engine.begun == 1 and cleartext.entries[0].has_unsent);
     // The send ended: the next step begins a send of the second response.
     _ = session_module.step_entry(cleartext, 0, test_input[0..0], true, 0);
     try testing.expectEqual(two_events.len, cleartext.engine.begun);
-    // A TLS entry stays owing after its step, whatever its socket holds.
+    // A TLS entry keeps `has_unsent` after its step, whatever its socket holds.
     const held = try counted_session_over(1, true);
     held.engine.queued = &one_event;
     _ = session_module.step_entry(held, 0, test_input[0..input_len], false, 0);
-    try testing.expect(held.engine.begun == 0 and held.entries[0].send_owed);
+    try testing.expect(held.engine.begun == 0 and held.entries[0].has_unsent);
 }
 
-test "design §8 step 80: an entry may owe after an event that the router may write at" {
+test "design §8 step 80: an entry may have unsent bytes after an event that the router may write at" {
     const session = try counted_session(0);
     session.routes = .{ .taking = &taking_router };
     session.engine.queued = &one_event;
