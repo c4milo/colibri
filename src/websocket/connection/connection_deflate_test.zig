@@ -85,14 +85,54 @@ test "RFC 7692 §7.2.2: bytes that are no DEFLATE fail the connection with 1007"
     try support.expect_failure(&text, &.{ 0xc1, 0x08, 0x00, 0x02, 0x00, 0xfd, 0xff, 0xc3, 0x28, 0x00 }, error.TextInvalid, 1007);
 }
 
-test "RFC 6455 §10.4: the limit counts a compressed message's bytes after decompression" {
-    const limit = 5;
-    var at = support.init_deflate(.client, limit);
+/// The payload bytes of `hello_compressed`, and of the two frames of `hello_fragments` together.
+const hello_payload_len = 7;
+/// The header of each frame of the RFC's examples: two bytes, with no mask.
+const hello_header_len = 2;
+/// The bytes of the first frame of `hello_fragments`, which holds three payload bytes.
+const hello_first_frame_len = 5;
+/// A Ping of one byte from a server (RFC 6455 §5.5.2).
+const ping_one_byte = "\x89\x01x";
+
+test "RFC 6455 §10.4: a compressed message's payload holds `message_len_max` bytes at most" {
+    // A payload of the limit is read, since its five bytes after decompression are under it. A
+    // second message counts its payload from none.
+    var at = support.init_deflate(.client, hello_payload_len);
     var log: Log = .{};
-    try support.feed(&at, hello_compressed, 1, &log);
+    try support.feed(&at, hello_compressed ++ hello_compressed, 1, &log);
+    try testing.expectEqualStrings("text:Hello;text:Hello;", log.text());
+    try testing.expectEqual(@as(usize, support.pool_count), support.pool.storage().free_count());
+    // A payload of one byte more fails the connection at the header, before a payload byte,
+    // and its decoder goes back to the pool.
+    var past = support.init_deflate(.client, hello_payload_len - 1);
+    try support.expect_failure(&past, hello_compressed[0..hello_header_len], error.MessageTooBig, 1009);
+    try testing.expectEqual(@as(usize, support.pool_count), support.pool.storage().free_count());
+    // `receive_into` holds the header to the same limit.
+    var into = support.init_deflate(.client, hello_payload_len - 1);
+    var output: [room]u8 = undefined;
+    try testing.expectError(error.ConnectionFailed, into.receive_into(hello_compressed[0..hello_header_len], &output));
+    try testing.expectEqual(@as(?Connection.Failure, error.MessageTooBig), into.failure);
+    try testing.expectEqual(@as(usize, support.pool_count), support.pool.storage().free_count());
+}
+
+test "RFC 6455 §10.4: each frame of a compressed message counts toward its payload, and a control frame does not" {
+    // RFC 7692 §7.2.3.1's message in two frames holds three payload bytes in its first frame
+    // and four in its second: the limit in all.
+    var at = support.init_deflate(.client, hello_payload_len);
+    var log: Log = .{};
+    try support.feed(&at, hello_fragments, 1, &log);
     try testing.expectEqualStrings("text:Hello;", log.text());
-    var past = support.init_deflate(.client, limit - 1);
-    try support.expect_failure(&past, hello_compressed, error.MessageTooBig, 1009);
+    // The second frame's header takes the payload one byte past the limit.
+    var past = support.init_deflate(.client, hello_payload_len - 1);
+    try support.expect_failure(&past, hello_fragments[0 .. hello_first_frame_len + hello_header_len], error.MessageTooBig, 1009);
+    try testing.expectEqual(@as(usize, support.pool_count), support.pool.storage().free_count());
+    // RFC 6455 §5.4: a control frame between two fragments is no part of the message, so its
+    // payload byte does not count.
+    var between = support.init_deflate(.client, hello_payload_len);
+    var events: Log = .{};
+    const bytes = hello_fragments[0..hello_first_frame_len] ++ ping_one_byte ++ hello_fragments[hello_first_frame_len..];
+    try support.feed(&between, bytes, 1, &events);
+    try testing.expectEqualStrings("text:Heping(x);llo;", events.text());
     try testing.expectEqual(@as(usize, support.pool_count), support.pool.storage().free_count());
 }
 
@@ -143,6 +183,25 @@ fn send_compressed(sender: *Connection, receiver: *Connection, encoder: *deflate
         if (sent.ended) return frames;
     }
     return error.TestUnexpectedResult;
+}
+
+test "RFC 6455 §10.4: the limit counts a compressed message's bytes after decompression" {
+    var encoder: deflate.Encoder = undefined;
+    var sender = support.init_deflate(.server, message_len_max);
+    var output: [room]u8 = undefined;
+    const sent = try sender.write_data(&output, long_text, .{ .kind = .text, .encoder = &encoder });
+    try testing.expect(sent.ended and sent.consumed == long_text.len);
+    const bytes = output[0..sent.written];
+    // DEFLATE shortens the text, so the payload is under each limit below, and the bytes after
+    // decompression alone pass the second.
+    try testing.expect(bytes.len < long_text.len - 1);
+    var at = support.connection_of(.client, true, long_text.len);
+    var log: Log = .{};
+    try support.feed(&at, bytes, feed_piece_len, &log);
+    try testing.expectEqualStrings("text:" ++ long_text ++ ";", log.text());
+    var past = support.connection_of(.client, true, long_text.len - 1);
+    try support.expect_failure(&past, bytes, error.MessageTooBig, 1009);
+    try testing.expectEqual(@as(usize, support.pool_count), support.pool.storage().free_count());
 }
 
 test "RFC 7692 §7.2.1: each role's compressed message is the text at its peer" {

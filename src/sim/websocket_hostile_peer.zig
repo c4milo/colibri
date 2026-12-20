@@ -178,12 +178,16 @@ fn message(world: *World) void {
     if (world.one_in(limits.long_one_in)) len = limits.payload_len_long;
     // RFC 6455 §10.4: an honest peer sends no message past the limit the subject states.
     const plain = payload_of(kind, @intCast(@min(len, world.message_len_max)));
-    const compressed = world.agreed and world.coin();
+    var compressed = world.agreed and world.coin();
+    const deflated = if (compressed) compress(world, plain) else plain;
+    // Nor a compressed message whose payload passes the limit (decision 191 as amended on
+    // 2026-12-20). RFC 7692 §6 lets it send that message uncompressed.
+    if (deflated.len > world.message_len_max) compressed = false;
     if (world.records()) |records| records.message(kind);
     if (compressed) {
         world.counts.compressed_read += 1;
         if (world.records()) |records| records.data(plain);
-        fragments(world, kind, compress(world, plain), true);
+        fragments(world, kind, deflated, true);
     } else {
         fragments(world, kind, plain, false);
     }
