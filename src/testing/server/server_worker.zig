@@ -361,4 +361,8 @@ pub fn arm(worker: *Worker) void {
 test {
     _ = @import("server_worker_test.zig");
     _ = @import("server_worker_sealed_test.zig");
+    // The tests of the `--routes websocket` mode drive a worker. They are here, and not at the
+    // route's file: the client's test program reads that file through the session, and with
+    // the worker's pools its data passes the 2 GB that its code reaches (design §8 step 130).
+    _ = @import("server_websocket_test.zig");
 }

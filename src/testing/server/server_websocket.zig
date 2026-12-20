@@ -464,7 +464,3 @@ pub const Pool = server.Router(void, routes, .{
     .request_body_bytes = 0,
     .request_header_bytes = 0,
 });
-
-test {
-    _ = @import("server_websocket_test.zig");
-}
