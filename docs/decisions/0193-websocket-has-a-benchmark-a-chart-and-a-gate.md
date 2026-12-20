@@ -121,7 +121,18 @@ the owner has not ruled the points below, and may change or refuse each.
    at the turn that first finds it due, with room or without. paila counts the sends that found
    room. Once a window stays full, a few sends find room, and in a trial their share named the
    load the limit of a server whose core was 0.99 busy.
-6. **The marks follow decision 190.** The latency chart's file keeps colibri's highest sustained
+6. **A row says how far to trust it.** A review of the first histograms found their faults, and
+   design §8 step 131 records each. A bin that holds an echo draws a thin line at least, since
+   the 1% of echoes past the p99 would draw under a pixel. A band holds the p99 of every round
+   of every job, since a p99 with no spread compares nothing, and two rows of one load may come
+   from two runners. Each row names the share of its core that the server ran, since the rate
+   follows the slowest server. A triangle marks the p99.9 of the load's own lateness, since
+   each time holds it.
+7. **The chart says little in words.** The owner found the lines under the title too dense, and
+   the outline of a second job unclear. So the lines say what a row is, the legend names each
+   mark, and `docs/performance.md` holds the method. The chart calls a job's measurement a run,
+   and draws one histogram a row.
+8. **The marks follow decision 190.** The latency chart's file keeps colibri's highest sustained
    rate with no mark, and a panel's name marks colibri's busy share.
 
 ### What the amendment beat

@@ -404,7 +404,8 @@ Shorter is better. Its three panels are three loads:
 `bench/websocket/load`, a program of this tree, sends them from two other cores on 8
 connections, and compares each echo with what it sent. A run where one message has no echo gives
 no report. A panel has no bar for a server whose library lacks the extension, and the chart's
-subtitle names it. colibri's echo goes through its test-only route, the `server` module and
+subtitle names it. A bar's words end inside its panel: where they are longer than the room right
+of the bar, every bar of the panel draws shorter. colibri's echo goes through its test-only route, the `server` module and
 `websocket.Connection`.
 
 That chart gives a cost and no rate. The two charts below give the rate and the latency, by the
@@ -427,15 +428,31 @@ still counted from its instant. So a server that falls behind shows the wait. Th
 and from 2,000 to 60,000 for the compressed ones.
 
 - **The chart draws latency distributions.** Each load has one row for each server. The row
-  counts the server's echoes by their time, in bins that are each 1/20 of a decade wide, and draws
-  a line at its p50 and a dashed one at its p99. A row further left is better, and a narrower one
-  is steadier.
+  counts the server's echoes by their time over the counted rounds, in bins that are each 1/20 of
+  a decade wide. A bin is as high as its share of the row's echoes. A row further left is better,
+  and a narrower one is steadier.
+- **A row shows how far its echoes reach.** 1% of a row's echoes lie past its p99, over bins that
+  would each draw under a pixel. So a bin that holds an echo draws a thin line at least, and the
+  line ends at the row's longest time.
+- **The lines are medians, and a band holds every round.** A row draws a line at the median of
+  its rounds' p50 and a dotted one at the median of their p99. The band behind them runs from
+  the lowest p99 of a round to the highest. Two rows whose bands meet do not differ in p99.
+- **Each row names the share of its core that the server ran.** The rate follows the slowest
+  server of the load, so each other server answers it with a part of its core. The share says how
+  far a row is from its server's limit.
 - **Each load draws one rate.** It is the highest that every server of the load sustained in
   every job: every message echoed, 95% of the rate reached in every round, and the median p99
   under 10 ms. So each row of a load answers the same messages. Where no rate held for every
   server, the chart draws the lowest rate and says so.
 - **Each row is of one job.** With two jobs, the row is of the job where the server's p99 is the
-  higher.
+  higher, with that job's lines and share. The band holds the rounds of both jobs. The chart
+  calls a job's measurement a run: "Each row is the higher p99 of 2 runs".
+- **A triangle marks the load's own delay.** It is the p99.9 of the load's own lateness at the
+  row's rate, the median of the rounds: how late the load found a message at the turn that first
+  found it due. Each time holds that lateness. So a p99 that lies near the triangle is the
+  load's as much as the server's.
+- **The chart's words are few.** The lines under each chart's title say what a row or a bar is,
+  and the legend names each mark. This section holds the method.
 - **The load names the side that was the limit of each rate.** Each of its two threads sends
   what is due and reads what arrived, in turns. The turn that first finds a message due finds it
   late by the load's own work. Where a tenth of the messages were 100 µs late or more then, the
@@ -444,6 +461,19 @@ and from 2,000 to 60,000 for the compressed ones.
 
 The report gives each rate's distribution, and each server's highest sustained rate, which the
 chart's file of values keeps for colibri.
+
+What the chart cannot say:
+
+- **The load's own time is in each time.** A time holds the loopback and the turn of the load
+  that reads the echo. So the short times of a row are the judge's as much as the server's, and
+  two rows within a bin of each other do not differ. The report's last section gives the load's
+  own lateness at each rate, and the triangle draws its p99.9.
+- **Two jobs may run on two CPU models.** The row of one server may be of one job, and the row
+  under it of the other. The band holds both jobs, and it is what compares two rows.
+- **The rate is one step of a ladder.** The rates of a ladder double, so the rate drawn may lie
+  as far as half under the limit of the load's slowest server. When that limit moves a step
+  between two releases, each row moves with the rate.
+- **A row is no bound.** It is what one runner measured in a few seconds a round, under one load.
 
 ### The gate of a WebSocket echo
 

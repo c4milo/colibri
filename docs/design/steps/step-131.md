@@ -43,10 +43,19 @@ each echo with its message, as before.
 ### The bins
 
 A histogram of 2,048 buckets counts each echo's time, each bucket 1/32 of its value wide at
-most (`histogram.go`). A step's line gives those counts in bins of 1/20 of a decade, from 1 µs:
-bin b holds the times from 10^(b/20) µs up to 10^((b+1)/20) µs. A time counts as the longest of
-its bucket, so 1/32 of its value past it at most. The bins come from the buckets after the
-step, so the count of an echo stays one add.
+most (`histogram.go`). It gives the percentiles: a time counts as the longest of its bucket, so
+1/32 of its value past it at most.
+
+A step's line also gives its echoes in bins of 1/20 of a decade, from 1 µs: bin b holds the
+times from 10^(b/20) µs up to 10^((b+1)/20) µs. Each echo counts in the bin of its own time.
+
+This step's first draft took the bins from the buckets after the step. "The review of the
+histograms" below found the fault of that. A bucket that lies across two bins counted whole in
+the upper one. A bucket is a quarter of a bin wide at the start of each power of two, so the
+count of one bin moved by 18% in a sample of 2,000,000 smooth times, where the count's own
+noise is under 1%. The row then showed a wave of six bins that no server made. The count of an
+echo now reads one entry of a table more: the bin of its bucket's shortest time, and the next
+bin where the time is past that bin's end.
 
 ### The side that was the limit
 
@@ -92,17 +101,93 @@ stays full then names the server, and a slow turn of the load still names the lo
   messages a second. A bar marked ≥ is the load's value, and gets no mark.
 - **`bench/chart.py websocket-latency`** draws latency distributions. Each load has one row
   for each server: its echoes by their time in the report's bins, on one logarithmic axis for
-  the three loads, with a line at its p50 and a dashed one at its p99. A bin's height is its
+  the three loads, with a line at its p50 and a dotted one at its p99. A bin's height is its
   share of the row's echoes, and the highest bin of a load fills a row.
 - **Each load draws one rate:** the highest that every server of the load sustained in every
   job, where the load was not the limit. Where there is none, it draws the lowest rate that
   each server was offered, and says so.
 - **Each row is of one job,** the one where the server's p99 at that rate is the higher.
+- **A row says how far to trust it.** "The review of the histograms" below gives the thin line
+  of a bin that holds an echo, the band of the rounds' p99, the share of its core that the
+  server ran, and the triangle of the load's own lateness.
+- **The words are few.** Under each chart's title, two lines say what a row or a bar is. The
+  legend names each mark, and `docs/performance.md` holds the method.
+- **A bar's words end inside its panel.** "What the judge found" below gives the fault.
 - **The file of values** keeps what the latency chart's keeps: colibri's highest sustained
   rate, with no mark, and its busy share in each job, which a panel's name marks
   (decision 190).
 - This step's first draft drew the p99 at each rate, as the latency chart of the other
   servers does. The owner asked for distributions in its place.
+
+## The review of the histograms
+
+The owner asked on 2026-12-20 for a review of the histograms, as a senior data scientist would
+give it. The review read the chart of a trial on this step's machine, and the report under it.
+It found five faults, which the chart now mends, and five limits, which the chart keeps and
+`docs/performance.md` states.
+
+The faults:
+
+- **The tail did not show.** A bin's height was its share of the row's echoes alone. 1% of the
+  echoes lie past the p99, over one or two decades of bins. In the trial, 41% to 84% of the bins
+  of a row that held an echo drew under one pixel. The p99's line stood over a blank axis, and
+  no row showed its longest time. A bin that holds an echo now draws a line of 1.5 pixels at
+  least.
+- **A p99 had no spread.** Each row named one p99, the median of its rounds. Two rows a fifth
+  apart read as a difference that the rounds may not hold. A band now runs from the lowest p99
+  of a round to the highest, over each job.
+- **Two rows of a load could come from two runners.** Each row is of the job where its p99 is
+  the higher, so one row can be of the first runner and the next of the second. Decision 193
+  refuses the sum of two jobs for that same difference. The band holds the rounds of both jobs,
+  so it shows what the two runners give.
+- **A row did not say how busy its server was.** The rate follows the slowest server of a load.
+  Each other server answers it with a part of its core, and no mark said so. Each row now names
+  the share of its core that the server ran.
+- **A row did not show the load's part of its times.** Each time holds the load's own lateness.
+  In the trial its p99.9 lay between 0.4 ms and 3 ms, where each row's p99 lay. A triangle under
+  each row now marks it.
+
+Two smaller ones:
+
+- "which not every server sustained" ran past a panel's width, into the next panel's words. It
+  now reads "not sustained by all".
+- The line of the bound and the line of each decade ran over the words above each row. Each now
+  runs down each row's histogram alone.
+
+The limits:
+
+- **The histogram and its lines come from two sums.** The histogram sums the rounds, and each
+  line is the median of the rounds' values, as the report's table gives it. Where one round
+  stalls, the histogram shows it and the lines do not. The band holds that round's p99.
+- **The short times are the judge's.** A time holds the loopback and the turn of the load that
+  reads the echo. In the trial, the three servers' p50 of the 64-byte messages lay within 4 µs
+  of each other, and their longest times lay in the same bin: one cause on the load's side set
+  both ends.
+- **A linear height shows where the tail ends, and not what it holds.** The thin line of two
+  bins is the same, whether one holds an echo or a hundred. A height on a logarithmic scale, or
+  the share of the echoes past each time, would show that. The owner asked for a histogram, and
+  a reader of the README knows the linear one.
+- **A band is no test.** It holds five rounds a job. Two bands that meet say that the rounds
+  do not tell the two servers apart, and two that do not meet prove nothing past those rounds.
+- **Two jobs may run on two CPU models.** "What the judge found" below gives a run where they
+  did.
+
+### What the owner then ruled
+
+The owner read the chart on 2026-12-20, and ruled three points:
+
+- **The words under the title were too dense.** The review had brought them to eleven lines.
+  They are now the version, two lines on what a row is, and the run. The throughput chart's
+  seven lines are five. The method that the lines held is in `docs/performance.md`.
+- **"The other job" said nothing to a reader.** The review had drawn the second job's histogram
+  as an outline, and the legend named it "the other job". A reader of the chart knows no job of
+  `bench.yml`. The outline is gone: a row draws one histogram, and the band holds both jobs.
+- **A job's measurement is a run.** With two jobs, the chart's last line reads "Each row is the
+  higher p99 of 2 runs", in the owner's words.
+
+The legend's other names changed with them: "p99 range" for the band, "load generator's own
+delay" for the triangle, and "10 ms bound on p99". A server with no row among the compressed
+messages has the words "no permessage-deflate" in the row's place, and no line under the title.
 
 ## The release
 
@@ -149,13 +234,17 @@ with Zig 0.16.0, Go 1.24.7 and Python 3.13.18. The machine has no `perf`, no `ss
 h2load.
 
 - `zig build test`: exit 0.
-- `go -C bench/websocket/load test ./...`: 27 of 27 tests pass. `gofmt -l` and `go vet` print
+- `go -C bench/websocket/load test ./...`: 28 of 28 tests pass. `gofmt -l` and `go vet` print
   nothing.
 - `python3 bench/report_throughput.py --test`, `python3 bench/report_websocket_latency.py
   --test`, `python3 bench/chart.py --test` and `python3 bench/chart_release.py --test`: each
   passes.
 - `bench/chart.py` drew the charts `cpu`, `throughput`, `latency` and `websocket` from the
-  reports of its tests before this step and after it. The files have the same bytes.
+  reports of its tests with the code of `main` and with this step's. `cpu` and `latency` have
+  the same bytes. `throughput` and `websocket` have the same words, and bars of other widths:
+  "What the judge found" below gives the fit of a bar's words. With the code of `main`, the
+  words "149,000 req/s, colibri 1.01×" of that `throughput` chart ended 28 past their panel's
+  right, as a browser measured them.
 - `bench/run.sh --filter --websocket --competitors --throughput --rounds 1` and the same with
   `--latency`, with `BENCH_COMPETITORS="gorilla ws"`: each exit 0, and `bench/chart.py` drew
   each chart from its report. The mode is the filter's, so this step gives none of its numbers
@@ -171,6 +260,49 @@ never wait, and both now pass there:
   the load's own turns came late, and it named itself, as it must. The test now requires the
   verdict that the late share gives, and `TestAFullWindowNamesTheServer` holds the server's
   name on a clock of its own.
+
+## What the judge found
+
+Run 50585803771 of `bench.yml` ran `bench/run.sh --websocket --competitors --throughput` at
+commit `ec33c8c9`, with five counted rounds in each of two jobs on `ubuntu-24.04-arm`. The
+first job ran on a Neoverse-N2, and the second on a Neoverse-V3. Messages a second, the median
+of the rounds with their spread:
+
+| Load | Server | Neoverse-N2 | Neoverse-V3 |
+|---|---|---|---|
+| 64 bytes | colibri | 1,958,938 (9.86%) | 2,646,334 (2.70%) |
+| 64 bytes | uWebSockets | 2,438,290 (0.57%), the load the limit | 3,172,034 (1.54%) |
+| 64 bytes | tokio-tungstenite | 214,457 (2.23%) | 282,869 (0.99%) |
+| 64 bytes | gorilla | 196,006 (1.45%) | 257,902 (1.58%) |
+| 64 bytes | ws | 85,007 (47.22%) | 230,018 (1.92%) |
+| 16 KiB | colibri | 68,936 (6.16%) | 141,736 (1.16%) |
+| 16 KiB | uWebSockets | 145,506 (3.38%) | 178,723 (1.20%) |
+| 16 KiB | tokio-tungstenite | 92,423 (3.52%) | 157,429 (1.13%) |
+| 16 KiB | gorilla | 47,633 (2.91%) | 75,177 (1.03%) |
+| 16 KiB | ws | 40,861 (9.34%) | 123,884 (2.93%) |
+| Compressed 1 KiB | colibri | 163,618 (5.84%) | 191,624 (4.76%) |
+| Compressed 1 KiB | uWebSockets | 142,334 (1.37%) | 164,474 (0.28%) |
+| Compressed 1 KiB | gorilla | 77,021 (2.22%) | 103,833 (1.33%) |
+| Compressed 1 KiB | ws | 9,552 (3.50%) | 26,892 (0.49%) |
+
+- **colibri echoes the most compressed messages,** on both CPUs. uWebSockets echoes more of the
+  64-byte ones and of the 16 KiB ones, on both.
+- **The two jobs ran on two CPU models.** colibri's rate of 16 KiB messages is 0.47 of
+  uWebSockets' on the Neoverse-N2, and 0.79 on the Neoverse-V3. The chart draws the first job,
+  as each bar chart does.
+- **The gap is in colibri's own instructions.** Run 50559566645 gave colibri 1,418 user
+  instructions for an echo of 64 bytes and 16,310 for one of 16 KiB (step 130). Run 50540601901
+  gave uWebSockets 550 and 9,439. The two servers' other instructions, the kernel's, are within
+  a tenth of each other. Step 130's "What this step leaves" names the copies that remain.
+- **A bar's words ran past their panel.** In this run's chart, "≥ 2,438,290 msg/s, colibri
+  0.80×" reached the next panel's names, and "145,506 msg/s, colibri 0.47×" ran past the
+  chart's right. A bar's words had 120 of room right of the axis's last tick, whatever their
+  length. Now every bar of a panel draws shorter where a bar's words would pass the panel's
+  right, at 6.2 for each character. A browser draws a character of those words 5.5 wide, and
+  of "68,936 msg/s" 6.2. The bar charts of the other servers draw with the same code.
+
+The latency run of the same commit, and the one with each echo in the bin of its own time,
+had not ended when this record was written.
 
 ## Mutations
 
@@ -203,7 +335,11 @@ The load tool, against `go test ./...`:
 | `histogram.go`: a bin starts one bin late | CAUGHT |
 | `histogram.go`: a negative duration has a bin before the first | CAUGHT |
 | `histogram.go`: a decade holds ten bins | CAUGHT |
-| `histogram.go`: a duration counts in the bin of its bucket's shortest | CAUGHT |
+| `histogram.go`: a duration past a bin's end stays in the bin of its bucket's shortest | CAUGHT |
+| `histogram.go`: a duration at a bin's start counts in the bin under it | CAUGHT |
+| `histogram.go`: a duration counts in the bin of its bucket's longest | CAUGHT |
+| `histogram.go`: a duration of the last bin reads a bin past it | CAUGHT |
+| `histogram.go`: a merge leaves the bins out | CAUGHT |
 | `histogram.go`: the bins leave out the last one that holds a duration | CAUGHT |
 | `histogram.go`: the bins start at the first bin of all | CAUGHT |
 | `timed.go`: a timed run counts each echo in its rate | CAUGHT |
@@ -237,8 +373,18 @@ The reports, the charts and the release, each against its `--test`:
 | `chart.py`: the lowest rate that each server held is drawn | CAUGHT |
 | `chart.py`: with no rate held, the highest offered is drawn | CAUGHT |
 | `chart.py`: a rate that not every server held is called held | CAUGHT |
-| `chart.py`: a row is of the job with the lower p99 | CAUGHT |
-| `chart.py`: a row is of the job with the higher p50 | CAUGHT |
+| `chart.py`: a row is of the run with the lower p99 | CAUGHT |
+| `chart.py`: a row is of the run with the higher p50 | CAUGHT |
+| `chart.py`: the band holds the drawn run's rounds alone | CAUGHT |
+| `chart.py`: the band starts at the runs' highest p99 | CAUGHT |
+| `chart.py`: the band ends at the runs' lowest p99 | CAUGHT |
+| `chart.py`: a server that no run measured at the rate has a row | CAUGHT |
+| `chart.py`: a bin that holds an echo may draw under a line | CAUGHT |
+| `chart.py`: a bin with no echo draws the thin line | CAUGHT |
+| `chart.py`: the band reads the rounds' p50 | CAUGHT |
+| `chart.py`: a row names no share of its core | CAUGHT |
+| `chart.py`: a row with no busy share names one | CAUGHT |
+| `chart.py`: the rounds read the tables of the distributions | CAUGHT |
 | `chart.py`: a bin's height does not fill the row | CAUGHT |
 | `chart.py`: a bin ends a bin late | CAUGHT |
 | `chart.py`: colibri's row is gray | CAUGHT |
@@ -250,7 +396,30 @@ The reports, the charts and the release, each against its `--test`:
 | `chart.py`: the axis leaves its last decade out | CAUGHT |
 | `chart.py`: each decade is named however narrow | CAUGHT |
 | `chart.py`: the latency run of `--websocket` names no load | CAUGHT |
-| `chart.py`: one job's chart names the jobs | CAUGHT |
+| `chart.py`: one run's chart names the runs | CAUGHT |
+| `chart.py`: two runs' chart names one run | CAUGHT |
+| `chart.py`: the triangle reads the late share | CAUGHT |
+| `chart.py`: the triangle's time stays in microseconds | CAUGHT |
+| `chart.py`: the triangle reads the tables of each section | CAUGHT |
+| `chart.py`: a section that is not the load's own keeps the load before it | CAUGHT |
+| `chart.py`: a row draws no triangle | CAUGHT |
+| `chart.py`: a row with no lateness of the load draws a triangle | CAUGHT |
+| `chart.py`: the triangle's tip is on the row's foot | CAUGHT |
+| `chart.py`: the triangle of a run is the other run's | CAUGHT |
+| `chart.py`: a decade's line runs over a row's words | CAUGHT |
+| `chart.py`: a decade's line draws in the first row alone | CAUGHT |
+| `chart.py`: a server with no permessage-deflate has a dash | CAUGHT |
+| `chart.py`: an empty place of each load says no permessage-deflate | CAUGHT |
+| `chart.py`: the lines under the title say more than what a row is | CAUGHT |
+| `chart.py`: a bar's words may pass the panel's right | CAUGHT |
+| `chart.py`: words that fit shorten the bars | CAUGHT |
+| `chart.py`: the gap before a bar's words is no part of their room | CAUGHT |
+| `chart.py`: the axis's last tick lies at the panel's right | CAUGHT |
+| `chart.py`: colibri's mark is no part of its words | CAUGHT |
+| `chart.py`: colibri's words start at its bar when the previous value lies beyond | CAUGHT |
+| `chart.py`: another server's words start past colibri's previous value | CAUGHT |
+| `chart.py`: a character of a bar's words is 5 wide | CAUGHT |
+| `chart.py`: the lines under the throughput chart's title say more than what a bar is | CAUGHT |
 | `chart.py`: the chart never says that it left a rate out | CAUGHT |
 | `chart.py`: two reports with bins of two widths draw one chart | CAUGHT |
 | `chart.py`: a time of 1 ms reads in microseconds | CAUGHT |
@@ -282,7 +451,7 @@ them a stand-in that prints its options in place of the load tool:
 | `run_throughput.sh`: the header of `--websocket --throughput` holds h2load's line | CAUGHT |
 | `run_throughput.sh`: the throughput run of `--websocket` goes to h2load's load | CAUGHT |
 
-Ten mutations were NOT CAUGHT at first. Each got a test, and the tables above give the run
+Twelve mutations were NOT CAUGHT at first. Each got a test, and the tables above give the run
 after it:
 
 - a message found exactly `lateFrom` late is not late;
@@ -292,4 +461,6 @@ after it:
 - a run of `-messages` with fewer messages than connections is taken;
 - an option that the tool does not know is taken;
 - a row is of the job with the higher p50, and one job's chart names the jobs;
+- the triangle reads the tables of each section, and a section that is not the load's own
+  keeps the load before it;
 - the throughput run of `--websocket` names no load, and goes to h2load's load.
