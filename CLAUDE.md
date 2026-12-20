@@ -478,12 +478,17 @@ Everything below exists. Change this section when a step adds or renames a comma
   check, `src/sim/websocket_hostile_check.zig`, does the same for one `websocket.Connection`, a
   server's or a client's. A second connection of the other role reads each frame that it writes
   (design §8 step 122), with `--websocket-hostile-seed` and `--websocket-hostile-check`.
+  The tunnel flood check, `src/sim/tunnel_flood_check.zig`, floods the websocket tunnels of one
+  `server.Engine` while sends take random lengths, and requires that the program's memory of
+  echoes never fills (decision 196, design §8 step 136), with `--tunnel-flood-seed` and
+  `--tunnel-flood-check`.
   Each hostile check's driver must call each public function of its type, or name it with the
   reason in `src/sim/hostile_calls_test.zig`, or for QUIC in
   `src/sim/quic_hostile_calls_test.zig`: `src/sim/hostile_calls.zig` holds the test (design §8
-  step 114). `zig build sim -- --hostile-from <hex>` runs 4,096 seeds of each hostile check from
-  that seed, and `tools/hostile_seeds.sh [first seed]` runs it in ReleaseSafe from the clock in
-  seconds. The nightly job runs the script, and `tools/ci.sh` runs it only with `CI_TLA=all`.
+  step 114). `zig build sim -- --hostile-from <hex>` runs 4,096 seeds of each hostile check, and
+  of the tunnel flood check, from that seed, and `tools/hostile_seeds.sh [first seed]` runs it in
+  ReleaseSafe from the clock in seconds. The nightly job runs the script, and `tools/ci.sh` runs
+  it only with `CI_TLA=all`.
 - Conformance: `tools/h2spec.sh [--tls]`, `tools/h3spec.sh`, `tools/interop.sh` —
   each starts the test-only endpoint of design §9 and runs the pinned suite version.
   `tools/h2spec.sh` runs the suite in cleartext twice: against the server with `--h2`, which

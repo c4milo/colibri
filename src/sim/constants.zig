@@ -372,7 +372,7 @@ pub const h3_check_sends_per_step_max: u32 = 64;
 pub const h3_check_drop_max: u64 = 100;
 pub const h3_check_duplicate_max: u64 = 100;
 
-/// Eighteen checks' limits, each in a file of its own whose header names its check.
+/// Nineteen checks' limits, each in a file of its own whose header names its check.
 pub const h11_coding = @import("constants_h11.zig");
 pub const tcp_trace = @import("constants_tcp_trace.zig");
 pub const h3_trace = @import("constants_h3_trace.zig");
@@ -387,6 +387,7 @@ pub const pool_hostile = @import("constants_pool_hostile.zig");
 pub const pool_secure_hostile = @import("constants_pool_secure_hostile.zig");
 pub const h11_hostile = @import("constants_h11_hostile.zig");
 pub const websocket_hostile = @import("constants_websocket_hostile.zig");
+pub const tunnel_flood = @import("constants_tunnel_flood.zig");
 /// The h11 calls replay's limits (design §8 step 112).
 pub const h11_calls = @import("constants_h11_calls.zig");
 /// The h2 window check's limits (decision 179 as amended, design §8 step 84).

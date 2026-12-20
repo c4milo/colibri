@@ -70,3 +70,16 @@ opened, so the test before the read holds TLS too.
 - A peer that sends and never reads stalls its own tunnel. The send deadline of
   [decision 110](0110-the-servers-defences-against-denial-of.md) still closes it, as decision 191
   says.
+
+## Amended on 2026-12-20: a simulator check and a model hold the rule
+
+The owner asked for checks that find this kind of fault before the judge does (design §8 step
+136).
+
+- The tunnel flood check, `src/sim/tunnel_flood_check.zig`, floods the tunnels of one engine
+  while sends take random lengths. Its program holds the echoes that the engine did not take in a
+  memory of one read for each tunnel, and a run that fills it fails. Without the hold, its first
+  seed fails.
+- The model `spec/tla/tunnel_backpressure` counts a tunnel's bytes. With the hold, the program
+  holds at most the echo of one read, and every byte comes back. Without it, TLC finds the memory
+  full for a read of more echoes than the output takes, and for a read of fewer.
