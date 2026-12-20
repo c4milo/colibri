@@ -360,7 +360,7 @@ fn write_head(connection: *Connection, slot: *Slot) bool {
         return refused(connection, slot, failure);
     };
     connection.output_len += written;
-    slot.stage = .sent;
+    slot.head_written();
     return true;
 }
 

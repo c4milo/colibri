@@ -145,6 +145,22 @@ test "decision 153: a piece handed before the head goes out after it, and the ne
     try testing.expectEqual(1, read_ends);
 }
 
+test "decision 153 ruling 3: over h11, an empty piece of a request that waits is taken with its head" {
+    try support.start_cleartext(.h11);
+    var post = streamed_post(null);
+    const id = try connection.request(&post.request, &post.response);
+    // No byte of the request went out. A `body_taken` event would end the pool's moves of the
+    // request, so the connection holds the piece.
+    try connection.write_body(id, "", false);
+    try support.client_receive();
+    try testing.expectEqual(0, support.count(.body_taken));
+    support.client_send();
+    try support.client_receive();
+    try testing.expectEqual(1, support.count(.body_taken));
+    // The piece wrote nothing after the head.
+    try testing.expectEqualStrings("", after_head(support.to_peer[0..support.to_peer_len]));
+}
+
 /// The head of a server that answers before the request body ended, and says no close. colibri's
 /// own h11 server says the close for a chunked body (decision 160 ruling 5 as amended), so the
 /// test writes this head itself.
@@ -255,4 +271,23 @@ test "RFC 9113 §8.1: a streamed request whose only piece is an empty last one e
     try testing.expectEqual(1, read_ends);
     try testing.expectEqual(0, read_len);
     try testing.expectEqual(1, support.count(.body_taken));
+}
+
+test "decision 153 ruling 3: over h2, an empty piece of a request that waits is taken with its HEADERS frame" {
+    try support.start_cleartext(.h2);
+    try support.pump_h2();
+    read_len = 0;
+    read_ends = 0;
+    var post = streamed_post(null);
+    const id = try connection.request(&post.request, &post.response);
+    try connection.write_body(id, "", false);
+    try support.client_receive();
+    try testing.expectEqual(0, support.count(.body_taken));
+    support.client_send();
+    try support.client_receive();
+    try testing.expectEqual(1, support.count(.body_taken));
+    // RFC 9113 §8.1: the stream stays open for the content, and the piece wrote no DATA frame.
+    try h2_server_read();
+    try testing.expectEqual(0, read_ends);
+    try testing.expectEqual(0, read_len);
 }

@@ -330,7 +330,7 @@ fn open(connection: *Connection, slot: *Slot) bool {
     };
     connection.output_len += sent.written;
     slot.stream_id = sent.stream_id;
-    slot.stage = .sent;
+    slot.head_written();
     if (ends) {
         slot.content_ended = true;
         slot.piece_written();

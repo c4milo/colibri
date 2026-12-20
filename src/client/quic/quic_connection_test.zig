@@ -137,6 +137,26 @@ test "RFC 9000 §3.1: an answered exchange is not reported while its stream may 
     try testing.expectEqual(&post.request, support.find(.finished).?.finished.request);
 }
 
+test "decision 153 ruling 3: over h3, an empty piece of a request not yet written is taken with its head" {
+    try support.start(&support.alpn_h3, &support.alpn_h3, false);
+    try support.pump(support.rounds_default);
+    try testing.expect(support.find(.connected) != null);
+    var exchange: Exchange = .{ .request = .{ .method = "PUT", .path = "/object", .streamed = .{ .request = true } }, .response = .{ .body = &bodies[0] } };
+    const id = try connection.request(&exchange.request, &exchange.response);
+    // The request has no stream yet. A `body_taken` event would end the pool's moves of the
+    // request, so the connection holds the piece until the stream opens.
+    try connection.write_body(id, "", false);
+    const slot = connection.slots.of_id(id).?;
+    try testing.expect(slot.stage == .queued and slot.piece_held and !slot.taken_owed);
+    // One send opens the stream. The piece holds no byte that QUIC may send again (RFC 9000
+    // §13.3), so the connection gives it up before the server acknowledges the head.
+    var datagram: [quic.constants.protocol.datagram_len_max]u8 = undefined;
+    try testing.expect(connection.send(&datagram, support.now_ns) != null);
+    try testing.expect(slot.stage == .sent and !slot.piece_held and slot.taken_owed);
+    try support.collect();
+    try testing.expect(support.find(.body_taken) != null and !slot.taken_owed);
+}
+
 test "RFC 9114 §4.1.1: H3_REQUEST_REJECTED ends an exchange refused, and another code ends it reset" {
     try support.start(&support.alpn_h3, &support.alpn_h3, false);
     support.server_answers = false;
