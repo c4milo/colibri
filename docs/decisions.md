@@ -105,6 +105,7 @@ Entry 36 was ruled after entries 1 to 35 were numbered, so it takes the next num
 | Decision | Title |
 | --- | --- |
 | <a id="decision-36"></a>[36](decisions/0036-colibris-developer-tooling-comes-from-pepegrillo.md) | colibri's developer tooling comes from pepegrillo, a Zig package pinned by hash. |
+| <a id="decision-197"></a>[197](decisions/0197-sapo-proves-the-zig-code-under-cbmc.md) | sapo proves the Zig code of colibri's modules under CBMC, from `spec/sapo/`, through their public API, and `tools/ci.sh` runs `zig build verify` on each push. Each root build requests sapo, and a dependent never fetches it. Amends decision 77. |
 
 ## The simulator
 
@@ -155,7 +156,7 @@ Entry 36 was ruled after entries 1 to 35 were numbered, so it takes the next num
 | <a id="decision-74"></a>[74](decisions/0074-the-qpack-decoder-hands-a-blocked.md) | The QPACK decoder hands a blocked field section back to the caller unread, and holds the decoder instructions it owes until the caller asks for them. |
 | <a id="decision-75"></a>[75](decisions/0075-the-qpack-vectors-are-a-lazy.md) | The QPACK vectors are a lazy Zig package, fetched once and pinned by hash, and a tool decodes them in `zig build test`. |
 | <a id="decision-76"></a>[76](decisions/0076-the-qpack-encoder-inserts-before-it.md) | The QPACK encoder inserts before it writes a section, and references only entries that are safe to reference. |
-| <a id="decision-77"></a>[77](decisions/0077-lean-4-proves-the-pure-arithmetic.md) | Lean 4 proves the pure arithmetic under colibri's codecs, and vector files tie each proved definition to the Zig function it mirrors. |
+| <a id="decision-77"></a>[77](decisions/0077-lean-4-proves-the-pure-arithmetic.md) | Lean 4 proves the pure arithmetic under colibri's codecs, and vector files tie each proved definition to the Zig function it mirrors. Amended on 2026-12-20 by decision 197: sapo proves the Zig code itself, for each input up to a bound. |
 | <a id="decision-78"></a>[78](decisions/0078-colibri-reports-how-far-a-streams.md) | colibri reports how far a stream's bytes are acknowledged from its start. |
 | <a id="decision-79"></a>[79](decisions/0079-h3-keeps-the-bytes-of-its.md) | h3 keeps the bytes of its own three streams, and the caller keeps every request stream's. |
 | <a id="decision-80"></a>[80](decisions/0080-an-application-may-copy-a-streams.md) | An application may copy a stream's received bytes without reading them, and take them later. |
