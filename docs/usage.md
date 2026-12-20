@@ -2133,6 +2133,10 @@ and the client in `client.zig`.
 - No deadline runs on a tunnel that waits, in the server or in a pool. The server's send
   deadline still bounds bytes that the peer does not read. A program bounds a tunnel's silence
   with a Ping.
+- While a tunnel's response waits for `writable`, the server's engine consumes none of the
+  tunnel's bytes. A program passes them again after the `writable`, as it passes any bytes that
+  the engine did not consume ([decision
+  196](decisions/0196-a-tunnel-whose-response-waits-reads-no-byte.md)).
 
 ### Answer the upgrade
 

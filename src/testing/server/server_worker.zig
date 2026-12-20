@@ -366,4 +366,5 @@ test {
     // the worker's pools its data passes the 2 GB that its code reaches (design §8 step 130).
     _ = @import("server_websocket_test.zig");
     _ = @import("server_websocket_direct_test.zig");
+    _ = @import("server_websocket_flood_test.zig");
 }
