@@ -153,7 +153,10 @@ source "$repository_root/bench/run_profile.sh"
 source "$repository_root/bench/run_servers.sh"
 # shellcheck source-path=SCRIPTDIR source=run_version.sh
 source "$repository_root/bench/run_version.sh"
+# shellcheck source-path=SCRIPTDIR source=run_events.sh
+source "$repository_root/bench/run_events.sh"
 check_profile
+check_events
 
 scratch="$(mktemp -d)"
 server_pid=""
@@ -359,7 +362,7 @@ measure() {  # measure <variant> <input> <round>
     record_profile "$name" "$1" "$2"
   elif [ "$mode" = judge ]; then
     sudo -n "${PERF:-perf}" stat -x, -o "$scratch/$name.perf" \
-      -e instructions:u,instructions:k,cycles:u,cycles:k,task-clock,raw_syscalls:sys_enter \
+      -e "instructions:u,instructions:k,cycles:u,cycles:k,task-clock,raw_syscalls:sys_enter${extra_events:+,$extra_events}" \
       -p "$server_pid" -- taskset -c "$load_cores" bash "$scratch/load.sh" "$2" "$(port_of "$1")" >"$scratch/$name.h2load"
   else
     local before
@@ -390,6 +393,9 @@ machine() {
   echo "cpu=$(lscpu 2>/dev/null | sed -n 's/^Model name: *//p' | head -1)"
   echo "cores=$(nproc)"
   echo "kernel=$(uname -sr)"
+  if [ -n "$extra_events" ]; then
+    echo "events=$extra_events"
+  fi
   echo "runner=${RUNNER_LABEL:-none}"
   echo "change=${BENCH_SERVER:-$(git -C "$repository_root" rev-parse --short HEAD 2>/dev/null || echo unknown)}"
   echo "version=$(colibri_version "$repository_root")"

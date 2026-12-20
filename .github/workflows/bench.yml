@@ -46,6 +46,10 @@ on:
         description: "The rounds each build is counted in, after the warm-up round"
         type: string
         default: "5"
+      events:
+        description: "Hardware events perf stat counts beside the judge's, joined by commas, such as l2d_cache_refill; the report gives each per unit"
+        type: string
+        default: ""
       competitors:
         description: "Measure nginx, h2o, hyper, http.zig, Go's net/http, fasthttp and Fastify too, and quic-go with h3, in turns with colibri's servers"
         type: boolean
@@ -143,6 +147,7 @@ jobs:
       WAITS: ${{ inputs.waits }}
       BULK: ${{ inputs.bulk }}
       PROFILE: ${{ inputs.profile }}
+      BENCH_EVENTS: ${{ inputs.events }}
       THROUGHPUT: ${{ matrix.chart == 'throughput' || matrix.chart == 'websocket-throughput' || inputs.throughput == true }}
       WEBSOCKET: ${{ startsWith(matrix.chart, 'websocket') || inputs.websocket == true }}
       # https://github.com/c4milo/colibri/issues/123: bench/run_bulk.sh writes colibri's qlog here.
