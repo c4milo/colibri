@@ -104,7 +104,7 @@ const calls_per_part_max = 4;
 const owed_frames_max = 2;
 /// The bytes of the tunnel the pool gives at a time, and the bytes the client holds until it
 /// read them: one piece, after a frame that the pieces before cut (RFC 6455 §5.2, §5.5).
-const piece_len = constants.websocket.input_len;
+const piece_len = constants.websocket.client_piece_len;
 const input_len = piece_len + protocol.frame_header_len_max + protocol.control_payload_len_max;
 /// The bytes of the 101's header lines the client holds.
 const section_len = 1024;

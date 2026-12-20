@@ -2247,6 +2247,29 @@ for (0..owed_frames_max) |_| {
 }
 ```
 
+### Read a piece where the server gives it
+
+`receive` writes its input, so a route copies each piece before it passes it. Four more calls
+let a route read a piece where the server gives it, and copy each byte of a message once
+([decision 194](decisions/0194-a-websocket-connection-reads-an-input-it-does-not-write.md)).
+
+- `receive_into(input, output)` gives the events of `receive` from an input that it does not
+  write. It unmasks a message's bytes into `output`, as many as `output` holds, and a `data`
+  event is a slice of `output`. Present again the bytes that a call did not consume: the route
+  keeps the start of a header or of a control frame that a piece's end cut, 139 bytes at most.
+- `message_len()` states, at the `message` event, the length of a message of one frame with no
+  compression. A route that echoes such a message puts its bytes after the place of the echo's
+  header, in the memory that it sends.
+- `peek_message(input)` names the message at the start of `input` when one frame holds it whole
+  there. `take_message(input, message, output)` then unmasks it into `output`, with no event.
+  Null from `peek_message` is no failure: call `receive_into`, which reads each other frame.
+- `write_data_header(output, payload_len, data)` writes the header of one data frame alone, for
+  a payload that lies after the header's place. It takes no encoder.
+
+The echo route of the test-only server, `src/testing/server/server_websocket.zig`, reads and
+writes with the four. [`examples/websocket`](../examples/websocket) keeps `receive` and
+`write_data`, which are the calls to start with.
+
 ### Ping from the request's timer
 
 A route sees no clock. It sets the request's timer, and its `on_timer` runs once the timer has
