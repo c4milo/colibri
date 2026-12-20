@@ -301,8 +301,40 @@ of the rounds with their spread:
   right, at 6.2 for each character. A browser draws a character of those words 5.5 wide, and
   of "68,936 msg/s" 6.2. The bar charts of the other servers draw with the same code.
 
-The latency run of the same commit, and the one with each echo in the bin of its own time,
-had not ended when this record was written.
+Run 50587920717 ran `bench/run.sh --websocket --competitors --latency` at commit `55827b83`,
+where each echo counts in the bin of its own time. Its first job ran on a Neoverse-V3, and its
+second on a Neoverse-N2. Run 50585814238, the latency run of commit `ec33c8c9`, counted an
+echo in the bin of its bucket, and this record keeps the later run alone. The rows of the
+Neoverse-N2, the slower of the two: p50 and p99 in microseconds, the median of five rounds, and
+the share of its core that the server ran.
+
+| Load | Messages a second | Server | p50 | p99 | Busy |
+|---|---|---|---|---|---|
+| 64 bytes | 80,000 | colibri | 18 | 30 | 0.72 |
+| 64 bytes | 80,000 | uWebSockets | 18 | 25 | 0.62 |
+| 64 bytes | 1,280,000 | colibri | 104 | 152 | 1.00 |
+| 64 bytes | 1,280,000 | uWebSockets | 61 | 143 | 1.00 |
+| 16 KiB | 40,000 | colibri | 32 | 52 | 0.70 |
+| 16 KiB | 40,000 | uWebSockets | 28 | 39 | 0.54 |
+| 16 KiB | 60,000 | colibri | 31 | 78 | 0.87 |
+| 16 KiB | 60,000 | uWebSockets | 25 | 46 | 0.69 |
+| Compressed 1 KiB | 10,000 | colibri | 31 | 40 | 0.21 |
+| Compressed 1 KiB | 10,000 | uWebSockets | 30 | 39 | 0.19 |
+| Compressed 1 KiB | 60,000 | colibri | 25 | 45 | 0.86 |
+| Compressed 1 KiB | 60,000 | uWebSockets | 24 | 37 | 0.82 |
+
+- **The chart's rates are 80,000, 40,000 and 10,000 messages a second:** the highest that every
+  server sustained in both jobs. ws set the first and the last, and gorilla and ws the second.
+- **At those rates colibri's p50 is within 4 µs of uWebSockets'.** Its p99 is 30 µs against 25,
+  52 against 39, and 40 against 39. It runs more of its core for the same messages: 0.72
+  against 0.62, 0.70 against 0.54, and 0.21 against 0.19.
+- **Two ladders end before colibri or uWebSockets fails.** Both sustain 1,280,000 messages of
+  64 bytes a second and 60,000 compressed ones, on both CPUs, with a p99 under 160 µs.
+- **colibri sustains fewer 16 KiB messages on the Neoverse-N2:** 60,000 a second, where
+  uWebSockets sustains 80,000. At 80,000 its core was full, and its p99 was 69 ms. On the
+  Neoverse-V3 it sustains 80,000 with 0.69 of its core, against 0.59.
+- **The chart's last line ran past its right.** Two machines name more than the chart's width
+  holds beside the words on the runs. They now take a line of their own.
 
 ## Mutations
 

@@ -148,6 +148,8 @@ NANOSECONDS_PER_MICROSECOND = 1000.0
 MESSAGE_TWO_DECIMALS_BELOW = 10000.0
 # The longest title line the charts' width holds at the title's font.
 TITLE_LEN_MAX = 88
+# The characters of a line under the title that the chart's width holds at its font.
+SUB_LEN_MAX = 132
 WIDTH = 840
 PAD = 24
 
@@ -924,12 +926,14 @@ def websocket_latency_lines(texts, bound, run, machine):
     chart knows no job of bench.yml, so the last line calls each job's measurement a run."""
     if not WEBSOCKET_LATENCY_LOAD.search(texts[0]):
         sys.exit("chart.py: the report names no load of --websocket --latency")
-    measured = f"One run of bench.yml measured all: run {run}, {machine}."
+    measured = [f"One run of bench.yml measured all: run {run}, {machine}."]
     if len(texts) > 1:
-        measured = f"Each row is the higher p99 of {len(texts)} runs. bench.yml run {run} measured all: {machine}."
+        runs = f"Each row is the higher p99 of {len(texts)} runs. bench.yml run {run} measured all:"
+        # Two machines name more than the chart's width holds beside the runs, so they take a line.
+        measured = [f"{runs} {machine}."] if len(runs) + len(machine) + 2 <= SUB_LEN_MAX else [runs, f"{machine}."]
     return ["Each row counts a server's echoes by their time, from a message's planned instant to the end of its echo. Each load",
             f"runs at the highest rate that every server sustained with p99 under {bound:g} ms. core is the share of its core a server ran.",
-            measured]
+            ] + measured
 
 
 def websocket_latency_chart(texts, run, change=None, release=None):
@@ -1465,6 +1469,11 @@ def test_websocket_latency_jobs():
         assert f'<rect x="117.1" y="280" width="30.5" height="34" fill="var(--ink)" opacity="{BAND_OPACITY}"/>' in svg, svg
     single = websocket_latency_chart(second, "82")
     assert "Each row is the higher" not in single and ">One run of bench.yml measured all: run 82, Neoverse-N2, Linux 7.0.<" in single, single
+    # Two machines pass the chart's width beside the runs, so they take a line of their own.
+    machines = "Neoverse-V3, Linux 7.0.0-1020-azure; Neoverse-N2, Linux 7.0.0-1020-azure"
+    lines = websocket_latency_lines([second, second], 10, "50587920717", machines)
+    assert lines[-2:] == ["Each row is the higher p99 of 2 runs. bench.yml run 50587920717 measured all:", machines + "."], lines
+    assert max(len(line) for line in lines) <= SUB_LEN_MAX, lines
     # A rate that one job did not hold is not the rate drawn.
     for round_ in (0, 1, 2):
         ladders[("uwebsockets", "websocket-large-many", round_)][0] = report_websocket_latency.test_step(500, 250, reached=400)
