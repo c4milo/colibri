@@ -5,6 +5,7 @@ const deflate = @import("../deflate.zig");
 const frame = @import("../frame/frame.zig");
 const constants = @import("../constants.zig");
 const connection_module = @import("connection.zig");
+const connection_receive = @import("connection_receive.zig");
 const support = @import("connection_test_support.zig");
 
 const Connection = connection_module.Connection;
@@ -85,54 +86,80 @@ test "RFC 7692 §7.2.2: bytes that are no DEFLATE fail the connection with 1007"
     try support.expect_failure(&text, &.{ 0xc1, 0x08, 0x00, 0x02, 0x00, 0xfd, 0xff, 0xc3, 0x28, 0x00 }, error.TextInvalid, 1007);
 }
 
-/// The payload bytes of `hello_compressed`, and of the two frames of `hello_fragments` together.
-const hello_payload_len = 7;
-/// The header of each frame of the RFC's examples: two bytes, with no mask.
+/// The payload of RFC 7692 §7.2.3.1's "Hello" message.
+const hello_payload = "\xf2\x48\xcd\xc9\xc9\x07\x00";
+/// A DEFLATE block with no compression and no bytes, which is not the last (RFC 1951 §3.2.4):
+/// five payload bytes that decompress to none.
+const empty_stored = "\x00\x00\x00\xff\xff";
+/// Empty blocks ahead of "Hello" in `padded_hello`.
+const padded_blocks = 3;
+/// "Hello" after three empty blocks: 22 payload bytes that decompress to 5.
+const padded_payload = empty_stored ** padded_blocks ++ hello_payload;
+/// That payload in one compressed text frame, unmasked (RFC 6455 §5.2: FIN, RSV1, text).
+const padded_hello = "\xc1" ++ [_]u8{padded_payload.len} ++ padded_payload;
+/// The same payload in two frames: the empty blocks, then "Hello".
+const padded_fragments = "\x41" ++ [_]u8{empty_stored.len * padded_blocks} ++ empty_stored ** padded_blocks ++
+    "\x80" ++ [_]u8{hello_payload.len} ++ hello_payload;
+/// The bytes of the first frame of `padded_fragments`.
+const padded_first_frame_len = hello_header_len + empty_stored.len * padded_blocks;
+/// The limit whose payload bound, with zlib's margin, is `padded_payload`'s length.
+const padded_limit = 14;
+/// The header of each frame of these examples: two bytes, with no mask.
 const hello_header_len = 2;
-/// The bytes of the first frame of `hello_fragments`, which holds three payload bytes.
-const hello_first_frame_len = 5;
 /// A Ping of one byte from a server (RFC 6455 §5.5.2).
 const ping_one_byte = "\x89\x01x";
 
-test "RFC 6455 §10.4: a compressed message's payload holds `message_len_max` bytes at most" {
-    // A payload of the limit is read, since its five bytes after decompression are under it. A
-    // second message counts its payload from none.
-    var at = support.init_deflate(.client, hello_payload_len);
+test "decision 191: a compressed message's payload bound is the limit and zlib's margin" {
+    const bound = connection_receive.compressed_len_max;
+    // zlib's deflateBound: the length, (length + 7) >> 3, (length + 63) >> 6, and 5.
+    try testing.expectEqual(@as(u64, 5), bound(0));
+    try testing.expectEqual(@as(u64, 1 + 1 + 1 + 5), bound(1));
+    try testing.expectEqual(@as(u64, 4096 + 512 + 64 + 5), bound(4096));
+    try testing.expectEqual(@as(u64, 65_536 + 8192 + 1024 + 5), bound(65_536));
+    try testing.expectEqual(@as(u64, 4_784_133), bound(constants.limits.message_len_default));
+    try testing.expectEqual(@as(u64, std.math.maxInt(u64)), bound(std.math.maxInt(u64)));
+    try testing.expectEqual(@as(u64, padded_payload.len), bound(padded_limit));
+    try testing.expectEqual(@as(u64, padded_payload.len - 1), bound(padded_limit - 1));
+}
+
+test "RFC 6455 §10.4: a compressed message's payload holds the limit and zlib's margin at most" {
+    // A payload of the bound is read, since its five bytes after decompression are under the
+    // limit. A second message counts its payload from none.
+    var at = support.init_deflate(.client, padded_limit);
     var log: Log = .{};
-    try support.feed(&at, hello_compressed ++ hello_compressed, 1, &log);
+    try support.feed(&at, padded_hello ++ padded_hello, 1, &log);
     try testing.expectEqualStrings("text:Hello;text:Hello;", log.text());
     try testing.expectEqual(@as(usize, support.pool_count), support.pool.storage().free_count());
     // A payload of one byte more fails the connection at the header, before a payload byte,
     // and its decoder goes back to the pool.
-    var past = support.init_deflate(.client, hello_payload_len - 1);
-    try support.expect_failure(&past, hello_compressed[0..hello_header_len], error.MessageTooBig, 1009);
+    var past = support.init_deflate(.client, padded_limit - 1);
+    try support.expect_failure(&past, padded_hello[0..hello_header_len], error.MessageTooBig, 1009);
     try testing.expectEqual(@as(usize, support.pool_count), support.pool.storage().free_count());
-    // `receive_into` holds the header to the same limit.
-    var into = support.init_deflate(.client, hello_payload_len - 1);
+    // `receive_into` holds the header to the same bound.
+    var into = support.init_deflate(.client, padded_limit - 1);
     var output: [room]u8 = undefined;
-    try testing.expectError(error.ConnectionFailed, into.receive_into(hello_compressed[0..hello_header_len], &output));
+    try testing.expectError(error.ConnectionFailed, into.receive_into(padded_hello[0..hello_header_len], &output));
     try testing.expectEqual(@as(?Connection.Failure, error.MessageTooBig), into.failure);
     try testing.expectEqual(@as(usize, support.pool_count), support.pool.storage().free_count());
 }
 
 test "RFC 6455 §10.4: each frame of a compressed message counts toward its payload, and a control frame does not" {
-    // RFC 7692 §7.2.3.1's message in two frames holds three payload bytes in its first frame
-    // and four in its second: the limit in all.
-    var at = support.init_deflate(.client, hello_payload_len);
+    // The first frame holds the empty blocks and the second "Hello": the bound in all.
+    var at = support.init_deflate(.client, padded_limit);
     var log: Log = .{};
-    try support.feed(&at, hello_fragments, 1, &log);
+    try support.feed(&at, padded_fragments, 1, &log);
     try testing.expectEqualStrings("text:Hello;", log.text());
-    // The second frame's header takes the payload one byte past the limit.
-    var past = support.init_deflate(.client, hello_payload_len - 1);
-    try support.expect_failure(&past, hello_fragments[0 .. hello_first_frame_len + hello_header_len], error.MessageTooBig, 1009);
+    // The second frame's header takes the payload one byte past the bound.
+    var past = support.init_deflate(.client, padded_limit - 1);
+    try support.expect_failure(&past, padded_fragments[0 .. padded_first_frame_len + hello_header_len], error.MessageTooBig, 1009);
     try testing.expectEqual(@as(usize, support.pool_count), support.pool.storage().free_count());
     // RFC 6455 §5.4: a control frame between two fragments is no part of the message, so its
     // payload byte does not count.
-    var between = support.init_deflate(.client, hello_payload_len);
+    var between = support.init_deflate(.client, padded_limit);
     var events: Log = .{};
-    const bytes = hello_fragments[0..hello_first_frame_len] ++ ping_one_byte ++ hello_fragments[hello_first_frame_len..];
+    const bytes = padded_fragments[0..padded_first_frame_len] ++ ping_one_byte ++ padded_fragments[padded_first_frame_len..];
     try support.feed(&between, bytes, 1, &events);
-    try testing.expectEqualStrings("text:Heping(x);llo;", events.text());
+    try testing.expectEqualStrings("text:ping(x);Hello;", events.text());
     try testing.expectEqual(@as(usize, support.pool_count), support.pool.storage().free_count());
 }
 

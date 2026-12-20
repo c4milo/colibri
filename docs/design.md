@@ -663,7 +663,7 @@ library.
 | <a id="step-134"></a>[134](design/steps/step-134.md) | Step 134 — the latency chart draws distributions, 2026-12-20 |
 | <a id="step-135"></a>[135](design/steps/step-135.md) | Step 135 — the test server reads 64 KiB at once, a response gives room in its connection's output, and a tunnel whose response waits reads no byte, 2026-12-20 |
 | <a id="step-136"></a>[136](design/steps/step-136.md) | Step 136 — the tunnel flood check and a model of the hold: peers flood websocket tunnels through one engine while sends take random lengths, the program's memory of echoes never fills, and a TLA+ model states the rule apart from the sizes, 2026-12-20 |
-| <a id="step-137"></a>[137](design/steps/step-137.md) | Step 137 — a compressed message's payload is held to the message limit: each frame's header adds its payload to the message's count, a frame that takes it past `message_len_max` fails the connection with 1009 before a byte of its payload, and the bound after decompression holds as before, 2026-12-20 |
+| <a id="step-137"></a>[137](design/steps/step-137.md) | Step 137 — a compressed message's payload is held to the message limit: each frame's header adds its payload to the message's count, a frame that takes it past `message_len_max` and zlib's margin for bytes that do not compress fails the connection with 1009 before a byte of its payload, and the bound after decompression holds as before, 2026-12-20 |
 | <a id="step-138"></a>[138](design/steps/step-138.md) | Step 138 — sapo proves `wire.varint` and the h11 head scanner under CBMC, from `spec/sapo/`, and `tools/ci.sh` runs `zig build verify` on each push, 2026-12-20 |
 
 ## 9. Test-only entry points

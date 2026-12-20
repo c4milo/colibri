@@ -204,3 +204,37 @@ Design §8 step 137 builds it.
   it send the message uncompressed.
 - One comparison and one addition at the header of each frame of a compressed message, and a
   field of 8 bytes in `Connection`.
+
+## Amended again on 2026-12-20: the payload's bound adds zlib's margin
+
+The owner ruled it on 2026-12-20, after CI failed on the amendment above. Python's websockets
+library compresses each message. It sent 64 KiB of random bytes, a message at the limit, and
+DEFLATE made the payload 161 bytes longer than the limit, so the connection failed it with 1009.
+A browser compresses each message the same way. Under zlib's settings that RFC 7692 allows, a
+memory level of 1 to 9 and a window of 9 to 15 bits, 64 KiB of random bytes grew by up to 3,739
+bytes, 5.71%.
+
+- **The payload of a compressed message holds `compressed_len_max(message_len_max)` bytes at
+  most.** That is zlib's bound on the bytes that DEFLATE writes under any settings, its
+  `deflateBound` for a raw stream: the limit, plus `(limit + 7) >> 3`, plus `(limit + 63) >> 6`,
+  plus 5 bytes. It is about 14% past the limit: 74,757 bytes for a limit of 65,536. A sum past
+  the range of `u64` holds every length. `constants.policy.compressed_margin_terms` and
+  `compressed_margin_len` name the terms.
+- **The bytes after decompression keep `message_len_max` as their bound.**
+- **No public name changes.** The connection computes the bound at each frame's header.
+
+### What this amendment beat
+
+- **zlib's `compressBound`**, the limit plus 33 bytes at 64 KiB, which the owner ruled first. It
+  holds for zlib's default settings alone, and Python's websockets passed it by 161 bytes.
+- **A margin of 1/8 of the limit**, which is tied to no encoder's bound.
+- **No bound on the payload**, as before step 137. A peer could then send a message of empty
+  blocks with no end, which the call's deadline and idle timeout alone would stop.
+
+### What this amendment costs
+
+- A peer may send a compressed message about 14% past the limit, which the connection reads
+  and decompresses. An encoder that writes more than zlib's bound under any settings, such as
+  one that writes a block of no bytes between each byte, still fails near the limit.
+- Two additions and two shifts more at the header of each frame of a compressed message.
+
