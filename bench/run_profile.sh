@@ -4,7 +4,9 @@
 # record samples colibri's server and its call stacks under each input, once. Then
 # bench/report_profile.py writes the functions that took the most samples, and the folded stacks
 # that a flame graph reads. A profile shows where the time goes. It never counts as a measurement,
-# and no document publishes its numbers (docs/performance.md).
+# and no document publishes its numbers (docs/performance.md). With --websocket and
+# --competitors, perf samples each alternative under the same inputs too, so the two profiles of
+# one input say where a server spends time that another does not (design §8 step 133).
 #
 # run.sh assigns the variables that this file reads, as run_h3.sh does. Check the files with
 # `shellcheck bench/run.sh`.
@@ -20,11 +22,12 @@ readonly profile_loads=10
 readonly profile_events=(cpu-clock software/cpu-clock/ task-clock cycles)
 profile_event=""
 
-# A profile needs perf, and records colibri's build alone, in one round after the warm-up.
+# A profile needs perf, and records in one round after the warm-up: colibri's build alone, and
+# with --websocket each alternative of --competitors too.
 check_profile() {
   [ -z "$profile" ] && return 0
-  if [ "$mode" != judge ] || [ -n "$base" ] || [ -n "$competitors" ]; then
-    echo "run.sh: --profile needs perf, and takes no --filter, --base or --competitors" >&2
+  if [ "$mode" != judge ] || [ -n "$base" ] || { [ -n "$competitors" ] && [ -z "$websocket" ]; }; then
+    echo "run.sh: --profile needs perf, and takes no --filter or --base, and --competitors with --websocket alone" >&2
     exit 2
   fi
   rounds=1
@@ -50,5 +53,10 @@ record_profile() {  # record_profile <name> <variant> <input>
     load "$profile_loads" "$scratch/load.sh" "$3" "$(port_of "$2")" >"$scratch/$1.h2load"
   # perf's warnings, such as lost samples, go to the job's log.
   sudo -n "${PERF:-perf}" script -i "$scratch/$1.data" --no-inline -F comm,ip,sym,dso >"$scratch/$1.stacks"
-  echo "$3,$scratch/$1.stacks" >>"$scratch/profiles.csv"
+  echo "$(profile_section "$2" "$3"),$scratch/$1.stacks" >>"$scratch/profiles.csv"
+}
+
+# The name of a profile in the report: colibri's by its input, and an alternative's by both.
+profile_section() {  # profile_section <variant> <input>
+  if [ "$1" = change ]; then echo "$2"; else echo "$2-$1"; fi
 }

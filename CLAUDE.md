@@ -662,7 +662,11 @@ Everything below exists. Change this section when a step adds or renames a comma
   report gives the functions that took the most samples, and `<report>-profile/` holds each
   input's folded stacks for a flame graph. The workflow's `profile` input runs it on the judge, and
   no document publishes its numbers. `python3 bench/report_profile.py --test` checks its report,
-  and `tools/ci.sh` runs it.
+  and `tools/ci.sh` runs it. `bench/run.sh --websocket --profile [--competitors] [report.md]`
+  samples the WebSocket inputs, and with `--competitors` each alternative under them too. Each
+  section of the report gives the share of its samples that the kernel took (design §8 step 133).
+  `bash bench/run_options_test.sh` checks the options that the two run with, and `tools/ci.sh`
+  runs it.
   `bench/run.sh --throughput [--competitors] [--h11] [--h3] [--rounds <n>] [report.md]` loads each
   server with h2load, or wrk for h11, at full speed for 10 s from the load cores, in place of the
   counts (`bench/run_throughput.sh`, design §8 step 13q). The report gives the requests a second

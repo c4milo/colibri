@@ -22,7 +22,8 @@
 # req/s (https://github.com/c4milo/colibri/issues/179). With `bulk`, bench/run.sh --latency --bulk measures downloads of one file at a
 # bottleneck that tc netem holds (design §8 step 13k). With
 # `profile`, perf record samples colibri's server and its call stacks under each input, and the
-# artifact holds the folded stacks (design §8 step 13h). With `throughput`, each server answers
+# artifact holds the folded stacks (design §8 step 13h). With `profile`, `websocket` and
+# `competitors`, it samples each alternative too (design §8 step 133). With `throughput`, each server answers
 # h2load or wrk at full speed for a fixed time, and the report gives the requests a second and how
 # busy the server's core was (design §8 step 13q). With `websocket`, each server echoes the
 # messages of bench/websocket/load, and with `competitors` too, uWebSockets, gorilla/websocket,
@@ -74,7 +75,7 @@ on:
         type: boolean
         default: false
       profile:
-        description: "Sample colibri's server and its call stacks under each input, in place of the counts"
+        description: "Sample colibri's server and its call stacks under each input, in place of the counts; with websocket and competitors, each alternative too"
         type: boolean
         default: false
       throughput:

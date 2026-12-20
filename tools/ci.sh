@@ -253,6 +253,8 @@ if command -v python3 >/dev/null 2>&1; then
   section "The latency report, on synthetic runs" python3 bench/report_latency.py --test
   section "The bulk report, on synthetic runs" python3 bench/report_bulk.py --test
   section "The profile report, on synthetic stacks" python3 bench/report_profile.py --test
+  # Design §8 step 133: the options that a profile and the WebSocket inputs run with.
+  section "The options of a profile and of the WebSocket inputs" bash bench/run_options_test.sh
   section "The throughput report, on synthetic runs" python3 bench/report_throughput.py --test
   section "The WebSocket latency report, on synthetic runs" python3 bench/report_websocket_latency.py --test
   section "The README's charts, on synthetic reports" python3 bench/chart.py --test

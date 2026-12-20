@@ -33,10 +33,11 @@ readonly websocket_large_rates=2000,5000,10000,20000,40000,60000,80000
 readonly websocket_deflate_rates=2000,5000,10000,20000,40000,60000
 
 # Refuses the options that the WebSocket inputs do not run with: the inputs of another protocol,
-# the profile, and both runs by rate at once.
+# both runs by rate at once, and the profile with a run by rate. A profile samples the counted
+# loads alone (design §8 step 133).
 check_websocket_options() {
-  if [ -n "$h11$h3$profile" ] || { [ -n "$throughput" ] && [ -n "$latency" ]; }; then
-    echo "run.sh: --websocket runs with --filter, --base, --competitors, --rounds, and --throughput or --latency alone" >&2
+  if [ -n "$h11$h3" ] || { [ -n "$throughput" ] && [ -n "$latency" ]; } || { [ -n "$profile" ] && [ -n "$throughput$latency" ]; }; then
+    echo "run.sh: --websocket runs with --filter, --base, --competitors, --rounds, and --profile, --throughput or --latency alone" >&2
     exit 2
   fi
 }

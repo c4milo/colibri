@@ -29,7 +29,8 @@
 # or --bulk after --latency, the inputs of steps 13i, 13j and 13k. With --h3 too, --waits records
 # colibri's and axum's servers over h3 alone (https://github.com/c4milo/colibri/issues/179). The
 # other runs of --latency ignore --h3. With --profile, perf record
-# samples the server's call stacks under each input (bench/run_profile.sh). With --throughput, each
+# samples the server's call stacks under each input, and with --websocket and --competitors each
+# alternative's too (bench/run_profile.sh). With --throughput, each
 # server answers h2load or wrk at full speed for a fixed time instead (bench/run_throughput.sh).
 # With --websocket, the WebSocket inputs run in place of the others: each server echoes the
 # messages of bench/websocket/load, and with --competitors the alternatives of
