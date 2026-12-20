@@ -656,6 +656,7 @@ library.
 | <a id="step-127"></a>[127](design/steps/step-127.md) | Step 127 — WebSocket against another implementation, 2026-12-19 |
 | <a id="step-128"></a>[128](design/steps/step-128.md) | Step 128 — the WebSocket benchmark and its chart, 2026-12-19 |
 | <a id="step-129"></a>[129](design/steps/step-129.md) | Step 129 — CI holds the instructions of a WebSocket echo, 2026-12-19 |
+| <a id="step-130"></a>[130](design/steps/step-130.md) | Step 130 — a WebSocket echo takes fewer instructions, 2026-12-20 |
 
 ## 9. Test-only entry points
 
