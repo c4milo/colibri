@@ -42,8 +42,9 @@ pub const decoded_len: usize = 4096;
 pub const passes_max: usize = input_len;
 
 /// Bytes of the payload of one frame that a route of the `--routes websocket` mode writes. A
-/// longer echo goes in several frames (RFC 6455 §5.4).
-pub const frame_payload_len: usize = 4096;
+/// longer echo goes in several frames (RFC 6455 §5.4). The echo of the benchmark's largest
+/// message is one frame, as the message is (design §8 step 130).
+pub const frame_payload_len: usize = bench_message_len;
 
 /// Bytes of each request's response memory in the `--routes websocket` mode, twice
 /// `message_len_max`: the copies of the 101's lines, and the frames of one echo, which a route

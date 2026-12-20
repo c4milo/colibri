@@ -33,9 +33,9 @@ MESSAGE_LEN_MAX = 70_000
 # parameters (decision 191 ruling 3).
 AGREED = "permessage-deflate; server_no_context_takeover; client_no_context_takeover"
 # The lengths of a frame's header change at 126 and at 65,536 bytes (RFC 6455 §5.2). The route
-# compresses an echo of 64 bytes or more, and writes one of more than 4,096 bytes in several
-# frames.
-LENGTHS = (0, 1, 63, 64, 125, 126, 127, 4096, 4097, 65_535, 65_536, MESSAGE_LEN_MAX)
+# compresses an echo of 64 bytes or more, and writes one of more than 16,384 bytes in several
+# frames. It inflates a compressed message 4,096 bytes at a time.
+LENGTHS = (0, 1, 63, 64, 125, 126, 127, 4096, 4097, 16_384, 16_385, 65_535, 65_536, MESSAGE_LEN_MAX)
 # Seconds one case may take. Each takes far less, so a case that reaches the bound stalled.
 CASE_SECONDS = 30
 # RFC 6455 §7.4.1: the status codes of the failures.

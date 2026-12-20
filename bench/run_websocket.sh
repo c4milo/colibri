@@ -18,7 +18,7 @@ readonly websocket_connections=8
 readonly websocket_small_len=64
 readonly websocket_small_messages=400000
 readonly websocket_small_in_flight=16
-# websocket-large-many: messages of 16 KiB, which colibri's route echoes in 4 frames, 4 on their
+# websocket-large-many: messages of 16 KiB, which colibri's route echoes in one frame, 4 on their
 # way on each connection. A round moves 625 MiB each way.
 readonly websocket_large_len=16384
 readonly websocket_large_messages=40000

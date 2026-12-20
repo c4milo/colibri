@@ -387,26 +387,30 @@ test "design §8 step 130: messages that runs cut until the input is full are ec
 test "design §8 step 130: a fragment's header that the input's end cuts is read after the input makes room" {
     defer server_mode.routes_mode = .none;
     const tunnel = try open(false);
-    // Whole messages fill half of the input and more, in runs that each end in a payload, so
-    // the route moves none of them. The first fragment of the next message then ends
+    // One whole message fills half of the input, in runs that each end in a payload, so the
+    // route moves none of its bytes. The first fragment of the next message then ends
     // `cut_len` bytes before the input's end: the input is full inside the second header.
     const header_len = websocket.frame.header_len(payload_len_max, true);
     const input_len = constants.websocket.input_len;
-    const count = try std.math.divCeil(usize, input_len / 2, payload_len_max + header_len);
-    const before_len = count * (payload_len_max + header_len);
+    const before_len = input_len / 2;
+    const held_start = before_len + 2 * header_len;
     const cut_len = 3;
-    const first_len = input_len - before_len - header_len - cut_len;
+    const first_len = input_len - held_start - cut_len;
     const second_len = 1000;
+    const run_len = payload_len_max - 1;
     // The bytes the route holds are no more than the bytes before them, so it moves them to
-    // the input's start, and the second fragment then lies over the place they left.
-    try testing.expect(first_len <= before_len + header_len and first_len + second_len > before_len + header_len);
+    // the input's start. The rest of the run that filled the input then lies over the place
+    // they left, before the route reads a byte more of the message.
+    const run_rest_len = @min(run_len - input_len % run_len, header_len - cut_len + second_len);
+    try testing.expect(first_len <= held_start and first_len + cut_len + run_rest_len > held_start);
+    try testing.expectEqual(header_len, websocket.frame.header_len(before_len, true));
     try testing.expectEqual(header_len, websocket.frame.header_len(first_len, true));
     const message = text_of(first_len + second_len);
-    for (0..count) |_| try add_frame(.binary, message[0..payload_len_max], true, false);
+    try add_frame(.binary, message[0..before_len], true, false);
     try add_frame(.text, message[0..first_len], false, false);
     try add_frame(.text, message[first_len..], true, false);
-    try hand(tunnel, payload_len_max - 1);
-    for (0..count) |_| try expect_echo(.binary, message[0..payload_len_max], 1, payload_len_max);
+    try hand(tunnel, run_len);
+    try expect_echo(.binary, message[0..before_len], frames_of(before_len), payload_len_max);
     try expect_echo(.text, message, frames_of(message.len), payload_len_max);
     try expect_all_read();
 }
