@@ -155,6 +155,11 @@ pub const routes_request_header_bytes: usize = 1024;
 /// read holds at most one frame.
 pub const steps_per_read_max: u32 = 64;
 
+/// The bytes one step gives its socket that end the worker's turn. The tick after the step sends
+/// them while the echoes that it wrote are in the cache, before the next entry's step writes more
+/// (design §8 step 137). A turn of smaller sends steps every pending entry, as before.
+pub const send_now_len_min: usize = 16_384;
+
 /// The body every response carries. Design §9 asks for a non-empty body, which is what h2load
 /// measures and what h2spec's DATA cases need.
 pub const response_body = "colibri\n";
