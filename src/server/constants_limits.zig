@@ -44,9 +44,10 @@ pub const flight_len_max: usize = chain_certificates_max * certificate_len_max +
 
 /// Bytes a connection writes before `send` takes them: a response's field block cut into frames
 /// and a DATA frame after it, or the TLS flight, whichever is larger. A measurement of the judge
-/// holds three WebSocket echoes of 16 KiB, each a frame of 16,388 bytes (design §8 step 135).
+/// holds four WebSocket echoes of 16 KiB, each a frame of 16,388 bytes: the echoes of one read of
+/// 64 KiB (design §8 step 135).
 pub const output_len: usize = @max(h2.constants.limits.send_block_len_max + frame_len_max, flight_len_max, echoes_held * echo_frame_len);
-const echoes_held: usize = 3;
+const echoes_held: usize = 4;
 const echo_frame_len: usize = 16_388;
 
 /// The most frames one `receive` reads past that mean nothing to the caller, such as a SETTINGS
@@ -230,9 +231,9 @@ test "decision 137: each limit holds the value the owner ruled" {
     try expectEqual(2, chain_certificates_max);
     try expectEqual(4096, flight_rest_len);
     try expectEqual(20480, flight_len_max);
-    try expectEqual(49164, output_len);
+    try expectEqual(65552, output_len);
     try expectEqual(4581, frames_per_receive_max);
-    try expectEqual(4, data_frames_per_write_max);
+    try expectEqual(5, data_frames_per_write_max);
     try expectEqual(128, done_owed_max);
     try expectEqual(20, chunk_framing_len_max);
     try expectEqual(100, quic_requests_max);
