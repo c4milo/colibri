@@ -239,8 +239,95 @@ Run 50626189355 loaded each server at full speed for 10 seconds a round, both jo
 
 ## What the judge found for the room
 
-The judge had not run changes 3 and 4 when this record was first written. Its runs measure the
-commit that holds this record, against `ff1301c5`, and their verdict joins this section.
+Five runs of `bench.yml` measured commit `cb89100e`, which holds changes 3 and 4, each with five
+counted rounds in each of two jobs on `ubuntu-24.04-arm`.
+
+### The change against the read of 64 KiB
+
+Run 50640050723 ran the WebSocket inputs with `ff1301c5` as the base, both jobs on a
+Neoverse-V3. The ratio is of all instructions a message.
+
+| Load | Job | Change / base | Noise | Verdict | Own instructions, base | Change | Cycles, base | Change |
+|---|---|---|---|---|---|---|---|---|
+| 64 bytes | 1 | 0.9846 | 2.07% | within the noise | 678.3 | 653.4 | 981.6 | 997.6 |
+| 64 bytes | 2 | 0.9909 | 1.63% | within the noise | 674.1 | 652.4 | 1,031.1 | 1,040.3 |
+| 16 KiB | 1 | 0.9200 | 0.82% | wins | 9,071.8 | 6,616.1 | 13,493.6 | 12,148.5 |
+| 16 KiB | 2 | 0.9275 | 3.85% | wins | 9,085.1 | 6,743.4 | 14,028.8 | 12,815.8 |
+| Compressed 1 KiB | 1 | 1.0003 | 0.50% | within the noise | 60,058.7 | 60,077.3 | 16,541.6 | 16,617.8 |
+| Compressed 1 KiB | 2 | 1.0004 | 0.50% | within the noise | 60,058.7 | 60,077.3 | 16,671.6 | 17,524.4 |
+
+- **16 KiB: 8% and 7% fewer instructions,** and 27% and 26% fewer of the server's own. The
+  cycles fall by 10% and 9%.
+- **64 bytes: within the noise.** The server's own instructions fall by 3.7% and 3.2%.
+- **Compressed 1 KiB: within the noise.** A message costs 18.6 instructions more, 0.03%: the
+  route looks for a room's echoes to count, and finds none.
+
+### The other inputs
+
+Runs 50640065799 and 50640058189 ran the h11 and the h2 inputs with `ff1301c5` as the base, all
+four jobs on a Neoverse-N2. Each h11 input is within the noise, by all instructions and by the
+server's own. Each h2 input is within the noise in all four jobs. No input loses.
+
+### colibri against the other servers, by instructions
+
+Run 50640080713 counted each server. Its first job ran on a Neoverse-N2 and its second on a
+Neoverse-V3. Instructions, the server's own instructions and cycles a message, the first job's
+value and then the second's:
+
+| Load | Server | Instructions | Own instructions | Cycles |
+|---|---|---|---|---|
+| 64 bytes | colibri | 2,160.4, 2,166.1 | 654.7, 656.4 | 1,418.9, 1,016.0 |
+| 64 bytes | uWebSockets | 2,048.6, 2,053.9 | 546.8, 549.5 | 1,312.3, 1,003.6 |
+| 16 KiB | colibri | 29,306.0, 29,238.4 | 6,428.9, 6,545.7 | 24,626.3, 11,779.0 |
+| 16 KiB | uWebSockets | 43,842.5, 44,926.6 | 9,440.0, 9,436.5 | 23,955.2, 18,704.9 |
+| 16 KiB | tokio-tungstenite | 47,779.5, 47,674.9 | 12,507.0, 12,427.6 | 36,375.8, 20,334.5 |
+| Compressed 1 KiB | colibri | 61,518.0, 61,717.2 | 59,871.5, 60,077.3 | 21,976.6, 17,410.1 |
+| Compressed 1 KiB | uWebSockets | 72,952.3, 72,931.9 | 71,243.7, 71,243.7 | 23,692.3, 19,563.3 |
+
+- **16 KiB: colibri runs 0.67 and 0.65 of uWebSockets' instructions,** where step 132's run
+  gave 1.14 and 1.15.
+- **16 KiB on the Neoverse-N2: colibri runs 1.03 of uWebSockets' cycles,** where step 132's run
+  gave 1.73 and 1.74. The run of change 1 counted 30,431 and 30,986 cycles on that CPU model,
+  and this one counts 24,626.
+- **16 KiB on the Neoverse-V3: colibri runs 0.63 of uWebSockets' cycles.** colibri's cycles
+  halve from one CPU model to the other, with the same instructions. uWebSockets' fall by a
+  fifth.
+- **64 bytes: colibri runs 1.05 of uWebSockets' instructions,** as in step 132.
+- **Compressed 1 KiB: colibri runs 0.84 and 0.85 of uWebSockets' instructions.**
+
+### colibri against the other servers, by messages a second
+
+Run 50640073458 loaded each server at full speed for 10 seconds a round, both jobs on a
+Neoverse-N2. Messages a second, the median of the rounds with their spread:
+
+| Load | Server | Job 1 | Job 2 |
+|---|---|---|---|
+| 64 bytes | colibri | 2,436,291 (3.38%) | 2,450,112 (1.27%) |
+| 64 bytes | uWebSockets | 2,450,685 (1.01%) | 2,470,267 (1.06%) |
+| 64 bytes | tokio-tungstenite | 216,889 (0.90%) | 221,266 (1.26%) |
+| 64 bytes | gorilla | 198,508 (0.85%) | 203,011 (2.03%) |
+| 64 bytes | ws | 79,586 (5.20%) | 78,220 (5.38%) |
+| 16 KiB | colibri | 141,410 (5.41%) | 135,629 (1.72%) |
+| 16 KiB | uWebSockets | 147,042 (3.47%) | 141,744 (2.60%) |
+| 16 KiB | tokio-tungstenite | 94,936 (2.94%) | 92,400 (2.69%) |
+| 16 KiB | gorilla | 47,009 (4.13%) | 46,741 (3.06%) |
+| 16 KiB | ws | 39,273 (8.04%) | 38,700 (8.68%) |
+| Compressed 1 KiB | colibri | 155,715 (8.70%) | 167,640 (3.40%) |
+| Compressed 1 KiB | uWebSockets | 143,203 (0.63%) | 141,549 (1.02%) |
+| Compressed 1 KiB | gorilla | 78,191 (1.56%) | 77,400 (3.70%) |
+| Compressed 1 KiB | ws | 9,381 (6.02%) | 9,341 (3.07%) |
+
+- **16 KiB: colibri echoes 0.96 of uWebSockets' messages,** in both jobs. The run of change 1
+  gave 0.84 and 0.78, and step 132's 0.51 and 0.52.
+- **64 bytes: colibri echoes 0.99 of uWebSockets' messages,** in both jobs. uWebSockets ran
+  0.96 and 0.95 of its core, and colibri 0.99.
+- **Compressed 1 KiB: colibri echoes 1.09 and 1.18 of uWebSockets' messages.**
+- No job of this run ran on a Neoverse-V3, so no run gives the messages a second there.
+
+The goal is met. An echo of 16 KiB runs fewer instructions and fewer cycles in both jobs, for
+the read and for the room. An echo of 64 bytes and a compressed one stay within the noise, and
+no h11 or h2 input loses. On the Neoverse-N2 uWebSockets still echoes 4% to 5% more messages
+of 16 KiB a second.
 
 ## What this step leaves
 
@@ -253,8 +340,12 @@ owner's word first.
 - **A message that a read's end cuts** still goes through the response's memory. A room does
   not hold from one run of a tunnel's bytes to the next.
 - **The kernel's send path.** colibri sends a read's echoes in one send of 49,161 bytes, from
-  memory that it wrote a while before. uWebSockets sends each echo as it unmasks it. The
-  profile holds colibri's extra samples there, and no change of this step reaches them.
+  memory that it wrote a while before. uWebSockets makes 1.30 system calls for a message of 16
+  KiB, where colibri makes 0.07. The profile of change 1 holds colibri's extra samples there.
+  No profile of the room ran.
+- **The CPU model moves colibri's cycles more than uWebSockets'.** This step did not measure
+  why. Each connection of the test server holds an input of 64 KiB and an output of 49,161
+  bytes, and a load of 8 connections passes through each in turn.
 - **The engine's work for each event,** as step 132 left it. At 16 KiB a read brings three
   messages, so each message carries a third of an event's work.
 - **No project of `examples/` places bytes.** `docs/usage.md` names the test server's route.
