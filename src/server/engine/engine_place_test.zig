@@ -1,5 +1,5 @@
 //! The tests of content that a program writes where a TCP connection's next bytes go, through
-//! the engine's state (decision 195, design §8 step 133): the state finds the request's
+//! the engine's state (decision 195, design §8 step 135): the state finds the request's
 //! connection, and the slot owes its `send` once the bytes are counted. `engine_state_test.zig`
 //! holds the test of a request over QUIC, which gets no room.
 const std = @import("std");

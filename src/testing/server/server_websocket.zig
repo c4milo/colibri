@@ -23,7 +23,7 @@
 //! memory (design §8 step 130).
 //!
 //! `GET /echo` writes the echo of a message that a piece holds whole where the connection's next
-//! bytes go, while the response gives that room (decision 195, design §8 step 133): the engine
+//! bytes go, while the response gives that room (decision 195, design §8 step 135): the engine
 //! then copies no byte of it. `server_websocket_tunnel.zig` holds that room, and what a route
 //! keeps for a tunnel.
 //!

@@ -6,7 +6,7 @@
 # that a flame graph reads. A profile shows where the time goes. It never counts as a measurement,
 # and no document publishes its numbers (docs/performance.md). With --websocket and
 # --competitors, perf samples each alternative under the same inputs too, so the two profiles of
-# one input say where a server spends time that another does not (design §8 step 133).
+# one input say where a server spends time that another does not (design §8 step 135).
 #
 # run.sh assigns the variables that this file reads, as run_h3.sh does. Check the files with
 # `shellcheck bench/run.sh`.

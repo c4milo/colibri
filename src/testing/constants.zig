@@ -9,7 +9,7 @@ const testing_options = @import("testing_options");
 /// Bytes the server reads from a socket at once: 64 KiB, the MTU of Linux's loopback, so one read
 /// takes what one segment brought. It holds more than one whole h2 frame, header included, so a
 /// connection always makes progress on the largest frame colibri accepts (RFC 9113 §4.2). It
-/// was the bytes of that one frame, 16,393, until design §8 step 133: a read then cut each
+/// was the bytes of that one frame, 16,393, until design §8 step 135: a read then cut each
 /// WebSocket message of 16 KiB in two, and now holds three of them whole.
 pub const read_buffer_len: u32 = 65_536;
 

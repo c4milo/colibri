@@ -1,4 +1,4 @@
-//! The tests of `Response.place` and `Response.placed` (decision 195, design §8 step 133),
+//! The tests of `Response.place` and `Response.placed` (decision 195, design §8 step 135),
 //! against the recorder of `response_test_support.zig`, whose `place` stands for the output of
 //! a TCP connection.
 const std = @import("std");

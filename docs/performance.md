@@ -88,7 +88,7 @@ Performance section states the rules, and design §11 holds the method's numbers
   folded stacks for a flame graph. A change takes its price from the counts above, never from a
   profile. With `--websocket`, the profile samples the WebSocket inputs, and with `--competitors`
   each alternative under them too. Each section gives the share of its samples that the kernel
-  took (design §8 step 133).
+  took (design §8 step 135).
 - A laptop run is a filter: it orders candidates and never lands in a document.
   `bench/run.sh --filter` needs neither perf nor taskset, and reads the server's CPU time from
   each thread's `/proc` schedstat.

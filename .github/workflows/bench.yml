@@ -23,7 +23,7 @@
 # bottleneck that tc netem holds (design §8 step 13k). With
 # `profile`, perf record samples colibri's server and its call stacks under each input, and the
 # artifact holds the folded stacks (design §8 step 13h). With `profile`, `websocket` and
-# `competitors`, it samples each alternative too (design §8 step 133). With `throughput`, each server answers
+# `competitors`, it samples each alternative too (design §8 step 135). With `throughput`, each server answers
 # h2load or wrk at full speed for a fixed time, and the report gives the requests a second and how
 # busy the server's core was (design §8 step 13q). With `websocket`, each server echoes the
 # messages of bench/websocket/load, and with `competitors` too, uWebSockets, gorilla/websocket,

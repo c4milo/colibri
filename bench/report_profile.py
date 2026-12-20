@@ -1,4 +1,4 @@
-"""The report of bench/run.sh --profile (design §8 steps 13h and 133).
+"""The report of bench/run.sh --profile (design §8 steps 13h and 135).
 
 It reads the stacks that `perf script -F comm,ip,sym,dso` wrote for each input, as
 bench/run_profile.sh lists them in profiles.csv. For each input it writes the share of the samples
@@ -77,7 +77,7 @@ def report(scratch, report_path):
     scratch = pathlib.Path(scratch)
     out_dir = pathlib.Path(str(report_path).removesuffix(".md") + "-profile")
     out_dir.mkdir(parents=True, exist_ok=True)
-    lines = ["# Profile of each server (design §8 steps 13h and 133)", "",
+    lines = ["# Profile of each server (design §8 steps 13h and 135)", "",
              "A profile shows where the time goes. No document publishes its numbers.", "",
              "```text", (scratch / "machine.txt").read_text().strip(), "```", ""]
     for row in (scratch / "profiles.csv").read_text().splitlines():

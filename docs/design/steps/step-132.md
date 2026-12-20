@@ -288,7 +288,7 @@ the median of the rounds with their spread:
 
 The goal is met: fewer user instructions for a message of 64 bytes and of 16 KiB in both jobs,
 and no more for the compressed one. uWebSockets still leads at 16 KiB, by cycles more than by
-instructions. Step 133 measures where those cycles go.
+instructions. Step 135 measures where those cycles go.
 
 ## Mutations
 

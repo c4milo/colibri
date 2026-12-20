@@ -1,4 +1,4 @@
-# Design §8 step 133: the test server reads 64 KiB at once, and a response gives room in its connection's output, 2026-12-20
+# Design §8 step 135: the test server reads 64 KiB at once, and a response gives room in its connection's output, 2026-12-20
 
 [Design §8, the build plan](../../design.md#8-build-plan)
 

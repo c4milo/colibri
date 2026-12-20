@@ -1,5 +1,5 @@
 //! The tests of the echoes that `GET /echo` writes where the connection's next bytes go
-//! (decision 195, design §8 step 133): which echoes take that room, and that each byte written
+//! (decision 195, design §8 step 135): which echoes take that room, and that each byte written
 //! another way leaves in its place among them. A worker in the `--routes websocket` mode takes
 //! a client's frames as a socket's reads would bring them.
 const std = @import("std");

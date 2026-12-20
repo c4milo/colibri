@@ -664,7 +664,7 @@ Everything below exists. Change this section when a step adds or renames a comma
   no document publishes its numbers. `python3 bench/report_profile.py --test` checks its report,
   and `tools/ci.sh` runs it. `bench/run.sh --websocket --profile [--competitors] [report.md]`
   samples the WebSocket inputs, and with `--competitors` each alternative under them too. Each
-  section of the report gives the share of its samples that the kernel took (design §8 step 133).
+  section of the report gives the share of its samples that the kernel took (design §8 step 135).
   `bash bench/run_options_test.sh` checks the options that the two run with, and `tools/ci.sh`
   runs it.
   `bench/run.sh --throughput [--competitors] [--h11] [--h3] [--rounds <n>] [report.md]` loads each

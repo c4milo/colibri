@@ -7,7 +7,7 @@ the socket's input, the route's unmasking pass into the response's memory, and h
 memory into the connection's output. The owner asked on 2026-12-20 for the step that removes
 h11's copy, and allowed it to change public names of `h11` and of `server`.
 
-**The owner has not ruled the choices below.** Design §8 step 133 made them, and the owner may
+**The owner has not ruled the choices below.** Design §8 step 135 made them, and the owner may
 change or refuse each. The decision follows
 [decision 127](0127-the-server-reads-a-requests-query.md), which gives a route its
 `server.Response`, and [decision 182](0182-a-provider-opens-and-seals-records.md), which seals a
@@ -49,7 +49,7 @@ changes no name of `h11`.
    requests by their id keeps `write_body`.
 8. **The echo route of the test server writes its echoes there.** It asks for the room once for
    the messages that a run of a tunnel's bytes holds whole, and counts them once (design §8
-   step 133).
+   step 135).
 
 ## What it beat
 
