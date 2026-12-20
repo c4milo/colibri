@@ -178,7 +178,7 @@ needs the owner's word first.
 
 - **A message of 16 KiB lies across two reads.** The test server reads 16,645 bytes at a time,
   `wire_read_len` of `src/testing/constants.zig`, which follows `read_buffer_len`. A frame of
-  16 KiB with its header is 16,398 bytes, so a read holds the end of one frame and the start
+  16 KiB with its header is 16,392 bytes, so a read holds the end of one frame and the start
   of the next. `take_message` reads a message that lies whole in one read, and no message of
   16 KiB does. A longer read would give whole frames.
 - **h11's copy.** h11 copies each byte of a tunnel from the response's memory into the bytes
