@@ -478,10 +478,12 @@ What the chart cannot say:
 ### The gate of a WebSocket echo
 
 The judge runs at a release and when a person starts it. CI holds each commit with a count
-(decision 193, design §8 step 129). `zig build instructions` counts the instructions of six cases
+(decision 193, design §8 step 129). `zig build instructions` counts the instructions of ten cases
 of `websocket.Connection` under cachegrind, with no socket: an echo of 64 bytes, of 16 KiB, of a
-text of 1 KiB and of a compressed 1 KiB, a client's round, and a handshake. A case that moves
-more than 2% from `bench/instructions.zon` fails `tools/ci.sh`.
+text of 1 KiB and of a compressed 1 KiB, a client's round, and a handshake. Four more echo 64
+bytes and 16 KiB through `receive_into`, and through `peek_message` and `take_message`
+(decision 194, design §8 step 132). A case that moves more than 2% from
+`bench/instructions.zon` fails `tools/ci.sh`.
 
 - A count is the same on a busy runner as on a quiet one, so the bound can be 2%. A time on a
   hosted runner moves by more than that between two jobs of one run.

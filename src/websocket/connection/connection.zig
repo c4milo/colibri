@@ -16,6 +16,7 @@ const constants = @import("../constants.zig");
 const frame = @import("../frame/frame.zig");
 const deflate = @import("../deflate.zig");
 const deflate_offer = @import("../deflate_offer.zig");
+const connection_message = @import("connection_message.zig");
 const connection_receive = @import("connection_receive.zig");
 const connection_send = @import("connection_send.zig");
 
@@ -94,6 +95,8 @@ pub const Connection = struct {
     pong_owed: bool,
     pong_len: u8,
     pong: [protocol.control_payload_len_max]u8,
+    /// The payload of the control frame that `receive_into` read last, which its event names.
+    control: [protocol.control_payload_len_max]u8,
     /// Why the connection failed, or null.
     failure: ?Failure,
 
@@ -151,12 +154,15 @@ pub const Connection = struct {
     pub const Event = union(enum) {
         /// A data message starts. Its bytes follow in `data` events, and `end` ends it.
         message: Kind,
-        /// Bytes of the message: a slice of the caller's input, unmasked in place, or of the
-        /// `decoded` buffer for a compressed message. Valid until the next call.
+        /// Bytes of the message. `receive` gives a slice of the caller's input, unmasked in
+        /// place, or of the `decoded` buffer for a compressed message. `receive_into` gives
+        /// the first bytes of its output. Valid until the next call.
         data: []const u8,
         /// The message ended.
         end,
-        /// A Ping, with its payload. The connection owes the Pong itself.
+        /// A Ping, with its payload. The connection owes the Pong itself. `receive` gives a
+        /// control frame's payload in the caller's input, and `receive_into` in memory of the
+        /// connection. Valid until the next call.
         ping: []const u8,
         /// A Pong, with its payload.
         pong: []const u8,
@@ -170,6 +176,10 @@ pub const Connection = struct {
         consumed: usize,
         event: ?Event,
     };
+
+    /// A message that one frame holds whole, which `peek_message` finds. A program reads its
+    /// `kind`, its `len` and its `frame_len`.
+    pub const Message = connection_message.Message;
 
     pub const SendError = error{
         /// The output holds less than the frame's header and one byte of its payload, or less
@@ -242,7 +252,56 @@ pub const Connection = struct {
     /// A frame's header, and a control frame whole, are read only once all their bytes are in
     /// `input`: `constants.protocol.frame_header_len_max` and 125 more at most.
     pub fn receive(connection: *Connection, input: []u8, decoded: []u8) Error!Received {
-        return connection_receive.receive(connection, input, decoded);
+        return connection_receive.receive(connection, true, input, decoded);
+    }
+
+    /// Reads at most one event from the start of `input`, as `receive` does, and writes no byte
+    /// of `input` (design §8 step 132). A message's bytes go to the start of `output`, which
+    /// shares no byte with `input`: a payload is unmasked there in the pass that copies it,
+    /// and a compressed message is decompressed there. So a caller reads the bytes its
+    /// transport gave where they are, and a message's bytes go where the caller keeps them.
+    ///
+    /// A `data` event holds as many bytes as `output` does, at most, and a message's bytes
+    /// wait while `output` is empty. A control frame's payload is in memory of the connection,
+    /// so the call reads one whatever `output` holds.
+    pub fn receive_into(connection: *Connection, input: []const u8, output: []u8) Error!Received {
+        return connection_receive.receive(connection, false, input, output);
+    }
+
+    /// The bytes of the message being read, once a header stated them (RFC 6455 §5.2): from the
+    /// `message` event of a message of one frame, and from the last frame of a message in
+    /// fragments. Null between two messages, before the last frame, and for a compressed
+    /// message, whose header states the compressed bytes (RFC 7692 §6). Null too once the
+    /// connection reads no more: after a failure, the peer's Close frame, or the transport's
+    /// close. A caller that learns the length at the `message` event places the message's
+    /// bytes where a frame of its own holds them.
+    pub fn message_len(connection: *const Connection) ?u64 {
+        // RFC 6455 §7.1.7, §1.4: a failed connection reads nothing more, and neither does one
+        // whose peer's Close frame arrived, so the message it was reading has no length.
+        if (connection.failure != null or connection.close_received) return null;
+        if (connection.reading == null or connection.reading_compressed or !connection.frame_fin) return null;
+        return connection.reading_len + connection.frame_left;
+    }
+
+    /// The message at the start of `input`, when one frame holds it whole there (design §8 step
+    /// 132): a text or a binary frame with FIN and no reserved bit, between two messages, with
+    /// each byte of its payload in `input`. The call changes nothing, so the caller learns the
+    /// message's length before it chooses where the bytes go, and `take_message` reads them.
+    ///
+    /// Null says that `receive_into` reads the input: for a fragment, a control frame, a
+    /// compressed message, a frame whose bytes have not all arrived, and a header that breaks
+    /// a rule, which fails the connection there.
+    pub fn peek_message(connection: *const Connection, input: []const u8) ?Message {
+        return connection_message.peek(connection, input);
+    }
+
+    /// Reads the message that `peek_message` found at the start of `input`: its bytes go to
+    /// `output`, which holds `message.len` bytes and shares none with `input`, unmasked in the
+    /// pass that copies them. The call stands for the `message`, `data` and `end` events of
+    /// `receive_into`, and reads `message.frame_len` bytes of `input`. A text message that is
+    /// not UTF-8 fails the connection (RFC 6455 §8.1).
+    pub fn take_message(connection: *Connection, input: []const u8, message: Message, output: []u8) Error!void {
+        return connection_message.take(connection, input, message, output);
     }
 
     /// Writes one frame of a data message: as many bytes of `payload` as `output` holds. The
@@ -254,6 +313,18 @@ pub const Connection = struct {
     /// read them, and the peer fails the connection at bytes that are not.
     pub fn write_data(connection: *Connection, output: []u8, payload: []const u8, data: Data) SendError!Sent {
         return connection_send.write_data(connection, output, payload, data);
+    }
+
+    /// Writes the header of one frame of a data message, for `payload_len` bytes that the
+    /// caller places after it (design §8 step 132). It holds the frame to the rules `write_data`
+    /// does, and returns the header's bytes. The frame ends the message when `data.last` is
+    /// set. `data.encoder` is null: `write_data` writes a compressed frame. A client masks the
+    /// payload it places with `frame.mask` and `data.mask_key` (RFC 6455 §5.3).
+    ///
+    /// The function is inline: a caller names most of `data` as constants, and the call then
+    /// writes a short frame's two bytes in a few instructions.
+    pub inline fn write_data_header(connection: *Connection, output: []u8, payload_len: u64, data: Data) SendError!usize {
+        return connection_send.write_data_header(connection, output, payload_len, data);
     }
 
     /// Writes a Ping with `payload` (RFC 6455 §5.5.2). `mask_key` is a client's, as in `Data`.

@@ -4,6 +4,11 @@
 //! A header is held to the rules that need the connection: the reserved bits (§5.2, RFC 7692
 //! §6.1), the mask (§5.1), and the order of the frames of a message (§5.4). `frame.read_header`
 //! holds it to the others.
+//!
+//! `receive` unmasks a payload where the caller's input holds it. `receive_into` reads an input
+//! that it does not write, and unmasks each payload into the caller's output in the pass that
+//! copies it (design §8 step 132). Both are one function, which `in_place` tells apart at
+//! compile time, so each rule of a header is written once.
 const std = @import("std");
 const assert = std.debug.assert;
 const core = @import("core");
@@ -40,15 +45,21 @@ const nothing: Received = .{ .consumed = 0, .event = null };
 /// The longest character of UTF-8, in bytes (RFC 3629 §3).
 const character_len_max = 4;
 
-pub fn receive(connection: *Connection, input: []u8, decoded: []u8) Error!Received {
+/// The input of a read: bytes the connection writes for `receive`, and bytes it only reads for
+/// `receive_into`.
+fn Input(comptime in_place: bool) type {
+    return if (in_place) []u8 else []const u8;
+}
+
+pub fn receive(connection: *Connection, comptime in_place: bool, input: Input(in_place), decoded: []u8) Error!Received {
     // RFC 6455 §7.1.7: an endpoint that failed the connection MUST NOT continue to process data
     // from its peer.
     if (connection.failure != null) return error.ConnectionFailed;
     // RFC 6455 §1.4: after it receives a Close frame, a peer discards any further data received.
     if (connection.close_received) return .{ .consumed = input.len, .event = null };
     return switch (connection.phase) {
-        .header => read_frame(connection, input, decoded),
-        .payload => read_payload(connection, input, decoded),
+        .header => read_frame(connection, in_place, input, decoded),
+        .payload => if (in_place) read_payload(connection, input, decoded) else copy_payload(connection, input, decoded),
         .finish => finish_message(connection, decoded),
         .end => end_message(connection),
     };
@@ -83,14 +94,14 @@ fn close_code_of(failure: Failure) CloseCode {
     };
 }
 
-fn read_frame(connection: *Connection, input: []u8, decoded: []u8) Error!Received {
+fn read_frame(connection: *Connection, comptime in_place: bool, input: Input(in_place), decoded: []u8) Error!Received {
     const read = (frame.read_header(input) catch |failure| return fail(connection, failure)) orelse return nothing;
     try check_header(connection, &read.header);
-    if (read.header.opcode.is_control()) return read_control(connection, input, read);
-    return read_data_header(connection, input, decoded, read);
+    if (read.header.opcode.is_control()) return read_control(connection, in_place, input, read);
+    return read_data_header(connection, in_place, input, decoded, read);
 }
 
-fn check_header(connection: *Connection, header: *const frame.Header) Error!void {
+inline fn check_header(connection: *Connection, header: *const frame.Header) Error!void {
     // RFC 6455 §5.2: a reserved bit that no negotiated extension defines MUST fail the
     // connection. No extension of colibri's defines RSV2 or RSV3.
     if (header.rsv2 or header.rsv3) return fail(connection, error.ReservedBitSet);
@@ -111,13 +122,12 @@ fn check_header(connection: *Connection, header: *const frame.Header) Error!void
     }
 }
 
-fn read_control(connection: *Connection, input: []u8, read: frame.Read) Error!Received {
+fn read_control(connection: *Connection, comptime in_place: bool, input: Input(in_place), read: frame.Read) Error!Received {
     assert(read.header.payload_len <= protocol.control_payload_len_max);
     const frame_len = read.len + @as(usize, @intCast(read.header.payload_len));
     // A control frame is read whole: its payload is 125 bytes at most (RFC 6455 §5.5).
     if (input.len < frame_len) return nothing;
-    const payload = input[read.len..frame_len];
-    if (read.header.mask_key) |key| frame.mask(payload, key, 0);
+    const payload = control_payload(connection, in_place, input[read.len..frame_len], read.header.mask_key);
     const event: Event = switch (read.header.opcode) {
         .ping => ping(connection, payload),
         .pong => .{ .pong = payload },
@@ -125,6 +135,19 @@ fn read_control(connection: *Connection, input: []u8, read: frame.Read) Error!Re
         .continuation, .text, .binary, _ => unreachable,
     };
     return .{ .consumed = frame_len, .event = event };
+}
+
+/// A control frame's payload, unmasked (RFC 6455 §5.3): where the input holds it, or in the
+/// connection's `control` for an input the connection does not write. So a control frame is
+/// read whatever room the caller has for a message's bytes.
+fn control_payload(connection: *Connection, comptime in_place: bool, masked: Input(in_place), mask_key: ?frame.MaskKey) []const u8 {
+    if (in_place) {
+        if (mask_key) |key| frame.mask(masked, key, 0);
+        return masked;
+    }
+    const payload = connection.control[0..masked.len];
+    if (mask_key) |key| frame.mask_copy(payload, masked, key, 0) else @memcpy(payload, masked);
+    return payload;
 }
 
 fn ping(connection: *Connection, payload: []const u8) Event {
@@ -165,7 +188,7 @@ fn close(connection: *Connection, payload: []const u8) Error!Close {
     return body;
 }
 
-fn read_data_header(connection: *Connection, input: []u8, decoded: []u8, read: frame.Read) Error!Received {
+fn read_data_header(connection: *Connection, comptime in_place: bool, input: Input(in_place), decoded: []u8, read: frame.Read) Error!Received {
     const header = &read.header;
     const first = header.opcode != .continuation;
     if (first) {
@@ -190,11 +213,12 @@ fn read_data_header(connection: *Connection, input: []u8, decoded: []u8, read: f
     if (first) return .{ .consumed = read.len, .event = .{ .message = connection.reading.? } };
     if (connection.phase != .payload) return .{ .consumed = read.len, .event = null };
     // A continuation frame's payload is read in the call that reads its header.
-    const received = try read_payload(connection, input[read.len..], decoded);
+    const rest = input[read.len..];
+    const received = try if (in_place) read_payload(connection, rest, decoded) else copy_payload(connection, rest, decoded);
     return .{ .consumed = read.len + received.consumed, .event = received.event };
 }
 
-fn start_message(connection: *Connection, header: *const frame.Header) Error!void {
+inline fn start_message(connection: *Connection, header: *const frame.Header) Error!void {
     assert(connection.reading == null and !connection.inflating.active());
     connection.reading = if (header.opcode == .text) .text else .binary;
     connection.reading_compressed = header.rsv1;
@@ -234,11 +258,55 @@ fn read_payload(connection: *Connection, input: []u8, decoded: []u8) Error!Recei
         // and that call unmasks them.
         if (connection.frame_key) |key| frame.mask(bytes[consumed..], key, connection.frame_offset + consumed);
     }
+    took_payload(connection, consumed);
+    try take_data(connection, data);
+    return .{ .consumed = consumed, .event = if (data.len > 0) .{ .data = data } else null };
+}
+
+/// Counts `consumed` bytes of the payload of the frame being read.
+fn took_payload(connection: *Connection, consumed: usize) void {
+    assert(consumed <= connection.frame_left);
     connection.frame_left -= consumed;
     connection.frame_offset += consumed;
     if (connection.frame_left == 0) connection.phase = after_payload(connection);
+}
+
+/// Reads bytes of a frame's payload from an input the connection does not write (design §8
+/// step 132): as many as `output` holds, unmasked in the pass that copies them.
+fn copy_payload(connection: *Connection, input: []const u8, output: []u8) Error!Received {
+    assert(connection.frame_left > 0 and connection.reading != null);
+    if (connection.reading_compressed) return inflate_payload(connection, input, output);
+    const take: usize = @intCast(@min(connection.frame_left, input.len, output.len));
+    if (take == 0) return nothing;
+    const data = output[0..take];
+    // RFC 6455 §5.3: the payload of a masked frame is unmasked, here into the caller's output.
+    if (connection.frame_key) |key| frame.mask_copy(data, input[0..take], key, connection.frame_offset) else @memcpy(data, input[0..take]);
+    took_payload(connection, take);
     try take_data(connection, data);
-    return .{ .consumed = consumed, .event = if (data.len > 0) .{ .data = data } else null };
+    return .{ .consumed = take, .event = .{ .data = data } };
+}
+
+/// Reads bytes of a compressed frame's payload from an input the connection does not write. A
+/// masked run is unmasked into memory of the call, `unmask_len` bytes at most, and the decoder
+/// reads it there.
+fn inflate_payload(connection: *Connection, input: []const u8, output: []u8) Error!Received {
+    const take: usize = @intCast(@min(connection.frame_left, input.len));
+    if (take == 0 or output.len == 0) return nothing;
+    var unmasked: [constants.policy.unmask_len]u8 = undefined;
+    var source = input[0..take];
+    if (connection.frame_key) |key| {
+        const run = unmasked[0..@min(take, unmasked.len)];
+        // RFC 6455 §5.3: the payload of a masked frame is unmasked before an extension reads it.
+        frame.mask_copy(run, input[0..run.len], key, connection.frame_offset);
+        source = run;
+    }
+    const progress = connection.inflating.decode(connection.decoders.?, source, output, connection.cpu_features) catch |failure| {
+        return fail(connection, failure);
+    };
+    took_payload(connection, progress.consumed);
+    const data = output[0..progress.written];
+    try take_data(connection, data);
+    return .{ .consumed = progress.consumed, .event = if (data.len > 0) .{ .data = data } else null };
 }
 
 /// Counts the bytes of the message that a call gives, and holds a text message to UTF-8.

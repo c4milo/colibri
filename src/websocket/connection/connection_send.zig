@@ -75,6 +75,25 @@ pub fn write_data(connection: *Connection, output: []u8, payload: []const u8, da
     return sent;
 }
 
+pub inline fn write_data_header(connection: *Connection, output: []u8, payload_len: u64, data: Data) SendError!usize {
+    // RFC 6455 §5.1: a client masks each frame, and a server masks none.
+    assert((connection.role == .client) == (data.mask_key != null));
+    // RFC 7692 §7.2.1: a compressed frame's payload is the encoder's, which `write_data` writes.
+    assert(data.encoder == null);
+    // RFC 6455 §5.5.1: an endpoint sends no data frame after its Close frame.
+    if (!open(connection)) return error.Closing;
+    if (connection.sending) |kind| {
+        // RFC 6455 §5.4: the fragments of one message are not interleaved with another's.
+        if (kind != data.kind or connection.sending_compressed) return error.MessageInProgress;
+    }
+    const header: frame.Header = .{ .fin = data.last, .opcode = opcode_of(connection, data.kind), .mask_key = data.mask_key, .payload_len = payload_len };
+    if (frame.header_len(payload_len, data.mask_key != null) > output.len) return error.NoSpaceLeft;
+    const written = frame.write_header(output, header) catch unreachable;
+    connection.sending = if (data.last) null else data.kind;
+    connection.sending_started = !data.last;
+    return written;
+}
+
 /// The opcode of the next frame of the message being written (RFC 6455 §5.4): the kind's for
 /// the first frame, and a continuation for each later one.
 fn opcode_of(connection: *const Connection, kind: Kind) frame.Opcode {

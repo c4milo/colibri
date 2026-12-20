@@ -28,6 +28,10 @@ const cases = [_]pepegrillo.instructions.Case{
     .{ .name = "echo-16k", .arguments = &.{"echo-16k"} },
     .{ .name = "echo-text-1k", .arguments = &.{"echo-text-1k"} },
     .{ .name = "echo-deflate-1k", .arguments = &.{"echo-deflate-1k"} },
+    .{ .name = "echo-into-64", .arguments = &.{"echo-into-64"}, .rounds = short_case_rounds },
+    .{ .name = "echo-into-16k", .arguments = &.{"echo-into-16k"} },
+    .{ .name = "echo-whole-64", .arguments = &.{"echo-whole-64"}, .rounds = short_case_rounds },
+    .{ .name = "echo-whole-16k", .arguments = &.{"echo-whole-16k"} },
     .{ .name = "client-64", .arguments = &.{"client-64"}, .rounds = short_case_rounds },
     .{ .name = "handshake", .arguments = &.{"handshake"}, .rounds = short_case_rounds },
 };
@@ -78,4 +82,15 @@ test "a longer message, a checked text and a compressed message each cost more t
     try std.testing.expect(try round_of(&baseline, "echo-deflate-1k") > try round_of(&baseline, "echo-text-1k"));
     try std.testing.expect(try round_of(&baseline, "client-64") > 0);
     try std.testing.expect(try round_of(&baseline, "handshake") > 0);
+}
+
+test "design §8 step 132: an echo placed where its frame holds it costs less than one copied there" {
+    const baseline: Baseline = @import("instructions_baseline");
+    try std.testing.expect(try round_of(&baseline, "echo-into-64") > 0);
+    try std.testing.expect(try round_of(&baseline, "echo-into-64") < try round_of(&baseline, "echo-64"));
+    try std.testing.expect(try round_of(&baseline, "echo-into-16k") < try round_of(&baseline, "echo-16k"));
+    // One call for a whole message costs less than its three events.
+    try std.testing.expect(try round_of(&baseline, "echo-whole-64") > 0);
+    try std.testing.expect(try round_of(&baseline, "echo-whole-64") < try round_of(&baseline, "echo-into-64"));
+    try std.testing.expect(try round_of(&baseline, "echo-whole-16k") <= try round_of(&baseline, "echo-into-16k"));
 }

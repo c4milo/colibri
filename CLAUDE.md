@@ -739,7 +739,7 @@ Everything below exists. Change this section when a step adds or renames a comma
   `python3 bench/chart_release.py --test` checks it, and `tools/ci.sh` runs it.
 - Instructions: `zig build instructions` runs pepegrillo's `instructions` tool
   (`tools/instructions.zig`, design §8 step 129, decision 193). It counts the instructions of one
-  round of each case of `bench/websocket/websocket_count.zig` under cachegrind: four echoes of a
+  round of each case of `bench/websocket/websocket_count.zig` under cachegrind: eight echoes of a
   server's `websocket.Connection`, a client's round and a handshake, with no socket. A case that
   moves more than 2% from `bench/instructions.zon` fails, whether it grows or falls. The file
   names the counter `cachegrind 3.26.0` and the target `x86_64-linux`, so the count needs that

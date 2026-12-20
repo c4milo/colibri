@@ -23,6 +23,7 @@ const assert = std.debug.assert;
 const sim = @import("sim");
 const websocket = @import("websocket");
 const websocket_hostile_expected = @import("websocket_hostile_expected.zig");
+const websocket_hostile_into = @import("websocket_hostile_into.zig");
 
 const Random = sim.Random;
 const limits = sim.constants.websocket_hostile;
@@ -34,28 +35,7 @@ const Expected = websocket_hostile_expected.Expected;
 /// The end of the connection the subject is (RFC 6455 §5.1).
 pub const Role = websocket.Role;
 
-pub const Violation = error{
-    /// `receive` consumed more bytes than it was given.
-    ConsumedPastInput,
-    /// `receive` returned its error and the connection names no failure.
-    FailureNotRecorded,
-    /// `receive` returned bytes that lie in neither buffer it was given.
-    DataOutsideBuffers,
-    /// A call returned more bytes than its room, or wrote past its room.
-    WrittenPastRoom,
-    /// `receive` refused bytes of a peer that sends no false value.
-    HonestPeerRefused,
-    /// `receive` returned an event that the peer's frames do not hold, or other bytes.
-    EventDiffers,
-    /// The subject wrote bytes that its peer does not read as frames.
-    WrittenUnreadable,
-    /// The subject's peer read an event that the program's calls do not give, or other bytes.
-    WrittenDiffers,
-    /// The subject wrote a frame after its Close frame (RFC 6455 §5.5.1).
-    WrittenAfterClose,
-    /// `closed` or `transport_closed` gave another answer than the frames that passed.
-    StateDiffers,
-};
+pub const Violation = @import("websocket_hostile_violation.zig").Violation;
 
 /// What the peer and the program of a seed do.
 pub const Shape = enum(u8) {
@@ -84,8 +64,11 @@ pub const Counts = struct {
     /// The peer's units that it wrote, and those that found no room in `wire`.
     units: u64 = 0,
     units_blocked: u64 = 0,
-    /// The calls of `receive`, the bytes they consumed and the events they returned.
+    /// The calls that read the peer's bytes, the bytes they consumed and the events they
+    /// returned. `receives_into` of them were `receive_into`, and `taken` `take_message`.
     receives: u64 = 0,
+    receives_into: u64 = 0,
+    taken: u64 = 0,
     consumed: u64 = 0,
     events: u64 = 0,
     /// The events that were held to a record of the peer's.
@@ -172,6 +155,8 @@ pub const World = struct {
     /// The peer's Close frame as the subject returned it, and whether the subject wrote its own.
     close_in: CloseSeen,
     out_closed: bool,
+    /// The message the subject reads, as `message_len` states it.
+    reading: websocket_hostile_into.Reading,
     /// The message the program writes: its kind, its coding and the bytes of it that left.
     out_message: ?websocket.Kind,
     out_compressed: bool,
@@ -236,6 +221,7 @@ pub const World = struct {
         world.transport_closed = false;
         world.last_ping_len = 0;
         world.close_in = .{};
+        world.reading = .{};
         world.out_closed = false;
         world.out_message = null;
         world.out_compressed = false;
@@ -416,13 +402,13 @@ pub const World = struct {
     }
 
     /// The room `receive` decompresses a message into, which may be none.
-    fn decoded_room(world: *World) []u8 {
+    pub fn decoded_room(world: *World) []u8 {
         const len = world.pick(usize, &limits.decoded_rooms);
         @memset(world.decoded[len..][0..limits.guard_len], guard_byte);
         return world.decoded[0..len];
     }
 
-    fn on_refusal(world: *World) Violation!bool {
+    pub fn on_refusal(world: *World) Violation!bool {
         const failure = world.connection.failure orelse return error.FailureNotRecorded;
         if (world.plan.shape == .honest) return error.HonestPeerRefused;
         if (world.failure_counted) return false;
@@ -435,7 +421,8 @@ pub const World = struct {
         return false;
     }
 
-    fn on_event(world: *World, event: Connection.Event, input: []const u8, decoded: []const u8) Violation!void {
+    pub fn on_event(world: *World, event: Connection.Event, input: []const u8, decoded: []const u8) Violation!void {
+        try websocket_hostile_into.observe(world, event);
         world.counts.events += 1;
         world.events[@intFromEnum(event)] += 1;
         world.fold(tag_event, @intFromEnum(event));
@@ -458,7 +445,7 @@ pub const World = struct {
     }
 
     /// Takes the bytes the connection consumed off the start of `wire`.
-    fn consume(world: *World, len: usize) void {
+    pub fn consume(world: *World, len: usize) void {
         assert(len <= world.delivered_len and world.delivered_len <= world.queued_len);
         world.counts.consumed += len;
         if (len == 0) return;
@@ -470,7 +457,7 @@ pub const World = struct {
 };
 
 /// Requires the guard after a room of `room_len` bytes in `buffer` to be as the driver set it.
-fn check_guard(buffer: []const u8, room_len: usize) Violation!void {
+pub fn check_guard(buffer: []const u8, room_len: usize) Violation!void {
     for (buffer[room_len..][0..limits.guard_len]) |byte| {
         if (byte != guard_byte) return error.WrittenPastRoom;
     }
@@ -486,14 +473,14 @@ fn within(whole: []const u8, part: []const u8) bool {
 const coin_sides: u64 = 2;
 
 /// The byte the driver writes after each room, which no call may change.
-const guard_byte: u8 = 0xa5;
+pub const guard_byte: u8 = 0xa5;
 
 const tag_life: u8 = 0xf0;
 const tag_unit: u8 = 0xf1;
 const tag_refused: u8 = 0xf2;
 const tag_written: u8 = 0xf3;
 const tag_closed: u8 = 0xf5;
-const tag_received: u8 = 0xf6;
+pub const tag_received: u8 = 0xf6;
 const tag_failed: u8 = 0xf7;
 const tag_event: u8 = 0xf8;
 const tag_false: u8 = 0xf9;

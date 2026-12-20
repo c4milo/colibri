@@ -15,3 +15,9 @@ pub const mask_word_len: usize = @sizeOf(u64);
 /// line of a data cache. The compiler writes no vector code for a loop of words, so a payload
 /// of 16 KiB took 2,048 passes, and takes 256 (design §8 step 130).
 pub const mask_block_len: usize = 64;
+
+/// The bytes of a compressed frame's payload that one `Connection.receive_into` unmasks before
+/// it decompresses them (design §8 step 132). The call reads an input that it does not write,
+/// so the unmasked bytes are in memory of the call. A longer run of a payload takes one call
+/// for each `unmask_len` bytes.
+pub const unmask_len: usize = 512;

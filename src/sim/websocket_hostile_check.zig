@@ -36,7 +36,7 @@ pub const Violation = websocket_hostile_world.Violation || error{
 /// The CRC-32 of the runs of seeds `[0, check_seeds_default)`, in order. It changes when the
 /// connection, a writer or a draw changes, and is committed with the new value after both build
 /// modes agree.
-pub const census_crc32_expected: u32 = 0xcaf7a2a2;
+pub const census_crc32_expected: u32 = 0xbb038f69;
 
 /// The storage one seed runs in, outside any stack frame (decision 35).
 pub const Storage = struct {
@@ -172,6 +172,9 @@ test "websocket hostile check: each call returns whatever the peer and the progr
     try testing.expect(census.counts.failures > 0 and census.counts.lives > census.counts.failures);
     try testing.expect(census.counts.closes > 0 and census.counts.closes_clean > 0 and census.counts.consumed > 0);
     try testing.expect(census.counts.calls_refused > 0 and census.counts.calls > census.counts.calls_refused);
+    // Each way to read the peer's bytes ran: `receive`, `receive_into` and `take_message`.
+    try testing.expect(census.counts.receives_into > 0 and census.counts.taken > 0);
+    try testing.expect(census.counts.receives > census.counts.receives_into + census.counts.taken);
     // The subject's events were held to the peer's frames, and the mirror read the subject's.
     try testing.expect(census.counts.events_compared > 0 and census.counts.mirror_events > 0);
     // Compressed messages and frames with a length of 64 bits passed in both directions.

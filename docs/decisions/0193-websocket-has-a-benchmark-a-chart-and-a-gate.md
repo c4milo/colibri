@@ -155,3 +155,10 @@ the owner has not ruled the points below, and may change or refuse each.
 - The latency chart's rate follows the slowest server of each load. When that server's limit
   moves a step between two releases, colibri's row moves with the rate, and the chart marks no
   change of a row.
+
+## Amended on 2026-12-20: the gate counts ten cases
+
+[Decision 194](0194-a-websocket-connection-reads-an-input-it-does-not-write.md) gives
+`websocket.Connection` a second and a third way to read a message. The gate of choice 6 counts
+each: an echo of 64 bytes and of 16 KiB through `receive_into`, and the same two through
+`peek_message` and `take_message`. Its six cases are ten (design §8 step 132).

@@ -14,6 +14,13 @@
 //! - `echo-deflate-1k`: the same 1,024 bytes as a compressed binary message, which the
 //!   connection inflates, and whose echo it compresses (RFC 7692).
 //!
+//! In `echo-into-64` and `echo-into-16k`, the server reads the same frame where it is, with
+//! `receive_into`. It places the message's bytes after the place of the header of the frame that
+//! echoes them, and writes that header alone, as a route does since design §8 step 132 for a
+//! message that a run of a socket's bytes cuts. In `echo-whole-64` and `echo-whole-16k`, the
+//! server takes the message in one call, with `peek_message` and `take_message`, as a route
+//! does for a frame that a run holds whole.
+//!
 //! In `client-64`, a client's connection writes a masked binary message of 64 bytes and reads its
 //! echo. In `handshake`, a server reads the fields of an upgrade request and derives its
 //! Sec-WebSocket-Accept (RFC 6455 §4.2.2).
@@ -31,7 +38,18 @@ const websocket = @import("websocket");
 const Connection = websocket.Connection;
 const protocol = websocket.constants.protocol;
 
-const Case = enum { @"echo-64", @"echo-16k", @"echo-text-1k", @"echo-deflate-1k", @"client-64", handshake };
+const Case = enum {
+    @"echo-64",
+    @"echo-16k",
+    @"echo-text-1k",
+    @"echo-deflate-1k",
+    @"echo-into-64",
+    @"echo-into-16k",
+    @"echo-whole-64",
+    @"echo-whole-16k",
+    @"client-64",
+    handshake,
+};
 
 /// The bytes of each case's message.
 const small_len = 64;
@@ -122,9 +140,9 @@ const upgrade_fields = [_]websocket.http.Field{
 /// Starts both connections of `case`, and writes the client's frame that holds its message.
 fn start(case: Case) Failure!void {
     state.message_len = switch (case) {
-        .@"echo-16k" => large_len,
+        .@"echo-16k", .@"echo-into-16k", .@"echo-whole-16k" => large_len,
         .@"echo-text-1k", .@"echo-deflate-1k" => text_len,
-        .@"echo-64", .@"client-64", .handshake => small_len,
+        .@"echo-64", .@"echo-into-64", .@"echo-whole-64", .@"client-64", .handshake => small_len,
     };
     for (state.message[0..state.message_len], 0..) |*byte, index| byte.* = words[index % words.len];
     state.kind = if (case == .@"echo-text-1k") .text else .binary;
@@ -187,6 +205,53 @@ fn echo() Failure!usize {
     return write_message(&state.server, &state.output, null);
 }
 
+/// One round of an `echo-into-` case: the server reads the client's frame where it is, places
+/// the message's bytes in `state.output` after the place of the echo's header, and writes that
+/// header. Returns the echo's bytes.
+fn echo_into() Failure!usize {
+    const frames: []const u8 = state.request[0..state.request_len];
+    var offset: usize = 0;
+    var header_len: usize = 0;
+    var len: usize = 0;
+    var placed_len: usize = 0;
+    // Bounded: a pass reads bytes or gives an event.
+    for (0..passes_max) |_| {
+        const room = state.output[header_len + placed_len ..][0 .. len - placed_len];
+        const received = state.server.receive_into(frames[offset..], room) catch return error.EchoDiffers;
+        offset += received.consumed;
+        const event = received.event orelse continue;
+        switch (event) {
+            .message => {
+                // RFC 6455 §5.2: the header of a message of one frame states its length.
+                len = @intCast(state.server.message_len() orelse return error.EchoDiffers);
+                header_len = websocket.frame.header_len(len, false);
+            },
+            .data => |bytes| placed_len += bytes.len,
+            .end => {
+                if (placed_len != state.message_len) return error.EchoDiffers;
+                const written = state.server.write_data_header(&state.output, len, .{ .kind = state.kind }) catch return error.WorkUnfinished;
+                return written + len;
+            },
+            .ping, .pong, .close => return error.EchoDiffers,
+        }
+    }
+    return error.WorkUnfinished;
+}
+
+/// One round of an `echo-whole-` case: the server finds the client's frame whole where it is,
+/// takes its message into `state.output` after the place of the echo's header, and writes that
+/// header. Returns the echo's bytes.
+fn echo_whole() Failure!usize {
+    const frames: []const u8 = state.request[0..state.request_len];
+    const message = state.server.peek_message(frames) orelse return error.EchoDiffers;
+    if (message.len != state.message_len or message.frame_len != frames.len) return error.EchoDiffers;
+    const header_len = websocket.frame.header_len(message.len, false);
+    state.server.take_message(frames, message, state.output[header_len..][0..message.len]) catch return error.EchoDiffers;
+    const written = state.server.write_data_header(state.output[0..header_len], message.len, .{ .kind = message.kind }) catch
+        return error.WorkUnfinished;
+    return written + message.len;
+}
+
 /// One round of `client-64`: the client writes its message, masked, and reads the server's echo.
 fn client_round() Failure!usize {
     const written = try write_message(&state.client, &state.output, mask_key);
@@ -208,7 +273,9 @@ fn round(case: Case) Failure!usize {
     return switch (case) {
         .@"client-64" => client_round(),
         .handshake => handshake_round(),
-        else => echo(),
+        .@"echo-into-64", .@"echo-into-16k" => echo_into(),
+        .@"echo-whole-64", .@"echo-whole-16k" => echo_whole(),
+        .@"echo-64", .@"echo-16k", .@"echo-text-1k", .@"echo-deflate-1k" => echo(),
     };
 }
 

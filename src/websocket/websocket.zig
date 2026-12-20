@@ -96,12 +96,17 @@ test "decision 115: the root exports the names code outside the module uses" {
 }
 
 test "decision 115: a connection's public functions are a program's calls" {
+    // Design §8 step 132 adds `receive_into`, `message_len` and `write_data_header`, for a
+    // caller that keeps a message's bytes in memory of its own. It adds `Message`,
+    // `peek_message` and `take_message`, which read a message of one frame in one call.
     try core.public_names.expect(Connection, &.{
-        "Options",       "Error",      "Failure",          "Event",
-        "Received",      "SendError",  "Data",             "Sent",
-        "Closed",        "init",       "receive",          "write_data",
-        "write_ping",    "write_pong", "write_close",      "owes",
-        "write_pending", "closed",     "transport_closed",
+        "Options",          "Error",             "Failure",       "Event",
+        "Received",         "Message",           "SendError",     "Data",
+        "Sent",             "Closed",            "init",          "receive",
+        "receive_into",     "message_len",       "peek_message",  "take_message",
+        "write_data",       "write_data_header", "write_ping",    "write_pong",
+        "write_close",      "owes",              "write_pending", "closed",
+        "transport_closed",
     });
     try core.public_names.expect(CloseCode, &.{"is_sendable"});
 }
@@ -137,4 +142,6 @@ test {
     _ = @import("connection/connection_test.zig");
     _ = @import("connection/connection_close_test.zig");
     _ = @import("connection/connection_deflate_test.zig");
+    _ = @import("connection/connection_into_test.zig");
+    _ = @import("connection/connection_message_test.zig");
 }

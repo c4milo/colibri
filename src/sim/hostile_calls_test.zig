@@ -43,6 +43,7 @@ const h11_sources = [_][]const u8{
 
 const websocket_sources = [_][]const u8{
     @embedFile("websocket_hostile_check.zig"),
+    @embedFile("websocket_hostile_into.zig"),
     @embedFile("websocket_hostile_mirror.zig"),
     @embedFile("websocket_hostile_peer.zig"),
     @embedFile("websocket_hostile_peer_false.zig"),

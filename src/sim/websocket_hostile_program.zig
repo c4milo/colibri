@@ -6,7 +6,11 @@
 //! call on a connection that failed or closed (decision 187 rulings 1 and 2).
 //!
 //! The contracts the driver keeps:
-//!   - `receive` gets the bytes it did not consume again, at the start of its input;
+//!   - `receive` gets the bytes it did not consume again, at the start of its input, and so
+//!     do `receive_into` and `peek_message`;
+//!   - the output of `take_message` holds the message's bytes, and no more;
+//!   - a frame's payload follows the header that `write_data_header` wrote, in room that
+//!     holds both, masked with the call's key at a client;
 //!   - a client's call passes a masking key, and a server's passes none (RFC 6455 §5.1);
 //!   - a text message's bytes are UTF-8 (RFC 6455 §5.6), which the connection does not check;
 //!   - each call of one compressed message names the same encoder.
@@ -14,6 +18,7 @@ const std = @import("std");
 const sim = @import("sim");
 const websocket = @import("websocket");
 const websocket_hostile_world = @import("websocket_hostile_world.zig");
+const websocket_hostile_into = @import("websocket_hostile_into.zig");
 const websocket_hostile_mirror = @import("websocket_hostile_mirror.zig");
 const websocket_hostile_pattern = @import("websocket_hostile_pattern.zig");
 
@@ -28,6 +33,8 @@ pub const Kind = enum(u8) {
     /// A piece of a message that is sent as it is, and of a compressed one.
     data,
     data_compressed,
+    /// A frame of a message whose payload the program places after the header it asked for.
+    data_placed,
     ping,
     pong,
     /// The program's Close frame.
@@ -44,9 +51,9 @@ pub const Kind = enum(u8) {
 
 /// The kinds a step draws from. `receive` and the calls that move a message on come more often.
 const draws = [_]Kind{
-    .receive, .receive, .receive, .receive, .receive,         .data,            .data,
-    .data,    .pending, .pending, .ping,    .data_compressed, .data_compressed, .pong,
-    .close,   .query,
+    .receive, .receive, .receive,     .receive,     .receive,         .data,            .data,
+    .data,    .pending, .pending,     .ping,        .data_compressed, .data_compressed, .pong,
+    .close,   .query,   .data_placed, .data_placed,
 };
 
 const reason_long: [limits.reason_len_past]u8 = @splat('r');
@@ -64,6 +71,7 @@ pub fn step(world: *World) Violation!Kind {
         },
         .data => try data(world, false),
         .data_compressed => try data(world, true),
+        .data_placed => try data_placed(world),
         .ping, .pong => try control(world, kind),
         .close => return closing(world),
         .pending => try pending(world),
@@ -83,9 +91,20 @@ fn receive(world: *World) Violation!void {
     if (drawn == piece_draw_short) piece = world.random.between(1, limits.piece_short_max);
     world.delivered_len += @intCast(@min(piece, held));
     for (0..limits.receive_calls_max) |_| {
-        if (!try world.receive_once()) return;
+        if (!try read_once(world)) return;
     }
 }
+
+/// One read of the peer's bytes, through the call the seed draws: `receive`, which unmasks in
+/// place, `receive_into`, or `take_message` for a message that `peek_message` finds whole.
+fn read_once(world: *World) Violation!bool {
+    return switch (world.random.below(read_ways)) {
+        0 => world.receive_once(),
+        1 => websocket_hostile_into.receive_once(world),
+        else => if (try websocket_hostile_into.take_once(world)) true else websocket_hostile_into.receive_once(world),
+    };
+}
+const read_ways: u64 = 3;
 /// The pieces a step draws from: none, one byte, a short piece, and in each other draw all.
 const piece_draws: u64 = 6;
 const piece_draw_short: u64 = 2;
@@ -138,6 +157,33 @@ fn data(world: *World, compressed_drawn: bool) Violation!void {
     if (call.odd or (call.compressed and !world.agreed) or sent.consumed > piece.len) return error.WrittenDiffers;
     data_sent(world, call, piece[0..sent.consumed], sent.ended);
     if (written_len > 0) try websocket_hostile_mirror.read_frame(world, written_len);
+}
+
+/// One call of `write_data_header`, and the frame's payload placed after the header: the
+/// frame that `write_data` writes for a message that is sent as it is. The call names no
+/// coding, so the connection refuses it inside a compressed message, and inside a message of
+/// another kind (RFC 6455 §5.4).
+fn data_placed(world: *World) Violation!void {
+    var call = draw_data(world, false);
+    const refused = if (world.out_message) |kind| world.out_compressed or kind != call.kind else false;
+    call.compressed = false;
+    const piece = pattern_of(call.kind, world.out_offset)[0..call.len];
+    const key = world.subject_key();
+    const header_len = websocket.frame.header_len(call.len, key != null);
+    // A frame that the room does not hold gets room for less than its header, which the call
+    // refuses: a program asks for a header once it has room for the payload after it.
+    const fits = call.room_len >= header_len + call.len;
+    const output = world.room(call.room_len);
+    const header_room = if (fits) output else output[0..@min(call.room_len, header_len - 1)];
+    const result = world.connection.write_data_header(header_room, call.len, .{ .kind = call.kind, .last = call.last, .mask_key = key });
+    const written_len = (try world.written(result, call.room_len)) orelse return;
+    if (refused or !fits or written_len != header_len) return error.WrittenDiffers;
+    const payload = output[header_len..][0..call.len];
+    @memcpy(payload, piece);
+    // RFC 6455 §5.3: a client masks the payload it places, with the key the header carries.
+    if (key) |held| websocket.frame.mask(payload, held, 0);
+    data_sent(world, call, piece, call.last);
+    try websocket_hostile_mirror.read_frame(world, header_len + call.len);
 }
 
 /// Adds the records of what a call of `write_data` took: the start of a new message, its
@@ -253,10 +299,14 @@ fn pending(world: *World) Violation!void {
     if (len > 0) try websocket_hostile_mirror.read_pending(world, len);
 }
 
-/// The reads that change nothing: `owes` and `closed`, which is held to the frames that passed
-/// (RFC 6455 §7.1.4).
+/// The reads that change nothing: `owes`, `message_len`, and `closed`, which is held to the
+/// frames that passed (RFC 6455 §7.1.4).
 fn query(world: *World) Violation!void {
     const closed = world.connection.closed();
     if (closed != (world.transport_closed or (world.out_closed and world.close_in.seen))) return error.StateDiffers;
+    // A length is stated inside a message alone, and by a connection that still reads.
+    const stated = world.connection.message_len();
+    if (stated != null and (!world.reading.open or world.ended())) return error.StateDiffers;
     world.fold_query(@as(u64, @intFromBool(world.connection.owes())) << 1 | @intFromBool(closed));
+    world.fold_query(stated orelse std.math.maxInt(u64));
 }

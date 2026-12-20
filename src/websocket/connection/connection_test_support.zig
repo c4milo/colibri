@@ -3,6 +3,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const core = @import("core");
+const constants = @import("../constants.zig");
 const deflate = @import("../deflate.zig");
 const frame = @import("../frame/frame.zig");
 const connection_module = @import("connection.zig");
@@ -12,6 +13,17 @@ const Role = connection_module.Role;
 
 /// The tests run each coder and the UTF-8 check on no CPU feature, so each host runs one path.
 pub const cpu = deflate.CpuFeatures.none();
+
+/// The payload lengths at each edge of the three forms of a header's length (RFC 6455 §5.2):
+/// the 7-bit form holds 125 at most, and the 16-bit form 65,535.
+pub const edge_lens = [_]usize{
+    0,
+    1,
+    constants.protocol.length_short_max,
+    constants.protocol.length_short_max + 1,
+    std.math.maxInt(u16),
+    std.math.maxInt(u16) + 1,
+};
 
 /// The masking key of RFC 6455 §5.7's masked examples.
 pub const example_key: frame.MaskKey = "\x37\xfa\x21\x3d".*;
@@ -48,6 +60,26 @@ pub fn init_deflate(role: Role, message_len_max: u64) Connection {
     return connection;
 }
 
+/// A connection of `role` that agreed permessage-deflate when `agreed` is set, over the tests'
+/// pool, which the caller started.
+pub fn connection_of(role: Role, agreed: bool, message_len_max: u64) Connection {
+    var connection: Connection = undefined;
+    connection.init(.{
+        .role = role,
+        .message_len_max = message_len_max,
+        .deflate = if (agreed) .{} else null,
+        .decoders = if (agreed) pool.storage() else null,
+        .cpu_features = cpu,
+    });
+    return connection;
+}
+
+/// The frame a connection owes, or no byte.
+pub fn owed_of(connection: *Connection, output: *[frame_room]u8) []const u8 {
+    const key: ?frame.MaskKey = if (connection.role == .client) example_key else null;
+    return output[0..connection.write_pending(output, key)];
+}
+
 /// The events of a connection as text: `text:<bytes>;` or `binary:<bytes>;` for a message,
 /// `ping(<bytes>);`, `pong(<bytes>);`, and `close(<code>,<reason>);` or `close();`. The text is
 /// the same however the feed cut the bytes.
@@ -66,7 +98,7 @@ pub const Log = struct {
         log.len += written.len;
     }
 
-    fn add(log: *Log, event: Connection.Event) void {
+    pub fn add(log: *Log, event: Connection.Event) void {
         switch (event) {
             .message => |kind| log.print("{s}:", .{@tagName(kind)}),
             .data => |bytes| log.print("{s}", .{bytes}),

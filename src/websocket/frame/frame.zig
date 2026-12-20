@@ -79,7 +79,10 @@ pub const Read = struct {
 
 /// Reads the header at the start of `input`. It returns null while the header's bytes have not
 /// all arrived, and takes none of them then.
-pub fn read_header(input: []const u8) ReadError!?Read {
+///
+/// The function is inline: `receive` and `receive_into` each read a header in code of their
+/// own, as `receive` did when it was the one caller (design §8 step 132).
+pub inline fn read_header(input: []const u8) ReadError!?Read {
     var reader = core.Reader.init(input);
     const first = reader.take_byte() catch return null;
     const second = reader.take_byte() catch return null;
@@ -148,46 +151,43 @@ pub fn header_len(payload_len: u64, masked: bool) usize {
 
 /// Writes `header` at the start of `output`, whole or not at all, and returns its bytes. The
 /// length takes the least bytes that hold it (RFC 6455 §5.2).
-pub fn write_header(output: []u8, header: Header) core.Writer.Error!usize {
+///
+/// The function is inline: a caller names most of a header's fields as constants, so its call
+/// writes the two bytes of a short data frame in a few instructions (design §8 step 132).
+pub inline fn write_header(output: []u8, header: Header) core.Writer.Error!usize {
     assert(header.opcode.is_defined());
     assert(header.payload_len <= protocol.length_max);
     // RFC 6455 §5.5: a control frame holds 125 bytes at most and is one fragment.
     assert(!header.opcode.is_control() or (header.fin and header.payload_len <= protocol.control_payload_len_max));
-    var writer = core.Writer.init(output);
+    const len = header_len(header.payload_len, header.mask_key != null);
+    // One check of the room, so each byte below is written with none (design §8 step 132).
+    if (output.len < len) return error.NoSpaceLeft;
     var first: u8 = @intFromEnum(header.opcode);
     if (header.fin) first |= protocol.fin_bit;
     if (header.rsv1) first |= protocol.rsv1_bit;
     if (header.rsv2) first |= protocol.rsv2_bit;
     if (header.rsv3) first |= protocol.rsv3_bit;
-    try writer.write_byte(first);
+    output[0] = first;
     const mask_flag: u8 = if (header.mask_key != null) protocol.mask_bit else 0;
+    const extended = output[protocol.frame_head_len..len];
     if (header.payload_len <= protocol.length_short_max) {
-        try writer.write_byte(mask_flag | @as(u8, @intCast(header.payload_len)));
+        output[1] = mask_flag | @as(u8, @intCast(header.payload_len));
     } else if (header.payload_len <= std.math.maxInt(u16)) {
-        try writer.write_byte(mask_flag | protocol.length_is_16);
-        try writer.write_int_big(u16, @intCast(header.payload_len));
+        output[1] = mask_flag | protocol.length_is_16;
+        std.mem.writeInt(u16, extended[0..@sizeOf(u16)], @intCast(header.payload_len), .big);
     } else {
-        try writer.write_byte(mask_flag | protocol.length_is_64);
-        try writer.write_int_big(u64, header.payload_len);
+        output[1] = mask_flag | protocol.length_is_64;
+        std.mem.writeInt(u64, extended[0..@sizeOf(u64)], header.payload_len, .big);
     }
-    if (header.mask_key) |key| try writer.write_bytes(&key);
-    assert(writer.written().len == header_len(header.payload_len, header.mask_key != null));
-    return writer.written().len;
+    // RFC 6455 §5.2: the masking key is the header's last bytes.
+    if (header.mask_key) |key| extended[extended.len - protocol.mask_key_len ..][0..protocol.mask_key_len].* = key;
+    return len;
 }
 
 /// Masks or unmasks `bytes` in place: the same steps do both (RFC 6455 §5.3). `offset` is the
 /// place of the first byte in the frame's payload, so a payload is masked in pieces.
 pub fn mask(bytes: []u8, key: MaskKey, offset: u64) void {
-    // RFC 6455 §5.3: byte i of the transformed data is byte i of the original data XOR byte
-    // i modulo 4 of the masking key. So the bytes from `offset` take the key from its byte
-    // `offset` modulo 4: the key turned by that many bytes.
-    const turn = std.mem.byte_size_in_bits * (offset % protocol.mask_key_len);
-    const turned = std.math.rotr(u32, std.mem.readInt(u32, &key, .little), turn);
-    // The turned key twice, in the order of memory, is one word. Each word of the payload takes
-    // it whole. The XOR of two loads of the same byte order is the XOR of their bytes, on either
-    // byte order.
-    const quad = std.mem.nativeToLittle(u32, turned);
-    const word: u64 = @bitCast([_]u32{ quad, quad });
+    const word = key_word(key, offset);
     // A block is a whole number of words, so the key starts each block at the same byte. Zig
     // 0.16 writes no vector code for a loop of words, so the block is a vector by name.
     const block: MaskBlock = @splat(word);
@@ -203,6 +203,50 @@ pub fn mask(bytes: []u8, key: MaskKey, offset: u64) void {
     }
     const rotated: [mask_word_len]u8 = @bitCast(word);
     for (rest[words_len..], 0..) |*octet, index| octet.* ^= rotated[index];
+}
+
+/// Writes `input` into `output`, masked or unmasked as `mask` does it (RFC 6455 §5.3): one pass
+/// reads the bytes and writes them. `output` holds as many bytes as `input`, and none of them.
+/// `connection_receive.zig` reads with it an input that it does not write (design §8 step 132).
+pub fn mask_copy(output: []u8, input: []const u8, key: MaskKey, offset: u64) void {
+    assert(output.len == input.len);
+    const word = key_word(key, offset);
+    const block: MaskBlock = @splat(word);
+    const whole_len = input.len - input.len % mask_block_len;
+    const blocks = std.mem.bytesAsSlice([mask_block_len]u8, output[0..whole_len]);
+    for (blocks, std.mem.bytesAsSlice([mask_block_len]u8, input[0..whole_len])) |*to, *from| {
+        to.* = @bitCast(@as(MaskBlock, @bitCast(from.*)) ^ block);
+    }
+    // A payload of whole blocks ends here, with no pass over words and bytes.
+    if (whole_len == input.len) return;
+    mask_copy_rest(output[whole_len..], input[whole_len..], word);
+}
+
+/// Writes the bytes after the last whole block: words, then single bytes. A block is a whole
+/// number of words, so the key starts at the same byte here.
+fn mask_copy_rest(output: []u8, input: []const u8, word: u64) void {
+    assert(output.len == input.len and input.len < mask_block_len);
+    const words_len = input.len - input.len % mask_word_len;
+    const words = std.mem.bytesAsSlice([mask_word_len]u8, output[0..words_len]);
+    for (words, std.mem.bytesAsSlice([mask_word_len]u8, input[0..words_len])) |*to, *from| {
+        to.* = @bitCast(@as(u64, @bitCast(from.*)) ^ word);
+    }
+    const rotated: [mask_word_len]u8 = @bitCast(word);
+    for (output[words_len..], input[words_len..], 0..) |*to, from, index| to.* = from ^ rotated[index];
+}
+
+/// The key as the bytes from `offset` of a payload take it, twice in one word.
+fn key_word(key: MaskKey, offset: u64) u64 {
+    // RFC 6455 §5.3: byte i of the transformed data is byte i of the original data XOR byte
+    // i modulo 4 of the masking key. So the bytes from `offset` take the key from its byte
+    // `offset` modulo 4: the key turned by that many bytes.
+    const turn = std.mem.byte_size_in_bits * (offset % protocol.mask_key_len);
+    const turned = std.math.rotr(u32, std.mem.readInt(u32, &key, .little), turn);
+    // The turned key twice, in the order of memory, is one word. Each word of the payload takes
+    // it whole. The XOR of two loads of the same byte order is the XOR of their bytes, on either
+    // byte order.
+    const quad = std.mem.nativeToLittle(u32, turned);
+    return @bitCast([_]u32{ quad, quad });
 }
 
 /// The words of one block of a long payload, which one XOR masks.
@@ -324,6 +368,24 @@ test "RFC 6455 §5.3: a payload of each length up to three blocks, from each pla
         mask(pieces[0..cut], key, 0);
         mask(pieces[cut..], key, cut);
         try testing.expectEqualSlices(u8, &expected, &pieces);
+    }
+}
+
+test "RFC 6455 §5.3: a copy of each length up to three blocks is masked as the bytes are in place" {
+    const key: MaskKey = .{ 0x37, 0xfa, 0x21, 0x3d };
+    const len_max = 3 * mask_block_len + mask_word_len;
+    var plain: [len_max]u8 = undefined;
+    for (&plain, 0..) |*octet, index| octet.* = @truncate(index *% 151 +% 7);
+    for (0..len_max + 1) |len| {
+        for (0..mask_word_len + 1) |offset| {
+            var expected: [len_max]u8 = @splat(0xee);
+            @memcpy(expected[0..len], plain[0..len]);
+            mask_each(expected[0..len], key, offset);
+            var copy: [len_max]u8 = @splat(0xee);
+            mask_copy(copy[0..len], plain[0..len], key, offset);
+            // The bytes past the copy stay as they were.
+            try testing.expectEqualSlices(u8, &expected, &copy);
+        }
     }
 }
 
