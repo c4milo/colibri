@@ -8,16 +8,15 @@ and in the kernel, over the requests the load sent. Shorter is better.
 requests a second each server reached under h2load or wrk at full speed, and a bar marked ≥ where
 the server's core was not full, so the load tool was the limit. Longer is better.
 
-`latency` reads the report of `bench/run.sh --latency`, and draws each server's p99 at each rate
-the load tool offered: paila since design §8 step 13f.10, and oha before it. A filled point is a
-rate the server sustained: every request answered 200, 95% of the rate reached in every round,
-and p99 under the bound. A hollow point is a rate it did not sustain. It takes the reports of each
-job of one run, joined by commas, and then counts a rate as sustained only where every job
-sustained it, and draws the worse job's point (bench/chart_jobs.py, design §8 step 13f.7). It
-leaves out each rate that the report's column `paila the limit`, or `oha the limit`, marks: the
-load tool and not the server set its latency there (design §8 step 13f.8). A rate it leaves out
-that the server held still counts as held, since the tool's limit only adds latency and takes
-rate away.
+`latency` reads the report of `bench/run.sh --latency`, and draws latency distributions (design §8
+step 134): for each protocol, one row for each server, which counts the server's responses by
+their time at one rate, with its p50 and its p99. A server sustains a rate when every request was
+answered 200, 95% of the rate was reached in every round, and p99 stayed under the bound. The
+rate of a protocol is the highest that every server sustained in every job, where paila did not
+name itself the limit (design §8 step 13f.8), and each row is of the job with the higher p99
+there. It takes the reports of each job of one run, joined by commas (bench/chart_jobs.py, design
+§8 step 13f.7). A report with no section of distributions, as each before step 134, draws no
+chart.
 
 `websocket` reads the report of `bench/run.sh --websocket --competitors` (design §8 step 128). For
 each WebSocket load it draws the CPU time a message of each server: the time the server's threads
@@ -28,9 +27,8 @@ ran over the messages that it echoed. Shorter is better.
 the load kept its messages on their way, and a bar marked ≥ where the server's core was not full.
 Longer is better. `websocket-latency` reads the report of `bench/run.sh --websocket --competitors
 --latency`, and draws latency distributions: for each load, one row for each server, which counts
-the server's echoes by their time at one rate, with its p50 and its p99. The rate is the highest
-that every server of the load sustained in every job, and each row is of the job with the higher
-p99 there. The file of values keeps what `latency` keeps: colibri's highest sustained rate, and its
+the server's echoes by their time at one rate, with its p50 and its p99, in the form of
+`latency`. The file of values of each keeps colibri's highest sustained rate, and its
 busy share in each job, which a mark compares.
 
 Each bar chart gives every other server's value as a multiple of colibri's, each panel on its own
@@ -81,6 +79,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import chart_change
 import chart_jobs
 import report_latency
+import report_latency_bins
+import report_latency_ladder
 import report_throughput
 import report_websocket_latency
 
@@ -132,10 +132,8 @@ LOAD_TOOLS = {
                        "A rate where websocket-load named itself the limit, since its own sends left late, measures the load, "
                        "and the chart leaves it out."),
 }
-# The color of each server in the latency chart, one categorical slot each, in a fixed order:
-# blue, orange, aqua, yellow and magenta. The bar charts draw colibri in blue and every other
-# server in gray.
-SLOTS = {"colibri": "--s1", "net/http + chi": "--s2", "axum": "--s3", "http.zig": "--s4", "Fastify": "--s5"}
+# The servers of the HTTP latency chart, in the order of its rows.
+LATENCY_SERVERS = ("colibri", "net/http + chi", "axum", "http.zig", "Fastify")
 # The servers of the WebSocket latency chart, in the order of its rows.
 WEBSOCKET_SERVERS = ("colibri", "uWebSockets", "gorilla", "tungstenite", "ws")
 # The lines of a report's header that say how each WebSocket run by rate loaded its servers, as
@@ -155,10 +153,10 @@ PAD = 24
 
 STYLE = '''<style>
 svg { --surface:#fcfcfb; --ink:#0b0b0b; --ink2:#52514e; --muted:#8a8984; --grid:#e4e3df; --other:#a3a29c;
-  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4; }
+  --s1:#2a78d6; }
 @media (prefers-color-scheme: dark) {
   svg { --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --muted:#8f8e86; --grid:#33332f; --other:#6b6a64;
-    --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; }
+    --s1:#3987e5; }
 }
 text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
 .title { font-size: 16px; font-weight: 600; }
@@ -657,56 +655,6 @@ def record_rates(change, runs, readings, panels, texts):
                           False, method, busy=busy)
 
 
-def latency_chart(texts, run, change=None, release=None):
-    """The latency chart of one report, or of the reports of each job of one run."""
-    texts = [texts] if isinstance(texts, str) else texts
-    change = change or chart_change.Change()
-    readings = [read_latency(text) for text in texts]
-    bound, machine, commit, runs = chart_jobs.combine(readings)
-    require_colibri(runs)
-    change.read([reading[1] for reading in readings], commit)
-    panels = [(key, label) for key, label in LATENCY_PROTOCOLS if key in runs]
-    record_rates(change, runs, readings, panels, texts)
-    # The points the load tool did not limit, the ones the chart draws.
-    drawn = {key: {server: [point for point in points if not point[6]] for server, points in runs[key].items()}
-             for key, _ in panels}
-    left_out = any(point[6] for key, _ in panels for points in runs[key].values() for point in points)
-    servers = [name for name in SLOTS if any(name in runs[key] for key, _ in panels)]
-    tool = load_tool(texts[0])
-    _, method_words, limit_note = LOAD_TOOLS[tool]
-    title = f"p99 latency at each rate {tool} offers, with the bound of {bound:g} ms"
-    head, top = heading(title, [
-        version_line(texts, commit, release),
-        f"{tool} sends GET requests over the GitHub API's routes at fixed rates, {method_words}. A filled point is a rate",
-        f"the server sustained: every answer 200, 95% of the rate reached, and p99 under {bound:g} ms. chi is a router on Go's",
-        f"net/http, and over h3 runs on quic-go, and axum on quinn. Each server runs on a core of its own. One run of bench.yml",
-        f"measured all: run {run}, {machine}."] + jobs_note(len(texts)) + ([limit_note] if left_out else []))
-    plot_h, columns, panel_w, gap_x = 150, 2, 372, 48
-    legend_y, top = top + 4, top + 40
-    height = top + math.ceil(len(panels) / columns) * (plot_h + 72) + 8
-    height += change.note_height(LATENCY_MARKED, False)
-    rates = sorted({point[0] for key, _ in panels for points in drawn[key].values() for point in points})
-    p99s = [point[3] for key, _ in panels for points in drawn[key].values() for point in points]
-    y_range = (10 ** math.floor(math.log10(min(p99s))), 10 ** math.ceil(math.log10(max(max(p99s), bound * 10))))
-    description = "; ".join(f"{label}: " + ", ".join(
-        f"{server} sustains " + sustained(runs[key][server]) for server in servers if server in runs[key])
-        for key, label in panels)
-    parts = svg_head(height, "The p99 latency of each server at fixed rates, colibri against other servers",
-                     f"{title}. {description}.") + head
-    legend_x = PAD
-    for server in servers:
-        parts.append(f'<rect x="{legend_x}" y="{legend_y}" width="12" height="12" rx="2" fill="var({SLOTS[server]})"/>')
-        parts.append(f'<text class="legend" x="{legend_x + 18}" y="{legend_y + 10}">{server}</text>')
-        legend_x += 18 + 7 * len(server) + 24
-    for index, (key, label) in enumerate(panels):
-        left = PAD + 40 + (index % columns) * (panel_w + gap_x)
-        y0 = top + (index // columns) * (plot_h + 72)
-        parts += latency_panel(drawn[key], label + change.mark(f"{key} busy"), (left, y0, panel_w - 40, plot_h), rates, y_range, bound)
-    change.draw_note(parts, LATENCY_MARKED, False, PAD, height)
-    parts.append('</svg>')
-    return "\n".join(parts) + "\n"
-
-
 def busy_of_jobs(readings, protocol):
     """{rate: [colibri's busy share in each job]} at each rate that some job held where the load
     tool did not set the latency. A job that did not hold the rate, or gave no busy share, has None
@@ -720,13 +668,6 @@ def busy_of_jobs(readings, protocol):
     return each
 
 
-def jobs_note(count):
-    """The subtitle's line on the jobs, when the chart combines the reports of more than one job."""
-    if count == 1:
-        return []
-    return [f"Each point is the worse of its {count} jobs, and holds only where each job held it."]
-
-
 def highest(points):
     """A server's highest sustained rate, or None, and whether the load tool limited the next rate,
     which makes the rate a floor: bench/report_latency.py's rule. A rate the tool limited that the
@@ -738,53 +679,11 @@ def highest(points):
     return max(held), bool(above) and above[0][6]
 
 
-def sustained(points):
-    rate, floor = highest(points)
-    if rate is None:
-        return "no rate"
-    return f"{'at least ' if floor else ''}{rate:,} req/s"
-
-
-def latency_panel(servers, label, box, rates, y_range, bound):
-    left, y0, plot_w, plot_h = box
-    y_low, y_high = y_range
-    top = y0 + 24
-
-    def sx(rate):
-        return left + (math.log10(rate) - math.log10(rates[0])) / (math.log10(rates[-1]) - math.log10(rates[0])) * plot_w
-
-    def sy(ms):
-        ms = min(max(ms, y_low), y_high)
-        return top + plot_h - (math.log10(ms) - math.log10(y_low)) / (math.log10(y_high) - math.log10(y_low)) * plot_h
-
-    parts = [f'<text class="panel" x="{left - 40}" y="{y0 + 10}">{label}</text>']
-    for power in range(round(math.log10(y_low)), round(math.log10(y_high)) + 1):
-        ms = 10.0 ** power
-        y = sy(ms)
-        is_bound = math.isclose(ms, bound)
-        stroke = "var(--ink2)" if is_bound else "var(--grid)"
-        dash = ' stroke-dasharray="4 3"' if is_bound else ""
-        parts.append(f'<line x1="{left}" y1="{y:.1f}" x2="{left + plot_w}" y2="{y:.1f}" stroke="{stroke}" stroke-width="1"{dash}/>')
-        parts.append(f'<text class="tick" x="{left - 6}" y="{y + 4:.1f}" text-anchor="end">{ms:g} ms</text>')
-    for rate in rates:
-        parts.append(f'<text class="tick" x="{sx(rate):.1f}" y="{top + plot_h + 16}" text-anchor="middle">{rate / 1000:g}k</text>')
-    parts.append(f'<text class="tick" x="{left + plot_w}" y="{top + plot_h + 32}" text-anchor="end">requests a second offered</text>')
-    for server in (name for name in reversed(list(SLOTS)) if name in servers):
-        fill = SLOTS[server]
-        points = [(sx(point[0]), sy(point[3]), point[5]) for point in sorted(servers[server])]
-        parts.append(f'<polyline points="{" ".join(f"{x:.1f},{y:.1f}" for x, y, _ in points)}" fill="none" '
-                     f'stroke="var({fill})" stroke-width="2"/>')
-        for x, y, held in points:
-            inside = f"var({fill})" if held else "var(--surface)"
-            parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="{inside}" stroke="var({fill})" stroke-width="2"/>')
-    return parts
-
-
-# The WebSocket latency chart (design §8 step 131): its title, the sentence of
-# bench/report_websocket_latency.py that names the width of a bin, and the title of each load's
-# table of distributions.
+# The latency charts (design §8 steps 131 and 134): the title of each, the sentence of a report
+# that names the width of a bin, and the title of each table of distributions.
 DISTRIBUTIONS_TITLE = "Latency of a WebSocket echo at the highest rate that every server sustained"
-BIN_WIDTH = re.compile(re.escape(report_websocket_latency.BIN_WIDTH).replace(re.escape("{}"), r"(\d+)"))
+LATENCY_TITLE = "Latency of a request at the highest rate that every server sustained"
+BIN_WIDTH = re.compile(re.escape(report_latency_bins.BIN_WIDTH).replace(re.escape("{}"), r"(\d+)"))
 BY_TIME = " by time"
 MICROSECONDS_PER_MILLISECOND = 1000.0
 MILLISECONDS_PER_SECOND = 1000.0
@@ -805,8 +704,26 @@ LEGEND_CHARACTER_WIDTH = 6.5
 # rounds, the share of its core that the server ran, or None, and the p99.9 of the load's own
 # lateness in milliseconds, or None.
 Row = collections.namedtuple("Row", "p50 p99 first echoes low high busy own")
-# The heading of a load's own figures in the report of bench/run.sh --websocket --latency.
-OWN_SECTION = re.compile(r"^### (\S+) under websocket-load$")
+# The heading of the load tool's own figures of one load or protocol, in a report of bench/run.sh
+# --websocket --latency and of bench/run.sh --latency.
+OWN_SECTION = re.compile(r"^### (\S+) under (?:websocket-load|paila)$")
+# What a chart of distributions calls a server's answers: the WebSocket chart's echoes of
+# messages, and the HTTP chart's responses to requests. `rate` writes a panel's rate, `axis`
+# names the axis of time, and `none` is the row of a server that gave no answer.
+Answers = collections.namedtuple("Answers", "rate axis none")
+ECHOES = Answers(messages_a_second, "time of an echo", "no echo")
+RESPONSES = Answers(requests_a_second, "time of a request", "no response")
+# What the place of a server with no row says in a protocol's panel: http.zig serves no h2 and no
+# TLS, and h3 is colibri's, chi's and axum's (bench/run_latency.sh).
+LATENCY_ABSENT = {"h2": "no h2", "h2-tls": "no TLS", "h3": "no h3"}
+# The panels in a row of the HTTP latency chart, and the width of its servers' names.
+LATENCY_COLUMNS = 2
+LATENCY_NAMES_WIDTH = 104
+# The height of a panel's two lines of words over its rows, and of its axis under them.
+PANEL_HEAD = 28
+PANEL_FOOT = 44
+# The space between two rows of panels.
+PANELS_GAP = 20
 # Half the width of the triangle of the load's own lateness, and its height.
 OWN_HALF_WIDTH = 3.5
 OWN_HEIGHT = 6
@@ -820,10 +737,11 @@ DECADE_LABEL_WIDTH = 36
 def read_distributions(text):
     """The bins of a decade, and {load: {server: {rate: (p50, p99, first bin, [echoes of each
     bin])}}}, the times in milliseconds, from the section of distributions of a report of
-    bench/run.sh --websocket --latency."""
+    bench/run.sh --websocket --latency, or of bench/run.sh --latency, whose loads are its
+    protocols."""
     width = BIN_WIDTH.search(text)
     if not width:
-        sys.exit("chart.py: the report holds no latency distribution")
+        sys.exit("chart.py: the report holds no latency distribution, as each report of --latency before design §8 step 134")
     rows, load = {}, None
     for line in text.splitlines():
         if line.startswith("#"):
@@ -839,17 +757,17 @@ def read_distributions(text):
     return int(width.group(1)), rows
 
 
-def read_rounds(text):
+def read_rounds(text, panels=WEBSOCKET_INPUTS):
     """{load: {server: {rate: (the lowest p99 of the rounds, the highest, the server's busy share
     or None)}}}, the times in milliseconds, from the tables by rate of a report of bench/run.sh
-    --websocket --latency."""
+    --websocket --latency, or of bench/run.sh --latency with the protocols as `panels`."""
     rows, load, columns = {}, None, {}
     for line in text.splitlines():
         if line.startswith("#"):
             load = line[3:].strip() if line.startswith("## ") else None
             continue
         cells = cells_of(line) if line.startswith("|") else []
-        if load not in dict(WEBSOCKET_INPUTS) or not cells:
+        if load not in dict(panels) or not cells:
             continue
         if cells[0] == "Server":
             columns = {name: index for index, name in enumerate(cells)}
@@ -861,8 +779,9 @@ def read_rounds(text):
 
 
 def read_own(text):
-    """{load: {server: {rate: the p99.9 of the load's own lateness in milliseconds, the median of
-    the rounds}}}, from the load's own figures of a report of bench/run.sh --websocket --latency."""
+    """{load: {server: {rate: the p99.9 of the load tool's own lateness in milliseconds, the median
+    of the rounds}}}, from the tool's own figures of a report of bench/run.sh --websocket --latency
+    or of bench/run.sh --latency."""
     rows, load = {}, None
     for line in text.splitlines():
         if line.startswith("#"):
@@ -922,18 +841,12 @@ def decade_label(decade):
 
 def websocket_latency_lines(texts, bound, run, machine):
     """The lines under the WebSocket latency chart's title. They say what a row is and no more: the
-    legend names each mark, and docs/performance.md says how each is measured. A reader of the
-    chart knows no job of bench.yml, so the last line calls each job's measurement a run."""
+    legend names each mark, and docs/performance.md says how each is measured."""
     if not WEBSOCKET_LATENCY_LOAD.search(texts[0]):
         sys.exit("chart.py: the report names no load of --websocket --latency")
-    measured = [f"One run of bench.yml measured all: run {run}, {machine}."]
-    if len(texts) > 1:
-        runs = f"Each row is the higher p99 of {len(texts)} runs. bench.yml run {run} measured all:"
-        # Two machines name more than the chart's width holds beside the runs, so they take a line.
-        measured = [f"{runs} {machine}."] if len(runs) + len(machine) + 2 <= SUB_LEN_MAX else [runs, f"{machine}."]
     return ["Each row counts a server's echoes by their time, from a message's planned instant to the end of its echo. Each load",
             f"runs at the highest rate that every server sustained with p99 under {bound:g} ms. core is the share of its core a server ran.",
-            ] + measured
+            ] + measured_lines(texts, run, machine)
 
 
 def websocket_latency_chart(texts, run, change=None, release=None):
@@ -947,10 +860,7 @@ def websocket_latency_chart(texts, run, change=None, release=None):
     change.read([reading[1] for reading in readings], commit)
     panels = [(key, label) for key, label in WEBSOCKET_INPUTS if key in runs]
     record_rates(change, runs, readings, panels, texts)
-    widths, distributions = zip(*(read_distributions(text) for text in texts))
-    if len(set(widths)) != 1:
-        sys.exit(f"chart.py: the reports count in bins of different widths: {sorted(set(widths))}")
-    jobs = [(each, read_rounds(text), read_own(text)) for each, text in zip(distributions, texts)]
+    width, jobs = distribution_jobs(texts, WEBSOCKET_INPUTS)
     servers = [name for name in WEBSOCKET_SERVERS if any(name in runs[key] for key, _ in panels)]
     # Each panel's rate, whether every server sustained it, and each server's row there.
     drawn = {}
@@ -974,13 +884,92 @@ def websocket_latency_chart(texts, run, change=None, release=None):
     parts = svg_head(height, "The latency distribution of each WebSocket server at one rate, colibri against other servers",
                      f"{DISTRIBUTIONS_TITLE}. {description}.") + head
     parts += distribution_legend(top + 4, bound)
-    scale = time_scale(drawn, widths[0], bound)
+    scale = time_scale(drawn, width, bound)
+    parts += server_names(servers, rows_top)
+    for index, (key, label) in enumerate(panels):
+        left = PAD + NAMES_WIDTH + index * (panel_w + LOADS_GAP)
+        parts += distribution_panel(drawn[key], servers, label + change.mark(f"{key} busy"), (left, top + 44, panel_w), scale, ECHOES)
+    change.draw_note(parts, LATENCY_MARKED, False, PAD, height)
+    parts.append('</svg>')
+    return "\n".join(parts) + "\n"
+
+
+def distribution_jobs(texts, panels):
+    """The bins of a decade, and what read_distributions, read_rounds and read_own give of each
+    job's report, for the tables that `panels` names."""
+    widths, distributions = zip(*(read_distributions(text) for text in texts))
+    if len(set(widths)) != 1:
+        sys.exit(f"chart.py: the reports count in bins of different widths: {sorted(set(widths))}")
+    return widths[0], [(each, read_rounds(text, panels), read_own(text)) for each, text in zip(distributions, texts)]
+
+
+def server_names(servers, rows_top):
+    """The name of each server at the left of its row, for the panels whose rows start at
+    `rows_top`."""
+    parts = []
     for index, server in enumerate(servers):
         y = rows_top + index * ROW_HEIGHT + ROW_HEIGHT - 10 - HISTOGRAM_HEIGHT / 2
         parts.append(f'<text class="row" x="{PAD}" y="{y + 4:.1f}">{server}</text>')
+    return parts
+
+
+def measured_lines(texts, run, machine):
+    """The last lines under a latency chart's title: the run of bench.yml and its machines. A
+    reader of the chart knows no job of bench.yml, so the lines call each job's measurement a run."""
+    if len(texts) == 1:
+        return [f"One run of bench.yml measured all: run {run}, {machine}."]
+    runs = f"Each row is the higher p99 of {len(texts)} runs. bench.yml run {run} measured all:"
+    # Two machines name more than the chart's width holds beside the runs, so they take a line.
+    return [f"{runs} {machine}."] if len(runs) + len(machine) + 2 <= SUB_LEN_MAX else [runs, f"{machine}."]
+
+
+def latency_chart(texts, run, change=None, release=None):
+    """The HTTP latency chart of one report, or of the reports of each job of one run (design §8
+    step 134): each server's latency distribution at one rate of each protocol, in the form of
+    the WebSocket latency chart."""
+    texts = [texts] if isinstance(texts, str) else texts
+    change = change or chart_change.Change()
+    readings = [read_latency(text) for text in texts]
+    bound, machine, commit, runs = chart_jobs.combine(readings)
+    require_colibri(runs)
+    change.read([reading[1] for reading in readings], commit)
+    panels = [(key, label) for key, label in LATENCY_PROTOCOLS if key in runs]
+    record_rates(change, runs, readings, panels, texts)
+    width, jobs = distribution_jobs(texts, LATENCY_PROTOCOLS)
+    servers = [name for name in LATENCY_SERVERS if any(name in runs[key] for key, _ in panels)]
+    # Each panel's rate, whether every server sustained it, and each server's row there.
+    drawn = {}
+    for key, _ in panels:
+        rate, held = common_rate(runs[key])
+        rows = {server: worst_row(jobs, key, server, rate) for server in servers if server in runs[key]}
+        drawn[key] = (rate, held, {server: each for server, each in rows.items() if each}, LATENCY_ABSENT.get(key, "—"))
+    tool = load_tool(texts[0])
+    lines = [version_line(texts, commit, release),
+             f"{tool} sends GET requests over the GitHub API's routes at fixed rates. Each row counts a server's responses by their time,",
+             f"from a request's planned instant to the end of its response. Each protocol runs at the highest rate that every server",
+             f"sustained with p99 under {bound:g} ms. core is the share of its core a server ran. chi is a router on Go's net/http, and over",
+             "h3 runs on quic-go, and axum on quinn."] + measured_lines(texts, run, machine)
+    if any(point[6] for key, _ in panels for points in runs[key].values() for point in points):
+        lines.append(LOAD_TOOLS[tool][2])
+    head, top = heading(LATENCY_TITLE, lines)
+    panel_w = (WIDTH - 2 * PAD - LATENCY_NAMES_WIDTH - (LATENCY_COLUMNS - 1) * LOADS_GAP) / LATENCY_COLUMNS
+    block = PANEL_HEAD + len(servers) * ROW_HEIGHT + PANEL_FOOT
+    blocks = math.ceil(len(panels) / LATENCY_COLUMNS)
+    height = top + 44 + blocks * block + (blocks - 1) * PANELS_GAP + change.note_height(LATENCY_MARKED, False)
+    description = "; ".join(
+        f"{label} at {requests_a_second(drawn[key][0])}: " + ", ".join(
+            f"{server} p50 {echo_time(row.p50)} and p99 {echo_time(row.p99)}" for server, row in drawn[key][2].items())
+        for key, label in panels if drawn[key][0])
+    parts = svg_head(height, "The latency distribution of each server at one rate of each protocol, colibri against other servers",
+                     f"{LATENCY_TITLE}. {description}.") + head
+    parts += distribution_legend(top + 4, bound)
+    scale = time_scale(drawn, width, bound)
     for index, (key, label) in enumerate(panels):
-        left = PAD + NAMES_WIDTH + index * (panel_w + LOADS_GAP)
-        parts += distribution_panel(drawn[key], servers, label + change.mark(f"{key} busy"), (left, top + 44, panel_w), scale)
+        y0 = top + 44 + (index // LATENCY_COLUMNS) * (block + PANELS_GAP)
+        if index % LATENCY_COLUMNS == 0:
+            parts += server_names(servers, y0 + PANEL_HEAD)
+        left = PAD + LATENCY_NAMES_WIDTH + (index % LATENCY_COLUMNS) * (panel_w + LOADS_GAP)
+        parts += distribution_panel(drawn[key], servers, label + change.mark(f"{key} busy"), (left, y0, panel_w), scale, RESPONSES)
     change.draw_note(parts, LATENCY_MARKED, False, PAD, height)
     parts.append('</svg>')
     return "\n".join(parts) + "\n"
@@ -1021,14 +1010,14 @@ def time_scale(drawn, width, bound):
     return width, low, high, bound_decade
 
 
-def distribution_panel(panel, servers, label, box, scale):
-    """One load's rows. `panel` is its rate, whether every server sustained it, each server's
-    row, and what the place of a server with no row says. `box` is its left, its top and its
-    width, and `scale` is what time_scale gives."""
+def distribution_panel(panel, servers, label, box, scale, answers):
+    """One load's rows, or one protocol's. `panel` is its rate, whether every server sustained it,
+    each server's row, and what the place of a server with no row says. `box` is its left, its top
+    and its width, `scale` is what time_scale gives, and `answers` holds the chart's words."""
     rate, held, rows, absent = panel
     left, y0, panel_w = box
     width, low, high, bound_decade = scale
-    rows_top = y0 + 28
+    rows_top = y0 + PANEL_HEAD
 
     def sx(decade):
         return left + (min(max(decade, low), high) - low) / (high - low) * panel_w
@@ -1036,7 +1025,7 @@ def distribution_panel(panel, servers, label, box, scale):
     parts = [f'<text class="panel" x="{left:.1f}" y="{y0 + 10}">{label}</text>']
     if rate is None:
         return parts + [f'<text class="tick" x="{left:.1f}" y="{y0 + 26}">no rate that each server was offered</text>']
-    at = f"at {messages_a_second(rate)}" + ("" if held else ", not sustained by all")
+    at = f"at {answers.rate(rate)}" + ("" if held else ", not sustained by all")
     parts.append(f'<text class="tick" x="{left:.1f}" y="{y0 + 26}">{at}</text>')
     foot = rows_top + len(servers) * ROW_HEIGHT
     bases = [rows_top + (index + 1) * ROW_HEIGHT - 10 for index in range(len(servers))]
@@ -1046,14 +1035,15 @@ def distribution_panel(panel, servers, label, box, scale):
         if (decade - math.ceil(low)) % label_each == 0:
             parts.append(f'<text class="tick" x="{sx(decade):.1f}" y="{foot + 16}" text-anchor="middle">{decade_label(decade)}</text>')
     parts.append(f'<path d="{row_segments(sx(bound_decade), bases)}" fill="none" stroke="var(--ink2)" stroke-width="1" stroke-dasharray="4 3"/>')
-    parts.append(f'<text class="tick" x="{left + panel_w:.1f}" y="{foot + 32}" text-anchor="end">time of an echo</text>')
+    parts.append(f'<text class="tick" x="{left + panel_w:.1f}" y="{foot + 32}" text-anchor="end">{answers.axis}</text>')
     # The share of a row's echoes in one bin that fills a row's height: the highest of the panel.
     most = max((max(row.echoes) / sum(row.echoes) for row in rows.values() if row.echoes), default=1.0)
     for base, server in zip(bases, servers):
         if server not in rows:
             parts.append(f'<text class="tick" x="{left:.1f}" y="{base - HISTOGRAM_HEIGHT / 2 + 4:.1f}">{absent}</text>')
             continue
-        parts += distribution_row(rows[server], "--s1" if server == "colibri" else "--other", (sx, left, left + panel_w, base, most), width)
+        parts += distribution_row(rows[server], "--s1" if server == "colibri" else "--other", (sx, left, left + panel_w, base, most),
+                                  (width, answers.none))
     return parts
 
 
@@ -1073,17 +1063,19 @@ def histogram_steps(row, sx, base, most, width):
     return "".join(steps)
 
 
-def distribution_row(row, fill, place, width):
+def distribution_row(row, fill, place, counted):
     """One server's row: its p50, its p99 and its core's share in words, the band of its rounds'
     p99, its histogram, a line at its p50 and at its p99, and the triangle of the load's own
     lateness. `place` is the scale of the axis, the row's left, right and foot, and the share of
-    its echoes that fills its height. A time under the axis's start draws at the start."""
+    its echoes that fills its height. `counted` is the bins of a decade and what a row with no
+    answer says. A time under the axis's start draws at the start."""
     sx, left, right, base, most = place
+    width, none = counted
     top = base - HISTOGRAM_HEIGHT
     at = lambda milliseconds: sx(math.log10(milliseconds * MICROSECONDS_PER_MILLISECOND) if milliseconds > 0 else -math.inf)
     parts = [f'<line x1="{left:.1f}" y1="{base}" x2="{right:.1f}" y2="{base}" stroke="var(--grid)" stroke-width="1"/>']
     if not row.echoes:
-        return parts + [f'<text class="tick" x="{left:.1f}" y="{top - 6}">no echo</text>']
+        return parts + [f'<text class="tick" x="{left:.1f}" y="{top - 6}">{none}</text>']
     parts.append(f'<text class="val" x="{left:.1f}" y="{top - 6}"><tspan class="tick">p50 </tspan>{echo_time(row.p50)}'
                  f'<tspan class="tick"> · p99 </tspan>{echo_time(row.p99)}</text>')
     if row.busy is not None:
@@ -1150,7 +1142,44 @@ The highest rate whose median p99 stays under 10 ms, with every request answered
 |---|---|---|---|---|---|---|
 | chi | 1000 | 1000.00 (900.00–1100.00) | 0.20 (0.20–0.20) | 0.50 (0.50–0.50) | 1.00 (1.00–1.00) | yes |
 | colibri | 1000 | 1000.00 (990.00–1010.00) | 0.10 (0.10–0.10) | 0.30 (0.30–0.30) | 0.40 (0.40–0.40) | yes |
+
+## Latency distributions
+
+The answered requests of the counted rounds by their time. A bin is 1/20 of a decade wide.
+
+### h2 by time
+
+| Server | Rate | p50 | p99 | First bin | Requests in each bin |
+|---|---|---|---|---|---|
+| chi | 1000 | 0.200 | 0.500 | 44 | 100 500 250 100 50 |
+| chi | 2000 | 0.200 | 0.500 | 44 | 100 500 250 100 50 |
+| chi | 4000 | 0.200 | 0.600 | 44 | 100 500 250 100 50 |
+| colibri | 1000 | 0.100 | 0.300 | 38 | 100 500 250 100 50 |
+| colibri | 2000 | 0.100 | 0.400 | 38 | 100 500 250 100 50 |
+| colibri | 4000 | 0.100 | 20.000 | 38 | 100 500 250 100 50 |
+
+### h3 by time
+
+| Server | Rate | p50 | p99 | First bin | Requests in each bin |
+|---|---|---|---|---|---|
+| chi | 1000 | 0.200 | 0.500 | 44 | 100 500 250 100 50 |
+| colibri | 1000 | 0.100 | 0.300 | 38 | 100 500 250 100 50 |
+
+## paila's own figures
+
+### h2 under paila
+
+| Server | Rate | Own lateness p99.9 µs | Late share | Waited share | Verdict | CPU µs a request |
+|---|---|---|---|---|---|---|
+| chi | 1000 | 40 (40–40) | 0.000 (0.000–0.000) | 0.000 (0.000–0.000) | none 2 | 5.0 (5.0–5.0) |
+| chi | 2000 | 40 (40–40) | 0.000 (0.000–0.000) | 0.000 (0.000–0.000) | none 2 | 5.0 (5.0–5.0) |
+| chi | 4000 | 40 (40–40) | 0.000 (0.000–0.000) | 0.000 (0.000–0.000) | none 2 | 5.0 (5.0–5.0) |
+| colibri | 1000 | 160 (150–170) | 0.000 (0.000–0.000) | 0.000 (0.000–0.000) | none 2 | 5.0 (5.0–5.0) |
+| colibri | 2000 | 40 (40–40) | 0.000 (0.000–0.000) | 0.000 (0.000–0.000) | none 2 | 5.0 (5.0–5.0) |
+| colibri | 4000 | 40 (40–40) | 0.000 (0.000–0.000) | 0.000 (0.000–0.000) | none 2 | 5.0 (5.0–5.0) |
 """
+# The heading that ends the tables by rate of a report of bench/run.sh --latency.
+BY_RATE_END = f"## {report_latency_bins.DISTRIBUTIONS}"
 
 
 THROUGHPUT_REPORT = """# Throughput at full load (design §8 step 13q)
@@ -1678,58 +1707,152 @@ def test_latency():
                                  "| axum | 3 | 50,000.0 (2.00%) | 0.99 | server |\n", "79")
     assert ">Over h3, axum serves through quinn and the h3 crate.<" in with_axum and "colibri 5.60×" in with_axum, with_axum
     latency = latency_chart(LATENCY_REPORT, "78")
-    # A report with the busy shares of design §8 step 13s draws the same chart.
-    wider = re.sub(r"^(\|.*\| (yes|no) \|)$", r"\1 0.10 | 1.20 | 0.70 | 0 |", LATENCY_REPORT, flags=re.M)
-    assert wider != LATENCY_REPORT and latency_chart(wider, "78") == latency, wider
-    assert "h2: colibri sustains 2,000 req/s, net/http + chi sustains 1,000 req/s" in latency, latency
-    # chi's 2,000 and 4,000 in h2, its 1,000 in h3, which reached 900 in a round, and colibri's 4,000,
-    # whose p99 passed the bound.
-    assert latency.count('fill="var(--surface)" stroke') == 4 and "net/http + chi sustains no rate" in latency, latency
-    assert ">10 ms<" in latency and "stroke-dasharray" in latency and "run 78, Neoverse-N2" in latency, latency
-    assert "Neoverse-N2, Linux 7.0." in latency and "jobs" not in latency, latency
-    # Two jobs: the second's colibri held 2,000 req/s at a p99 past the bound, so the chart holds
-    # 1,000 alone, and says it combined both jobs.
-    second = LATENCY_REPORT.replace("| 0.40 (0.40–0.40) | 0.50 (0.50–0.50) | yes |", "| 12.00 (11.00–13.00) | 14.00 (14.00–14.00) | yes |")
-    assert second != LATENCY_REPORT, second
-    both = latency_chart([LATENCY_REPORT, second], "78")
-    assert "h2: colibri sustains 1,000 req/s," in both and "the worse of its 2 jobs" in both, both
-    assert latency_chart([LATENCY_REPORT, LATENCY_REPORT], "78") != latency
+    assert ">Latency of a request at the highest rate that every server sustained<" in latency, latency
+    # Each protocol draws the highest rate that each of its servers held: chi holds 1,000 req/s
+    # over h2 alone. Over h3 it reached 900 in a round, so no rate is held by all, and the panel
+    # draws the lowest rate and says so. Each row names the medians of its rounds.
+    assert ("h2 at 1,000 req/s: colibri p50 100 µs and p99 300 µs, net/http + chi p50 200 µs and p99 500 µs; "
+            "h3 at 1,000 req/s: colibri p50 100 µs and p99 300 µs, net/http + chi p50 200 µs and p99 500 µs.") in latency, latency
+    assert latency.count(">at 1,000 req/s<") == 1 and latency.count(">at 1,000 req/s, not sustained by all<") == 1, latency
+    # Under the title: the version, what a row is, what chi and axum run on, and the run.
+    assert latency.count('<text class="sub"') == 6, latency
+    assert ">paila sends GET requests over the GitHub API's routes at fixed rates. Each row counts a server's responses by their time,<" in latency
+    assert ">sustained with p99 under 10 ms. core is the share of its core a server ran. chi is a router on Go's net/http, and over<" in latency
+    assert ">One run of bench.yml measured all: run 78, Neoverse-N2, Linux 7.0.<" in latency and "jobs" not in latency, latency
+    assert all(len(line) <= SUB_LEN_MAX for line in headings(latency)), headings(latency)
+    assert '<tspan class="tick">p50 </tspan>100 µs<tspan class="tick"> · p99 </tspan>300 µs</text>' in latency, latency
+    # Four rows, colibri's two in blue, on the axis of a request's time with the bound on p99.
+    paths = HISTOGRAM_PATH.findall(latency)
+    assert [path[3] for path in paths] == ["--s1", "--other"] * 2, paths
+    assert ">10 ms bound on p99<" in latency and latency.count(">time of a request<") == 2 and "echo" not in latency, latency
+    assert ">net/http + chi<" in latency and "msg/s" not in latency and "<circle" not in latency, latency
+    # The two panels are side by side: h2 starts right of the names, at 128, and h3 one panel's
+    # width of 324 and the gap of 40 on. colibri's row starts at bin 38 of 20 a decade, 79 µs,
+    # the axis's start, and its five bins hold 10%, 50%, 25%, 10% and 5% of its responses.
+    x0, base, steps, _ = paths[0]
+    heights = [round(float(base) - float(level), 1) for level in re.findall(r"V([0-9.]+)", steps)]
+    assert x0 == "128.0" and paths[2][0] == "492.0" and heights == [6.8, 34.0, 17.0, 6.8, 3.4], (x0, paths[2][0], heights)
+    # Each round of a row has the p99 of the other, so no row draws a band: the legend alone holds
+    # the band's mark.
+    assert latency.count(f'opacity="{BAND_OPACITY}"') == 1 and ">p99 range<" in latency, latency
+    # Each h2 row marks the p99.9 of paila's own send lateness under its foot: colibri's 160 µs,
+    # and chi's 40 µs at the axis's start. The report holds no figure of paila's for h3.
+    marks = OWN_MARK.findall(latency)
+    assert len(marks) == 3 and marks[2][0] == "128.0" and float(marks[1][0]) > 128.0, marks
+    # A report with the busy shares of design §8 step 13s names each row's share of its core.
+    wider = with_busy(LATENCY_REPORT, {("colibri", 1000): 0.30, ("chi", 1000): 0.60})
+    busy = latency_chart(wider, "78")
+    assert [busy.count(f'text-anchor="end">core {share}%<') for share in (30, 60)] == [2, 2] and "core" not in latency.split("</style>")[1].replace(
+        "core is the share of its core a server ran", ""), busy
+    test_latency_jobs()
+    test_latency_grid()
+    test_latency_report()
     test_limit(latency)
     test_oha_report()
     chart_jobs.test()
 
 
+def test_latency_jobs():
+    # Two runs: the second's colibri answers 1,000 req/s over h2 with a higher p99, so the row is
+    # the second run's, with the band of both runs' rounds, and the chart says it read two runs.
+    second = LATENCY_REPORT.replace("| colibri | 1000 | 0.100 | 0.300 | 38 |", "| colibri | 1000 | 0.150 | 0.450 | 40 |", 1)
+    second = second.replace("| colibri | 1000 | 1000.00 (999.00–1000.00) | 0.10 (0.10–0.10) | 0.30 (0.30–0.30)",
+                            "| colibri | 1000 | 1000.00 (999.00–1000.00) | 0.15 (0.15–0.15) | 0.45 (0.40–0.50)")
+    assert second.count("0.450") == 1 and second.count("0.45 (0.40–0.50)") == 1, second
+    both = latency_chart([LATENCY_REPORT, second], "78")
+    assert "h2 at 1,000 req/s: colibri p50 150 µs and p99 450 µs," in both, both
+    assert ">Each row is the higher p99 of 2 runs. bench.yml run 78 measured all: Neoverse-N2, Linux 7.0.<" in both, both
+    assert both.count(f'opacity="{BAND_OPACITY}"') == 2, both
+    # A run whose chi did not hold 1,000 req/s over h2 leaves no rate that every server held in
+    # every run.
+    failed = LATENCY_REPORT.replace("| chi | 1000 | 1000.00 (999.00–1000.00)", "| chi | 1000 | 1000.00 (900.00–1000.00)")
+    assert failed != LATENCY_REPORT and latency_chart([LATENCY_REPORT, failed], "78").count(", not sustained by all<") == 2
+    # Reports whose bins differ in width draw no chart.
+    try:
+        latency_chart([LATENCY_REPORT, LATENCY_REPORT.replace("1/20 of a decade", "1/10 of a decade")], "78")
+    except SystemExit as error:
+        assert "bins of different widths" in str(error), error
+    else:
+        raise AssertionError("a chart took reports whose bins differ in width")
+
+
+def test_latency_grid():
+    # Four protocols draw two rows of two panels, each row of panels with the servers' names at
+    # its left. http.zig serves no h2, no TLS and no h3, and its places say so.
+    tables = {key: LATENCY_REPORT[LATENCY_REPORT.index("## h2\n"):LATENCY_REPORT.index("## h3\n")].replace("## h2", f"## {key}")
+              for key in ("h11", "h2-tls")}
+    httpz = "| httpz | 1000 | 1000.00 (999.00–1000.00) | 0.10 (0.10–0.10) | 0.30 (0.30–0.30) | 0.40 (0.40–0.40) | yes |\n"
+    by_time = LATENCY_REPORT[LATENCY_REPORT.index("### h2 by time"):LATENCY_REPORT.index("### h3 by time")]
+    report = LATENCY_REPORT.replace("## h2\n", tables["h11"].rstrip("\n") + "\n" + httpz + "\n## h2\n", 1)
+    report = report.replace("## h3\n", tables["h2-tls"] + "## h3\n", 1)
+    report = report.replace("### h2 by time", by_time.replace("h2 by time", "h11 by time").rstrip("\n")
+                            + "\n| httpz | 1000 | 0.100 | 0.300 | 38 | 100 500 250 100 50 |\n\n"
+                            + by_time.replace("h2 by time", "h2-tls by time") + "### h2 by time", 1)
+    grid = latency_chart(report, "78")
+    panels = re.findall(r'<text class="panel" x="([0-9.]+)" y="([0-9.]+)">([^<]+)</text>', grid)
+    assert [panel[2] for panel in panels] == ["h11", "h2", "h2 over TLS", "h3"], panels
+    assert panels[0][0] == panels[2][0] == "128.0" and panels[1][0] == panels[3][0] == "492.0", panels
+    assert panels[0][1] == panels[1][1] and panels[2][1] == panels[3][1] and float(panels[2][1]) > float(panels[0][1]), panels
+    assert grid.count('<text class="row"') == 6 and grid.count(">http.zig<") == 2, grid
+    assert [grid.count(f">{words}<") for words in ("no h2", "no TLS", "no h3", "—")] == [1, 1, 1, 0], grid
+    assert len(HISTOGRAM_PATH.findall(grid)) == 9, grid
+
+
+def test_latency_report():
+    """The chart of a report that bench/report_latency.py writes from two ladders of paila, each
+    step with its latency histogram: the report's words are the ones that the chart reads."""
+    step = report_latency_ladder.step
+    with tempfile.TemporaryDirectory() as scratch:
+        pathlib.Path(scratch, "machine.txt").write_text("kernel=Linux 7.0\ncpu=0xd49\ncolibri=0123abcd, zig 0.16.0\nversion=v0.2.0\n"
+                                                        "paila=paila 0.4.0, v0.4.0 bba12504\n")
+        samples = [(1000 + second, 100_000_000 * second, (0, 0, 0)) for second in range(12)]
+        for round_ in (0, 1, 2):
+            for server, microseconds in (("colibri", 101), ("chi", 201)):
+                # 4,900 responses in one counter of 1 µs, and 100 at 2.1 ms.
+                counters = [[(microseconds * 1000 + 999) / 1e9, 4900], [0.002105999, 100]]
+                steps = [step(1000, 1000.0, 0.0021, {"200": 5000}, counters=counters),
+                         step(2000, 1005.0, 0.0021, {"200": 5000}, counters=counters)]
+                report_latency_ladder.write_ladder(scratch, round_, "h2", server, steps, samples)
+        text = report_latency.report(scratch, 10)
+    drawn = latency_chart(text, "78")
+    # Both servers hold 2,000 req/s. colibri's 101 µs is in bin 40 of 20 a decade and its 2.1 ms in
+    # bin 66: 27 bins, the first 98% of its responses and the last 2%.
+    assert "h2 at 2,000 req/s: colibri p50 525 µs and p99 2.1 ms, net/http + chi p50 525 µs and p99 2.1 ms." in drawn, drawn
+    paths = HISTOGRAM_PATH.findall(drawn)
+    heights = [round(float(paths[0][1]) - float(level), 1) for level in re.findall(r"V([0-9.]+)", paths[0][2])]
+    assert len(paths) == 2 and len(heights) == 27 and heights[0] == 34.0 and heights[-1] == BIN_HEIGHT_LEAST, heights
+    assert set(heights[1:-1]) == {0.0} and drawn.count('text-anchor="end">core 10%<') == 2, heights
+    # paila's own lateness, 50 µs in each made-up step, marks each row.
+    assert len(OWN_MARK.findall(drawn)) == 3, drawn
+
+
 def with_limit(report, limited, column=report_latency.LIMIT_COLUMN):
     """The report with the column of design §8 step 13f.8, which says yes for each row of
     `limited`, each a (server, rate) of the h2 table."""
+    return with_column(report, column, lambda server, rate: "yes" if (server, rate) in limited else "no")
+
+
+def with_column(report, column, cell):
+    """The report with one more column in each table by rate, whose rows hold `cell(server,
+    rate)`. The tables by time and of paila's own figures stay as they are."""
+    by_rate, mark, rest = report.partition(BY_RATE_END)
     lines = []
-    for line in report.splitlines():
+    for line in by_rate.splitlines():
         cells = cells_of(line) if line.startswith("|") else []
         if cells[:1] == ["Server"] and "Rate" in cells:
             line += f" {column} |"
         elif line.startswith("|---|---|---|"):
             line += "---|"
         elif len(cells) > 1 and cells[1].isdigit():
-            line += f" {'yes' if (cells[0], int(cells[1])) in limited else 'no'} |"
+            line += f" {cell(cells[0], int(cells[1]))} |"
         lines.append(line)
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n" + (f"\n{mark}{rest}" if mark else "")
 
 
 def with_busy(report, shares):
     """The report with the column of colibri's busy share of design §8 step 13s, from `shares`,
     {(server, rate): busy share} of each table, and a dash for each other row."""
-    lines = []
-    for line in report.splitlines():
-        cells = cells_of(line) if line.startswith("|") else []
-        if cells[:1] == ["Server"] and "Rate" in cells:
-            line += f" {BUSY_COLUMN} |"
-        elif line.startswith("|---|---|---|"):
-            line += "---|"
-        elif len(cells) > 1 and cells[1].isdigit():
-            share = shares.get((cells[0], int(cells[1])))
-            line += f" {'—' if share is None else f'{share:.2f}'} |"
-        lines.append(line)
-    return "\n".join(lines) + "\n"
+    return with_column(report, BUSY_COLUMN, lambda server, rate: "—" if (server, rate) not in shares else f"{shares[(server, rate)]:.2f}")
 
 
 # colibri's busy share at each rate of the latency fixture: it holds 1,000 and 2,000 req/s over h2.
@@ -1742,7 +1865,7 @@ def test_busy():
     previous = with_busy(LATENCY_REPORT, BUSY)
     costlier = with_busy(LATENCY_REPORT, {**BUSY, ("colibri", 2000): 0.55, ("chi", 1000): 0.90})
     latency, values = drawn_with("latency", costlier, previous)
-    assert '>h2 <tspan class="worse">▼10%</tspan><' in latency and latency.count("<tspan class=") == 1, latency
+    assert '>h2 <tspan class="worse">▼10%</tspan><' in latency and change_marks(latency) == 1, latency
     assert "▲ marks colibri's busy share at the highest rate each job held 5% or more better than v0.1.0's" in latency
     assert values["values"]["h2 busy"]["busy"] == {"1000": [0.3], "2000": [0.55]}, values
     assert values["values"]["h3 busy"]["busy"] == {"1000": [0.3]} and values["models"] == ["Neoverse-N2"], values
@@ -1775,54 +1898,54 @@ def test_busy_jobs(previous, costlier):
     assert '>h2 <tspan class="worse">▼10%</tspan><' in latency and "No mark reads job 1," in latency, latency
     # A job of the same model whose share fell stops the mark, as rule 5 asks.
     same = other.replace("cpu=0xd84", "cpu=0xd49")
-    assert "<tspan class=" not in drawn_with("latency", [costlier, same], previous)[0]
+    assert not change_marks(drawn_with("latency", [costlier, same], previous)[0])
     # No job of the previous release's model marks nothing.
     latency = drawn_with("latency", [other, other], previous)[0]
-    assert "<tspan class=" not in latency and "v0.1.0 ran on another CPU model" in latency, latency
+    assert not change_marks(latency) and "v0.1.0 ran on another CPU model" in latency, latency
 
 
 def test_limit(latency):
-    # paila set the latency of colibri's 4,000 over h2, which the chart leaves out: colibri holds
-    # 2,000 at least, and the line says why one fewer point is drawn.
-    limited = latency_chart(with_limit(LATENCY_REPORT, {("colibri", 4000)}), "78")
-    assert "h2: colibri sustains at least 2,000 req/s," in limited, limited
-    assert latency.count("<circle") == limited.count("<circle") + 1, limited
+    # paila set the latency of colibri's 1,000 over h2, so the rate measures paila: no rate is left
+    # that every server held with the load not the limit, and a line says why.
+    limited = latency_chart(with_limit(LATENCY_REPORT, {("colibri", 1000)}), "78")
+    assert limited.count(", not sustained by all<") == 2, limited
     assert (">A rate where paila named itself the limit, since its own sends left late, measures paila, and the chart "
             "leaves it out.</text>") in limited, limited
-    assert ">p99 latency at each rate paila offers, with the bound of 10 ms<" in latency, latency
-    assert "paila sends GET requests over the GitHub API's routes at fixed rates, each timed from its planned instant." in latency
     # With no rate of paila's, the column changes nothing, and no line speaks of its limit.
     assert latency_chart(with_limit(LATENCY_REPORT, set()), "78") == latency and "measures paila" not in latency
-    # paila set colibri's 2,000, which colibri held all the same: it counts, though the chart does
-    # not draw it, and paila did not set the 4,000 colibri failed, so 2,000 is no floor.
-    second = latency_chart(with_limit(LATENCY_REPORT, {("colibri", 2000)}), "78")
-    assert "h2: colibri sustains 2,000 req/s," in second and latency.count("<circle") == second.count("<circle") + 1, second
-    # chi failed at 2,000 itself, so its 1,000 is no floor though paila set its 4,000.
-    third = latency_chart(with_limit(LATENCY_REPORT, {("chi", 4000)}), "78")
-    assert "net/http + chi sustains 1,000 req/s" in third and "at least" not in third, third
-    # Where paila set every 4,000, the axis stops at 2,000, and a p99 of seconds there sets no scale.
-    slow = LATENCY_REPORT.replace("| 20.00 (19.00–21.00) | 30.00", "| 2000.00 (1900.00–2100.00) | 3000.00")
-    assert slow != LATENCY_REPORT, slow
-    every = latency_chart(with_limit(slow, {("colibri", 4000), ("chi", 4000)}), "78")
-    assert ">2k<" in every and ">4k<" not in every and ">100 ms<" in every and ">1000 ms<" not in every, every
-    # A job where paila set a rate leaves the rate out of the chart that combines both jobs.
-    both = latency_chart([with_limit(LATENCY_REPORT, set()), with_limit(LATENCY_REPORT, {("colibri", 4000)})], "78")
-    assert "colibri sustains at least 2,000 req/s" in both, both
+    # paila set colibri's 4,000, which no panel draws: the rows are the same, and the line is there.
+    above = latency_chart(with_limit(LATENCY_REPORT, {("colibri", 4000)}), "78")
+    described = re.compile(r"<desc.*?</desc>", re.S)
+    assert described.search(above).group(0) == described.search(latency).group(0) and "measures paila" in above, above
+    assert above.count(">at 1,000 req/s<") == 1, above
+    # A run where paila set a rate leaves the rate out of the chart that combines both runs.
+    both = latency_chart([with_limit(LATENCY_REPORT, set()), with_limit(LATENCY_REPORT, {("colibri", 1000)})], "78")
+    assert both.count(", not sustained by all<") == 2, both
 
 
 def test_oha_report():
     # A report from before design §8 step 13f.10 names oha above its tables, and its column says
-    # where oha set the latency. The chart reads that column and names oha.
+    # where oha set the latency. read_latency reads that column still, for the values of a
+    # release before paila.
     before = LATENCY_REPORT.replace("paila=paila 0.1.0, v0.1.0 97189c2c", "oha=v1.16.0 c156bf3d, with h3")
-    assert before != LATENCY_REPORT, before
-    limited = latency_chart(with_limit(before, {("colibri", 4000)}, "oha the limit"), "78")
-    assert "h2: colibri sustains at least 2,000 req/s," in limited, limited
-    assert ">p99 latency at each rate oha offers, with the bound of 10 ms<" in limited, limited
-    assert "at fixed rates, with its latency correction. A filled point" in limited and "paila" not in limited, limited
-    assert ">A rate where the report's column says oha set the latency measures oha, and the chart leaves it out.<" in limited
+    assert before != LATENCY_REPORT and load_tool(before) == "oha" and load_tool(LATENCY_REPORT) == "paila", before
+    points = read_latency(with_limit(before, {("colibri", 4000)}, "oha the limit"))[3]["h2"]["colibri"]
+    assert [point[6] for point in points] == [False, False, True], points
     # paila's column means nothing in oha's report, and oha's nothing in paila's.
-    assert "at least" not in latency_chart(with_limit(before, {("colibri", 4000)}), "78")
-    assert "at least" not in latency_chart(with_limit(LATENCY_REPORT, {("colibri", 4000)}, "oha the limit"), "78")
+    assert not any(point[6] for point in read_latency(with_limit(before, {("colibri", 4000)}))[3]["h2"]["colibri"])
+    assert not any(point[6] for point in read_latency(with_limit(LATENCY_REPORT, {("colibri", 4000)}, "oha the limit"))[3]["h2"]["colibri"])
+    # A report with no section of distributions, as each before design §8 step 134, draws no chart.
+    try:
+        latency_chart(before[:before.index(BY_RATE_END)], "78")
+    except SystemExit as error:
+        assert "no latency distribution" in str(error), error
+    else:
+        raise AssertionError("a report with no distribution drew a latency chart")
+
+
+def change_marks(svg):
+    """The ▲ and ▼ marks of a chart. A latency chart's rows hold other tspans, of their words."""
+    return len(re.findall(r'<tspan class="(?:better|worse)">', svg))
 
 
 def drawn_with(kind, report, previous_report, release="v0.1.0"):
@@ -1884,25 +2007,25 @@ def test_change():
     slower = LATENCY_REPORT.replace("| colibri | 2000 | 2000.00 (1999.00–2000.00) | 0.10 (0.10–0.10) | 0.40",
                                     "| colibri | 2000 | 2000.00 (1999.00–2000.00) | 0.10 (0.10–0.10) | 40.00")
     latency, values = drawn_with("latency", with_busy(slower, BUSY), with_busy(LATENCY_REPORT, BUSY))
-    assert ">h2<" in latency and "<tspan class=" not in latency and 'class="was"' not in latency, latency
+    assert ">h2<" in latency and not change_marks(latency) and 'class="was"' not in latency, latency
     assert "▲ marks colibri's busy share at the highest rate each job held 5% or more better than v0.1.0's, ▼ one that much worse." in latency
     assert values["values"]["h2"]["value"] == 1000 and values["values"]["h3"]["value"] == 1000, values
     assert values["values"]["h2"]["unmarked"] is True and chart_change.Change().share("h2") is None, values
     assert values["values"]["h2"]["method"] == {"rates": [1000, 2000, 4000], "jobs": 1, "load": None}, values
     # A previous release with no busy share, as each before decision 190, marks no latency change.
-    assert "<tspan class=" not in drawn_with("latency", with_busy(slower, {**BUSY, ("colibri", 1000): 0.9}), LATENCY_REPORT)[0]
+    assert not change_marks(drawn_with("latency", with_busy(slower, {**BUSY, ("colibri", 1000): 0.9}), LATENCY_REPORT)[0])
     # A release that offered other rates or another load, or read another count of jobs, does not
     # compare.
     fewer = "\n".join(line for line in slower.splitlines() if "| 4000 |" not in line)
     loaded = slower.replace("kernel=Linux 7.0", "kernel=Linux 7.0\nload=h11 128 connections")
     for report in ([slower, slower], fewer, loaded):
         other = drawn_with("latency", report, LATENCY_REPORT)[0]
-        assert "<tspan class=" not in other and "▲ marks" not in other, other
+        assert not change_marks(other) and "▲ marks" not in other, other
         assert ("v0.1.0's chart offered other rates or another load, or read another count of jobs, so this chart "
                 "marks no change since it.") in other, other
     loaded_busy = with_busy(loaded, {**BUSY, ("colibri", 1000): 0.33})
     assert "▼10%" in drawn_with("latency", loaded_busy, with_busy(LATENCY_REPORT.replace("kernel=Linux 7.0", "kernel=Linux 7.0\nload=h11 128 connections"), BUSY))[0]
-    assert "the worse of its 2 jobs" in drawn_with("latency", [LATENCY_REPORT, slower], LATENCY_REPORT)[0]
+    assert "Each row is the higher p99 of 2 runs." in drawn_with("latency", [LATENCY_REPORT, slower], LATENCY_REPORT)[0]
     test_jobs(faster)
     test_limit_change()
     test_busy()
@@ -1945,13 +2068,13 @@ def test_limit_change():
     previous = with_limit(held, {("colibri", 4000)})
     latency, values = drawn_with("latency", with_limit(LATENCY_REPORT, {("colibri", 4000)}), previous)
     assert values["values"]["h2"]["limited"] == [4000] and "limited" not in values["values"]["h3"], values
-    assert ">h2<" in latency and "<tspan class=" not in latency, latency
+    assert ">h2<" in latency and not change_marks(latency), latency
     # paila set the latency of the previous release alone: still not marked.
-    assert "<tspan class=" not in drawn_with("latency", with_limit(LATENCY_REPORT, set()), previous)[0]
+    assert not change_marks(drawn_with("latency", with_limit(LATENCY_REPORT, set()), previous)[0])
     # Where paila set no rate in either release, the same fall is still not marked: no mark
     # compares the highest sustained rate (decision 190, ruling 2).
     unlimited = drawn_with("latency", with_limit(LATENCY_REPORT, set()), with_limit(held, set()))[0]
-    assert ">h2<" in unlimited and "<tspan class=" not in unlimited, unlimited
+    assert ">h2<" in unlimited and not change_marks(unlimited), unlimited
 
 
 def headings(svg):

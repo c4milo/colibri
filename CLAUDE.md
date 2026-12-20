@@ -602,7 +602,9 @@ Everything below exists. Change this section when a step adds or renames a comma
   over the GitHub API's routes to colibri's server with `--routes github` and
   to chi, axum, http.zig and Fastify from `bench/competitors/`, over h11 and h2, over h2 with TLS
   to all but http.zig, and over h3 to the UDP server with `h3 routes=github`, chi and axum. The report gives p50, p99 and p99.9 at each
-  rate and each server's highest rate whose p99 stays under 10 ms (design §8 step 13f). The script
+  rate and each server's highest rate whose p99 stays under 10 ms (design §8 step 13f), and each
+  rate's responses by their time, in bins of 1/20 of a decade, from the latency histogram that
+  paila writes for each step of a ladder (design §8 step 134). The script
   builds paila at the commit that `bench/run_latency_paila.sh` pins, unless `BENCH_PAILA` names one
   (design §8 step 13f.10). paila runs a worker on each of its 2 cores. It keeps 512 requests in
   flight over h2, h2-tls and h3, 32 connections of 16 streams, and 128 connections over h11.
@@ -698,8 +700,10 @@ Everything below exists. Change this section when a step adds or renames a comma
 - README charts: `python3 bench/chart.py cpu <report.md> <run> [out.svg] [--release <tag>]
   [--previous <file>]` draws the CPU time a request of each server from a judge's report of
   `--competitors --h11 --h3`. `throughput` draws
-  the requests a second each server reached from a report of `--throughput`, and `latency` each
-  server's p99 at each rate from a report of `--latency` (design §8 steps 13m and 13q).
+  the requests a second each server reached from a report of `--throughput` (design §8 steps 13m
+  and 13q). `latency` draws latency distributions from the reports of `--latency`, as
+  `websocket-latency` does: for each protocol, one row for each server at the highest rate that
+  every server sustained in every job where paila was not the limit (design §8 step 134).
   `websocket` draws the CPU time a message of each server from a report of `--websocket
   --competitors`, as `cpu` draws a request's (design §8 step 128). `websocket-throughput` draws
   the messages a second of each server from a report of `--websocket --competitors --throughput`.
@@ -708,7 +712,8 @@ Everything below exists. Change this section when a step adds or renames a comma
   the highest rate that every server sustained in every job, with its p50 and its p99. Each row is
   of the job with the higher p99 (design §8 step 131). Each bar
   chart draws the first job of its run. `latency` takes the reports of each job of that run,
-  joined by commas, and draws the worse job's point (`bench/chart_jobs.py`, design §8 step 13f.7).
+  joined by commas (`bench/chart_jobs.py`, design §8 step 13f.7), and draws each row of the job
+  with the higher p99, as `websocket-latency` does.
   Each chart writes colibri's values beside its SVG as
   `<chart>.json`, under the release `--release` names. With `--previous`, the previous release's
   file, it marks each value of colibri that moved 5% or more with ▲ or ▼ (design §8 step 13u). A

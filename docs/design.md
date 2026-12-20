@@ -660,6 +660,7 @@ library.
 | <a id="step-131"></a>[131](design/steps/step-131.md) | Step 131 — WebSocket throughput and latency, and their charts, 2026-12-20 |
 | <a id="step-132"></a>[132](design/steps/step-132.md) | Step 132 — a WebSocket connection reads an input it does not write, and a message in one call, 2026-12-20 |
 | <a id="step-133"></a>[133](design/steps/step-133.md) | Step 133 — a request that waits keeps a piece that holds no byte, 2026-12-20 |
+| <a id="step-134"></a>[134](design/steps/step-134.md) | Step 134 — the latency chart draws distributions, 2026-12-20 |
 
 ## 9. Test-only entry points
 

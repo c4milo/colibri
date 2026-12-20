@@ -343,9 +343,10 @@ version, says how to read each chart, and says how each number is measured and w
 
 ![Bars of the requests a second each server serves on one Neoverse-N2 core, one panel for each of h2, h3 and h11](https://raw.githubusercontent.com/c4milo/colibri/charts/throughput.svg)
 
-**Latency**: the p99 at fixed rates, over the GitHub API's routes, the worse of two jobs.
+**Latency**: each server's responses by their time, over the GitHub API's routes, at the highest
+rate that every server sustained. A row further left is better.
 
-![Lines of each server's p99 latency against the rate offered, on log scales, one panel for each of h11, h2, h2 over TLS and h3, with the bound of 10 ms](https://raw.githubusercontent.com/c4milo/colibri/charts/latency.svg)
+![A histogram of the time of a response for each server, with a line at its p50 and at its p99 and the bound of 10 ms, one panel for each of h11, h2, h2 over TLS and h3](https://raw.githubusercontent.com/c4milo/colibri/charts/latency.svg)
 
 **WebSocket**: the CPU time a message that the server echoes, against colibri's. Shorter is
 better.

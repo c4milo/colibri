@@ -12,6 +12,11 @@ The script runs each server's rates of a protocol as one ladder of paila on the 
 <rate>.busy beside each ladder, one for each step, and the report reads each as a load of its rate.
 A run of --waits writes the loads of its rates itself.
 
+Each step of a ladder also holds its latency histogram (paila's decision 34 as amended on
+2026-12-20). The section `Latency distributions` gives, for each protocol, server and rate, the
+answered requests of the counted rounds by their time, in bins of 1/20 of a decade
+(bench/report_latency_bins.py, design §8 step 134). bench/chart.py draws them.
+
 paila names the side that was the limit of its load itself (paila's design §9): itself when its
 own sends left late, and the server when requests waited for a stream or a connection. A rate
 where paila named itself in most counted rounds measures paila and not the server (design §8 step
@@ -62,6 +67,7 @@ import struct
 import sys
 import tempfile
 
+import report_latency_bins
 import report_latency_ladder
 import report_latency_paila
 
@@ -102,6 +108,10 @@ def read_runs(scratch):
         # workers poll before each planned send, so their cores read busy at rates they hold
         # (paila's decision 28), and no CPU share judges paila.
         measurement[TOOL_LIMIT] = data["paila"]["limit"] == "tool"
+        # The counters of the load's latency histogram, which a paila before v0.4.0 writes for
+        # no step of a ladder.
+        if "histograms" in data["paila"]:
+            measurement[COUNTERS] = data["paila"]["histograms"]["latency"]
         runs.setdefault((protocol, server, rate), []).append(measurement)
     return runs
 
@@ -161,6 +171,11 @@ def sustained(measurements, rate, bound_ms):
 
 # The key of a measurement whose load tool named itself the limit: paila's verdict.
 TOOL_LIMIT = "tool limit"
+# The key of a measurement's latency histogram, as paila's JSON holds its counters.
+COUNTERS = "counters"
+# The digits after the point of a time in milliseconds in a table by time: a p50 of 0.1 ms would
+# read as 0.10 in the tables by rate.
+BY_TIME_DIGITS = 3
 # The column of each protocol's table that says paila and not the server set a rate's latency,
 # which bench/chart.py reads.
 LIMIT_COLUMN = "paila the limit"
@@ -208,7 +223,8 @@ def report(scratch, bound_ms):
         cells = [highest_cell(runs, protocol, server, bound_ms) for protocol in protocols]
         lines.append(f"| {server} | " + " | ".join(cells) + " |")
     paila = report_latency_paila.section(scratch)
-    return "\n".join(lines + details(runs, protocols, servers) + refusals_section(runs) + paila) + "\n"
+    tables = details(runs, protocols, servers) + distributions(runs, protocols, servers)
+    return "\n".join(lines + tables + refusals_section(runs) + paila) + "\n"
 
 
 def details(runs, protocols, servers):
@@ -230,6 +246,36 @@ def details(runs, protocols, servers):
                 cells.append(limit_cell(measurements))
                 lines.append(f"| {server} | {rate} | " + " | ".join(cells) + " |")
     return lines
+
+
+def distributions(runs, protocols, servers):
+    """The section of each load's latency distribution, which bench/chart.py draws (design §8 step
+    134): nothing when no load holds a latency histogram, as under a paila before v0.4.0."""
+    if not any(COUNTERS in m for measurements in runs.values() for m in measurements):
+        return []
+    width = report_latency_bins.BINS_PER_DECADE
+    lines = ["", f"## {report_latency_bins.DISTRIBUTIONS}", "",
+             "The answered requests of the counted rounds by their time, from each request's planned instant to "
+             f"the end of its response. {report_latency_bins.BIN_WIDTH.format(width)}: bin b holds the times from "
+             f"10^(b/{width}) µs up to 10^((b+1)/{width}) µs. The first bin holds each shorter time too. paila "
+             "counts each time in a counter of its histogram: 1 µs wide up to 2,047 µs, and 0.1% of its time wide at "
+             "most above. The report adds the counters of the rounds, and counts each counter in the bin that holds "
+             "it. A counter that lies across two bins counts in each by the part of its width there. Each row gives "
+             "the median p50 and p99 of the rounds in milliseconds, names the first bin that holds a request, and "
+             "gives the requests of each bin from there.", ""]
+    for protocol in protocols:
+        lines += [f"### {protocol} by time", "", "| Server | Rate | p50 | p99 | First bin | Requests in each bin |",
+                  "|---|---|---|---|---|---|"]
+        for server in servers:
+            for rate in sorted(rate for (p, s, rate) in runs if p == protocol and s == server):
+                measurements = runs[(protocol, server, rate)]
+                counters = report_latency_bins.merged_counters(m[COUNTERS] for m in measurements if COUNTERS in m)
+                first, counts = report_latency_bins.bins_of(counters)
+                medians = " | ".join(f"{statistics.median(m[name] for m in measurements):.{BY_TIME_DIGITS}f}"
+                                     for name in ("p50", "p99"))
+                lines.append(report_latency_bins.row(server, rate, medians, first, counts))
+        lines.append("")
+    return lines[:-1]
 
 
 def refusals_section(runs):
@@ -713,16 +759,41 @@ def test_ladder():
         step = report_latency_ladder.step
         samples = [(1000 + second, 200_000_000 * second, (0, 0, 0)) for second in range(12)]
         for round_ in (0, 1, 2):
-            # The warm-up's p99 passes the bound at 1000 req/s: the report must discard it.
-            first = step(1000, 1000.0, 0.05 if round_ == 0 else 0.001, {"200": 5000})
-            second = step(2000, 1005.0, 0.002 * round_ if round_ else 0.001, {"200": 10000})
+            # The warm-up's p99 passes the bound at 1000 req/s: the report must discard it. Its
+            # histogram holds a time that no counted round holds.
+            slow = [[0.050015999, 5000]]
+            first = step(1000, 1000.0, 0.05 if round_ == 0 else 0.001, {"200": 5000},
+                         counters=slow if round_ == 0 else [[0.000101999, 4990 - round_], [0.000112999, 10 + round_]])
+            second = step(2000, 1005.0, 0.002 * round_ if round_ else 0.001, {"200": 10000},
+                          counters=slow if round_ == 0 else [[0.000101999, 9000], [0.002105999, 1000]])
             report_latency_ladder.write_ladder(scratch, round_, "h2", "a", [first, second], samples)
+            # A server whose paila wrote no histogram has a row with no request.
+            report_latency_ladder.write_ladder(scratch, round_, "h2", "b", [step(1000, 1000.0, 0.001, {"200": 5000})])
         text = report(scratch, 3)
+        test_distributions(text)
         # 2000 holds with a p99 of 2 and 4 ms, whose median is 3 ms; the server ran a fifth of
         # each middle.
         assert "| a | 2000 req/s |" in text, text
         assert "| a | 2000 | 2000.00 (2000.00–2000.00) | 0.75 (0.50–1.00) | 3.00 (2.00–4.00) |" in text, text
         assert "| yes | 0.20 | 0.00 | 0.00 | 0 | no |" in text, text
+
+
+def test_distributions(text):
+    """The section by time of the ladders of test_ladder: the counters of the two counted rounds
+    add up, and count in bins of 1/20 of a decade."""
+    assert "## Latency distributions" in text and "A bin is 1/20 of a decade wide" in text, text
+    assert text.index("## h2\n") < text.index("## Latency distributions") < text.index("## paila's own figures"), text
+    # At 1000 req/s the rounds hold 9,977 requests at 101 µs, in bin 40, and 23 at 112 µs, 20% of
+    # them under bin 41's edge at 112.2 µs: 5 of 23 count in bin 40. The medians of p50 and p99
+    # are those of the tables by rate, with three digits.
+    assert "### h2 by time" in text and "| a | 1000 | 0.250 | 1.000 | 40 | 9982 18 |" in text, text
+    # At 2000 req/s, 18,000 at 101 µs and 2,000 at 2,104 µs, which bin 66 holds: 26 bins on.
+    counts = " ".join(["18000"] + ["0"] * 25 + ["2000"])
+    assert f"| a | 2000 | 0.750 | 3.000 | 40 | {counts} |" in text, text
+    assert "| b | 1000 | 0.250 | 1.000 | 0 | — |" in text, text
+    # The warm-up's 50 ms is in no row.
+    by_time = text[text.index("### h2 by time"):text.index("## paila's own figures")]
+    assert by_time.count("| a |") == 2 and "5000" not in by_time, by_time
 
 
 def test_limit():
@@ -817,6 +888,9 @@ def test():
         assert "| b | none | — |" in text, text
         assert "| a | 1000 | 1000.00 (1000.00–1000.00) | 0.25 (0.25–0.25) | 1.00 (1.00–1.00) |" in text, text
         assert "| a | 2000 | 2000.00 (2000.00–2000.00) | 0.88 (0.75–1.00) | 3.50 (3.00–4.00) |" in text, text
+        # Loads that hold no latency histogram give no section of distributions.
+        assert report_latency_bins.DISTRIBUTIONS not in text, text
+    report_latency_bins.test()
     with tempfile.TemporaryDirectory() as scratch:
         pathlib.Path(scratch, "machine.txt").write_text("rounds=2\n")
         test_network(scratch)

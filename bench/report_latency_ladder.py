@@ -78,6 +78,10 @@ def load_of(step):
     success = 1.0 if requests["answered"] == requests["planned"] else requests["answered"] / max(requests["planned"], 1)
     own = {name: step[name] for name in ("limit", "requests", "sendLatenessNotQueuedPercentiles", "limitSignals",
                                          "workerCpu", "started")}
+    # The step's latency histogram, under the name of a run's (paila's decision 34 as amended on
+    # 2026-12-20). A paila before v0.4.0 writes none, and the report then gives no distribution.
+    if "histograms" in step:
+        own["histograms"] = {"latency": step["histograms"]["latency"]}
     return {"summary": {"requestsPerSec": step["requestsPerSec"], "successRate": success},
             "statusCodeDistribution": step["statusCodeDistribution"], "errorDistribution": step["errorDistribution"],
             "latencyPercentiles": step["latencyPercentiles"], "paila": own}
@@ -106,11 +110,13 @@ def split(scratch):
         split_one(path)
 
 
-def step(rate, started, p99, codes, limit="none", cpu=(0.2, 0.3), errors=None):
+def step(rate, started, p99, codes, limit="none", cpu=(0.2, 0.3), errors=None, counters=None):
     """A step of paila's ladder with the members that `load_of` reads: 5 s, each request that no
-    cause ended answered."""
+    cause ended answered. `counters` is its latency histogram, or None for a paila that writes
+    none."""
     answered, failed = sum(codes.values()), sum((errors or {}).values())
-    return {"rate": rate, "seconds": 5, "started": started, "requestsPerSec": float(rate), "drainSeconds": 0.002,
+    histograms = {} if counters is None else {"histograms": {"latency": counters, "fromSend": []}}
+    return histograms | {"rate": rate, "seconds": 5, "started": started, "requestsPerSec": float(rate), "drainSeconds": 0.002,
             "requests": {"planned": answered + failed, "answered": answered, "failed": failed, "refused": 0,
                          "unanswered": 0, "queued": 0},
             "latencyPercentiles": {"p50": p99 / 4, "p99": p99, "p99.9": p99 * 2}, "limit": limit,
@@ -140,7 +146,8 @@ def test(scratch):
     """Two steps of 5 s, at 1000 s and 1005 s, with a sample each second."""
     samples = [(1000 + second, 100_000_000 * second, (10 * second, 20 * second, second // 6))
                for second in range(0, 12)]
-    write_ladder(scratch, 1, "h3", "a", [step(1000, 1000.0, 0.001, {"200": 5000}),
+    counters = [[0.000101999, 4990], [0.002105999, 10]]
+    write_ladder(scratch, 1, "h3", "a", [step(1000, 1000.0, 0.001, {"200": 5000}, counters=counters),
                                          step(2000, 1005.0, 0.002, {"200": 9998, "503": 1}, limit="tool",
                                               errors={"closed": 1})], samples)
     # A ladder with no samples, and one whose samples hold one second inside a step's middle.
@@ -155,10 +162,13 @@ def test(scratch):
     first = json.loads((folder / "1000.json").read_text())
     assert first["summary"] == {"requestsPerSec": 1000.0, "successRate": 1.0}, first
     assert first["latencyPercentiles"]["p99"] == 0.001 and first["paila"]["limit"] == "none", first
+    # A step's latency histogram goes on alone, and a step with none writes none.
+    assert first["paila"]["histograms"] == {"latency": counters}, first["paila"]
     second = json.loads((folder / "2000.json").read_text())
     assert second["statusCodeDistribution"] == {"200": 9998, "503": 1} and second["paila"]["limit"] == "tool", second
     assert second["errorDistribution"] == {"closed": 1} and second["summary"]["successRate"] == 0.9999, second
     assert second["paila"]["workerCpu"][1]["seconds"] == 0.3 and second["paila"]["started"] == 1005.0, second
+    assert "histograms" not in second["paila"], second["paila"]
     # The middle of the first step runs from 1001 s to 1004 s, and the server's thread ran 0.1 s
     # a second. Its datagrams count from 1000 s to the first sample after 1005.002 s, 1006 s.
     assert (folder / "1000.busy").read_text().splitlines() == [
