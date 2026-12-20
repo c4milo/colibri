@@ -58,9 +58,6 @@ pub const Worker = struct {
     sockets: [constants.connections_per_worker_max]Socket,
     /// The sockets this turn changed, which it arms at its end.
     touched: Touched,
-    /// The entry after the one the worker stepped last, where the next step looks first. A turn
-    /// that ends early then starves no entry.
-    serve_cursor: usize,
     events: [loop_options.operations]rotor.Event,
     /// The h11 decoders the worker's connections share, and their buffer (decisions 91 and 98).
     decoders: h11.coding.Pool(.{ .count = constants.h11_decoders_per_worker }),
@@ -131,7 +128,6 @@ pub fn start(index: usize) server.StartError!void {
     for (&worker.sockets) |*socket| socket.live = false;
     worker.accepting = false;
     worker.touched = Touched.initEmpty();
-    worker.serve_cursor = 0;
     worker.decoders.init();
     worker.config = .{
         // The CPU features stdx's codecs use: the ones the program's context holds, asked of the
@@ -308,26 +304,22 @@ pub fn free_socket(worker: *Worker) ?usize {
 /// Steps every entry a socket or the engine named, until none is named.
 fn serve(worker: *Worker, now_ns: u64) void {
     for (0..steps_per_turn_max) |_| {
-        const index = worker.session.next_pending_from(worker.serve_cursor) orelse return;
-        worker.serve_cursor = (index + 1) % constants.connections_per_worker_max;
-        // A step that gave its socket many bytes ends the turn. The tick after it sends them while
-        // they are in the cache, before another entry's step writes more (design §8 step 137).
-        if (serve_entry(worker, index, now_ns) >= constants.send_now_len_min) return;
+        const index = worker.session.next_pending() orelse return;
+        serve_entry(worker, index, now_ns);
     }
 }
 
 /// Steps the session over the socket at `index`: its unread bytes go in. A socket Rotor has
-/// finished with, whose connection the engine has ended, frees its entry. Returns the bytes the
-/// step gave the socket to send.
-fn serve_entry(worker: *Worker, index: usize, now_ns: u64) usize {
+/// finished with, whose connection the engine has ended, frees its entry.
+fn serve_entry(worker: *Worker, index: usize, now_ns: u64) void {
     const socket = &worker.sockets[index];
-    if (!socket.live) return 0;
+    if (!socket.live) return;
     if (socket.finished() and !worker.session.entries[index].attached) {
         socket.live = false;
-        return 0;
+        return;
     }
     worker.touched.set(index);
-    if (socket.stopped()) return 0;
+    if (socket.stopped()) return;
     // A socket has one send in flight at most: one that holds bytes in flight, in a send or
     // before it, begins no other until that send ended.
     const socket_free = socket.outgoing.len == 0;
@@ -339,7 +331,6 @@ fn serve_entry(worker: *Worker, index: usize, now_ns: u64) usize {
     if (worker.session.entries[index].closing) socket.closing = true;
     // The engine closes in stages: the socket's write side closes once its bytes are out.
     if (worker.session.entries[index].half_closing) socket.half_closing = true;
-    return stepped.to_send.len;
 }
 
 /// Begins the send of the records that the TLS connection of the socket at `index` owes

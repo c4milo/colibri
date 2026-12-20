@@ -229,18 +229,6 @@ pub fn Session(comptime connections_max: usize) type {
             return session.pending.toggleFirstSet();
         }
 
-        /// Names the first pending entry at `start` or after it, or else the first one, and
-        /// takes it out of `pending`. A worker that starts each turn after the entry it stepped
-        /// last starves no entry when a turn ends early.
-        pub fn next_pending_from(session: *Self, start: usize) ?usize {
-            assert(start < connections_max);
-            var later = session.pending;
-            later.setRangeValue(.{ .start = 0, .end = start }, false);
-            const index = later.findFirstSet() orelse session.pending.findFirstSet() orelse return null;
-            session.pending.unset(index);
-            return index;
-        }
-
         /// Names entry `index` for a step: its socket was accepted, read bytes or has room again.
         pub fn mark(session: *Self, index: usize) void {
             session.pending.set(index);
@@ -452,5 +440,4 @@ fn named(session: anytype, handle: server.ConnectionHandle) *Entry {
 test {
     _ = @import("server_session_test.zig");
     _ = @import("server_session_meter_test.zig");
-    _ = @import("server_session_pending_test.zig");
 }
