@@ -21,8 +21,8 @@ paila ran each server's rates as one ladder (design §8 step 13f.11), and its JS
 latency histogram of the whole ladder alone. The owner chose on 2026-12-20 to add each step's
 histogram to paila. paila 0.4.0 writes it under each entry of `ladder.steps`, as
 `"histograms": { "latency": [...] }`, in the form of the run's own (paila's decision 34 as
-amended on 2026-12-20, paila's design §13 step 15). `bench/run_latency_paila.sh` pins paila at
-that commit, `bba1250`.
+amended on 2026-12-20, paila's design §13 step 15). `bench/run_latency_paila.sh` pinned paila at
+that commit, `bba1250`. [A trial](#a-trial) says where the pin went next.
 
 Set aside: a run of paila for each rate, whose own histogram exists today. Each run opens its
 connections again, so its rate would not measure the load that the report's tables give.
@@ -90,6 +90,23 @@ a tick's start when the tick does not wait, and paila's tick does not wait while
 go to the kernel. So a response that the same call to the kernel reaps counts to an instant
 before it came. The chart draws such a response at the start of its row. paila's own p50 and p99
 of those steps hold the same responses, so this step changes no figure.
+
+The cause held. paila's commit `a532f00` reads the clock again after a tick that returned
+responses, and a response ends at that reading (paila's decision 36). `bench/run_latency_paila.sh`
+pins paila at that commit. A rerun of the trial on 2026-12-20 used colibri's server at `6cbe789`,
+on a container of 4 cores of a 2.3 GHz Xeon that is no judge. It ran paila 0.4.0 and `a532f00`
+in turns, three rounds each:
+
+| Rate | Under 10 µs, paila 0.4.0 | Under 10 µs, `a532f00` |
+| ---: | ---: | ---: |
+| 2,000 req/s | 0 to 1 | 0 |
+| 8,000 req/s | 2 to 6 | 0 |
+| 32,000 req/s | 21 to 35 | 0 to 1 |
+| 64,000 req/s | 37 to 115 | 0 to 45 |
+
+Under paila 0.4.0 the shortest response of each of the two highest rates took less than 2 µs.
+Under `a532f00` each response under 10 µs took 9 µs or more. A round trip of 64 bytes over the
+loopback took 4.2 µs at least on that machine, with no HTTP.
 
 ## The release
 

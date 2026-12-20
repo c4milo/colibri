@@ -18,11 +18,14 @@
 # bench/report_latency_ladder.py cuts the samples by step. Each step holds its latency histogram
 # too, which the report counts in bins for bench/chart.py (design §8 step 134).
 
-# The version of github.com/c4milo/paila that the script builds, and the commit that names it.
-# paila 0.4.0 writes each step's latency histogram (paila's decision 34 as amended on 2026-12-20),
-# from which bench/report_latency.py writes the latency distributions (design §8 step 134).
+# The version of github.com/c4milo/paila that the script builds, and the commit on its main that
+# the script fetches. paila 0.4.0 writes each step's latency histogram (paila's decision 34 as
+# amended on 2026-12-20), from which bench/report_latency.py writes the latency distributions
+# (design §8 step 134). The commit is the fourth after the one that named 0.4.0, and paila calls
+# itself 0.4.0 there too. It reads a response's end after the tick that returned the response, and
+# not at that tick's start, which came before the response (paila's decision 36).
 readonly paila_version=v0.4.0
-readonly paila_commit=bba12504d194bc136ffaae34c545b4fee5ed2ce2
+readonly paila_commit=a532f00dd6a885fe634668018000ec85c2696396
 # paila keeps 512 requests in flight over h2, h2-tls and h3 as 32 connections of 16 streams, as
 # it has since design §8 step 13f.8. A run of 16 streams holds clients of 16 requests, which map
 # less memory than clients of 100. paila imports colibri v0.26.3 since its v0.3.2, and v0.26.5 in
