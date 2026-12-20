@@ -9,8 +9,8 @@ throughput runs and the A/B of the step passed: their client keeps four messages
 their way on each connection, so no more than four echoes ever wait. The latency load keeps 64
 on their way on each connection.
 
-**The owner has not ruled the choices below.** Design §8 step 135 made them, and the owner may
-change or refuse each. The decision follows
+**The owner accepted the choices below as written on 2026-12-20.** Design §8 step 135 made
+them. The decision follows
 [decision 191](0191-websocket-over-an-http11-upgrade.md), which carries a tunnel as a request's
 body, and [decision 119](0119-how-one-endpoint-serves-tcp-and.md), whose `writable` tells a
 program that its connection takes what it waits to write. It changes no public name.
