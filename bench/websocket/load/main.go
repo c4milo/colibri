@@ -13,6 +13,12 @@
 //
 // The tool compares each echo with the message, byte for byte. It prints the count of echoes
 // and exits 0 only when every message of the run was echoed whole.
+//
+// With -seconds and no -rates, it sends for that long in place of a count of messages, and
+// prints the echoes a second that it read in that time (timed.go, design §8 step 131). With
+// -rates, it sends at each rate in turn for -seconds, each message at its planned instant, and
+// prints one line of JSON for each rate: the latency of the echoes, each from its planned
+// instant, and which side was the limit (rate.go).
 package main
 
 import (
@@ -38,11 +44,6 @@ import (
 // RFC 6455 §1.3: the GUID a server appends to the key before it hashes it.
 const acceptGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
-// RFC 7692 §7.2.1 and §7.2.2: a sender removes these 4 bytes from the end of a compressed
-// message, and a receiver appends them. finalBlock ends the DEFLATE stream for Go's reader.
-var syncTail = []byte{0x00, 0x00, 0xff, 0xff}
-var finalBlock = []byte{0x01, 0x00, 0x00, 0xff, 0xff}
-
 // The offer of -deflate (RFC 7692 §7.1.1): no context takeover on either side, so each message
 // of either peer inflates alone.
 const deflateOffer = "permessage-deflate; client_no_context_takeover; server_no_context_takeover"
@@ -61,100 +62,12 @@ type options struct {
 	bytes       int
 	deflate     bool
 	timeout     time.Duration
-}
-
-// The message of a run: pattern bytes that compress, as text of a JSON document does.
-func payload(length int) []byte {
-	const unit = `{"id":12345,"name":"colibri","tags":["websocket","echo"],"ok":true}`
-	return bytes.Repeat([]byte(unit), length/len(unit)+1)[:length]
-}
-
-// RFC 7692 §7.2.1: the DEFLATE stream of one message, flushed, without its last 4 bytes.
-func compressed(message []byte) ([]byte, error) {
-	var out bytes.Buffer
-	writer, err := flate.NewWriter(&out, flate.BestSpeed)
-	if err != nil {
-		return nil, err
-	}
-	if _, err = writer.Write(message); err != nil {
-		return nil, err
-	}
-	if err = writer.Flush(); err != nil {
-		return nil, err
-	}
-	if !bytes.HasSuffix(out.Bytes(), syncTail) {
-		return nil, errors.New("a flushed DEFLATE stream does not end with 00 00 ff ff")
-	}
-	return out.Bytes()[:out.Len()-len(syncTail)], nil
-}
-
-// RFC 6455 §5.2: one frame of a client, with FIN set, masked with key.
-func frame(opcode byte, rsv1 bool, body []byte, key [4]byte) []byte {
-	first := 0x80 | opcode
-	if rsv1 {
-		first |= 0x40
-	}
-	out := []byte{first}
-	switch {
-	case len(body) <= 125:
-		out = append(out, 0x80|byte(len(body)))
-	case len(body) <= 0xffff:
-		out = append(out, 0x80|126, byte(len(body)>>8), byte(len(body)))
-	default:
-		out = append(out, 0x80|127)
-		for shift := 56; shift >= 0; shift -= 8 {
-			out = append(out, byte(uint64(len(body))>>shift))
-		}
-	}
-	out = append(out, key[:]...)
-	for index, value := range body {
-		out = append(out, value^key[index%4])
-	}
-	return out
-}
-
-// A frame's header, read from the start of data. size is the header's length, and ok is false
-// while data holds less than the header.
-type header struct {
-	fin, rsv1, masked bool
-	opcode            byte
-	length            int
-	size              int
-}
-
-func readHeader(data []byte) (header, bool, error) {
-	if len(data) < 2 {
-		return header{}, false, nil
-	}
-	head := header{fin: data[0]&0x80 != 0, rsv1: data[0]&0x40 != 0, opcode: data[0] & 0x0f, masked: data[1]&0x80 != 0, size: 2}
-	if data[0]&0x30 != 0 {
-		return head, false, errors.New("a frame with RSV2 or RSV3 set")
-	}
-	length := uint64(data[1] & 0x7f)
-	extra := 0
-	if length == 126 {
-		extra = 2
-	} else if length == 127 {
-		extra = 8
-	}
-	if len(data) < 2+extra {
-		return head, false, nil
-	}
-	if extra > 0 {
-		length = 0
-		for _, value := range data[2 : 2+extra] {
-			length = length<<8 | uint64(value)
-		}
-	}
-	// RFC 6455 §5.1: a server masks no frame.
-	if head.masked {
-		return head, false, errors.New("a masked frame from the server")
-	}
-	if length > 1<<30 {
-		return head, false, fmt.Errorf("a frame of %d bytes", length)
-	}
-	head.length, head.size = int(length), 2+extra
-	return head, true, nil
+	// The time of a timed run, or of each rate of a ladder, and the ladder's rates, workers and
+	// the server's process (timed.go and rate.go).
+	seconds time.Duration
+	rates   []int
+	workers int
+	pid     int
 }
 
 type connection struct {
@@ -166,6 +79,10 @@ type connection struct {
 	key      [4]byte
 	inflater io.ReadCloser
 	inflated bytes.Buffer
+	// One compressed echo with its tail, and the reader that the inflater reads it from: both
+	// are kept, so an echo allocates nothing.
+	deflated []byte
+	source   bytes.Reader
 	// The message that the frames read so far carry, and whether its first frame set RSV1.
 	partial    []byte
 	partialSet bool
@@ -223,10 +140,11 @@ func (c *connection) agreed(extensions string) error {
 
 // RFC 7692 §7.2.2: the message that one compressed echo holds.
 func (c *connection) inflate(body []byte) ([]byte, error) {
-	source := io.MultiReader(bytes.NewReader(body), bytes.NewReader(syncTail), bytes.NewReader(finalBlock))
+	c.deflated = append(append(append(c.deflated[:0], body...), syncTail...), finalBlock...)
+	c.source.Reset(c.deflated)
 	if c.inflater == nil {
-		c.inflater = flate.NewReader(source)
-	} else if err := c.inflater.(flate.Resetter).Reset(source, nil); err != nil {
+		c.inflater = flate.NewReader(&c.source)
+	} else if err := c.inflater.(flate.Resetter).Reset(&c.source, nil); err != nil {
 		return nil, err
 	}
 	c.inflated.Reset()
@@ -358,23 +276,58 @@ func open(run *options, message, wire []byte) (*connection, error) {
 	return c, nil
 }
 
-func read() (*options, error) {
+// Opens each connection of a run, with its handshake done.
+func connect(run *options) ([]*connection, error) {
+	message := payload(run.bytes)
+	wire := message
+	if run.deflate {
+		var err error
+		if wire, err = compressed(message); err != nil {
+			return nil, err
+		}
+	}
+	connections := make([]*connection, 0, run.connections)
+	for range run.connections {
+		c, err := open(run, message, wire)
+		if err != nil {
+			return nil, err
+		}
+		connections = append(connections, c)
+	}
+	return connections, nil
+}
+
+// The options that `arguments` name, or why they are no run.
+func read(arguments []string) (*options, error) {
 	run := &options{}
-	target := flag.String("url", "", "the echo route, as ws://host:port/path")
-	flag.IntVar(&run.connections, "connections", 1, "the connections of the run")
-	flag.IntVar(&run.inFlight, "in-flight", 1, "the messages on their way on each connection, at most")
-	flag.IntVar(&run.messages, "messages", 1, "the messages of the run, over all of its connections")
-	flag.IntVar(&run.bytes, "bytes", 64, "the bytes of each message")
-	flag.BoolVar(&run.deflate, "deflate", false, "offer permessage-deflate, and send and require compressed messages")
-	flag.DurationVar(&run.timeout, "timeout", 2*time.Minute, "the longest a run takes")
-	flag.Parse()
+	flags := flag.NewFlagSet("websocket-load", flag.ContinueOnError)
+	target := flags.String("url", "", "the echo route, as ws://host:port/path")
+	flags.IntVar(&run.connections, "connections", 1, "the connections of the run")
+	flags.IntVar(&run.inFlight, "in-flight", 1, "the messages on their way on each connection, at most")
+	flags.IntVar(&run.messages, "messages", 1, "the messages of the run, over all of its connections")
+	flags.IntVar(&run.bytes, "bytes", 64, "the bytes of each message")
+	flags.BoolVar(&run.deflate, "deflate", false, "offer permessage-deflate, and send and require compressed messages")
+	flags.DurationVar(&run.timeout, "timeout", 2*time.Minute, "the longest a run of -messages takes")
+	flags.DurationVar(&run.seconds, "seconds", 0, "send for this long in place of -messages, or at each rate of -rates")
+	rates := flags.String("rates", "", "the messages a second of each step of a ladder, joined by commas, each higher than the one before")
+	flags.IntVar(&run.workers, "workers", 2, "the threads that send and read a ladder")
+	flags.IntVar(&run.pid, "pid", 0, "the server's process, whose share of a core a ladder reads from /proc, when not 0")
+	if err := flags.Parse(arguments); err != nil {
+		return nil, err
+	}
 	parsed, err := url.Parse(*target)
 	if err != nil || parsed.Scheme != "ws" || parsed.Host == "" {
 		return nil, fmt.Errorf("-url names no ws:// address: %q", *target)
 	}
 	run.target = parsed
-	if run.connections < 1 || run.inFlight < 1 || run.bytes < 1 || run.messages < run.connections {
-		return nil, errors.New("-connections, -in-flight and -bytes are 1 at least, and -messages one for each connection at least")
+	if run.connections < 1 || run.inFlight < 1 || run.bytes < 1 {
+		return nil, errors.New("-connections, -in-flight and -bytes are 1 at least")
+	}
+	if run.seconds == 0 && run.messages < run.connections {
+		return nil, errors.New("-messages is one for each connection at least")
+	}
+	if run.rates, err = ladderRates(*rates, run); err != nil {
+		return nil, err
 	}
 	return run, nil
 }
@@ -382,22 +335,12 @@ func read() (*options, error) {
 // Opens each connection, then runs every exchange at once. It returns the echoes that the
 // connections read, and the errors of the ones that failed.
 func load(run *options) (int, time.Duration, []error) {
-	message := payload(run.bytes)
-	wire := message
-	if run.deflate {
-		var err error
-		if wire, err = compressed(message); err != nil {
-			return 0, 0, []error{err}
-		}
+	connections, err := connect(run)
+	if err != nil {
+		return 0, 0, []error{err}
 	}
-	connections := make([]*connection, 0, run.connections)
-	for range run.connections {
-		c, err := open(run, message, wire)
-		if err != nil {
-			return 0, 0, []error{err}
-		}
+	for _, c := range connections {
 		c.conn.SetDeadline(time.Now().Add(run.timeout))
-		connections = append(connections, c)
 	}
 	failures := make([]error, len(connections))
 	var group sync.WaitGroup
@@ -429,18 +372,19 @@ func load(run *options) (int, time.Duration, []error) {
 }
 
 func main() {
-	run, err := read()
+	run, err := read(os.Args[1:])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "websocket-load:", err)
 		os.Exit(2)
 	}
-	echoed, elapsed, failed := load(run)
-	deflate := "off"
-	if run.deflate {
-		deflate = "on"
+	if len(run.rates) > 0 {
+		os.Exit(ladder(run, os.Stdout))
 	}
-	fmt.Printf("websocket-load: %s, %d connections, %d in flight on each, %d-byte messages, permessage-deflate %s\n",
-		run.target, run.connections, run.inFlight, run.bytes, deflate)
+	if run.seconds > 0 {
+		os.Exit(timed(run, os.Stdout))
+	}
+	echoed, elapsed, failed := load(run)
+	fmt.Println(settings(run))
 	fmt.Printf("messages: %d planned, %d echoed, %d connections failed\n", run.messages, echoed, len(failed))
 	if elapsed > 0 {
 		fmt.Printf("finished in %.3fs, %.1f messages/s\n", elapsed.Seconds(), float64(echoed)/elapsed.Seconds())
@@ -451,6 +395,16 @@ func main() {
 	if !passed(run.messages, echoed, failed) {
 		os.Exit(1)
 	}
+}
+
+// The first line of each run: the settings that bench/report.py checks against the input.
+func settings(run *options) string {
+	deflate := "off"
+	if run.deflate {
+		deflate = "on"
+	}
+	return fmt.Sprintf("websocket-load: %s, %d connections, %d in flight on each, %d-byte messages, permessage-deflate %s",
+		run.target, run.connections, run.inFlight, run.bytes, deflate)
 }
 
 // Whether a run passed: no connection failed, and each planned message was echoed.

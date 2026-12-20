@@ -299,3 +299,34 @@ func TestPassedNeedsEachEchoAndNoFailure(t *testing.T) {
 		t.Fatal("a run with a missing echo or a failed connection passed")
 	}
 }
+
+func TestOptionsNameOneKindOfRun(t *testing.T) {
+	target := []string{"-url", "ws://127.0.0.1:1/echo", "-connections", "4"}
+	with := func(more ...string) []string { return append(append([]string{}, target...), more...) }
+	// A run of -messages sends one on each connection at least.
+	if _, err := read(with("-messages", "3")); err == nil || !strings.Contains(err.Error(), "-messages is one for each connection") {
+		t.Fatalf("3 messages on 4 connections: %v", err)
+	}
+	if run, err := read(with("-messages", "4")); err != nil || run.messages != 4 || run.seconds != 0 || run.rates != nil {
+		t.Fatalf("4 messages on 4 connections: %+v, %v", run, err)
+	}
+	// A timed run and a ladder count no messages before they start.
+	if run, err := read(with("-seconds", "2s")); err != nil || run.seconds != 2*time.Second || run.rates != nil {
+		t.Fatalf("a timed run: %+v, %v", run, err)
+	}
+	run, err := read(with("-seconds", "5s", "-rates", "100,200", "-in-flight", "64", "-workers", "2", "-pid", "7", "-deflate"))
+	if err != nil || len(run.rates) != 2 || run.rates[1] != 200 || run.inFlight != 64 || run.workers != 2 || run.pid != 7 || !run.deflate {
+		t.Fatalf("a ladder: %+v, %v", run, err)
+	}
+	for name, wrong := range map[string][]string{
+		"no address":            {"-connections", "4"},
+		"an address of http":    {"-url", "http://127.0.0.1:1/echo"},
+		"no connection":         {"-url", "ws://127.0.0.1:1/echo", "-connections", "0"},
+		"a ladder with no time": with("-rates", "100"),
+		"an option of no run":   with("-messages", "4", "-streams", "2"),
+	} {
+		if _, err := read(wrong); err == nil {
+			t.Fatalf("%s passed", name)
+		}
+	}
+}
