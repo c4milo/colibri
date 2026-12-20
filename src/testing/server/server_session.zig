@@ -25,8 +25,9 @@
 //!
 //! In cleartext the send begins before the read of the events, as the copy of `send_stream` did
 //! (design §8 step 80). An entry's `has_unsent` says that its connection may hold bytes that no
-//! send took yet: the engine took bytes of a response, the router took the event that ends a
-//! request or a `writable`, or the engine reported a `send`. A response that the step wrote is in
+//! send took yet. The step sets it when the engine takes bytes of a response, and when the router
+//! takes an event at which a route may write: the end of a request, a `writable` and, in cleartext,
+//! each part of a body. The engine's `send` sets it too. A response that the step wrote is in
 //! flight before the engine is asked for an event, so the engine reports no `send` for it, and an
 //! entry with no unsent bytes asks the engine for nothing. Bytes in flight are out (decision 176 as
 //! amended). So the fourth thing reads the `close` of a connection whose last bytes the third thing
@@ -407,7 +408,7 @@ fn routed(session: anytype, pool: anytype, reported: *const server.Event) bool {
     };
     // What the router writes, the connection has not sent yet.
     const entry = named(session, connection);
-    if (router_writes(reported)) entry.has_unsent = true;
+    if (writes_unsent(reported, entry.tls)) entry.has_unsent = true;
     var context: void = {};
     const handled = pool.handle(&context, &session.engine, reported);
     assert(handled == .taken);
@@ -416,7 +417,8 @@ fn routed(session: anytype, pool: anytype, reported: *const server.Event) bool {
 
 /// Whether the router may write at `reported`, an event of a request: it answers a request once
 /// it read it whole, and writes more of a response at its `writable` and at its `timer`. The
-/// engine's `send` reports the bytes of a route that answers sooner.
+/// engine's `send` reports the bytes of a route that answers sooner, and `writes_unsent` adds each
+/// part of a body in cleartext.
 pub fn router_writes(reported: *const server.Event) bool {
     return switch (reported.*) {
         .request => |request| request.end,
@@ -424,6 +426,18 @@ pub fn router_writes(reported: *const server.Event) bool {
         .trailers, .writable, .timer => true,
         .finished, .send, .half_close, .close, .ended, .closed => false,
     };
+}
+
+/// Whether the router may leave the connection unsent bytes at `reported`, an event of a request,
+/// over TLS when `tls` says so. In cleartext a route may write at each part of a body, as a tunnel
+/// echoes each message it reads. The step's send then takes the bytes before the engine is asked
+/// for its events, and the engine is not polled for a `send` (design §8 step 137). For a part at
+/// which the route wrote nothing, `output_stream` returns no byte. Over TLS the send begins once
+/// the turn's steps are over, and the engine's `send` says whether the route wrote: an
+/// `output_stream` that returns no byte would cost a poll of the slot that finds nothing.
+fn writes_unsent(reported: *const server.Event, tls: bool) bool {
+    if (!tls and reported.* == .body) return true;
+    return router_writes(reported);
 }
 
 /// The entry of the connection `handle` names, which an event named: its worker steps it.

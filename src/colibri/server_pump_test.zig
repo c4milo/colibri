@@ -198,6 +198,29 @@ test "design §8 step 80: the router may write at the end of a request and at a 
     try testing.expect(!pump.router_writes(&send_event[0]));
 }
 
+test "design §8 step 137: in cleartext a step begins a send after a part of a body" {
+    // A tunnel's route echoes each message as it reads it, at a part of the body that ends
+    // nothing. The step asks the engine for the bytes before it reads the events, so the engine
+    // reports no `send` for them.
+    var run: Run = .{};
+    run.sockets[0].unread_len = unread_len;
+    run.engine.queued = &body_part;
+    pump.step(&run, 0, &run.sockets[0], now_ns);
+    try testing.expectEqualStrings("rbee", run.engine.calls());
+    try testing.expectEqualStrings(output_bytes, run.sockets[0].outgoing);
+    // Over TLS the send begins once the turn's steps are over, and the engine's `send` says
+    // whether the route wrote.
+    var sealed: Run = .{};
+    sealed.entries[0].tls = true;
+    sealed.sockets[0].unread_len = unread_len;
+    sealed.engine.queued = &body_part;
+    pump.step(&sealed, 0, &sealed.sockets[0], now_ns);
+    try testing.expectEqualStrings("ree", sealed.engine.calls());
+    try testing.expect(!sealed.entries[0].has_unsent);
+}
+/// A part of request 1's body that ends nothing. Test-only.
+const body_part = [_]server.Event{.{ .body = .{ .id = .{ .connection = connection, .number = 1 }, .bytes = "", .end = false } }};
+
 test "decision 119 as amended: over TLS a step begins no send, and the driver's send follows it" {
     // The read reports the first request, and the engine holds the second for its events.
     var run: Run = .{};
