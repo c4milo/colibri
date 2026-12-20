@@ -94,11 +94,44 @@ func TestBinsCountEachDuration(t *testing.T) {
 			t.Fatalf("bin %d counts %d durations, not %d", got.First+index, count, want)
 		}
 	}
-	// A duration counts as the longest of its bucket: 1,121 ns, in bin 0, is in a bucket that
-	// reaches 1,151 ns, in bin 1.
-	var edge histogram
+	// Each duration counts in the bin of its own time. 1,121 ns and 1,122 ns share a bucket,
+	// which reaches 1,151 ns: the first is in bin 0 and the second in bin 1.
+	var edge, other histogram
 	edge.add(1121)
-	if got := edge.bins(); got.First != 1 || len(got.Counts) != 1 || got.Counts[0] != 1 {
-		t.Fatalf("1,121 ns counts in %+v", got)
+	edge.add(1122)
+	if got := edge.bins(); got.First != 0 || len(got.Counts) != 2 || got.Counts[0] != 1 || got.Counts[1] != 1 {
+		t.Fatalf("1,121 ns and 1,122 ns count in %+v", got)
+	}
+	// A merge adds the bins of both.
+	other.add(1122)
+	other.add(20_000)
+	edge.merge(&other)
+	if got := edge.bins(); got.First != 0 || len(got.Counts) != 27 || got.Counts[0] != 1 || got.Counts[1] != 2 || got.Counts[26] != 1 {
+		t.Fatalf("the merged durations count in %+v", got)
+	}
+}
+
+func TestEachDurationCountsInItsOwnBin(t *testing.T) {
+	// Each duration to 300 µs, and then each bin's floor with the nanosecond on either side.
+	check := func(value int64) {
+		if got, want := binIn(bucketOf(value), value), binOf(value); got != want {
+			t.Fatalf("%d ns, of bucket %d, counts in bin %d, not %d", value, bucketOf(value), got, want)
+		}
+	}
+	for value := int64(-1); value <= 300_000; value++ {
+		check(value)
+	}
+	for bin := 1; bin < binCount; bin++ {
+		for _, value := range []int64{binFloors[bin] - 1, binFloors[bin], binFloors[bin] + 1} {
+			check(value)
+		}
+	}
+	check(1<<63 - 1)
+	// A bucket lies across one bin's floor at most.
+	for bucket := 1; bucket <= bucketOf(1<<63-1); bucket++ {
+		low, high := bucketHigh(bucket-1)+1, bucketHigh(bucket)
+		if binOf(high)-binOf(low) > 1 {
+			t.Fatalf("bucket %d runs from bin %d to bin %d", bucket, binOf(low), binOf(high))
+		}
 	}
 }

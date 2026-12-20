@@ -1,5 +1,6 @@
 // The count of a ladder's durations (design §8 step 131): each echo's time and each send's
-// lateness, in buckets that keep 1/32 of a value, and the bins that a step's line gives of them.
+// lateness, in buckets that keep 1/32 of a value for the percentiles, and in the bins that a
+// step's line gives.
 package main
 
 import (
@@ -39,9 +40,39 @@ func binOf(nanoseconds int64) int {
 	return max(sort.Search(binCount, func(bin int) bool { return binFloors[bin] > nanoseconds })-1, 0)
 }
 
-// A count of durations in nanoseconds, in buckets that are 1/32 of their value wide at most.
+// The bin of each bucket's shortest duration. A bucket is 1/32 of its value wide at most, and a
+// bin more than 1/9 of its own, so each duration of a bucket lies in that bin or in the next.
+var bucketBins = binsOfBuckets()
+
+func binsOfBuckets() [histogramBuckets]uint8 {
+	var bins [histogramBuckets]uint8
+	longest := bucketOf(math.MaxInt64)
+	for bucket := 1; bucket < histogramBuckets; bucket++ {
+		// No duration reaches a bucket past the one of the longest.
+		bins[bucket] = binCount - 1
+		if bucket <= longest {
+			bins[bucket] = uint8(binOf(bucketHigh(bucket-1) + 1))
+		}
+	}
+	return bins
+}
+
+// The bin of a duration that lies in `bucket`. The bins of a step come from each duration, and
+// not from its bucket: a bucket that lies across two bins would count whole in one, which
+// moves up to a fifth of a bin's count to the next bin.
+func binIn(bucket int, nanoseconds int64) int {
+	bin := int(bucketBins[bucket])
+	if bin+1 < binCount && nanoseconds >= binFloors[bin+1] {
+		bin++
+	}
+	return bin
+}
+
+// A count of durations in nanoseconds: in buckets that are 1/32 of their value wide at most,
+// which give the percentiles, and in the bins of a step's line.
 type histogram struct {
 	counts [histogramBuckets]uint64
+	binned [binCount]uint64
 	total  uint64
 	max    int64
 }
@@ -67,7 +98,9 @@ func bucketHigh(bucket int) int64 {
 }
 
 func (h *histogram) add(nanoseconds int64) {
-	h.counts[bucketOf(nanoseconds)]++
+	bucket := bucketOf(nanoseconds)
+	h.counts[bucket]++
+	h.binned[binIn(bucket, nanoseconds)]++
 	h.total++
 	h.max = max(h.max, nanoseconds)
 }
@@ -75,6 +108,9 @@ func (h *histogram) add(nanoseconds int64) {
 func (h *histogram) merge(other *histogram) {
 	for bucket, count := range other.counts {
 		h.counts[bucket] += count
+	}
+	for bin, count := range other.binned {
+		h.binned[bin] += count
 	}
 	h.total += other.total
 	h.max = max(h.max, other.max)
@@ -100,8 +136,8 @@ func (h *histogram) percentile(share float64) float64 {
 	return float64(h.max) / nanosecondsPerMicrosecond
 }
 
-// The counted durations by bin, from the first bin that holds one to the last. A duration
-// counts as the longest of its bucket, so 1/32 of its value past it at most.
+// The counted durations by bin, from the first bin that holds one to the last. Each duration
+// counts in the bin of its own time.
 type binned struct {
 	PerDecade int      `json:"per_decade"`
 	First     int      `json:"first"`
@@ -109,18 +145,14 @@ type binned struct {
 }
 
 func (h *histogram) bins() binned {
-	var counts [binCount]uint64
 	first, last := binCount, -1
-	for bucket, count := range h.counts {
-		if count == 0 {
-			continue
+	for bin, count := range h.binned {
+		if count != 0 {
+			first, last = min(first, bin), bin
 		}
-		bin := binOf(bucketHigh(bucket))
-		counts[bin] += count
-		first, last = min(first, bin), max(last, bin)
 	}
 	if last < 0 {
 		return binned{PerDecade: binsPerDecade, Counts: []uint64{}}
 	}
-	return binned{PerDecade: binsPerDecade, First: first, Counts: counts[first : last+1]}
+	return binned{PerDecade: binsPerDecade, First: first, Counts: append([]uint64(nil), h.binned[first:last+1]...)}
 }

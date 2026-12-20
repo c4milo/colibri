@@ -164,10 +164,9 @@ def distributions(runs, inputs, servers):
     lines = ["", f"## {DISTRIBUTIONS}", "",
              "The echoes of the counted rounds by their time, from each message's planned instant to the end of "
              f"its echo. {BIN_WIDTH.format(width)}: bin b holds the times from 10^(b/{width}) µs up to "
-             f"10^((b+1)/{width}) µs. The first bin holds each shorter time too. websocket-load counts a time as the "
-             "longest of its bucket, 1/32 of the time past it at most. Each row gives the median p50 and p99 of "
-             "the rounds in milliseconds, names the first bin that holds an echo, and gives the echoes of each bin "
-             "from there.", ""]
+             f"10^((b+1)/{width}) µs. The first bin holds each shorter time too. websocket-load counts each echo "
+             "in the bin of its own time. Each row gives the median p50 and p99 of the rounds in milliseconds, "
+             "names the first bin that holds an echo, and gives the echoes of each bin from there.", ""]
     for input_name in inputs:
         lines += [f"### {input_name} by time", "", "| Server | Rate | p50 | p99 | First bin | Echoes in each bin |", "|---|---|---|---|---|---|"]
         for server in servers:
@@ -229,7 +228,7 @@ def report(scratch, bound_ms):
 TEST_MACHINE = ("mode=judge\ncpu=Neoverse-N2\nkernel=Linux 7.0\nchange=0123abcd\nversion=v0.2.0\n"
                 "websocket load=bench/websocket/load, go1.26.0, 8 connections, binary messages\n"
                 "load=websocket-load, each input's rates as one ladder on 8 connections, 64 messages on their way on each "
-                "at most, 2 threads on cores 2,3\nladder=5 seconds a rate, p99_bound_ms=10\n")
+                "at most, 2 threads on cores 2,3\nladder=5 seconds a rate, p99_bound_ms=10\nrounds=2\n")
 TEST_SETTINGS = "websocket-load: ws://127.0.0.1:18480/echo, 8 connections, 64 in flight on each, 64-byte messages, permessage-deflate off"
 
 
