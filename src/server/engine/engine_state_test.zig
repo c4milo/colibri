@@ -155,3 +155,16 @@ test "INV-30: a connection whose send fails ends its open requests at the next e
     try testing.expectEqual(event.CancelReason.closed, cancelled.reason.?);
     try testing.expectEqual(first_word, cancelled.user_data);
 }
+
+test "decision 195: a request over QUIC gets no room, since h3 frames its content" {
+    try support.start_engine(null);
+    try support.connect();
+    const fetch = try support.request_open("GET", "/slow", "");
+    try support.pump(support.rounds_default);
+    const id = engine_support.id_of(fetch.id);
+    try engine.respond(id, .{ .status = ok, .end = false });
+    try testing.expectEqual(null, engine.state.place_body(id, 1));
+    try testing.expectError(error.RequestUnknown, engine.state.placed_body(id, 1));
+    // The request is open, and its content goes through `write_body`.
+    try testing.expectEqual(2, try engine.write_body(id, .{ .bytes = "ok", .end = true }));
+}

@@ -272,6 +272,38 @@ pub fn write_body(connection: *Connection, id: Number, octets: []const u8, end: 
     return taken;
 }
 
+/// The room where the connection's next bytes go, for content of the response to request `id`,
+/// or null when it holds fewer than `len_min` bytes or the content cannot go there as the
+/// program writes it (decision 195): the response is not the current one, or its content has
+/// not started or has ended. Chunked content gives none either.
+pub fn body_room(connection: *Connection, id: Number, len_min: usize) ?[]u8 {
+    // h11 alone names a current request, so a connection over h2 gets no room here.
+    check_current(connection, id) catch return null;
+    assert(connection.session == .h11);
+    const writer = &connection.session.h11.writer;
+    // RFC 9112 §6: content follows only a final response that declared some, and ends once.
+    if (!writer.open()) return null;
+    // RFC 9112 §7.1: a chunk's size line goes before its data, and `write_body` writes it. A
+    // coded response is chunked, since an HTTP/1.0 request gets no coding (decision 101), so
+    // its encoder reads each byte of its content.
+    if (writer.kind == .chunked) return null;
+    const room = internal.room(connection);
+    return if (room.len < len_min) null else room;
+}
+
+/// Counts the `len` bytes that the caller wrote at the start of the room `body_room` gave, as
+/// content of the response to request `id` (decision 195). h11 counts them as it counts a
+/// client's own bytes (decision 95), and writes nothing.
+pub fn body_placed(connection: *Connection, id: Number, len: usize) SendError!void {
+    // h11 alone names a current request, so a connection over h2 counts no byte here.
+    try check_current(connection, id);
+    // The caller wrote the bytes in the room, which has not moved since `body_room` gave it.
+    assert(len <= internal.room(connection).len);
+    // RFC 9112 §6.2: the bytes count against the Content-Length that the head declared.
+    connection.session.h11.count_body(len) catch |failure| return send_error(connection, failure);
+    internal.wrote(connection, len);
+}
+
 pub fn write_trailers(connection: *Connection, id: Number, fields: []const Field) SendError!void {
     try check_current(connection, id);
     defer note_done(connection, id);

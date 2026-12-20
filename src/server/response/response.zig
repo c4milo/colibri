@@ -81,6 +81,8 @@ pub const Response = struct {
     ended: bool = false,
     trailers_owed: bool = false,
     complete: bool = false,
+    /// The bytes of the room that `place` gave, until `placed` gives it back (decision 195).
+    place_len: usize = 0,
     /// The writer of the last middleware's `wrap_response`, which `body` returns in place of
     /// `writer` (design §8 step 25.6), or null.
     wrapped: ?*std.Io.Writer = null,
@@ -128,6 +130,38 @@ pub const Response = struct {
         try internal.cut(response);
         try internal.add_piece(response, bytes);
         try internal.push_open(response);
+    }
+
+    /// Room of `len_min` bytes or more where the connection's next bytes go, or null. The
+    /// program writes bytes of the body at its start and calls `placed` with their count,
+    /// before any other call of the response. The engine then sends them with no copy of its
+    /// own (decision 195).
+    ///
+    /// Null says that the bytes go through `body`, as before. The response gives room once its
+    /// head went out, while no byte of the body waits in the writer or for the engine, no
+    /// middleware wraps the body, and the response is open. The connection gives room to an
+    /// uncoded response over HTTP/1.1 whose content is not chunked: a tunnel, a body with a
+    /// Content-Length, and one that the close ends.
+    pub fn place(response: *Response, len_min: usize) ?[]u8 {
+        assert(len_min > 0 and response.place_len == 0);
+        if (!internal.places(response)) return null;
+        const room = response.sink.place_body(response.sink.context, response.id, len_min) orelse return null;
+        assert(room.len >= len_min);
+        response.place_len = room.len;
+        return room;
+    }
+
+    /// Adds to the body the first `len` bytes of the room that the last `place` gave, which the
+    /// program wrote, and gives the room back. The bytes count against a Content-Length as
+    /// those of `body` do.
+    pub fn placed(response: *Response, len: usize) Error!void {
+        assert(response.place_len > 0 and len <= response.place_len);
+        response.place_len = 0;
+        if (len == 0) return;
+        try response.sink.placed_body(response.sink.context, response.id, len);
+        // Only a TCP connection gives room, and it holds no byte of the response's memory, so
+        // each run the engine took stays released (`response_ring.reclaim`).
+        response.taken_len += len;
     }
 
     /// Ends the response. A head that has not gone out carries the whole body, so `end` adds its
@@ -193,11 +227,14 @@ test "decisions 127 and 192: Response exports header, body, write_kept, end, tra
     // Decision 158 ruling 6 adds `Error`, which the calls return.
     try @import("core").public_names.expect(Response, &.{
         // Decision 192 adds `set_timer`, for a stream route's `on_timer`.
-        "Error", "header", "body", "write_kept", "end", "trailers", "set_timer", "head_sent",
+        // Decision 195 adds `place` and `placed`, for content written where the connection's
+        // next bytes go.
+        "Error", "header", "body", "write_kept", "place", "placed", "end", "trailers", "set_timer", "head_sent",
     });
 }
 
 test {
     _ = @import("response_test.zig");
     _ = @import("response_ring_test.zig");
+    _ = @import("response_place_test.zig");
 }
