@@ -328,7 +328,7 @@ By these runs the goal is met. An echo of 16 KiB runs fewer instructions and few
 both jobs, for the read and for the room. An echo of 64 bytes and a compressed one stay within
 the noise, and no h11 or h2 input loses. On the Neoverse-N2 uWebSockets still echoes 4% to 5%
 more messages of 16 KiB a second. The judge's latency run then failed, and the read of 64 KiB
-needed the hold below.
+needed the hold below. With the hold, the latency run passed.
 
 ## The hold that the read of 64 KiB needed
 
@@ -374,7 +374,35 @@ their top rate in three runs of three.
   The poll after it reports the `writable` once a send gave the output room, and the next read
   takes the bytes. The test server's socket arms no receive once its input of 64 KiB is full.
 
-The judge has not measured the hold yet. Its runs join this record in a later commit.
+### What the judge found for the hold
+
+Three runs measured `5d9b29c8`, the hold, each in two jobs. Each job ran on a Neoverse-N2,
+except the second job of the h11 and h2 run, which ran on a Neoverse-V3.
+
+- **Run 50655816435, the WebSocket inputs against `16c0dc75`:** each input within the noise in
+  both jobs. `websocket-large-many` ran 0.9880 and 1.0041 of the base's instructions,
+  `websocket-small-many` 0.9979 and 1.0002, and `websocket-deflate-many` 1.0000 in each.
+- **Run 50655820635, the h11 and h2 inputs against `16c0dc75`:** each of the 4 h11 inputs and
+  the 11 h2 inputs within the noise in both jobs, by instructions and by user instructions.
+- **Run 50655818577, the latency of each server at fixed rates:** both jobs ran each round. No
+  connection was reset, and colibri echoed every message of every rate. It held the top rate
+  of each ladder, as uWebSockets did: 1,280,000 messages of 64 bytes a second, 80,000 of 16 KiB
+  and 60,000 compressed ones of 1 KiB.
+
+The median p99 at each ladder's top rate, in milliseconds, the first job's and then the second's,
+with the share of a core the server was busy:
+
+| Load | Rate | colibri p99 | uWebSockets p99 | colibri busy | uWebSockets busy |
+|---|---:|---|---|---|---|
+| 64 bytes | 1,280,000 | 0.125, 0.121 | 0.139, 0.131 | 1.00, 1.00 | 1.00, 1.00 |
+| 16 KiB | 80,000 | 0.068, 0.061 | 0.046, 0.046 | 0.89, 0.87 | 0.81, 0.79 |
+| Compressed 1 KiB | 60,000 | 0.041, 0.043 | 0.036, 0.035 | 0.84, 0.86 | 0.81, 0.80 |
+
+- At 64 bytes colibri's p50 was 0.088 and 0.084 ms, and uWebSockets' 0.059 and 0.057.
+- At 16 KiB and 80,000 a second, one round of the first job had a p99 of 30.933 ms. The other
+  four rounds stayed between 0.061 and 0.072 ms.
+- gorilla/websocket and ws held 40,000 messages of 16 KiB a second, and tokio-tungstenite 80,000
+  with a p99 of 0.295 ms in the first job.
 
 ### The tests
 
