@@ -1562,11 +1562,12 @@ def websocket_run(scratch, flags, command):
 
 def test_websocket_run():
     with tempfile.TemporaryDirectory() as scratch:
-        # The WebSocket inputs run with one of the two runs by rate, or with neither, and with no
-        # input of another protocol and no profile.
+        # The WebSocket inputs run with one of the two runs by rate or with a profile, or with none
+        # of the three, and with no input of another protocol (design §8 step 135).
         for flags, refused in (({}, False), ({"throughput": "yes"}, False), ({"latency": "yes"}, False),
                                ({"throughput": "yes", "latency": "yes"}, True), ({"h11": "yes"}, True), ({"h3": "yes"}, True),
-                               ({"profile": "yes"}, True)):
+                               ({"profile": "yes"}, False), ({"profile": "yes", "throughput": "yes"}, True),
+                               ({"profile": "yes", "latency": "yes"}, True)):
             done = websocket_run(scratch, flags, "check_websocket_options")
             assert done.returncode == (2 if refused else 0) and ("--throughput or --latency alone" in done.stderr) == refused, (flags, done)
         # Each load gives the tool its input's options. A stand-in for the tool prints what it got.
