@@ -67,6 +67,7 @@ runner. A mark reads only the jobs of the previous release's CPU model (decision
     python3 bench/chart.py --test
 """
 
+import collections
 import json
 import math
 import pathlib
@@ -112,6 +113,12 @@ CPU_PARTS = {"0xd49": "Neoverse-N2"}
 # The share of a rate that the load tool must reach for the rate to count as sustained, as
 # bench/report_latency.py counts it.
 REACHED_SHARE = 0.95
+# In a bar chart: the room right of the axis's last tick, the gap between a bar and its words,
+# and the width of a character of the words, which are 11 px high and semibold. A browser draws
+# a character of "145,506 msg/s, colibri 0.47×" 5.5 wide, and of "68,936 msg/s" 6.2.
+BAR_WORDS_ROOM = 120
+BAR_WORDS_GAP = 6
+VALUE_CHARACTER_WIDTH = 6.2
 # For each load tool of the latency run: the column of bench/report_latency.py's tables that says
 # the tool and not the server set a rate's latency (design §8 step 13f.8), the words that say how
 # it measures, and the line under the title on the rates the chart leaves out. A report names its
@@ -284,6 +291,33 @@ def bars_chart(values, labels, lower_wins, title, lines, unit, axis, description
     return "\n".join(parts) + "\n"
 
 
+def bar_words(server, servers, lower_wins, unit, at_least):
+    """The words right of a server's bar: its value, with ≥ where the load held the server back,
+    and for another server its cost as a multiple of colibri's, or colibri's rate as a multiple of
+    its own, so that each reads as how far apart the two are."""
+    value, colibri = servers[server][0], servers["colibri"][0]
+    words = f'{"≥ " if server in at_least else ""}{unit(value)}'
+    if server == "colibri":
+        return words
+    ratio = value / colibri if lower_wins else colibri / value
+    digits = 1 if ratio >= 10 else 2
+    return words + (f", {ratio:.{digits}f}× colibri" if lower_wins else f", colibri {ratio:.{digits}f}×")
+
+
+def bars_scale(servers, words, room, high, was):
+    """The width of one unit of a panel's bars, and the step of its axis. The axis's last tick
+    lies BAR_WORDS_ROOM from the panel's right, and where a bar's words are longer than the room
+    right of it, every bar draws shorter, so that the words end inside the panel. colibri's words
+    start past the line of the previous release's value, `was`, where that lies beyond its bar."""
+    step = nice_step(high, 4)
+    scales = [(room - BAR_WORDS_ROOM) / (math.ceil(high / step) * step)]
+    for server, (value, _) in servers.items():
+        extent = max(value, was or 0) if server == "colibri" else value
+        if extent > 0:
+            scales.append((room - BAR_WORDS_GAP - VALUE_CHARACTER_WIDTH * len(words[server])) / extent)
+    return min(scales), step
+
+
 def bars_panel(servers, panel, place, lower_wins, units, at_least, change, facts):
     """One panel of bars. `panel` is its key and its title, `place` its left, its top and its width,
     and `units` the value's unit and the axis's name."""
@@ -291,15 +325,14 @@ def bars_panel(servers, panel, place, lower_wins, units, at_least, change, facts
     bar_h, bar_gap, label_w = 18, 9, 104
     parts = [f'<text class="panel" x="{left}" y="{y0 + 14}">{label}</text>']
     bar_left = left + label_w
-    # The room right of the longest bar holds its label.
-    bar_room = panel_w - label_w - 120
     colibri = servers["colibri"][0]
     change.record(key, label, colibri, not lower_wins, **facts)
     was = change.was(key)
+    words = {server: bar_words(server, servers, lower_wins, unit, at_least) for server in servers}
+    words["colibri"] += re.sub(r"<[^>]*>", "", change.mark(key))
     # The scale holds the previous release's value too, so that its line stays inside the panel.
     high = max([value for value, _ in servers.values()] + ([was] if was else []))
-    step = nice_step(high, 4)
-    scale = bar_room / (math.ceil(high / step) * step)
+    scale, step = bars_scale(servers, words, panel_w - label_w, high, was)
     others = sorted((s for s in servers if s != "colibri"), key=lambda s: servers[s][0], reverse=not lower_wins)
     order = ["colibri"] + others
     rows_y = y0 + 28
@@ -318,22 +351,16 @@ def bars_panel(servers, panel, place, lower_wins, units, at_least, change, facts
         fill = "--s1" if server == "colibri" else "--other"
         parts.append(f'<text class="row" x="{bar_left - 8}" y="{y + bar_h / 2 + 4:.1f}" text-anchor="end">{server}</text>')
         parts.append(bar(bar_left, y, value * scale, bar_h, fill))
-        # The other server's cost as a multiple of colibri's, or colibri's rate as a multiple of
-        # the other server's, so that each reads as how far apart the two are.
-        ratio = value / colibri if lower_wins else colibri / value
-        digits = 1 if ratio >= 10 else 2
-        multiple = f"{ratio:.{digits}f}× colibri" if lower_wins else f"colibri {ratio:.{digits}f}×"
-        times = "" if server == "colibri" else f", {multiple}"
-        label_x, mark = bar_left + value * scale + 6, ""
+        label_x, mark = bar_left + value * scale + BAR_WORDS_GAP, ""
         if server == "colibri":
             line = change.line(key, lambda held: bar_left + held * scale, y, bar_h)
             if line:
                 parts.append(line)
                 # The label starts past the line when the previous value lies beyond the bar.
-                label_x = max(label_x, bar_left + was * scale + 6)
+                label_x = max(label_x, bar_left + was * scale + BAR_WORDS_GAP)
             mark = change.mark(key)
         parts.append(f'<text class="val" x="{label_x:.1f}" y="{y + bar_h / 2 + 4:.1f}">'
-                     f'{"≥ " if server in at_least else ""}{unit(value)}{times}{mark}</text>')
+                     f'{bar_words(server, servers, lower_wins, unit, at_least)}{mark}</text>')
     return parts
 
 
@@ -574,15 +601,12 @@ def websocket_throughput_chart(texts, run, change=None, release=None):
     change = change or chart_change.Change()
     values, at_least, machine, commit, facts = throughput_readings(texts, WEBSOCKET_INPUTS, change)
     title = verdict_title(values, WEBSOCKET_INPUTS, False, "echoes the most messages a second on one core")
-    load = WEBSOCKET_THROUGHPUT_LOAD.search(texts[0])
-    if not load:
+    if not WEBSOCKET_THROUGHPUT_LOAD.search(texts[0]):
         sys.exit("chart.py: the report names no load of --websocket --throughput")
-    seconds, connections = load.groups()
+    # The lines say what a bar is and no more: docs/performance.md says how the load runs.
     lines = [version_line(texts, commit, release),
-             f"bench/websocket/load keeps each load's messages on their way for {seconds} s from two other cores, on {connections} connections:",
-             "16 on each, and 4 of the 16 KiB ones. Each server runs on a core of its own, and sends each binary message back.",
-             "Longer is better. A bar marked ≥ is a server whose core was not full, so the load was the limit. The compressed",
-             "messages run under permessage-deflate with no context takeover.",
+             "Each server echoes binary messages on one core, at full load from two other cores. Longer is better.",
+             "A bar marked ≥ is a floor: the server's core was not full, so the load was the limit.",
              *no_deflate(values),
              f"One run of bench.yml measured all: run {run}, {machine}."]
     # "messages a second" is as wide as the room right of the bars, and meets the last tick's name.
@@ -767,6 +791,23 @@ MILLISECOND_DECADE = 3
 SECOND_DECADE = 6
 # The width of the servers' names, the gap between two loads, the height of a row and of its
 # histogram, and the least width of a decade that holds a label at each decade.
+# A bin that holds an echo is this high at least, so that a row shows how far its echoes reach:
+# 1% of a row's echoes lie past its p99, over bins that would each draw under a pixel.
+BIN_HEIGHT_LEAST = 1.5
+# How dark the band of the rounds' p99 is over the surface.
+BAND_OPACITY = 0.14
+# The width of a character of the legend's words, about, which places the next mark.
+LEGEND_CHARACTER_WIDTH = 6.5
+# One server's echoes at one rate in one job: its p50 and its p99 in milliseconds, the medians of
+# its rounds, its first bin and the echoes of each bin, the lowest and the highest p99 of the
+# rounds, the share of its core that the server ran, or None, and the p99.9 of the load's own
+# lateness in milliseconds, or None.
+Row = collections.namedtuple("Row", "p50 p99 first echoes low high busy own")
+# The heading of a load's own figures in the report of bench/run.sh --websocket --latency.
+OWN_SECTION = re.compile(r"^### (\S+) under websocket-load$")
+# Half the width of the triangle of the load's own lateness, and its height.
+OWN_HALF_WIDTH = 3.5
+OWN_HEIGHT = 6
 NAMES_WIDTH = 88
 LOADS_GAP = 40
 ROW_HEIGHT = 62
@@ -796,6 +837,43 @@ def read_distributions(text):
     return int(width.group(1)), rows
 
 
+def read_rounds(text):
+    """{load: {server: {rate: (the lowest p99 of the rounds, the highest, the server's busy share
+    or None)}}}, the times in milliseconds, from the tables by rate of a report of bench/run.sh
+    --websocket --latency."""
+    rows, load, columns = {}, None, {}
+    for line in text.splitlines():
+        if line.startswith("#"):
+            load = line[3:].strip() if line.startswith("## ") else None
+            continue
+        cells = cells_of(line) if line.startswith("|") else []
+        if load not in dict(WEBSOCKET_INPUTS) or not cells:
+            continue
+        if cells[0] == "Server":
+            columns = {name: index for index, name in enumerate(cells)}
+        elif cells[1].isdigit():
+            low, high = (float(value) for value in re.search(r"\(([0-9.]+)–([0-9.]+)\)", cells[columns["p99"]]).groups())
+            busy = cells[columns[BUSY_COLUMN]] if BUSY_COLUMN in columns else "—"
+            rows.setdefault(load, {}).setdefault(name_of(cells[0]), {})[int(cells[1])] = (low, high, None if busy == "—" else float(busy))
+    return rows
+
+
+def read_own(text):
+    """{load: {server: {rate: the p99.9 of the load's own lateness in milliseconds, the median of
+    the rounds}}}, from the load's own figures of a report of bench/run.sh --websocket --latency."""
+    rows, load = {}, None
+    for line in text.splitlines():
+        if line.startswith("#"):
+            section = OWN_SECTION.match(line)
+            load = section.group(1) if section else None
+            continue
+        cells = cells_of(line) if line.startswith("|") else []
+        # | server | rate | own lateness p99.9 µs | late share | waited share | verdict | sent share |
+        if load is not None and len(cells) > 2 and cells[1].isdigit():
+            rows.setdefault(load, {}).setdefault(name_of(cells[0]), {})[int(cells[1])] = number(cells[2]) / MICROSECONDS_PER_MILLISECOND
+    return rows
+
+
 def common_rate(servers):
     """The rate whose distributions a load's panel draws, and whether every server sustained it:
     the highest rate that every server sustained with the load not the limit, or the lowest rate
@@ -807,10 +885,19 @@ def common_rate(servers):
     return (min(offered) if offered else None), False
 
 
-def worse_row(distributions, load, server, rate):
-    """A server's distribution at `rate` in the job where its p99 is the highest, or None."""
-    rows = [each[load][server][rate] for each in distributions if rate in each.get(load, {}).get(server, {})]
-    return max(rows, key=lambda row: row[1]) if rows else None
+def worst_row(jobs, load, server, rate):
+    """A server's row at `rate`: that of the job with the highest p99, with the band of every
+    job's rounds, or None where no job measured it. `jobs` holds what read_distributions,
+    read_rounds and read_own give of each job's report."""
+    rows = []
+    for distributions, rounds, own in jobs:
+        if rate in distributions.get(load, {}).get(server, {}):
+            p50, p99, first, echoes = distributions[load][server][rate]
+            low, high, busy = rounds.get(load, {}).get(server, {}).get(rate, (p99, p99, None))
+            rows.append(Row(p50, p99, first, echoes, low, high, busy, own.get(load, {}).get(server, {}).get(rate)))
+    if not rows:
+        return None
+    return max(rows, key=lambda row: row.p99)._replace(low=min(row.low for row in rows), high=max(row.high for row in rows))
 
 
 def echo_time(milliseconds):
@@ -831,20 +918,18 @@ def decade_label(decade):
     return f"{10 ** (decade - SECOND_DECADE):g} s"
 
 
-def websocket_latency_lines(texts, bound, width, runs, run, machine):
-    """The lines under the WebSocket latency chart's title that say what it measured."""
-    load = WEBSOCKET_LATENCY_LOAD.search(texts[0])
-    if not load:
+def websocket_latency_lines(texts, bound, run, machine):
+    """The lines under the WebSocket latency chart's title. They say what a row is and no more: the
+    legend names each mark, and docs/performance.md says how each is measured. A reader of the
+    chart knows no job of bench.yml, so the last line calls each job's measurement a run."""
+    if not WEBSOCKET_LATENCY_LOAD.search(texts[0]):
         sys.exit("chart.py: the report names no load of --websocket --latency")
-    connections, window = load.groups()
-    return [f"websocket-load sends binary messages at fixed rates on {connections} connections, and times each from its planned instant to the",
-            "end of its echo. Each row counts a server's echoes by that time at one rate: the highest that every server of the",
-            f"load sustained, with every message echoed, 95% of the rate reached, and p99 under {bound:g} ms. A bin is 1/{width} of a decade",
-            f"wide, and its height is its share of the row's echoes. Each connection keeps {window} messages on their way at most. Each",
-            "server runs on a core of its own, and the load on two others. The compressed messages run under permessage-deflate",
-            "with no context takeover.",
-            *no_deflate(runs),
-            f"One run of bench.yml measured all: run {run}, {machine}."]
+    measured = f"One run of bench.yml measured all: run {run}, {machine}."
+    if len(texts) > 1:
+        measured = f"Each row is the higher p99 of {len(texts)} runs. bench.yml run {run} measured all: {machine}."
+    return ["Each row counts a server's echoes by their time, from a message's planned instant to the end of its echo. Each load",
+            f"runs at the highest rate that every server sustained with p99 under {bound:g} ms. core is the share of its core a server ran.",
+            measured]
 
 
 def websocket_latency_chart(texts, run, change=None, release=None):
@@ -861,16 +946,17 @@ def websocket_latency_chart(texts, run, change=None, release=None):
     widths, distributions = zip(*(read_distributions(text) for text in texts))
     if len(set(widths)) != 1:
         sys.exit(f"chart.py: the reports count in bins of different widths: {sorted(set(widths))}")
+    jobs = [(each, read_rounds(text), read_own(text)) for each, text in zip(distributions, texts)]
     servers = [name for name in WEBSOCKET_SERVERS if any(name in runs[key] for key, _ in panels)]
     # Each panel's rate, whether every server sustained it, and each server's row there.
     drawn = {}
     for key, _ in panels:
         rate, held = common_rate(runs[key])
-        rows = {server: worse_row(distributions, key, server, rate) for server in servers if server in runs[key]}
-        drawn[key] = (rate, held, {server: row for server, row in rows.items() if row})
-    lines = [version_line(texts, commit, release)] + websocket_latency_lines(texts, bound, widths[0], runs, run, machine)
-    if len(texts) > 1:
-        lines.append(f"Each row is of the job with the higher p99 of its {len(texts)} jobs, and a rate holds only where each job held it.")
+        rows = {server: worst_row(jobs, key, server, rate) for server in servers if server in runs[key]}
+        # A server with no row among the compressed messages has no permessage-deflate.
+        absent = "no permessage-deflate" if key == "websocket-deflate-many" else "—"
+        drawn[key] = (rate, held, {server: each for server, each in rows.items() if each}, absent)
+    lines = [version_line(texts, commit, release)] + websocket_latency_lines(texts, bound, run, machine)
     if any(point[6] for key, _ in panels for points in runs[key].values() for point in points):
         lines.append(LOAD_TOOLS["websocket-load"][2])
     head, top = heading(DISTRIBUTIONS_TITLE, lines)
@@ -879,7 +965,7 @@ def websocket_latency_chart(texts, run, change=None, release=None):
     height = rows_top + len(servers) * ROW_HEIGHT + 44 + change.note_height(LATENCY_MARKED, False)
     description = "; ".join(
         f"{label} at {messages_a_second(drawn[key][0])}: " + ", ".join(
-            f"{server} p50 {echo_time(row[0])} and p99 {echo_time(row[1])}" for server, row in drawn[key][2].items())
+            f"{server} p50 {echo_time(row.p50)} and p99 {echo_time(row.p99)}" for server, row in drawn[key][2].items())
         for key, label in panels if drawn[key][0])
     parts = svg_head(height, "The latency distribution of each WebSocket server at one rate, colibri against other servers",
                      f"{DISTRIBUTIONS_TITLE}. {description}.") + head
@@ -896,15 +982,27 @@ def websocket_latency_chart(texts, run, change=None, release=None):
     return "\n".join(parts) + "\n"
 
 
+def own_mark(x, base):
+    """The triangle of the load's own lateness, under a row's foot at `x`."""
+    return (f'<path d="M{x:.1f},{base + 1}L{x - OWN_HALF_WIDTH:.1f},{base + 1 + OWN_HEIGHT}H{x + OWN_HALF_WIDTH:.1f}Z" '
+            'fill="var(--ink2)"/>')
+
+
 def distribution_legend(y, bound):
-    """The line that names the marks of a row: its p50, its p99, and the bound on p99."""
-    samples = (("p50", "var(--ink)", ""), ("p99", "var(--ink)", ' stroke-dasharray="2 2"'),
-               (f"the bound of {bound:g} ms on p99", "var(--ink2)", ' stroke-dasharray="4 3"'))
+    """The line that names the marks of a row: its p50, its p99, the band of its rounds' p99, the
+    load's own lateness and the bound on p99."""
+    ink, ink2 = 'stroke="var(--ink)" stroke-width="1.5"', 'stroke="var(--ink2)"'
+    samples = [("p50", 10, lambda x: f'<line x1="{x + 1}" y1="{y}" x2="{x + 1}" y2="{y + 14}" {ink}/>'),
+               ("p99", 10, lambda x: f'<line x1="{x + 1}" y1="{y}" x2="{x + 1}" y2="{y + 14}" {ink} stroke-dasharray="2 2"/>'),
+               ("p99 range", 22, lambda x: f'<rect x="{x}" y="{y}" width="14" height="14" fill="var(--ink)" opacity="{BAND_OPACITY}"/>'),
+               ("load generator's own delay", 16, lambda x: own_mark(x + 5, y + 3)),
+               (f"{bound:g} ms bound on p99", 10,
+                lambda x: f'<line x1="{x + 1}" y1="{y}" x2="{x + 1}" y2="{y + 14}" {ink2} stroke-width="1.5" stroke-dasharray="4 3"/>')]
     parts, x = [], PAD
-    for words, stroke, dash in samples:
-        parts.append(f'<line x1="{x + 1}" y1="{y}" x2="{x + 1}" y2="{y + 14}" stroke="{stroke}" stroke-width="1.5"{dash}/>')
-        parts.append(f'<text class="legend" x="{x + 10}" y="{y + 11}">{words}</text>')
-        x += 10 + 7 * len(words) + 24
+    for words, room, mark in samples:
+        parts.append(mark(x))
+        parts.append(f'<text class="legend" x="{x + room}" y="{y + 11}">{words}</text>')
+        x += room + round(LEGEND_CHARACTER_WIDTH * len(words)) + 24
     return parts
 
 
@@ -913,16 +1011,17 @@ def time_scale(drawn, width, bound):
     and the bound's place on it. The axis runs from the first drawn bin to the last, and holds the
     bound and the decade under it."""
     bound_decade = math.log10(bound * MICROSECONDS_PER_MILLISECOND)
-    held = [row for _, _, rows in drawn.values() for row in rows.values() if row[3]]
-    low = min([row[2] / width for row in held] + [bound_decade - 1])
-    high = max([(row[2] + len(row[3])) / width for row in held] + [bound_decade])
+    held = [row for _, _, servers, _ in drawn.values() for row in servers.values() if row.echoes]
+    low = min([row.first / width for row in held] + [bound_decade - 1])
+    high = max([(row.first + len(row.echoes)) / width for row in held] + [bound_decade])
     return width, low, high, bound_decade
 
 
 def distribution_panel(panel, servers, label, box, scale):
-    """One load's rows. `panel` is its rate, whether every server sustained it, and each server's
-    row, `box` is its left, its top and its width, and `scale` is what time_scale gives."""
-    rate, held, rows = panel
+    """One load's rows. `panel` is its rate, whether every server sustained it, each server's
+    row, and what the place of a server with no row says. `box` is its left, its top and its
+    width, and `scale` is what time_scale gives."""
+    rate, held, rows, absent = panel
     left, y0, panel_w = box
     width, low, high, bound_decade = scale
     rows_top = y0 + 28
@@ -933,49 +1032,67 @@ def distribution_panel(panel, servers, label, box, scale):
     parts = [f'<text class="panel" x="{left:.1f}" y="{y0 + 10}">{label}</text>']
     if rate is None:
         return parts + [f'<text class="tick" x="{left:.1f}" y="{y0 + 26}">no rate that each server was offered</text>']
-    at = f"at {messages_a_second(rate)}" + ("" if held else ", which not every server sustained")
+    at = f"at {messages_a_second(rate)}" + ("" if held else ", not sustained by all")
     parts.append(f'<text class="tick" x="{left:.1f}" y="{y0 + 26}">{at}</text>')
     foot = rows_top + len(servers) * ROW_HEIGHT
+    bases = [rows_top + (index + 1) * ROW_HEIGHT - 10 for index in range(len(servers))]
     label_each = 1 if panel_w / (high - low) >= DECADE_LABEL_WIDTH else 2
     for decade in range(math.ceil(low), math.floor(high) + 1):
-        parts.append(f'<line x1="{sx(decade):.1f}" y1="{rows_top + 6}" x2="{sx(decade):.1f}" y2="{foot}" stroke="var(--grid)" stroke-width="1"/>')
+        parts.append(f'<path d="{row_segments(sx(decade), bases)}" fill="none" stroke="var(--grid)" stroke-width="1"/>')
         if (decade - math.ceil(low)) % label_each == 0:
             parts.append(f'<text class="tick" x="{sx(decade):.1f}" y="{foot + 16}" text-anchor="middle">{decade_label(decade)}</text>')
-    parts.append(f'<line x1="{sx(bound_decade):.1f}" y1="{rows_top + 6}" x2="{sx(bound_decade):.1f}" y2="{foot}" stroke="var(--ink2)" '
-                 'stroke-width="1" stroke-dasharray="4 3"/>')
+    parts.append(f'<path d="{row_segments(sx(bound_decade), bases)}" fill="none" stroke="var(--ink2)" stroke-width="1" stroke-dasharray="4 3"/>')
     parts.append(f'<text class="tick" x="{left + panel_w:.1f}" y="{foot + 32}" text-anchor="end">time of an echo</text>')
     # The share of a row's echoes in one bin that fills a row's height: the highest of the panel.
-    most = max((max(row[3]) / sum(row[3]) for row in rows.values() if row[3]), default=1.0)
-    for index, server in enumerate(servers):
-        base = rows_top + (index + 1) * ROW_HEIGHT - 10
+    most = max((max(row.echoes) / sum(row.echoes) for row in rows.values() if row.echoes), default=1.0)
+    for base, server in zip(bases, servers):
         if server not in rows:
-            parts.append(f'<text class="tick" x="{left:.1f}" y="{base - HISTOGRAM_HEIGHT / 2 + 4:.1f}">—</text>')
+            parts.append(f'<text class="tick" x="{left:.1f}" y="{base - HISTOGRAM_HEIGHT / 2 + 4:.1f}">{absent}</text>')
             continue
         parts += distribution_row(rows[server], "--s1" if server == "colibri" else "--other", (sx, left, left + panel_w, base, most), width)
     return parts
 
 
+def row_segments(x, bases):
+    """The path of a line at `x` down each row's histogram. It leaves the words over a row clear."""
+    return "".join(f"M{x:.1f},{base - HISTOGRAM_HEIGHT}V{base}" for base in bases)
+
+
+def histogram_steps(row, sx, base, most, width):
+    """The path of a row's histogram from its foot: a step for each bin, as high as its share of
+    the row's echoes over `most`, and BIN_HEIGHT_LEAST at least where the bin holds an echo."""
+    total = sum(row.echoes)
+    steps = [f"M{sx(row.first / width):.1f},{base}"]
+    for index, count in enumerate(row.echoes):
+        height = max(count / total / most * HISTOGRAM_HEIGHT, BIN_HEIGHT_LEAST if count else 0.0)
+        steps.append(f"V{base - height:.1f}H{sx((row.first + index + 1) / width):.1f}")
+    return "".join(steps)
+
+
 def distribution_row(row, fill, place, width):
-    """One server's row: its p50 and its p99 in words, its histogram, and a line at each of the two.
-    `place` is the scale of the axis, the row's left, right and foot, and the share of its echoes
-    that fills its height."""
-    p50, p99, first, echoes = row
+    """One server's row: its p50, its p99 and its core's share in words, the band of its rounds'
+    p99, its histogram, a line at its p50 and at its p99, and the triangle of the load's own
+    lateness. `place` is the scale of the axis, the row's left, right and foot, and the share of
+    its echoes that fills its height. A time under the axis's start draws at the start."""
     sx, left, right, base, most = place
     top = base - HISTOGRAM_HEIGHT
+    at = lambda milliseconds: sx(math.log10(milliseconds * MICROSECONDS_PER_MILLISECOND) if milliseconds > 0 else -math.inf)
     parts = [f'<line x1="{left:.1f}" y1="{base}" x2="{right:.1f}" y2="{base}" stroke="var(--grid)" stroke-width="1"/>']
-    if not echoes:
+    if not row.echoes:
         return parts + [f'<text class="tick" x="{left:.1f}" y="{top - 6}">no echo</text>']
-    parts.append(f'<text class="val" x="{left:.1f}" y="{top - 6}"><tspan class="tick">p50 </tspan>{echo_time(p50)}'
-                 f'<tspan class="tick"> · p99 </tspan>{echo_time(p99)}</text>')
-    total = sum(echoes)
-    outline = [f"M{sx(first / width):.1f},{base}"]
-    for index, count in enumerate(echoes):
-        outline.append(f"V{base - count / total / most * HISTOGRAM_HEIGHT:.1f}H{sx((first + index + 1) / width):.1f}")
-    parts.append(f'<path d="{"".join(outline)}V{base}Z" fill="var({fill})"/>')
-    for milliseconds, dash in ((p50, ""), (p99, ' stroke-dasharray="2 2"')):
-        # A time that the report rounds to none draws at the axis's start.
-        x = sx(math.log10(milliseconds * MICROSECONDS_PER_MILLISECOND) if milliseconds > 0 else -math.inf)
-        parts.append(f'<line x1="{x:.1f}" y1="{top - 2}" x2="{x:.1f}" y2="{base + 3}" stroke="var(--ink)" stroke-width="1.5"{dash}/>')
+    parts.append(f'<text class="val" x="{left:.1f}" y="{top - 6}"><tspan class="tick">p50 </tspan>{echo_time(row.p50)}'
+                 f'<tspan class="tick"> · p99 </tspan>{echo_time(row.p99)}</text>')
+    if row.busy is not None:
+        parts.append(f'<text class="tick" x="{right:.1f}" y="{top - 6}" text-anchor="end">core {row.busy:.0%}</text>')
+    # The p99 of each round of each job lies in the band: two rows whose bands meet do not differ.
+    low, high = at(row.low), at(row.high)
+    if high > low:
+        parts.append(f'<rect x="{low:.1f}" y="{top}" width="{high - low:.1f}" height="{HISTOGRAM_HEIGHT}" fill="var(--ink)" opacity="{BAND_OPACITY}"/>')
+    parts.append(f'<path d="{histogram_steps(row, sx, base, most, width)}V{base}Z" fill="var({fill})"/>')
+    for milliseconds, dash in ((row.p50, ""), (row.p99, ' stroke-dasharray="2 2"')):
+        parts.append(f'<line x1="{at(milliseconds):.1f}" y1="{top - 2}" x2="{at(milliseconds):.1f}" y2="{base + 3}" stroke="var(--ink)" stroke-width="1.5"{dash}/>')
+    if row.own is not None:
+        parts.append(own_mark(at(row.own), base))
     return parts
 
 
@@ -1105,7 +1222,10 @@ def test_websocket_rates():
     # The load held colibri back over the 16 KiB messages, so its bar there is a floor.
     assert ">≥ 80,000 msg/s<" in throughput and ">40,000 msg/s, colibri 2.00×<" in throughput, throughput
     assert ">60,000 msg/s, colibri 1.33×<" in throughput, throughput
-    assert "for 10 s from two other cores, on 8 connections:" in throughput and ">messages/s<" in throughput, throughput
+    # Under the title: the version, what a bar is in two lines, the server with no bar, and the run.
+    assert throughput.count('<text class="sub"') == 5 and ">messages/s<" in throughput, throughput
+    assert ">Each server echoes binary messages on one core, at full load from two other cores. Longer is better.<" in throughput, throughput
+    assert ">A bar marked ≥ is a floor: the server's core was not full, so the load was the limit.<" in throughput, throughput
     assert ">tungstenite has no permessage-deflate.<" in throughput and "run 81, Neoverse-N2, Linux 7.0." in throughput, throughput
     assert ">uWebSockets<" in throughput and "req/s" not in throughput, throughput
     # The throughput chart of the other servers draws no WebSocket load, and this chart no other.
@@ -1118,10 +1238,38 @@ def test_websocket_rates():
     assert held["chart"] == "websocket-throughput" and held["values"]["websocket-large-many"]["floor"] is True, held
     assert held["values"]["websocket-small-many"] == {"label": "64-byte messages", "value": 990000.0, "higher_is_better": True,
                                                       "jobs": [990000.0]}, held
+    test_bar_words()
     test_websocket_latency()
 
 
+def test_bar_words():
+    # A bar's words end inside its panel. A panel is 384 wide, its names take 104, and a character
+    # of the words 6.2. uWebSockets' 30 characters of the short messages take 186, and the gap 6:
+    # its bar, the longest, draws 88 wide where the axis alone gives it 128, and its words start at
+    # 222 and end at the panel's right, 408.
+    throughput = websocket_throughput_chart(WEBSOCKET_THROUGHPUT_REPORT, "81")
+    assert '<path d="M128,239 h84.0 a4,4 ' in throughput, throughput
+    assert '<text class="val" x="222.0" y="252.0">1,200,000 msg/s, colibri 0.75×</text>' in throughput, throughput
+    # Words that fit leave the axis as it is, its last tick 120 from the panel's right: colibri's
+    # 2.0 µs of h2 draws 160 wide, to the tick of 2 at 696.
+    cpu = cpu_chart(CPU_REPORT, "77")
+    assert '<path d="M536,172 h156.0 a4,4 ' in cpu and '<text class="tick" x="696.0" y="236" text-anchor="middle">2</text>' in cpu, cpu
+    # colibri's mark is among its words. Its 2,000,000 short messages a second are the axis's last
+    # tick, and "2,000,000 msg/s ▲10%" takes 124: its bar draws 150 wide, and 160 with no mark.
+    rates = lambda colibri: report_throughput.run_test({("websocket-small-many", "change"): (colibri, 0.99),
+                                                        ("websocket-small-many", "tungstenite"): (300000.0, 0.99)})
+    assert '<path d="M128,172 h156.0 a4,4 ' in websocket_throughput_chart(rates(2000000.0), "81")
+    marked, _ = drawn_with("websocket-throughput", rates(2000000.0), rates(1818000.0))
+    assert '<path d="M128,172 h146.0 a4,4 ' in marked and '>2,000,000 msg/s <tspan class="better">▲10%</tspan><' in marked, marked
+    # The words of a value that fell start past the line of the previous value, 2,000,000, so
+    # the line and the words fit: the line draws at 150, and colibri's bar of 1,000,000 75 wide.
+    fell, _ = drawn_with("websocket-throughput", rates(1000000.0), rates(2000000.0))
+    assert '<path d="M128,172 h71.0 a4,4 ' in fell and '<text class="val" x="284.0" y="185.0">1,000,000 msg/s <tspan class="worse">▼50%' in fell, fell
+
+
 # A histogram's path in the WebSocket latency chart: where it starts, its steps, and its color.
+# The triangle of the load's own lateness: its tip, at a row's foot.
+OWN_MARK = re.compile(r'<path d="M([0-9.]+),([0-9.]+)L[0-9.]+,[0-9.]+H[0-9.]+Z" fill="var\(--ink2\)"/>')
 HISTOGRAM_PATH = re.compile(r'<path d="M([0-9.]+),([0-9.]+)((?:V[0-9.]+H[0-9.]+)+)V[0-9.]+Z" fill="var\((--\w+)\)"/>')
 
 
@@ -1134,15 +1282,20 @@ def test_websocket_latency():
             "tungstenite p50 250 µs and p99 500 µs; 16 KiB messages at 500 msg/s: colibri p50 150 µs and p99 300 µs, "
             "uWebSockets p50 125 µs and p99 250 µs, tungstenite p50 250 µs and p99 500 µs; compressed 1 KiB messages at 500 msg/s: "
             "colibri p50 300 µs and p99 600 µs, uWebSockets p50 350 µs and p99 700 µs.") in latency, latency
-    assert latency.count(">at 1,000 msg/s<") == 1 and latency.count(">at 500 msg/s<") == 2 and "not every server" not in latency, latency
-    assert ">websocket-load sends binary messages at fixed rates on 8 connections, and times each from its planned instant to the<" in latency
-    assert "A bin is 1/20 of a decade" in latency and "Each connection keeps 64 messages on their way at most." in latency, latency
-    assert ">tungstenite has no permessage-deflate.<" in latency and ">One run of bench.yml measured all: run 82, Neoverse-N2, Linux 7.0.<" in latency, latency
+    assert latency.count(">at 1,000 msg/s<") == 1 and latency.count(">at 500 msg/s<") == 2 and "not sustained" not in latency, latency
+    # Under the title: the version, what a row is in two lines, and the run. The legend names the
+    # marks, and docs/performance.md the method.
+    assert latency.count('<text class="sub"') == 4, latency
+    assert ">Each row counts a server's echoes by their time, from a message's planned instant to the end of its echo. Each load<" in latency
+    assert ">runs at the highest rate that every server sustained with p99 under 10 ms. core is the share of its core a server ran.<" in latency
+    assert ">One run of bench.yml measured all: run 82, Neoverse-N2, Linux 7.0.<" in latency and "machines" not in latency, latency
     assert '<tspan class="tick">p50 </tspan>150 µs<tspan class="tick"> · p99 </tspan>300 µs</text>' in latency, latency
-    # Eight rows: colibri's three in blue, and tungstenite's cell of the compressed messages empty.
+    # Eight rows: colibri's three in blue, and tungstenite's place among the compressed messages
+    # says why it is empty.
     paths = HISTOGRAM_PATH.findall(latency)
     assert [path[3] for path in paths] == ["--s1", "--other", "--other"] * 2 + ["--s1", "--other"], paths
-    assert latency.count(">—<") == 1 and ">uWebSockets<" in latency and "req/s" not in latency, latency
+    assert latency.count(">no permessage-deflate<") == 1 and ">—<" not in latency, latency
+    assert ">uWebSockets<" in latency and "req/s" not in latency, latency
     # The axis runs from the first bin drawn, bin 39 of 20 a decade, 89 µs, to the bound of 10 ms:
     # 2.05 decades over the panel's 208, and the first panel starts at 112. colibri's row starts at
     # bin 42, 126 µs, and its five bins, each 5.1 wide, hold 10%, 50%, 25%, 10% and 5% of its
@@ -1154,15 +1307,68 @@ def test_websocket_latency():
     ticks = re.findall(r'text-anchor="middle">(1 µs|10 µs|100 µs|1 ms|10 ms|100 ms)<', latency)
     assert ticks == ["100 µs", "1 ms", "10 ms"] * 3, ticks
     # A line at its p50 of 150 µs, a dashed one at its p99 of 300 µs, and the bound's at the
-    # panel's right, once for each load and once in the legend.
+    # panel's right, once for each load and once in the legend. The bound's line and each decade's
+    # run down each row's histogram, from 218 to 252 in the first row, and not over its words.
     assert re.search(r'<line x1="134.9" y1="[0-9.]+" x2="134.9" y2="[0-9.]+" stroke="var\(--ink\)" stroke-width="1.5"/>', latency), latency
     assert re.search(r'<line x1="165.5" y1="[0-9.]+" x2="165.5" y2="[0-9.]+" stroke="var\(--ink\)" stroke-width="1.5" stroke-dasharray="2 2"/>', latency)
-    assert latency.count('x1="320.0"') == 2 and latency.count('stroke-dasharray="4 3"') == 4, latency
-    assert ">the bound of 10 ms on p99<" in latency and ">time of an echo<" in latency, latency
+    assert latency.count('stroke-dasharray="4 3"') == 4, latency
+    assert ('<path d="M320.0,218V252M320.0,280V314M320.0,342V376" fill="none" stroke="var(--ink2)" stroke-width="1" '
+            'stroke-dasharray="4 3"/>') in latency, latency
+    assert '<path d="M218.5,218V252M218.5,280V314M218.5,342V376" fill="none" stroke="var(--grid)" stroke-width="1"/>' in latency, latency
+    assert ">10 ms bound on p99<" in latency and ">time of an echo<" in latency, latency
+    # Each row names the share of its core that the server ran: colibri's 0.3 of the two
+    # uncompressed loads, its 0.4 of the compressed one, and each other server's 0.5.
+    assert [latency.count(f'text-anchor="end">core {share}%<') for share in (30, 40, 50)] == [2, 1, 5], latency
+    # Each round of a row has the p99 of the other, so no row draws a band: the legend alone
+    # holds the band's mark.
+    assert latency.count(f'opacity="{BAND_OPACITY}"') == 1 and ">p99 range<" in latency, latency
+    # Each row marks the p99.9 of the load's own lateness under its foot, and the legend names
+    # the mark. The made-up load was 40 µs late, under the axis's start, so each triangle draws
+    # at its panel's left: 112 in the first panel, under colibri's foot of 252.
+    marks = OWN_MARK.findall(latency)
+    assert len(marks) == 9 and marks[1] == ("112.0", "253") and ">load generator's own delay<" in latency, marks
+    # A report that holds no figure of the load's own for a load draws no triangle in its rows.
+    bare = websocket_latency_chart(WEBSOCKET_LATENCY_REPORT.replace("### websocket-small-many under", "### websocket-small-many with"), "82")
+    assert len(OWN_MARK.findall(bare)) == 6, bare
+    # A table under a later heading is none of the load's own figures: its 5 ms move no triangle.
+    later = websocket_latency_chart(WEBSOCKET_LATENCY_REPORT + "\n## Later\n\n| change | 500 | 5000 | 0 | 0 | none | 1 |\n", "82")
+    assert OWN_MARK.findall(later) == marks, OWN_MARK.findall(later)
+    test_websocket_latency_rounds()
     test_websocket_latency_rate()
     test_websocket_latency_jobs()
     test_websocket_latency_scale()
     test_websocket_run()
+
+
+def test_websocket_latency_rounds():
+    step = report_websocket_latency.test_step
+    small = "websocket-small-many"
+    # colibri's p99 of 1,000 short messages a second is 300 µs in one round and 600 µs in the
+    # other. The line draws at their median, 450 µs, and the band runs from 300 µs to 600 µs: on
+    # the axis of test_websocket_latency, from 165.5 to 196.0. In the second round the load was
+    # 400 µs late at p99.9, and 40 µs in the first: the triangle draws at their median, 220 µs.
+    ladders = websocket_ladders()
+    slow = json.loads(step(1000, 600, busy=0.3))
+    slow["own_lateness_p99.9_us"] = 400.0
+    ladders[("change", small, 2)][0] = json.dumps(slow)
+    rounds = websocket_latency_chart(report_websocket_latency.run_test(ladders), "82")
+    assert f'<rect x="165.5" y="218" width="30.5" height="34" fill="var(--ink)" opacity="{BAND_OPACITY}"/>' in rounds, rounds
+    assert OWN_MARK.findall(rounds)[1] == ("151.8", "253"), OWN_MARK.findall(rounds)
+    assert rounds.count(f'opacity="{BAND_OPACITY}"') == 2, rounds
+    assert re.search(r'<line x1="183.4" y1="[0-9.]+" x2="183.4" y2="[0-9.]+" stroke="var\(--ink\)" stroke-width="1.5" stroke-dasharray="2 2"/>', rounds)
+    assert '<tspan class="tick">p50 </tspan>225 µs<tspan class="tick"> · p99 </tspan>450 µs</text>' in rounds, rounds
+    # A bin that holds one echo of 5,000 would draw under a hundredth of a pixel. It draws
+    # BIN_HEIGHT_LEAST, and a bin with no echo draws nothing.
+    thin = json.loads(step(1000, 300, busy=None))
+    thin["latency_bins"] = {"per_decade": 20, "first": 42, "counts": [4998, 0, 1, 1]}
+    ladders = websocket_ladders()
+    ladders[("change", small, 1)][0] = ladders[("change", small, 2)][0] = json.dumps(thin)
+    reach = websocket_latency_chart(report_websocket_latency.run_test(ladders), "82")
+    _, base, steps, _ = HISTOGRAM_PATH.findall(reach)[0]
+    heights = [round(float(base) - float(level), 1) for level in re.findall(r"V([0-9.]+)", steps)]
+    assert heights == [34.0, 0.0, BIN_HEIGHT_LEAST, BIN_HEIGHT_LEAST], heights
+    # Its ladder held no busy share, so the row names none.
+    assert [reach.count(f'text-anchor="end">core {share}%<') for share in (30, 40, 50)] == [1, 1, 5], reach
 
 
 def test_websocket_latency_rate():
@@ -1187,11 +1393,18 @@ def test_websocket_latency_rate():
     for round_ in (0, 1, 2):
         ladders[("tungstenite", small, round_)][0] = step(1000, 500, reached=900)
     none = drawn(ladders)
-    assert none.count(">at 1,000 msg/s, which not every server sustained<") == 1 and none.count(">at 500 msg/s<") == 2, none
+    assert none.count(">at 1,000 msg/s, not sustained by all<") == 1 and none.count(">at 500 msg/s<") == 2, none
     # A server that was offered no rate of the others': the load draws no row.
     for round_ in (0, 1, 2):
         ladders[("tungstenite", small, round_)] = [step(3000, 500)]
     assert ">no rate that each server was offered<" in drawn(ladders) and len(HISTOGRAM_PATH.findall(drawn(ladders))) == 5, drawn(ladders)
+    # A server with no run of a load has an empty place there. Among the compressed messages the
+    # place says that it has no permessage-deflate, and in another load it holds a dash.
+    ladders = websocket_ladders()
+    for round_ in (0, 1, 2):
+        del ladders[("tungstenite", "websocket-large-many", round_)]
+    absent = drawn(ladders)
+    assert absent.count(">—<") == 1 and absent.count(">no permessage-deflate<") == 1 and len(HISTOGRAM_PATH.findall(absent)) == 7, absent
     # The latency chart of the other servers reads no WebSocket table, and this chart no other.
     try:
         latency_chart(WEBSOCKET_LATENCY_REPORT, "82")
@@ -1226,11 +1439,12 @@ def test_websocket_latency_jobs():
     assert held["values"]["websocket-small-many"]["method"]["rates"] == [500, 1000, 2000, 4000], held
     assert held["values"]["websocket-small-many"]["method"]["load"].startswith("websocket-load, each input's rates as one ladder"), held
     # Two jobs: a row is of the job whose p99 is the higher. In the second job colibri's p99 of
-    # 1,000 short messages a second is 600 µs, with a p50 of 100 µs, under the first job's. Its
-    # uWebSockets has a p99 of 100 µs.
+    # 1,000 short messages a second is 600 µs, with a p50 of 100 µs, under the first job's, and
+    # the load was 400 µs late at p99.9. Its uWebSockets has a p99 of 100 µs.
     ladders = websocket_ladders()
     slow = json.loads(report_websocket_latency.test_step(1000, 600, busy=0.3))
     slow["latency_us"]["p50"] = 100.0
+    slow["own_lateness_p99.9_us"] = 400.0
     for round_ in (0, 1, 2):
         ladders[("change", "websocket-small-many", round_)][0] = json.dumps(slow)
         ladders[("uwebsockets", "websocket-small-many", round_)][0] = report_websocket_latency.test_step(1000, 100)
@@ -1238,13 +1452,24 @@ def test_websocket_latency_jobs():
     for both in ([WEBSOCKET_LATENCY_REPORT, second], [second, WEBSOCKET_LATENCY_REPORT]):
         svg = websocket_latency_chart(both, "82")
         assert "64-byte messages at 1,000 msg/s: colibri p50 100 µs and p99 600 µs, uWebSockets p50 100 µs and p99 200 µs," in svg, svg
-        assert ">Each row is of the job with the higher p99 of its 2 jobs, and a rate holds only where each job held it.<" in svg, svg
-    assert "Each row is of the job" not in websocket_latency_chart(second, "82")
+        # The last line under the title calls each job's measurement a run.
+        assert ">Each row is the higher p99 of 2 runs. bench.yml run 82 measured all: Neoverse-N2, Linux 7.0.<" in svg, svg
+        assert svg.count('<text class="sub"') == 4 and "One run of bench.yml" not in svg, svg
+        # A row draws the histogram of one job: eight rows, eight histograms. colibri's is the
+        # second job's, with the load's lateness there, 400 µs, on the axis of
+        # test_websocket_latency.
+        assert len(HISTOGRAM_PATH.findall(svg)) == 8 and OWN_MARK.findall(svg)[1] == ("178.2", "253"), svg
+        # A row's band holds the p99 of each job's rounds: colibri's 300 µs and 600 µs, from
+        # 165.5 to 196.0, and uWebSockets' 100 µs and 200 µs, from 117.1 to 147.6.
+        assert f'<rect x="165.5" y="218" width="30.5" height="34" fill="var(--ink)" opacity="{BAND_OPACITY}"/>' in svg, svg
+        assert f'<rect x="117.1" y="280" width="30.5" height="34" fill="var(--ink)" opacity="{BAND_OPACITY}"/>' in svg, svg
+    single = websocket_latency_chart(second, "82")
+    assert "Each row is the higher" not in single and ">One run of bench.yml measured all: run 82, Neoverse-N2, Linux 7.0.<" in single, single
     # A rate that one job did not hold is not the rate drawn.
     for round_ in (0, 1, 2):
         ladders[("uwebsockets", "websocket-large-many", round_)][0] = report_websocket_latency.test_step(500, 250, reached=400)
     fell = websocket_latency_chart([WEBSOCKET_LATENCY_REPORT, report_websocket_latency.run_test(ladders)], "82")
-    assert ">at 500 msg/s, which not every server sustained<" in fell and fell.count(">at 500 msg/s<") == 1, fell
+    assert ">at 500 msg/s, not sustained by all<" in fell and fell.count(">at 500 msg/s<") == 1, fell
     # Two jobs whose reports count in bins of different widths draw no chart.
     try:
         websocket_latency_chart([WEBSOCKET_LATENCY_REPORT, WEBSOCKET_LATENCY_REPORT.replace("A bin is 1/20", "A bin is 1/10")], "82")

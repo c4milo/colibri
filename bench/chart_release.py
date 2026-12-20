@@ -298,7 +298,7 @@ def test_drawn():
             values = json.loads((out / f"{kind}.json").read_text())
             assert values["release"] == "v0.2.0" and values["run"] == runs[kind], values
         # Every chart read both jobs, and the websocket chart took the reports of its own run alone.
-        for kind, said in (("latency", "the worse of its 2 jobs"), ("websocket-latency", "the higher p99 of its 2 jobs")):
+        for kind, said in (("latency", "the worse of its 2 jobs"), ("websocket-latency", "the higher p99 of 2 runs")):
             assert said in (out / f"{kind}.svg").read_text(), kind
         assert [path.parent.name for path in report_paths(reports, "websocket")] == ["bench-report-websocket-1", "bench-report-websocket-2"]
         for kind in ("cpu", "throughput", "websocket", "websocket-throughput"):
