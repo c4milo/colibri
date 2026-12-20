@@ -4,7 +4,9 @@
 //! rule refuses `std.Io.Clock` and `std.Io.Timestamp.now` too, the same names under `Io.`, the
 //! spelling behind `const Io = std.Io;`, and a call of a timestamp or timeout method that reads
 //! the clock, such as `started.untilNow(io)` (https://github.com/c4milo/colibri/pull/17). A
-//! `std.Io.Timestamp` value that a caller passes is no clock.
+//! `std.Io.Timestamp` value that a caller passes is no clock. A call of `clock_gettime` or of
+//! Darwin's `clock_gettime_nsec_np` reads the clock through libc, Linux or Darwin, so the rule
+//! refuses it too.
 //!
 //! Randomness is not this rule's. The endpoints are real network peers: their connection IDs,
 //! keys and PATH_CHALLENGE data must be unpredictable, so they may draw it. `determinism.zig`
@@ -18,9 +20,12 @@ const forbidden_references = lint.rules.forbidden_references;
 
 const forbidden_prefixes = [_][]const u8{ "std.time", "std.Io.Clock", "std.Io.Timestamp.now", "Io.Clock", "Io.Timestamp.now" };
 
-/// A call whose callee ends with one of these reads the clock through `std.Io`.
+/// A call whose callee ends with one of these reads the clock: through `std.Io`, or through libc,
+/// Linux or Darwin.
 const forbidden_callee_names = [_][]const u8{
-    "fromNow", "untilNow", "durationFromNow", "toClock", "toDeadline", "toTimestamp", "toDurationFromNow",
+    "fromNow",               "untilNow",    "durationFromNow",   "toClock",
+    "toDeadline",            "toTimestamp", "toDurationFromNow", "clock_gettime",
+    "clock_gettime_nsec_np",
 };
 
 pub const config: forbidden_references.Config = .{
@@ -73,6 +78,21 @@ test "testing-clock flags a clock in src/testing/ and lets it draw randomness" {
     try testing.expectEqual(5, findings[0].line);
     // A `std.Io.Timestamp` that the caller passes, on line 9, is no finding.
     try testing.expectEqual(10, findings[1].line);
+}
+
+test "testing-clock flags a clock read through libc, Linux or Darwin" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const findings = try harness.run(arena_state.allocator(), Rule, "src/testing/endpoint.zig",
+        \\const a = std.c.clock_gettime(.MONOTONIC, &now);
+        \\const b = linux.clock_gettime(.MONOTONIC, &now);
+        \\const c = clock_gettime_nsec_np(.MONOTONIC_RAW);
+    );
+    try harness.expect_messages(findings, &.{
+        "reference to std.c.clock_gettime: " ++ reason,
+        "reference to linux.clock_gettime: " ++ reason,
+        "reference to clock_gettime_nsec_np: " ++ reason,
+    });
 }
 
 test "testing-clock reads src/testing/ alone" {
