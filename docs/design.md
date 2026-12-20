@@ -661,7 +661,7 @@ library.
 | <a id="step-132"></a>[132](design/steps/step-132.md) | Step 132 — a WebSocket connection reads an input it does not write, and a message in one call, 2026-12-20 |
 | <a id="step-133"></a>[133](design/steps/step-133.md) | Step 133 — a request that waits keeps a piece that holds no byte, 2026-12-20 |
 | <a id="step-134"></a>[134](design/steps/step-134.md) | Step 134 — the latency chart draws distributions, 2026-12-20 |
-| <a id="step-135"></a>[135](design/steps/step-135.md) | Step 135 — the test server reads 64 KiB at once, and a response gives room in its connection's output, 2026-12-20 |
+| <a id="step-135"></a>[135](design/steps/step-135.md) | Step 135 — the test server reads 64 KiB at once, a response gives room in its connection's output, and a tunnel whose response waits reads no byte, 2026-12-20 |
 
 ## 9. Test-only entry points
 

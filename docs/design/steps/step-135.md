@@ -1,4 +1,4 @@
-# Design §8 step 135: the test server reads 64 KiB at once, and a response gives room in its connection's output, 2026-12-20
+# Design §8 step 135: the test server reads 64 KiB at once, a response gives room in its connection's output, and a tunnel whose response waits reads no byte, 2026-12-20
 
 [Design §8, the build plan](../../design.md#8-build-plan)
 
@@ -324,10 +324,72 @@ Neoverse-N2. Messages a second, the median of the rounds with their spread:
 - **Compressed 1 KiB: colibri echoes 1.09 and 1.18 of uWebSockets' messages.**
 - No job of this run ran on a Neoverse-V3, so no run gives the messages a second there.
 
-The goal is met. An echo of 16 KiB runs fewer instructions and fewer cycles in both jobs, for
-the read and for the room. An echo of 64 bytes and a compressed one stay within the noise, and
-no h11 or h2 input loses. On the Neoverse-N2 uWebSockets still echoes 4% to 5% more messages
-of 16 KiB a second.
+By these runs the goal is met. An echo of 16 KiB runs fewer instructions and fewer cycles in
+both jobs, for the read and for the room. An echo of 64 bytes and a compressed one stay within
+the noise, and no h11 or h2 input loses. On the Neoverse-N2 uWebSockets still echoes 4% to 5%
+more messages of 16 KiB a second. The judge's latency run then failed, and the read of 64 KiB
+needed the hold below.
+
+## The hold that the read of 64 KiB needed
+
+The judge's latency run of the WebSocket inputs with the other servers, run 50640087902,
+measured `cb89100e`. Its first job ran each of its rounds. Its second job failed in round 3: at
+80,000 messages a second the ladder of `websocket-large-many` read `connection reset by peer`,
+and the server's log ended with eight lines `websocket echo clean=false code=0 failure=none`.
+The server had closed each tunnel with no Close frame.
+[Decision 196](../../decisions/0196-a-tunnel-whose-response-waits-reads-no-byte.md) holds the
+fault and the rule that ends it.
+
+### What ran on this machine
+
+The ladder of `websocket-large-many`, as `bench/run_websocket_rates.sh` writes it: 8
+connections, 64 messages on their way on each, the rates from 2,000 to 80,000 a second, and the
+server's log. The server ran on core 0, and the load's two threads on cores 2 and 3. Each rate
+lasted 2 seconds, where the judge's last 5. Each server was built fresh from its commit with
+`zig build http-server -Drelease -Dcpu=x86_64_v3`.
+
+| Build | Ladders that reached 80,000 a second | Ladders that failed |
+| --- | ---: | ---: |
+| `34ce7b72`, the read of 16,393 bytes | 5 | 0 |
+| `3611c17d`, the read of 64 KiB | 0 | 5 |
+| `16c0dc75`, the read of 64 KiB and the room | 0 | 5 |
+| The hold, on `16c0dc75` | 8 | 0 |
+
+With the hold, the ladders of `websocket-small-many` and `websocket-deflate-many` each reached
+their top rate in three runs of three.
+
+- **The epoll backend fails too.** A build with the read of 64 KiB and no room failed three
+  ladders of four under Rotor's epoll backend. Under `strace -f` with that backend, each of the
+  four connections that failed first took 49,161 bytes in its last send, and the server's next
+  call on it was its close.
+- **The route's write failed.** A build of `16c0dc75` that printed the error of the router's
+  cancel named `error.WriteFailed` from the route, after the 101 had gone out. The connection
+  had not failed: h11 named no failure, no deadline had passed, and the peer had not closed.
+- **The output does not take one read's echoes.** A read of 64 KiB brings four frames of 16,392
+  bytes, whose echoes take 65,552 bytes, and the output holds 49,161. The engine read the next
+  64 KiB while the response waited, so the echoes that waited grew with each read, until the
+  response's memory of 140,000 bytes was full. A build whose output held four echoes, 65,554
+  bytes, passed six ladders of six. Decision 196 says why a longer output is no fix.
+- **The fix.** `take_stream` consumes no byte of an h11 tunnel whose response waits for room.
+  The poll after it reports the `writable` once a send gave the output room, and the next read
+  takes the bytes. The test server's socket arms no receive once its input of 64 KiB is full.
+
+The judge has not measured the hold yet. Its runs join this record in a later commit.
+
+### The tests
+
+- `engine_tunnel_test.zig`: a tunnel whose response waits takes no byte, and the `writable` comes
+  before the bytes' event once a send empties the output. A request that opened no tunnel reads
+  its content while its response waits.
+- `server_websocket_flood_test.zig`: a client sends as fast as the worker reads, for 64 turns, and
+  the socket's send takes each byte in flight at each turn. The connection stays open, the socket
+  holds bytes that the engine did not consume in some turns, and the worker echoes each whole
+  frame that it read, in its order. Without the hold the router cancelled the tunnel within the
+  64 turns.
+- **The engine hostile check's census changed.** `census_crc32_expected` was `0x4dce74f1` and is
+  `0x716f726a`, the same in Debug and in ReleaseSafe. Of the counts of its 256 seeds, four move.
+  The engine reported 3 events fewer, each the body of a tunnel: 29 where there were 32. And it
+  consumed 288 bytes fewer, of 47,416,679. No other count moved.
 
 ## What this step leaves
 
@@ -355,11 +417,14 @@ owner's word first.
 2026-12-20, on a virtual machine of 4 cores of an Intel Xeon at 2.10 GHz, x86-64, Linux 6.18,
 with Zig 0.16.0 and valgrind 3.26.0.
 
-- `zig build test --summary all`: 495 of 495 steps succeed, and 4,868 of 4,870 tests pass, with
-  2 skipped.
+- `zig build test --summary all`, on the tree with the hold and with `main` merged: 495 of 495
+  steps succeed, and 4,879 of 4,881 tests pass, with 2 skipped. Before the hold, the tree had
+  passed 4,868 of 4,870.
 - `zig build test-server` and `zig build test-testing`: pass.
-- `zig build instructions`: exit 0, each of the ten cases at +0.0% of its baseline. The gate
-  counts `websocket` alone, which this step does not change.
+- `zig build sim -- --engine-hostile-check`: the census is `0x716f726a`, the same in Debug and
+  in ReleaseSafe ("The tests" above).
+- `zig build instructions`, on the tree with the hold: exit 0, each of the ten cases at +0.0% of
+  its baseline. The gate counts `websocket` alone, which this step does not change.
 - `zig build lint` and `zig fmt --check`: pass. The lint refused the first form of `Sink.init`
   at cognitive complexity 21, and the two calls that place content now have a function of
   their own, `Placing`.
@@ -452,3 +517,22 @@ The route, against `zig build test-testing`:
 - The route's mutations and seven others ran again on the tree after these four changes, each
   CAUGHT.
 - Ten of the mutations ended a test at an assertion, or at a null where the test names a value.
+
+The hold, in `engine_state_tcp.zig` and `connection_owed.zig`, against `zig build test-server`
+and `zig build test-testing`:
+
+| Mutation | Result |
+|---|---|
+| The gate holds no read | CAUGHT |
+| The gate holds the read of any request that waits | CAUGHT |
+| The gate holds a tunnel's read with no response waiting | CAUGHT |
+| Every h11 connection carries a tunnel | CAUGHT |
+| The gate reports the `writable` itself | NOT CAUGHT, and the call is gone |
+
+- **The gate reports the `writable` itself.** Its first form called `writable_of`. The engine's
+  `receive` polls the slots after a read that reports nothing, and that poll found the
+  `writable`. The call is gone.
+- The hold of any request that waits also failed the test of `writable` over h2: the
+  WINDOW_UPDATE that the response waits for comes in the input.
+- The four mutations ran on the gate's first form, and again once a function of its own held
+  the test, each CAUGHT.
