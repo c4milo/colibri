@@ -176,10 +176,11 @@ The simulator's hostile check must call each public function of `websocket.Conne
 Each of these changes a named limit, a public name of `server`, or what a program links, and
 needs the owner's word first.
 
-- **Two events for a message of 16 KiB.** The test server reads 16,393 bytes at a time,
-  `read_buffer_len` of `src/testing/constants.zig`. A frame of 16 KiB with its header is
-  16,398 bytes, so each message is cut, and takes two events of the engine. A longer read
-  would give whole frames, and `take_message` would read each in one call.
+- **A message of 16 KiB lies across two reads.** The test server reads 16,645 bytes at a time,
+  `wire_read_len` of `src/testing/constants.zig`, which follows `read_buffer_len`. A frame of
+  16 KiB with its header is 16,398 bytes, so a read holds the end of one frame and the start
+  of the next. `take_message` reads a message that lies whole in one read, and no message of
+  16 KiB does. A longer read would give whole frames.
 - **h11's copy.** h11 copies each byte of a tunnel from the response's memory into the bytes
   that the socket writes: 1,686 instructions for a message of 16 KiB.
 - **The engine's work for each event.** At 64 bytes the engine, the session and Rotor run
@@ -201,7 +202,93 @@ with Zig 0.16.0 and valgrind 3.26.0.
   violation, and the same census.
 - callgrind: "What callgrind counted" above.
 - `bench/run.sh --filter --websocket --base` did not run. callgrind's counts ordered each
-  change on this machine, and the judge then runs.
+  change on this machine, and the judge then ran: "What the judge found" below.
+
+## What the judge found
+
+Three runs of `bench.yml` measured commit `8d57cfea`, each with five counted rounds in each of
+two jobs on `ubuntu-24.04-arm`. All six jobs ran on a Neoverse-N2 of 4 cores, on Linux 7.0.
+
+### The change against `main`
+
+Run 50604072881 ran the WebSocket inputs with `bc1e937d` as the base, the head of `main`.
+The ratio is of all instructions a message, and the last two columns are the server's own.
+
+| Load | Job | Change / base | Noise | Verdict | User instructions, base | Change |
+|---|---|---|---|---|---|---|
+| 64 bytes | 1 | 0.7476 | 0.50% | wins | 1,417.1 | 670.0 |
+| 64 bytes | 2 | 0.7502 | 1.39% | wins | 1,417.6 | 672.0 |
+| 16 KiB | 1 | 0.9324 | 2.18% | wins | 16,311.5 | 12,949.0 |
+| 16 KiB | 2 | 0.9491 | 2.82% | wins | 16,309.8 | 12,949.1 |
+| Compressed 1 KiB | 1 | 0.9982 | 0.50% | within the noise | 59,957.2 | 59,852.9 |
+| Compressed 1 KiB | 2 | 0.9983 | 0.50% | within the noise | 59,957.0 | 59,852.1 |
+
+- **64 bytes: 53% fewer user instructions,** in both jobs, and 25% fewer of all instructions.
+- **16 KiB: 21% fewer user instructions,** in both jobs, and 5% to 7% fewer of all. The kernel
+  runs about 37,000 of the 50,000 instructions of that message.
+- **Compressed 1 KiB: 0.2% fewer,** within the noise. No input loses.
+- **The server asks the kernel more often at 64 bytes:** 0.029 and 0.031 system calls a
+  message, where the base made 0.017. This step did not look for the cause.
+
+### colibri against the other servers, by instructions
+
+Run 50604091533 counted each server. Instructions, user instructions and cycles a message, the
+first job's value and then the second's:
+
+| Load | Server | Instructions | User instructions | Cycles |
+|---|---|---|---|---|
+| 64 bytes | colibri | 2,161.5, 2,172.0 | 670.7, 671.9 | 1,346.2, 1,338.1 |
+| 64 bytes | uWebSockets | 2,059.0, 2,063.6 | 548.0, 548.3 | 1,251.7, 1,262.4 |
+| 16 KiB | colibri | 49,950.1, 50,371.4 | 12,954.9, 12,942.1 | 40,274.1, 39,380.2 |
+| 16 KiB | uWebSockets | 43,847.9, 43,911.9 | 9,438.6, 9,438.7 | 23,263.7, 22,586.5 |
+| 16 KiB | tokio-tungstenite | 47,853.7, 47,978.7 | 12,461.9, 12,459.9 | 33,829.6, 33,151.6 |
+| Compressed 1 KiB | colibri | 61,493.6, 61,499.4 | 59,852.9, 59,852.7 | 20,125.0, 20,141.4 |
+| Compressed 1 KiB | uWebSockets | 72,950.6, 72,959.6 | 71,243.7, 71,243.7 | 23,464.5, 23,406.5 |
+
+- **64 bytes: colibri runs 1.05 of uWebSockets' instructions,** in both jobs, where `main` ran
+  1.40. Its own are 671 against 548, and the kernel's are within 2% of each other.
+- **16 KiB: colibri runs 1.14 and 1.15 of uWebSockets' instructions,** where `main` ran 1.22
+  and 1.21. It runs 1.04 and 1.05 of tokio-tungstenite's.
+- **16 KiB: colibri runs 1.73 and 1.74 of uWebSockets' cycles.** The instructions differ by a
+  seventh, and the cycles by three quarters. The instructions do not hold that gap, and this
+  step did not measure where the cycles go.
+- **Compressed 1 KiB: colibri runs 0.84 of uWebSockets' instructions,** as before.
+- colibri runs under a tenth of the instructions of gorilla, tokio-tungstenite and ws at 64
+  bytes, and wins against gorilla and ws on the other two loads.
+
+### colibri against the other servers, by messages a second
+
+Run 50604082154 loaded each server at full speed for 10 seconds a round. Messages a second,
+the median of the rounds with their spread:
+
+| Load | Server | Job 1 | Job 2 |
+|---|---|---|---|
+| 64 bytes | colibri | 2,378,194 (2.21%) | 2,439,984 (3.39%) |
+| 64 bytes | uWebSockets | 2,407,622 (0.78%), the load the limit | 2,465,973 (0.63%), the load the limit |
+| 64 bytes | tokio-tungstenite | 211,135 (2.07%) | 219,749 (3.01%) |
+| 64 bytes | gorilla | 194,796 (0.61%) | 201,189 (1.02%) |
+| 64 bytes | ws | 75,188 (6.43%) | 81,917 (5.07%) |
+| 16 KiB | colibri | 73,849 (7.30%) | 76,607 (9.47%) |
+| 16 KiB | uWebSockets | 145,159 (2.44%) | 147,670 (1.51%) |
+| 16 KiB | tokio-tungstenite | 88,151 (3.51%) | 92,668 (0.91%) |
+| 16 KiB | gorilla | 44,170 (4.83%) | 46,035 (1.35%) |
+| 16 KiB | ws | 37,569 (8.04%) | 38,490 (11.62%) |
+| Compressed 1 KiB | colibri | 166,962 (8.49%) | 162,378 (7.58%) |
+| Compressed 1 KiB | uWebSockets | 142,088 (1.16%) | 141,861 (2.15%) |
+| Compressed 1 KiB | gorilla | 74,750 (1.79%) | 77,397 (3.91%) |
+| Compressed 1 KiB | ws | 8,591 (7.64%) | 9,391 (8.21%) |
+
+- **64 bytes: colibri echoes 0.99 of uWebSockets' messages,** in both jobs. Step 131's run gave
+  0.80 on the same CPU model. uWebSockets ran 0.95 of its core, so the load was its limit, and
+  it serves at least that rate. colibri's core was full. colibri does not lead here.
+- **16 KiB: colibri echoes 0.51 and 0.52 of uWebSockets' messages,** where step 131's run gave
+  0.47. tokio-tungstenite echoes more of them than colibri too. The cycles above hold most of
+  that gap.
+- **Compressed 1 KiB: colibri echoes 1.18 and 1.14 of uWebSockets' messages.**
+
+The goal is met: fewer user instructions for a message of 64 bytes and of 16 KiB in both jobs,
+and no more for the compressed one. uWebSockets still leads at 16 KiB, by cycles more than by
+instructions. Step 133 measures where those cycles go.
 
 ## Mutations
 
