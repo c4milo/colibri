@@ -28,3 +28,9 @@ The alternatives refused:
 - Generating the Zig function from Lean. It would put a second implementation in the build,
   and the Zig code would stop being the one people read and review.
 - Proving the Zig code itself. There is no verifier for Zig.
+
+**Amended on 2026-12-20 by [decision 197](0197-sapo-proves-the-zig-code-under-cbmc.md), at the
+owner's ruling.** The last alternative refused above no longer holds: sapo, a model checker for
+Zig, proves the Zig code itself under CBMC. A sapo proof covers each input up to a bound, and a
+Lean proof covers every input of a definition. So the Lean proofs and their vector files stay,
+and `spec/sapo/` holds the sapo proofs beside them.

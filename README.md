@@ -299,6 +299,9 @@ printed. Open work is in the [issues](https://github.com/c4milo/colibri/issues).
 - **Proofs.** [`spec/lean/`](spec/lean) holds [Lean 4](https://lean-lang.org/) proofs of the
   integer and Huffman codecs and of the congestion controllers' arithmetic. The Zig tests read
   vectors that the proved definitions produce.
+- **Model checks.** [`spec/sapo/`](spec/sapo) holds [sapo](https://github.com/c4milo/sapo)
+  proofs of the QUIC integer and of the HTTP/1.1 head scanner. CBMC checks each proof for every
+  input up to a bound, and each overflow, index and assertion that the proof reaches.
 - **Golden corpus.** [`src/golden/`](src/golden) holds exact bytes, each case with its expected
   verdict, the request smuggling shapes of RFC 9112 included.
 - **Mutation testing.** Every check is broken on purpose, and a test must fail. Each result is
@@ -311,9 +314,9 @@ printed. Open work is in the [issues](https://github.com/c4milo/colibri/issues).
   source file above 500 lines.
 
 CI runs [`tools/ci.sh`](tools/ci.sh) on every push to main and every pull request to main: the
-lints, every module's tests, the examples, the simulator, the Lean proofs, line coverage, h2spec,
-h3spec and the interop scripts. The TLA+ models run every night, and the HTTP Garden and the QUIC
-Interop Runner every Monday.
+lints, every module's tests, the examples, the simulator, the Lean proofs, the sapo proofs, line
+coverage, h2spec, h3spec and the interop scripts. The TLA+ models run every night, and the HTTP
+Garden and the QUIC Interop Runner every Monday.
 
 ## Performance
 

@@ -43,13 +43,14 @@ const colibri_hosted_check = @import("build/colibri_hosted_check.zig");
 const check_steps = @import("build/check_steps.zig");
 const fuzz = @import("build/fuzz.zig");
 const line_coverage = @import("build/line_coverage.zig");
+const verify = @import("build/verify.zig");
 
 /// Every directory `zig build lint` scores and `zig build fmt` checks, beside build.zig itself.
-const source_directories = [_][]const u8{ "bench", "build", "examples", "src", "tools" };
+const source_directories = [_][]const u8{ "bench", "build", "examples", "spec/sapo", "src", "tools" };
 
 /// Every directory the tools/lint rules read: the sources above plus the documents, which the
 /// markdown rule covers.
-const lint_rule_directories = [_][]const u8{ "bench", "build", "examples", "src", "tools", "docs" };
+const lint_rule_directories = [_][]const u8{ "bench", "build", "examples", "spec/sapo", "src", "tools", "docs" };
 
 /// Every file the tools/lint rules read beside those directories: the Markdown files at the
 /// repository root, which the markdown rule covers. No directory above holds them, so a new one
@@ -225,6 +226,8 @@ pub fn build(b: *std.Build) void {
     add_commit_lint_step(b, pepegrillo, install_step);
     add_tla_step(b, pepegrillo);
     add_lean_step(b, pepegrillo);
+    // Decision 197: sapo's proofs of spec/sapo/ under CBMC, outside `zig build test`.
+    verify.add(b, @This(), graph);
     add_hooks_step(b);
 
     // A person who builds an example in its folder fetches its packages there (decision 181).

@@ -301,7 +301,8 @@ is added to the root and to the list in its test, which prints the name that dif
   index, in the commit that adds it, so GitHub renders every page.
 - `spec/` holds the formal specifications: one directory per TLA+ model in `spec/tla/`, and Lean
   proofs, when there are any, in one Lean project in `spec/lean/` (decision 67). Every project
-  that uses pepegrillo keeps them this way.
+  that uses pepegrillo keeps them this way. `spec/sapo/` holds sapo's proofs, one file for each
+  module that they prove, each of which imports its modules as a program does (decision 197).
 
 ## Performance
 
@@ -346,12 +347,13 @@ tree. Design §11 holds the method and the numbers.
   151), `colibri` imports stdx for the `crypto.Context` its server's configuration takes
   (decision 175), and `colibri` imports Rotor for the loop of its `.private` kind, in
   `src/colibri/rotor_host*.zig` alone. Rotor is lazy: a dependent fetches it only when it passes
-  `.rotor = true` (decisions 150 and 159). Five more are ruled for the
+  `.rotor = true` (decisions 150 and 159). Six more are ruled for the
   tooling and the tests, and the library imports none of them except as above: pepegrillo, the
   tooling `tools/` builds on (decision 36); Rotor, the loop `src/testing/`'s endpoints and
   `examples/` run on (decisions 58, 83 and 96); TLC, the TLA+ model checker `zig build tla` runs through pepegrillo (decision 67);
-  `qpackers/qifs`, the QPACK vectors `tools/qpack_vectors.zig` decodes (decision 75); and the Lean
-  toolchain, which `zig build lean` runs through pepegrillo (decision 77).
+  `qpackers/qifs`, the QPACK vectors `tools/qpack_vectors.zig` decodes (decision 75); the Lean
+  toolchain, which `zig build lean` runs through pepegrillo (decision 77); and sapo, the model
+  checker that `zig build verify` runs on `spec/sapo/` (decision 197).
 - Weakening an assertion or an invariant to make a test pass.
 - Removing or renaming a name on a public list (decision 115). A dependent builds against it.
 - Adding an edge to the module graph, and always before adding one into `quic`.
@@ -366,8 +368,9 @@ Everything below exists. Change this section when a step adds or renames a comma
 - Guide: `zig build guide` installs pepegrillo's guides from the commit `build.zig.zon` pins:
   the performance method to `zig-out/docs/performance/` and the API guide to
   `zig-out/docs/api.md`. pepegrillo's `add_guide_step` adds the step.
-- Lint: `zig build lint` — cognitive complexity over `src`, `tools`, `bench`, `build/` and
-  `build.zig`, then the `tools/lint` rules: heap, io, determinism (no clock, no PRNG, outside
+- Lint: `zig build lint` — cognitive complexity over `src`, `tools`, `bench`, `build/`,
+  `examples`, `spec/sapo` and `build.zig`, then the `tools/lint` rules: heap, io, determinism
+  (no clock, no PRNG, outside
   `src/testing`), testing-clock (no clock in `src/testing`, decision 63), unbounded-loop,
   relative-import, module-graph, magic-numbers, markdown GFM, file length, rfc-citation
   (a validation branch with no RFC section comment), peer-index (invariant 3) and
@@ -386,7 +389,8 @@ Everything below exists. Change this section when a step adds or renames a comma
   of `src/colibri/`, the Rotor adapter and the tests of `.private` on loopback. Every rule
   `tools/lint/main.zig` registers runs, and a canary tree in `build/lint.zig` proves it. A third
   run over the files rotor-import allows must exit 0. The
-  rules read `bench/`, `build/`, `examples/`, `src/`, `tools/` and `docs/`, and the Markdown
+  rules read `bench/`, `build/`, `examples/`, `spec/sapo/`, `src/`, `tools/` and `docs/`, and
+  the Markdown
   files at the repository root, which `lint_rule_files` in `build.zig` names. A new one joins
   that list. Both walks pass pepegrillo's `--skip-directory zig-pkg`, so a package that a
   person's build fetched into an example's folder is not read (decision 181).
@@ -1019,8 +1023,15 @@ Everything below exists. Change this section when a step adds or renames a comma
   proved definitions give; `zig build lean -- write` rewrites them. `spec/lean/lean-toolchain` pins the Lean release, which elan installs.
   `tools/ci.sh` runs it where lake is installed (decision 77), and the workflow installs that
   release for it (decision 47 as amended).
-- Format: `zig build fmt` checks `build.zig`, `bench`, `build`, `examples`, `src` and `tools`, and
-  leaves out each example's `zig-pkg/`. `zig build fmt-exclude-check`, which `zig build test`
+- Model checks: `zig build verify` proves each proof of `spec/sapo/` with sapo under CBMC
+  (`build/verify.zig`, decision 197). Each proof file imports the library modules that it proves,
+  and CBMC checks each proof for every value of its inputs, up to the bounds of its loops. `zig
+  build verify -- <part>` proves only the proofs whose names hold the part. sapo's build takes
+  `cbmc` from the path, or fetches the bundle of CBMC and Kissat for an x86-64 or arm64 Linux host
+  or an arm64 macOS host. It is not part of `zig build test`, and `tools/ci.sh` runs it.
+- Format: `zig build fmt` checks `build.zig`, `bench`, `build`, `examples`, `spec/sapo`, `src`
+  and `tools`, and leaves out each example's `zig-pkg/`. `zig build fmt-exclude-check`, which
+  `zig build test`
   runs, runs the same command over a tree whose example holds a `zig-pkg/` (decision 181).
 - Examples: `zig build examples` runs `zig build test` in each project of `examples/`, and `zig
   build example-<name>` runs one project's `run` (decisions 96 and 181). Each runs with `--fork`
@@ -1045,7 +1056,8 @@ Everything below exists. Change this section when a step adds or renames a comma
   linter the hook runs. `.githooks/pre-push` is a copy of pepegrillo's `hooks/pre-push`, and
   `zig build test` fails when the two differ.
 - Tooling: the first build on a machine fetches pepegrillo (decision 36), Rotor (decision 58), the
-  `qifs` vectors (decision 75), chapulin (decision 94) and stdx (decision 90). stdx is not lazy,
+  `qifs` vectors (decision 75), chapulin (decision 94), stdx (decision 90) and sapo (decision
+  197). stdx is not lazy,
   because the library imports it; a bump is `zig fetch --save=stdx
   git+https://github.com/c4milo/stdx#<commit>`, to a commit whose CI passed.
   Rotor is lazy (decision 159). The build option `rotor` gives the `colibri` module its import of
@@ -1056,7 +1068,9 @@ Everything below exists. Change this section when a step adds or renames a comma
   `.lazy = true` must survive it too (decision 159). After a pepegrillo bump with `zig
   fetch --save=pepegrillo git+https://github.com/c4milo/pepegrillo#<commit>`, confirm `.lazy = true`
   is still set in `build.zig.zon` and copy the new hook. `zig build --fork=<pepegrillo checkout>`
-  builds against a local pepegrillo instead of the pinned commit.
+  builds against a local pepegrillo instead of the pinned commit. sapo is lazy too, and colibri's
+  own build alone requests it (decision 197). A sapo bump is `zig fetch --save=sapo
+  git+https://github.com/c4milo/sapo#<commit>`, and `.lazy = true` must survive it.
 
 CI runs `tools/ci.sh` on each push to main and on each pull request to main (decision 47 as amended
 on 2026-11-22). A check CI cannot run — one that needs a machine a hosted runner is not — is run by

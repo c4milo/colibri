@@ -132,6 +132,59 @@ with Zig 0.16.0.
   2 skipped. The two tests more than step 136's are the new ones of the payload.
 - `tools/doc_snippets.sh`: every Zig block is an excerpt of code that runs.
 
+## zlib's margin, after CI failed
+
+CI failed on f3ce6186 in `tools/websocket_interop.sh`. Python's websockets library compresses
+each message, and its 64 KiB of random bytes came out of DEFLATE past the limit, so the
+connection failed the message with 1009. The owner ruled on 2026-12-20 that the payload's bound
+adds zlib's margin (decision 191 as amended again that day).
+
+- **The measure.** zlib under Python 3.13, over 64 KiB of `os.urandom`, flushed as RFC 7692 §7.2.1
+  writes a message: 21 bytes past at zlib's default settings, 161 bytes past at the memory level
+  5 that Python's websockets sets, and 3,739 bytes past at the worst of a memory level of 1 to 9
+  and a window of 9 to 15 bits. zlib's `compressBound`, 33 bytes past at 64 KiB, which the owner
+  ruled first, holds at the default settings alone. The interop failed under it too.
+- **The bound.** `compressed_len_max` in `connection_receive.zig` gives zlib's `deflateBound` for
+  a raw stream under any settings: the limit, `(limit + 7) >> 3`, `(limit + 63) >> 6`, and 5
+  bytes, each sum saturated. `check_payload_len` holds a compressed message's payload to it at
+  each frame's header. `constants_policy.zig` names the terms, `compressed_margin_terms` and
+  `compressed_margin_len`.
+- **The tests.** A test pins the bound at 0, 1, 4,096, 65,536, `message_len_default` and the
+  largest `u64`. The payload tests send "Hello" after three DEFLATE blocks of no bytes (RFC 1951
+  §3.2.4), 22 payload bytes that decompress to 5: one frame, two frames, and two frames with a
+  Ping between. The limit 14 reads them, since its bound is 22, and the limit 13 fails each at the
+  header that passes 21.
+- **The hostile check's census moves to `0x261238a6`.** A false peer's compressed payload between
+  the limit and the bound is now read, where it was refused. Debug and ReleaseSafe give the same
+  census, and seeds still reach `MessageTooBig` on 130 connections. The honest peer sends a
+  message uncompressed when its payload passes the limit, which stays honest under the bound.
+
+Mutations, each against `zig build test-websocket`:
+
+| Mutation | Result |
+| --- | --- |
+| The bound is the limit, with no margin | CAUGHT |
+| No `(limit + 7) >> 3` term | CAUGHT |
+| No `(limit + 63) >> 6` term | CAUGHT |
+| The first term not rounded up | CAUGHT |
+| The second term not rounded up | CAUGHT |
+| A shift of 4 for 3 | CAUGHT |
+| A margin of 4 bytes for 5 | CAUGHT |
+| `>=` for `>` at the bound | CAUGHT |
+| A sum that wraps | CAUGHT |
+
+Checks met on 2026-12-20, on the same machine:
+
+- `zig build test-websocket`: every test passes.
+- `tools/websocket_interop.sh`: every WebSocket check passed, in cleartext and over TLS, with
+  64 KiB of random bytes from Python's websockets compressed.
+- `zig build sim -- --websocket-hostile-check`, and the same with `-Drelease`: no violation, and
+  both print `crc32=0x261238a6`.
+- `zig build test --summary new`: 492 of 495 steps succeed, and 4,883 of 4,887 tests pass, with 2
+  skipped, before the census was pinned anew. One failure is the census. The other is
+  `udp_h3_files`, which writes its file into `./.zig-cache`, and the worktree that ran it kept its
+  cache elsewhere. Then `zig build test-sim-run` and `zig build test-testing-udp` pass.
+
 ## What it does not cover
 
 - **A hostile seed past the limit in two frames.** The false peer sends its compressed message

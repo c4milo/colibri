@@ -21,9 +21,10 @@ const file_length = lint.rules.file_length;
 /// The most lines a hand-written file may hold.
 pub const max_lines: u32 = 500;
 
-/// The configuration: `.zig` and `.sh` files under `src/`, `tools/`, `build/` and `bench/`.
+/// The configuration: `.zig` and `.sh` files under `src/`, `tools/`, `build/`, `bench/` and
+/// `spec/sapo/`, which holds sapo's proofs (decision 197).
 pub const config: file_length.Config = .{
-    .scope = .{ .extensions = &.{ ".zig", ".sh" }, .include_directories = &.{ "src", "tools", "build", "bench" } },
+    .scope = .{ .extensions = &.{ ".zig", ".sh" }, .include_directories = &.{ "src", "tools", "build", "bench", "spec/sapo" } },
     .lines_max = max_lines,
     .message_suffix = "; split the file",
 };
@@ -58,16 +59,18 @@ test "file-length flags one line over the limit, at that line" {
     try testing.expectEqual(max_lines + 1, findings[0].line);
 }
 
-test "file-length reads .zig and .sh under src, tools, build and bench" {
+test "file-length reads .zig and .sh under src, tools, build, bench and spec/sapo" {
     try testing.expect(config.scope.applies("src/quic/quic.zig"));
     try testing.expect(config.scope.applies("./tools/lint/main.zig"));
     try testing.expect(config.scope.applies("build/modules.zig"));
     try testing.expect(config.scope.applies("tools/h2spec.sh"));
     try testing.expect(config.scope.applies("bench/run.sh"));
+    try testing.expect(config.scope.applies("spec/sapo/wire_proofs.zig"));
     try testing.expect(!config.scope.applies("docs/design.md"));
     try testing.expect(!config.scope.applies("README.md"));
     try testing.expect(!config.scope.applies("build.zig"));
     try testing.expect(!config.scope.applies("spec/tla/check.sh"));
+    try testing.expect(!config.scope.applies("spec/sapo_notes/wire.zig"));
 }
 
 test "file-length reads no file outside the directories it names" {

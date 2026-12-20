@@ -111,9 +111,10 @@ pub const Connection = struct {
     /// What a connection is built from. Every value is the caller's.
     pub const Options = struct {
         role: Role,
-        /// The most bytes of one message `receive` gives, after decompression (RFC 6455 §10.4),
-        /// and the most payload bytes of one compressed message's frames. A longer message fails
-        /// the connection with `MessageTooBig`.
+        /// The most bytes of one message `receive` gives, after decompression (RFC 6455 §10.4).
+        /// A compressed message's frames hold this many payload bytes and zlib's margin for
+        /// bytes that do not compress, at most. A longer message fails the connection with
+        /// `MessageTooBig`.
         message_len_max: u64 = constants.limits.message_len_default,
         /// permessage-deflate as the handshake agreed it: `deflate.accept`'s answer at a
         /// server, and `deflate.read_response`'s at a client. With null, the connection reads
@@ -151,7 +152,7 @@ pub const Connection = struct {
         /// A text message, or a Close frame's reason, that is not UTF-8 (RFC 6455 §8.1).
         TextInvalid,
         /// A message of more than `message_len_max` bytes, or a compressed message whose frames
-        /// hold more than `message_len_max` payload bytes (RFC 6455 §10.4).
+        /// hold more payload bytes than `message_len_max` and zlib's margin (RFC 6455 §10.4).
         MessageTooBig,
     };
 

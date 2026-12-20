@@ -214,9 +214,19 @@ fn read_data_header(connection: *Connection, comptime in_place: bool, input: Inp
     return .{ .consumed = read.len + received.consumed, .event = received.event };
 }
 
+/// The most payload bytes the frames of one compressed message hold: `message_len_max` and
+/// zlib's margin for bytes that do not compress (decision 191 as amended on 2026-12-20). A sum
+/// past the integer's range holds every length.
+pub fn compressed_len_max(message_len_max: u64) u64 {
+    var bound = message_len_max +| constants.policy.compressed_margin_len;
+    for (constants.policy.compressed_margin_terms) |term| bound +|= (message_len_max +| term.round) >> term.shift;
+    assert(bound > message_len_max or message_len_max == std.math.maxInt(u64));
+    return bound;
+}
+
 /// Holds a data frame's payload to `message_len_max` at its header, before a byte of the payload
-/// is read. A compressed message is held to the limit twice: its payload here, and its bytes
-/// after decompression in `take_data`.
+/// is read. A compressed message is held twice: its payload here, to `compressed_len_max`, and
+/// its bytes after decompression in `take_data`, to `message_len_max`.
 inline fn check_payload_len(connection: *Connection, header: *const frame.Header) Error!void {
     if (!connection.reading_compressed) {
         // RFC 6455 §10.4: an implementation limits the size of a message after reassembly. A
@@ -229,10 +239,12 @@ inline fn check_payload_len(connection: *Connection, header: *const frame.Header
     assert(connection.inflating.active());
     // RFC 6455 §10.4: an implementation SHOULD impose a limit on frame sizes and on the total
     // message size after reassembly. The payload of a compressed message's frames is its size
-    // before decompression (decision 191 as amended on 2026-12-20).
-    if (header.payload_len > connection.message_len_max - connection.reading_compressed_len) return fail(connection, error.MessageTooBig);
+    // before decompression, held to the limit and zlib's margin (decision 191 as amended on
+    // 2026-12-20).
+    const payload_len_max = compressed_len_max(connection.message_len_max);
+    if (header.payload_len > payload_len_max - connection.reading_compressed_len) return fail(connection, error.MessageTooBig);
     connection.reading_compressed_len += header.payload_len;
-    assert(connection.reading_compressed_len <= connection.message_len_max);
+    assert(connection.reading_compressed_len <= payload_len_max);
 }
 
 inline fn start_message(connection: *Connection, header: *const frame.Header) Error!void {

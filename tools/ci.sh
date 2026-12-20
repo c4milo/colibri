@@ -337,6 +337,10 @@ if command -v lake >/dev/null 2>&1 || [ -x "${HOME}/.elan/bin/lake" ]; then
 else
   lean_lines="No lake on PATH or in ~/.elan/bin, so this run built no Lean proof."
 fi
+# Decision 197: sapo's proofs of spec/sapo/ under CBMC. sapo's build takes cbmc from PATH, or
+# fetches the bundle of an x86-64 or arm64 Linux host, or an arm64 macOS host.
+section "sapo proofs" zig build verify
+sapo_lines="$(grep -E "^sapo: " "${scratch}/last.log")"
 # Each library module's share of lines that its tests run, under kcov 43, which runs on Linux alone.
 if [ "$(uname -s)" = Linux ]; then
   section "Line coverage of the library modules" tools/line_coverage_check.sh
@@ -454,6 +458,13 @@ fi
   echo "definitions (docs/decisions.md entry 77)."
   echo
   echo "${lean_lines}" | fenced
+  echo
+  echo "## sapo proofs"
+  echo
+  echo "Each proof of spec/sapo/, which CBMC checks for every value of its inputs, up to the bounds"
+  echo "of its loops (docs/decisions.md entry 197)."
+  echo
+  echo "${sapo_lines}" | fenced
   echo
   echo "## Throughput, indicative"
   echo
