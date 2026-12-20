@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 #
 # The throughput mode of bench/run.sh, --throughput (design §8 step 13q). Each server answers
-# h2load, or wrk for h11, at full speed for throughput_seconds, from the load cores. The report,
+# h2load, or wrk for h11, at full speed for throughput_seconds, from the load cores. With
+# --websocket, bench/websocket/load sends in their place (bench/run_websocket_rates.sh). The report,
 # bench/report_throughput.py, gives the requests a second the load tool counted, and the share of
 # its core the server's threads ran. A server whose core was not near full ran faster than the
 # load tool could ask, and the report says the load was the limit.
@@ -23,6 +24,7 @@ readonly throughput_threads=2
 cat >"$scratch/load_throughput.sh" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
+case "\$1" in websocket-*) exec bash ${scratch}/websocket_throughput_load.sh "\$@" ;; esac
 case "\$1" in
   *-tls-*) target=https://127.0.0.1:\$2/; options=(--tls13-ciphers=${tls_suite}) ;;
   *) target=http://127.0.0.1:\$2/; options=() ;;
@@ -37,8 +39,9 @@ case "\$1" in
 esac
 EOF
 
-# The line machine.txt holds for the mode.
+# The line machine.txt holds for the mode. With --websocket, websocket_machine wrote its own.
 throughput_machine() {
+  [ -z "$websocket" ] || return 0
   echo "throughput=${throughput_seconds} s a load, ${throughput_clients} connections, ${throughput_streams} streams on each h2 or h3 connection, ${throughput_threads} load threads"
 }
 

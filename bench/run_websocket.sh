@@ -36,10 +36,10 @@ readonly uwebsockets_tag=v20.81.0
 readonly uwebsockets_commit=045bbc11ef4f3ec933c112579d3e8922302a798b
 readonly uwebsockets_url=https://github.com/uNetworking/uWebSockets
 
-if [ -n "$throughput$h11$h3$profile" ]; then
-  echo "run.sh: --websocket runs with --filter, --base, --competitors and --rounds alone" >&2
-  exit 2
-fi
+# The runs by rate, --throughput and --latency (design §8 step 131).
+# shellcheck source-path=SCRIPTDIR source=run_websocket_rates.sh
+source "$repository_root/bench/run_websocket_rates.sh"
+check_websocket_options
 
 # The load of each WebSocket input, as a script of its own, since perf runs it under sudo:
 # websocket_load.sh <input> <port> [messages].
@@ -57,6 +57,8 @@ EOF
 
 echo "run.sh: building bench/websocket/load" >&2
 (cd "$repository_root/bench/websocket/load" && go build -trimpath -o "$scratch/websocket-load" .)
+
+write_websocket_rate_loads
 
 # Clones uWebSockets at its tag with uSockets, its one submodule that a server needs, and builds
 # the echo server as the project's own Makefile builds its examples, with no TLS.
@@ -125,9 +127,13 @@ websocket_echoes() {  # websocket_echoes <variant> <input> <messages>
 # and each alternative's version.
 websocket_machine() {
   echo "websocket load=bench/websocket/load, $(go version 2>/dev/null | cut -d' ' -f3), ${websocket_connections} connections, binary messages"
-  echo "websocket-small-many=${websocket_small_messages} messages of ${websocket_small_len} bytes, ${websocket_small_in_flight} in flight on each connection"
-  echo "websocket-large-many=${websocket_large_messages} messages of ${websocket_large_len} bytes, ${websocket_large_in_flight} in flight on each connection"
-  echo "websocket-deflate-many=${websocket_deflate_messages} messages of ${websocket_deflate_len} bytes, ${websocket_deflate_in_flight} in flight on each connection, permessage-deflate with no context takeover"
+  if [ -n "$throughput$latency" ]; then
+    websocket_rates_machine
+  else
+    echo "websocket-small-many=${websocket_small_messages} messages of ${websocket_small_len} bytes, ${websocket_small_in_flight} in flight on each connection"
+    echo "websocket-large-many=${websocket_large_messages} messages of ${websocket_large_len} bytes, ${websocket_large_in_flight} in flight on each connection"
+    echo "websocket-deflate-many=${websocket_deflate_messages} messages of ${websocket_deflate_len} bytes, ${websocket_deflate_in_flight} in flight on each connection, permessage-deflate with no context takeover"
+  fi
   [ -n "$competitors" ] || return 0
   if wants uwebsockets; then
     echo "uWebSockets=${uwebsockets_tag}, commit ${uwebsockets_commit:0:8}, $(c++ --version 2>/dev/null | head -1), zlib"

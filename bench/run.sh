@@ -33,7 +33,9 @@
 # server answers h2load or wrk at full speed for a fixed time instead (bench/run_throughput.sh).
 # With --websocket, the WebSocket inputs run in place of the others: each server echoes the
 # messages of bench/websocket/load, and with --competitors the alternatives of
-# bench/run_websocket.sh answer too (design §8 step 128).
+# bench/run_websocket.sh answer too (design §8 step 128). --websocket with --throughput loads
+# them at full speed for a fixed time, and --websocket before --latency at fixed rates, with each
+# echo timed (bench/run_websocket_rates.sh, design §8 step 131).
 #
 #   bench/run.sh [--filter] [--base <tree>] [--competitors] [--h11] [--h3] [--latency] [--profile] [--throughput] [--websocket] [--rounds <n>] [report.md]
 #
@@ -60,6 +62,7 @@ h3=""
 profile=""
 throughput=""
 websocket=""
+latency=""
 rounds=5
 report="${repository_root}/bench-report.md"
 while [ $# -gt 0 ]; do
@@ -73,7 +76,7 @@ while [ $# -gt 0 ]; do
     --throughput) throughput=yes; shift ;;
     --websocket) websocket=yes; shift ;;
     # --h3 before --latency makes --waits record h3 (https://github.com/c4milo/colibri/issues/179).
-    --latency) shift; exec "$repository_root/bench/run_latency.sh" --rounds "$rounds" ${h3:+--h3} "$@" ;;
+    --latency) shift; latency=yes; [ -n "$websocket" ] || exec "$repository_root/bench/run_latency.sh" --rounds "$rounds" ${h3:+--h3} "$@" ;;
     --rounds) rounds="$2"; shift 2 ;;
     *) report="$1"; shift ;;
   esac
@@ -461,6 +464,9 @@ if [ -n "$competitors" ]; then variants+=("${competitor_names[@]}"); fi
 # Round 0 is the warm-up, which the report discards. In each later round, the variants that serve
 # an input take turns. Their list starts one place later each round, so in n rounds that follow
 # one another, each of n variants goes first once.
+measure_with=measure
+if [ -n "$throughput" ]; then measure_with=measure_throughput; fi
+if [ -n "$latency" ]; then measure_with=measure_websocket_latency; fi
 for round in $(seq 0 "$rounds"); do
   for input in "${inputs[@]}"; do
     echo "run.sh: round $round, $input" >&2
@@ -469,11 +475,7 @@ for round in $(seq 0 "$rounds"); do
       if serves "$variant" "$input"; then serving+=("$variant"); fi
     done
     for ((place = 0; place < ${#serving[@]}; place++)); do
-      if [ -n "$throughput" ]; then
-        measure_throughput "${serving[(round + place) % ${#serving[@]}]}" "$input" "$round"
-      else
-        measure "${serving[(round + place) % ${#serving[@]}]}" "$input" "$round"
-      fi
+      "$measure_with" "${serving[(round + place) % ${#serving[@]}]}" "$input" "$round"
     done
   done
 done
@@ -482,6 +484,8 @@ if [ -n "$profile" ]; then
   python3 "$repository_root/bench/report_profile.py" "$scratch" "$report"
 elif [ -n "$throughput" ]; then
   python3 "$repository_root/bench/report_throughput.py" "$scratch" "$report"
+elif [ -n "$latency" ]; then
+  python3 "$repository_root/bench/report_websocket_latency.py" "$scratch" "$report" --p99-bound-ms "$websocket_latency_bound_ms"
 else
   python3 "$repository_root/bench/report.py" "$scratch" "$report" \
     --many-requests "$many_requests" --one-connections "$((one_runs * one_clients))" --large-requests "$large_requests"

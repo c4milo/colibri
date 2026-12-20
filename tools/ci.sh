@@ -254,6 +254,7 @@ if command -v python3 >/dev/null 2>&1; then
   section "The bulk report, on synthetic runs" python3 bench/report_bulk.py --test
   section "The profile report, on synthetic stacks" python3 bench/report_profile.py --test
   section "The throughput report, on synthetic runs" python3 bench/report_throughput.py --test
+  section "The WebSocket latency report, on synthetic runs" python3 bench/report_websocket_latency.py --test
   section "The README's charts, on synthetic reports" python3 bench/chart.py --test
   section "The release's charts and notes, on synthetic reports" python3 bench/chart_release.py --test
 else
