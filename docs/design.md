@@ -658,6 +658,7 @@ library.
 | <a id="step-129"></a>[129](design/steps/step-129.md) | Step 129 — CI holds the instructions of a WebSocket echo, 2026-12-19 |
 | <a id="step-130"></a>[130](design/steps/step-130.md) | Step 130 — a WebSocket echo takes fewer instructions, 2026-12-20 |
 | <a id="step-131"></a>[131](design/steps/step-131.md) | Step 131 — WebSocket throughput and latency, and their charts, 2026-12-20 |
+| <a id="step-132"></a>[132](design/steps/step-132.md) | Step 132 — a WebSocket connection reads an input it does not write, and a message in one call, 2026-12-20 |
 
 ## 9. Test-only entry points
 
