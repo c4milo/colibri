@@ -104,7 +104,17 @@ until a tag whose tree holds this step runs `bench.yml`.
   job, the band of both jobs, the words of a server with no row, the grid of panels, and a report
   with no distributions. It passes, as do `bench/report_websocket_latency.py --test` and
   `bench/chart_release.py --test`. `tools/ci.sh` runs each.
-- No judge has run it. The workflow's `latency` input runs it on the judge.
+- The judge ran it on 2026-12-20: `bench.yml` run 50653943388, with the input `latency`, at
+  commit `ae136906`, on two `ubuntu-24.04-arm` runners, Neoverse-N2 with Linux
+  7.0.0-1020-azure. Both jobs passed, and each report holds its latency distributions.
+  `python3 bench/chart.py latency` drew the chart from both reports.
+  - The chart drew h11 and h3 at 20,000 req/s, and h2 and h2-tls at 2,000 req/s. Fastify
+    sustained 2,000 req/s over h2, and colibri sustained 320,000.
+  - colibri's p50 and p99 were 27 µs and 37 µs over h11, 46 µs and 75 µs over h2, 47 µs and
+    77 µs over h2-tls, and 41 µs and 65 µs over h3.
+  - The owner ruled on the same day to keep one rate for each protocol. So over h2 the chart
+    compares the servers where colibri ran 4% of its core.
+  - Several rows hold responses under 10 µs, from paila's clock, as in the trial above.
 
 Mutations, each CAUGHT:
 
