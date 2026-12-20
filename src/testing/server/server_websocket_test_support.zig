@@ -111,6 +111,31 @@ pub fn open_route(comptime path: []const u8, deflate: bool) !Tunnel {
     return .{ .worker = worker, .index = index };
 }
 
+/// Where the body's writer of the tunnel's response writes next in the response's memory. It
+/// moves by each byte that leaves through the writer, and stays for a byte that the route wrote
+/// where the connection's next bytes go (decision 195). A fresh worker's first request takes
+/// the pool's first entry. Test-only.
+pub fn writer_start(tunnel: Tunnel) usize {
+    const response = &tunnel.worker.session.routes.websocket.entries[0].response;
+    assert(response.writer.end == 0);
+    return @intFromPtr(response.writer.buffer.ptr);
+}
+
+/// The runs of the tunnel's response that wait for the engine. Test-only.
+pub fn runs_waiting(tunnel: Tunnel) usize {
+    const response = &tunnel.worker.session.routes.websocket.entries[0].response;
+    return response.piece_count - response.piece_sent;
+}
+
+/// Hands the worker each of the client's frames in one run, and takes nothing of what it
+/// sends: `take_sent` does. Test-only.
+pub fn hand_held(tunnel: Tunnel) void {
+    assert(frames_len > handed_len and frames_len - handed_len <= run_len_max);
+    support.deliver(tunnel.worker, tunnel.index, frames[handed_len..frames_len], constants.tick_ns);
+    frames_len = 0;
+    handed_len = 0;
+}
+
 /// `len` bytes that no period of a frame or of a key repeats. Test-only.
 pub fn bytes_of(len: usize) []const u8 {
     const period = 251;

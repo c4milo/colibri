@@ -2289,6 +2289,12 @@ The echo route of the test-only server, `src/testing/server/server_websocket.zig
 writes with the four. [`examples/websocket`](../examples/websocket) keeps `receive` and
 `write_data`, which are the calls to start with.
 
+That route also writes each echo that a run of bytes holds whole where the connection's next
+bytes go, with `Response.place` and `Response.placed`
+([The response](#the-response)). `echo_room` and `count_direct` of
+`src/testing/server/server_websocket_tunnel.zig` ask for the room once for a run, and count its
+echoes once.
+
 ### Ping from the request's timer
 
 A route sees no clock. It sets the request's timer, and its `on_timer` runs once the timer has
