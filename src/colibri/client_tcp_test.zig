@@ -390,9 +390,9 @@ test "design §8 step 42: a run returns only once the socket has sent the h2 GOA
     defer test_client.deinit();
     try handler.request(1);
     test_client.shutdown();
-    // The pool reports `closed` once it has written the GOAWAY (RFC 9113 §6.8) into the socket.
-    // The socket still owes the send, so the run waits for it and for the close. A run that ends
-    // first leaves the peer to wait for a close, and the watchdog halts the test.
+    // The pool reports `closed` once it has written the GOAWAY (RFC 9113 §6.8) into the socket. The
+    // socket has not sent the GOAWAY yet, so the run waits for the send and for the close. A run
+    // that ends first leaves the peer to wait for a close, and the watchdog halts the test.
     var watchdog: fixture.Watchdog = .{};
     try watchdog.start();
     defer watchdog.stop();

@@ -42,7 +42,7 @@ pub fn complete(run: anytype, slot: u32, completion: *const host.Completion, now
 }
 
 /// Passes a datagram to the pool, then does what each event it reports asks, until it reports none.
-/// The pool takes a datagram whole, and may first report an event it owes, with the datagram
+/// The pool takes a datagram whole, and may first report an unreported event, with the datagram
 /// left. The turn's drain reads the events the pool reports after it.
 fn take(run: anytype, received: datagram_socket.Received, now_ns: u64) void {
     var input: client.Input = .{ .datagram = .{ .bytes = received.bytes, .ecn = received.ecn, .from = received.from } };

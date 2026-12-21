@@ -46,7 +46,8 @@ test "decision 159: a client stops once its cancelled receive of datagrams had i
             if (operation.kind == .cancel and operation.kind.cancel.target == receive.id) canceled = true;
         }
     }
-    // The pool closed and no TCP socket is live, but the receive still owes its final completion.
+    // The pool closed and no TCP socket is live, but the receive still waits for its final
+    // completion.
     try testing.expect(canceled and test_client.closed);
     try testing.expect(!test_client.stopped());
     test_client.complete(&.{ .id = receive.id, .result = .canceled }, 1);

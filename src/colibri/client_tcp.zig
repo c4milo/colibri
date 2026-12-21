@@ -23,11 +23,11 @@ pub const Connection = struct {
     handle: client.ConnectionHandle,
     /// The peer the connect names.
     address: client.Address,
-    /// The connect is owed or in flight. The socket receives and sends nothing until its
-    /// completion.
+    /// The connect is not written yet, or is in flight. The socket receives and sends nothing until
+    /// its completion.
     connecting: bool,
     /// The next turn writes the connect.
-    connect_owed: bool,
+    connect_pending: bool,
     /// The instant the connect ends at, and whether its cancel was written. Null for no limit.
     connect_deadline_ns: ?u64,
     connect_canceled: bool,
@@ -42,7 +42,7 @@ pub const Connection = struct {
         .handle = .{ .slot = 0, .generation = 0 },
         .address = .{},
         .connecting = false,
-        .connect_owed = false,
+        .connect_pending = false,
         .connect_deadline_ns = null,
         .connect_canceled = false,
         .started = false,
@@ -72,7 +72,7 @@ fn take(state: anytype, slot: usize, asked: client.Open) void {
         .handle = asked.connection,
         .address = asked.to,
         .connecting = true,
-        .connect_owed = true,
+        .connect_pending = true,
         .connect_deadline_ns = null,
         .connect_canceled = false,
         .started = false,
@@ -89,7 +89,7 @@ pub fn connect_deadline(now_ns: u64, connect_ns: ?u64) ?u64 {
     return now_ns +| (connect_ns orelse return null);
 }
 
-/// The pool is done with a connection: its socket sends what it owes and closes. The pool reads
+/// The pool is done with a connection: its socket sends its unsent bytes and closes. The pool reads
 /// nothing more of it, and the slot's next socket starts with no input (`Socket.open`), so the next
 /// connection gets none of its bytes. An open still waiting for the slot's last close is the one
 /// the pool gave up, and never starts. A socket whose connect is in flight closes at once (`arm`),
@@ -107,9 +107,9 @@ pub fn close(state: anytype, handle: client.ConnectionHandle) void {
     const socket = &state.sockets[slot];
     if (!socket.live or !std.meta.eql(connection.handle, handle)) return;
     socket.closing = true;
-    if (connection.connect_owed) {
+    if (connection.connect_pending) {
         // The host holds no socket for the slot yet, so nothing is closed.
-        connection.connect_owed = false;
+        connection.connect_pending = false;
         connection.connecting = false;
         socket.close_submitted = true;
         socket.closed = true;
@@ -117,9 +117,10 @@ pub fn close(state: anytype, handle: client.ConnectionHandle) void {
     state.pending.set(slot);
 }
 
-/// Marks the socket of a TCP connection that owes bytes, so the turn steps it. A step of a slot
-/// whose connection owes nothing writes nothing, so the handle's generation is not checked.
-pub fn owed(state: anytype, handle: client.ConnectionHandle) void {
+/// Marks the socket of a TCP connection that has bytes to send, so the turn steps it. A step of a
+/// slot whose connection has nothing to send writes nothing, so the handle's generation is not
+/// checked.
+pub fn note_pending_send(state: anytype, handle: client.ConnectionHandle) void {
     if (handle.slot < state.sockets.len) state.pending.set(handle.slot);
 }
 
@@ -142,14 +143,14 @@ pub fn complete(run: anytype, slot: usize, kind: socket_module.Kind, result: hos
     state.pending.set(slot);
 }
 
-/// Starts the pool's connection on a socket whose connect succeeded. A connect that failed ends
-/// the attempt, whether the peer refused it or its deadline passed. A start the TLS stack refuses
-/// ends it too. The pool owes no `close` for a connection that never started, so the socket closes
+/// Starts the pool's connection on a socket whose connect succeeded. A connect that failed ends the
+/// attempt, whether the peer refused it or its deadline passed. A start the TLS stack refuses ends
+/// it too. The pool reports no `close` for a connection that never started, so the socket closes
 /// here.
 fn on_connected(state: anytype, slot: usize, result: host.Completion.Result, now_ns: u64) void {
     const connection = &state.connections[slot];
     const socket = &state.sockets[slot];
-    assert(connection.connecting and !connection.connect_owed);
+    assert(connection.connecting and !connection.connect_pending);
     connection.connecting = false;
     // The pool asked for the close while the connect ran, and `arm` writes it or did. The connect
     // ended canceled, or it succeeded first: either way the connection never starts.
@@ -181,7 +182,7 @@ pub fn serve(run: anytype, now_ns: u64) void {
 }
 
 /// Steps the socket of `slot`. A socket the host has finished with frees the slot, and the open
-/// that waited for it starts. A connect the close cancelled still owes its final completion
+/// that waited for it starts. A connect the close cancelled still waits for its final completion
 /// (decision 159, rule 2).
 fn serve_slot(run: anytype, slot: usize, now_ns: u64) void {
     const state = run;
@@ -199,8 +200,8 @@ fn serve_slot(run: anytype, slot: usize, now_ns: u64) void {
     step(run, slot, now_ns);
 }
 
-/// Passes the socket's unread bytes to the pool and writes what its connection owes into the
-/// socket's room, until neither moves.
+/// Passes the socket's unread bytes to the pool and writes what its connection has to send into
+/// the socket's room, until neither moves.
 fn step(run: anytype, slot: usize, now_ns: u64) void {
     const state = run;
     const socket = &state.sockets[slot];
@@ -218,7 +219,7 @@ fn step(run: anytype, slot: usize, now_ns: u64) void {
     } else state.pending.set(slot);
 }
 
-/// Writes what the slot's connection owes into its socket's output.
+/// Writes what the slot's connection has to send into its socket's output.
 fn write(state: anytype, slot: usize, now_ns: u64) usize {
     const output = &state.outputs[slot];
     const room = output.room();
@@ -239,7 +240,7 @@ pub fn arm(state: anytype, out: *operation_table.Outbox, now_ns: u64) void {
         const socket = &state.sockets[slot];
         const connection = &state.connections[slot];
         if (!socket.live) continue;
-        if (connection.connect_owed) {
+        if (connection.connect_pending) {
             if (!write_connect(state, out, slot, now_ns)) left.set(slot);
             continue;
         }
@@ -267,7 +268,7 @@ fn write_connect(state: anytype, out: *operation_table.Outbox, slot: usize, now_
     const connection = &state.connections[slot];
     const id = state.operations.issue(socket_module.slot_of(slot, .connect));
     out.put(.{ .id = id, .kind = .{ .connect = .{ .socket = @enumFromInt(slot), .address = connection.address } } });
-    connection.connect_owed = false;
+    connection.connect_pending = false;
     connection.connect_deadline_ns = connect_deadline(now_ns, state.pool_config.timeouts.connect_ns);
     return true;
 }
@@ -276,7 +277,7 @@ fn write_connect(state: anytype, out: *operation_table.Outbox, slot: usize, now_
 /// as a refused one (`on_connected`).
 pub fn cancel_late(state: anytype, out: *operation_table.Outbox, now_ns: u64) void {
     for (&state.connections, 0..) |*connection, slot| {
-        if (!connection.connecting or connection.connect_owed or connection.connect_canceled) continue;
+        if (!connection.connecting or connection.connect_pending or connection.connect_canceled) continue;
         const at_ns = connection.connect_deadline_ns orelse continue;
         if (at_ns > now_ns) continue;
         if (!out.room()) return;
@@ -290,7 +291,7 @@ pub fn cancel_late(state: anytype, out: *operation_table.Outbox, now_ns: u64) vo
 pub fn next_deadline(state: anytype) ?u64 {
     var soonest: ?u64 = null;
     for (&state.connections) |*connection| {
-        if (!connection.connecting or connection.connect_owed or connection.connect_canceled) continue;
+        if (!connection.connecting or connection.connect_pending or connection.connect_canceled) continue;
         const at_ns = connection.connect_deadline_ns orelse continue;
         soonest = @min(soonest orelse at_ns, at_ns);
     }

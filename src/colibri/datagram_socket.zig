@@ -119,8 +119,8 @@ pub fn DatagramSockets(comptime count: u32) type {
         }
 
         /// Writes each open socket's receive while `receives` holds, and its cancel once it does
-        /// not. Then it takes every datagram `sender` owes now, while a batch is free, and writes
-        /// one send for each open batch, from the socket of its peer's family.
+        /// not. Then it takes every datagram `sender` has to send now, while a batch is free, and
+        /// writes one send for each open batch, from the socket of its peer's family.
         pub fn write(sockets: *Self, out: *operation_table.Outbox, table: anytype, receives: bool, sender: anytype, now_ns: u64) void {
             write_all(sockets, count, out, table, receives, sender, now_ns);
         }
@@ -230,7 +230,7 @@ comptime {
 
 const testing = std.testing;
 
-/// A sender that owes `count` datagrams of `len` bytes to `to`. Test-only.
+/// A sender that has `count` datagrams of `len` bytes to send to `to`. Test-only.
 const TestSender = struct {
     count: u32,
     len: usize,

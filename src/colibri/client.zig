@@ -255,8 +255,8 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// - `.private`: `cancel(id)`, at the instant of the last turn of colibri's loop.
         /// - `.hosted`: `cancel(id, now_ns)`, at the host's instant, which never goes back
         ///   (non-negotiable 3, decision 159 as amended on 2026-11-10). The host calls `turn`
-        ///   after it: a connection may owe bytes for the end, such as h2's RST_STREAM (RFC 9113
-        ///   §8.1).
+        ///   after it: a connection may have bytes to send for the end, such as h2's
+        ///   RST_STREAM (RFC 9113 §8.1).
         pub const cancel = if (kind == .hosted) cancel_at else cancel_at_latest;
 
         fn cancel_at(self: *Self, id: client.RequestId, now_ns: u64) void {

@@ -185,8 +185,8 @@ test "design §8 step 42: a slot whose close ended waits for its connect's final
     defer end_run();
     open(1);
     try test_client.host.pass(test_client, client_loop);
-    // The close's final completion came first, as decision 159 allows, and the connect's is
-    // still owed.
+    // The close's final completion came first, as decision 159 allows, and the connect's has
+    // not come yet.
     test_client.sockets[0].closing = true;
     test_client.sockets[0].closed = true;
     test_client.pending.set(0);

@@ -58,8 +58,8 @@ pub fn operations_max(tcp_connections: usize) u32 {
 }
 
 /// Starts a run at `now`: no socket, entry or pending step, the engine started, and the UDP
-/// socket's receive owed. The engine's deadlines count on `now.monotonic_ns`, and the tickets it
-/// issues carry the Unix seconds of `now.unix_seconds`, where 0 issues none.
+/// socket's receive not yet written. The engine's deadlines count on `now.monotonic_ns`, and the
+/// tickets it issues carry the Unix seconds of `now.unix_seconds`, where 0 issues none.
 pub fn start(state: anytype, now: server.Timestamp) !void {
     reset(state, now.monotonic_ns);
     try state.engine.init(&state.engine_config, now);

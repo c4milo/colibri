@@ -5,7 +5,7 @@
 //! 2. fires the pool's deadlines, and reads the pool's events;
 //! 3. steps each TCP socket a completion named (`client_tcp.zig`);
 //! 4. writes what each socket needs next, cancels each connect past its deadline, and writes the
-//!    datagrams the pool owes.
+//!    datagrams the pool has to send.
 //!
 //! The pool's events go to the program's handler: `on_finished` for each exchange that ends, and
 //! `on_connected`, when the handler declares it, for the connection that takes the exchanges.
@@ -109,7 +109,7 @@ pub fn stop(state: anytype) void {
 }
 
 /// Starts a run at `now_ns`, the instant `unix_seconds` counts from, with the receive of each UDP
-/// socket owed.
+/// socket not yet written.
 pub fn start(state: anytype, now_ns: u64) void {
     assert(!state.started);
     state.started = true;
@@ -191,8 +191,8 @@ pub fn complete(run: anytype, completion: *const host.Completion, now_ns: u64) v
     client_tcp.complete(run, index, kind, completion.result, now_ns);
 }
 
-/// Passes a `shutdown` to the pool once. A connection the shutdown ends owes its last bytes, such
-/// as h2's GOAWAY (RFC 9113 §6.8). The turn steps each running socket, because of a bug of the
+/// Passes a `shutdown` to the pool once. A connection the shutdown ends has its last bytes to send,
+/// such as h2's GOAWAY (RFC 9113 §6.8). The turn steps each running socket, because of a bug of the
 /// pool: after `shutdown`, an idle h2 connection never sends its GOAWAY. Its last `send_stream`
 /// wrote nothing and set `send_blocked`, and `shutdown` does not clear it, so the pool reports no
 /// `send` event. The fix belongs in `src/client/pool/`, which design §8 step 39 changes.
@@ -234,7 +234,7 @@ pub fn handle(run: anytype, reported: client.Event, now_ns: u64) void {
             .tcp => client_tcp.open(state, asked),
             .quic => open_quic(run, asked, now_ns),
         },
-        .send => |connection| client_tcp.owed(state, connection),
+        .send => |connection| client_tcp.note_pending_send(state, connection),
         .close => |connection| client_tcp.close(state, connection),
         .connected => |connected| if (state.handler.on_connected(state, connected)) {
             state.handler_ran = true;
@@ -302,7 +302,7 @@ const Waiting = struct {
     };
     const Connection = struct {
         connecting: bool = false,
-        connect_owed: bool = false,
+        connect_pending: bool = false,
         connect_canceled: bool = false,
         connect_deadline_ns: ?u64 = null,
     };

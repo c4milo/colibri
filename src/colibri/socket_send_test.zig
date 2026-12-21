@@ -30,7 +30,7 @@ test "decision 159: a socket writes the operations it needs, and none while they
     // Both are in flight, so a second turn writes nothing.
     try testing.expect(test_socket.arm(&out, &table, 0));
     try testing.expectEqual(2, out.len);
-    // A failed socket writes its close alone, and an outbox with no room leaves it owed.
+    // A failed socket writes its close alone, and an outbox with no room leaves it unwritten.
     test_socket.failed = true;
     out = .{ .operations = operations[0..0] };
     try testing.expect(!test_socket.arm(&out, &table, 0));
