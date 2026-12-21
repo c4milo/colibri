@@ -102,7 +102,7 @@ const section_len = 256;
 const send_stream_calls_max = 64;
 
 pub const Error = error{
-    /// What arrived is not what the service owes.
+    /// What arrived is not what the service must send.
     ExchangeWrong,
 };
 
@@ -165,7 +165,8 @@ fn post_next() !void {
 }
 
 /// One turn of the client: pass the pool what the socket read, until it consumes nothing and
-/// reports nothing. With no socket it passes `.none`, which reports what the pool owes.
+/// reports nothing. With no socket it passes `.none`, which returns the events the pool has to
+/// report.
 pub fn turn() !void {
     const input = try link.receive(.client);
     const now_ns = link.now_ns(.client);

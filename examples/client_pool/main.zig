@@ -9,8 +9,8 @@
 //! QUIC state (decision 124).
 //!
 //! Each connection the pool opens is a socket of its own. Each `open` names the connection, by its
-//! slot and its generation, and each later event about it names it too: `send`, when it owes
-//! bytes, and `close`, when it is over. The program keeps one socket for each slot.
+//! slot and its generation, and each later event about it names it too: `send`, when it has bytes
+//! to send, and `close`, when it is over. The program keeps one socket for each slot.
 //!
 //! The run goes in this order:
 //! 1. The program requests two GETs. The pool says `open` twice, to the address of the first DNS
@@ -150,8 +150,8 @@ fn request(count: u32) !void {
     }
 }
 
-/// One turn of the client: pass the pool what each socket read, and then what it owes with no
-/// bytes.
+/// One turn of the client: pass the pool what each socket read, then pass it no bytes to read the
+/// events it has to report.
 fn client_turn() !void {
     try link.receive(.client);
     const now_ns = link.now_ns(.client);
@@ -159,7 +159,8 @@ fn client_turn() !void {
 }
 
 /// Passes the pool the bytes the socket of `slot` read, until it consumes nothing and reports
-/// nothing. With no socket in the slot it passes `.none`, which reports what the pool owes.
+/// nothing. With no socket in the slot it passes `.none`, which returns the events the pool has to
+/// report.
 fn drain(slot: u32, now_ns: u64) !void {
     const socket = sockets[slot];
     const input = link.queue(slot, .client);

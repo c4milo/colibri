@@ -186,7 +186,8 @@ fn start(peer: *Peer, crypto: stdx.crypto.Context, protocols: client.Protocols, 
     peer.connection = .{ .slot = 0, .generation = 0 };
 }
 
-/// One turn of both peers: each reads what arrived, fires its deadlines, and sends what it owes.
+/// One turn of both peers: each reads what arrived, fires its deadlines, and sends what it has
+/// queued.
 pub fn turn() !void {
     try tcp_turn();
     try quic_turn();
@@ -253,7 +254,7 @@ fn drain_datagram(input: client.Input, now_ns: u64) void {
 fn report(peer: *Peer, event: client.Event, now_ns: u64) void {
     switch (event) {
         .open => |open| open_transport(peer, open, now_ns),
-        // `tcp_turn` writes what the TCP connection owes at each turn.
+        // `tcp_turn` writes the TCP connection's unsent bytes at each turn.
         .send => {},
         .close => {
             peer.closes += 1;

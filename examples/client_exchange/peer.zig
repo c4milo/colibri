@@ -38,7 +38,7 @@ const now_seconds = identity.now_seconds;
 pub const Error = error{
     /// What arrived is not what was sent.
     ExchangeWrong,
-    /// A connection still owed bytes after `sends_per_event_max` calls to `send_stream`.
+    /// A connection still had unsent bytes after `sends_per_event_max` calls to `send_stream`.
     SendUnfinished,
 };
 

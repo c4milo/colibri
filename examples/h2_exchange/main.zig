@@ -1,9 +1,9 @@
 //! Example: an h2 client asks for a resource, and an h2 server answers it.
 //!
 //! Each side runs the loop every h2 program runs: hand colibri the bytes that arrived, one frame
-//! per `receive`, then write what colibri owes with `write_pending` and send it. What colibri owes
-//! on its own is the connection preface, its SETTINGS, and the acknowledgment of the peer's
-//! (RFC 9113 §3.4, §6.5.3). What the application sends goes through `write_request`,
+//! per `receive`, then write colibri's pending frames with `write_pending` and send them. What
+//! colibri sends on its own is the connection preface, its SETTINGS, and the acknowledgment of the
+//! peer's (RFC 9113 §3.4, §6.5.3). What the application sends goes through `write_request`,
 //! `write_response` and `write_data_header`. Every call that needs the instant takes the one the side's
 //! loop read. Both run over `link.zig`, which stands where a program's sockets would be.
 //!
@@ -107,8 +107,8 @@ fn check(state: *const State) Error!void {
     return error.ExchangeWrong;
 }
 
-/// One round of one side: read every frame that arrived, answer what the application owes, then
-/// write what colibri owes and send it.
+/// One round of one side: read every frame that arrived, write the answer the application has to
+/// send, then write colibri's pending frames and send them.
 fn step(connection: *Connection, side: Side, state: *State) !void {
     const input = try link.receive(side);
     var consumed: usize = 0;
@@ -120,8 +120,8 @@ fn step(connection: *Connection, side: Side, state: *State) !void {
     }
     // Every slice an event carried points into the queue, so it is consumed only now.
     link.consume(side, consumed);
-    // What colibri owes goes first: a server's SETTINGS must be the first frame it sends
-    // (RFC 9113 §3.4). Anything the answer made owed goes out after it.
+    // colibri's pending frames go first: a server's SETTINGS must be the first frame it sends
+    // (RFC 9113 §3.4). Any frame the answer made pending goes out after it.
     var written = connection.write_pending(&output, link.now_ns(side));
     if (side == .server and state.request_stream != null and !state.answered) {
         written += try answer(output[written..], state.request_stream.?);

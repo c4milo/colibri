@@ -438,9 +438,10 @@ Every module except `colibri` makes no system call, holds no allocator and reads
 
 A peer that breaks a protocol rule never crashes colibri:
 
-- A connection's `receive` returns `error.ConnectionFailed`, and the bytes owed to the peer wait
-  to be written.
-- A server's engine returns no error. It reports the bytes it owes, then `ended` with `failed`.
+- A connection's `receive` returns `error.ConnectionFailed`, and its unsent bytes for the peer
+  wait to be written.
+- A server's engine returns no error. It reports the bytes it has to send, then `ended` with
+  `failed`.
 
 ## The words of the API
 
@@ -784,13 +785,13 @@ fn serve(event: *const server.Event, now_ns: u64) !void {
     switch (router.handle(&app, &engine, event)) {
         .taken => {},
         .event => |other| switch (other.*) {
-            // A TCP connection owes its socket bytes.
+            // A TCP connection has bytes for its socket.
             .send => |connection| try flush(connection, now_ns),
             // RFC 9112 §9.6: the program closes only the write side of this TCP connection's
             // socket, and passes on what the socket reads. The `close` follows.
             .half_close => half_closes += 1,
             // colibri reads and writes nothing more on this TCP connection. A program closes the
-            // socket once it has sent the bytes it took, and owes the engine no call: the
+            // socket once it has sent the bytes it took, and needs no call to the engine: the
             // connection's `ended` follows by itself.
             .close => closes += 1,
             // The connection is over, and its slot takes a later socket or client.
@@ -815,7 +816,7 @@ rest.
 | `writable` | A response whose last write found no room can take more | Write again |
 | `timer` | The timer that the program set for the request passed, once | Act on the request, and set the timer again if it needs one |
 | `finished` | The request is over, once; `result` is `sent` or `cancelled` with a reason | Free the request's state |
-| `send` | A TCP connection owes its socket bytes | Call `output_stream` or `send_stream` |
+| `send` | A TCP connection has bytes for its socket | Call `output_stream` or `send_stream` |
 | `half_close` | h11 closes in stages (RFC 9112 §9.6, [decision 160](decisions/0160-the-h11-server-reads-the-rest.md)) | Close the socket's write side; pass on what it reads |
 | `close` | colibri is done with a TCP connection | Send the bytes that `output_stream` returned, call `sent_stream`, then close the socket; call nothing else |
 | `ended` | The connection is over, after its requests' `finished` | Drop the handle; the slot takes a later connection |
@@ -875,7 +876,7 @@ A request with `Expect: 100-continue` waits for a 100 (Continue) before its cont
 §10.1.1). The connection writes that 100 at the engine's next read or write of the connection.
 
 - A program that refuses such a request answers it before its next call.
-- A final response, the program's own 100, or `cancel` takes the place of the owed 100.
+- A final response, the program's own 100, or `cancel` takes the place of the unsent 100.
 
 ### The response
 
@@ -961,23 +962,23 @@ A program that answers requests itself calls the engine by the request's id:
 ### Sends
 
 ```zig
-const owed = engine.output_stream(connection, now_ns);
-link.send(.server, owed) catch |failure| {
+const output = engine.output_stream(connection, now_ns);
+link.send(.server, output) catch |failure| {
     engine.sent_stream(connection, 0, now_ns);
     return failure;
 };
-engine.sent_stream(connection, owed.len, now_ns);
+engine.sent_stream(connection, output.len, now_ns);
 ```
 
-`output_stream` returns the bytes a TCP connection owes, sealed over TLS, where the engine holds
-them ([decision 176](decisions/0176-a-tcp-socket-sends-from-its.md)). The socket sends from there
-with no copy.
+`output_stream` returns the bytes a TCP connection has for its socket, sealed over TLS, where the
+engine holds them ([decision 176](decisions/0176-a-tcp-socket-sends-from-its.md)). The socket sends
+from there with no copy.
 
 - The program calls `sent_stream` once each send ends, with the bytes it took: 0 for a send that
   failed.
 - Until `sent_stream`, the engine keeps the bytes in place and writes new ones after them.
 - A call before the send starts returns the same front, with the bytes written since.
-- A send that took part of the bytes leaves the rest owed, and the engine reports another `send`.
+- A send that took part of the bytes leaves the rest unsent, and the engine reports another `send`.
 - The engine reports `ended` only after `sent_stream`, so no later connection takes the slot
   while a send reads it.
 
@@ -1011,7 +1012,7 @@ for (0..sends_per_event_max) |_| {
 return error.SendUnfinished;
 ```
 
-- A call that fills the buffer leaves more owed; a call that leaves room ends the `send`.
+- A call that fills the buffer leaves more unsent; a call that leaves room ends the `send`.
 - A program whose socket is full stops, and calls again when the socket takes more.
 - A program may call `send_stream` for an open connection with no `send`, such as after it writes
   a response.
@@ -1087,8 +1088,8 @@ the program calls `transport_closed`.
 - `ended` comes last, once, and from then on the handle and every id on it name nothing.
 - `ended.reason` names the deadline or limit colibri closed the connection for, or is null.
 - `ended.failed` says the peer broke a protocol rule or the record layer failed.
-- Before a failed TCP connection's `close`, a `send` carries what colibri owes the peer, such as
-  GOAWAY or a 400.
+- Before a failed TCP connection's `close`, a `send` carries what colibri has to send the peer,
+  such as GOAWAY or a 400.
 - `ended` may come while the socket still sends its last bytes, so a later connection may take the
   slot.
 - A program keys its per-socket state by the whole handle, never by `slot` alone.
@@ -2985,7 +2986,7 @@ its `storage()` to each connection in `Options.decoders` ([decision
 
 One `h2.Connection` is one HTTP/2 connection. Each side of
 [`examples/h2_exchange/main.zig`](../examples/h2_exchange/main.zig) runs this round: read every frame, then
-write what colibri owes, with the server's answer between:
+write colibri's pending frames, with the server's answer between:
 
 ```zig
 const input = try link.receive(side);
@@ -2998,8 +2999,8 @@ for (0..frames_per_round_max) |_| {
 }
 // Every slice an event carried points into the queue, so it is consumed only now.
 link.consume(side, consumed);
-// What colibri owes goes first: a server's SETTINGS must be the first frame it sends
-// (RFC 9113 §3.4). Anything the answer made owed goes out after it.
+// colibri's pending frames go first: a server's SETTINGS must be the first frame it sends
+// (RFC 9113 §3.4). Any frame the answer made pending goes out after it.
 var written = connection.write_pending(&output, link.now_ns(side));
 if (side == .server and state.request_stream != null and !state.answered) {
     written += try answer(output[written..], state.request_stream.?);
@@ -3103,9 +3104,9 @@ const hello = try tls_client.handshake(&.{}, &output);
 - The random source feeds every session secret, QUIC connection ID, token and grease value.
 - Call `set_data_independent_timing` on each thread that runs TLS.
 - Without the AES and DIT statement, a session offers TLS_CHACHA20_POLY1305_SHA256 alone.
-- `handshake` takes the bytes the socket read, and writes what the session owes the peer.
-- An output of `tls.record.Client.handshake_output_len_min` bytes takes all a client owes in one
-  call.
+- `handshake` takes the bytes the socket read, and writes what the session has to send the peer.
+- An output of `tls.record.Client.handshake_output_len_min` bytes takes all a client has to send
+  in one call.
 - When `handshake` fails, send the first `failure_written()` bytes of the output, then close
   (RFC 9846 §6.2).
 - Once the handshake completes, pass the session's `provider()` to the connection's `attach_tls`.
@@ -3255,7 +3256,7 @@ over UDP, and [`src/testing/quic/h3/`](../src/testing/quic/h3) holds an h3 serve
 | `quic.Connection` call | What it does | Scratch |
 | --- | --- | --- |
 | `receive` | takes one datagram, with its ECN marking and source address | `quic.Connection.ReceiveScratch` |
-| `send` | writes the next datagram colibri owes, or returns null | `SendScratch(options)` with its `SendScratchOptions` |
+| `send` | writes the next datagram colibri has to send, or returns null | `SendScratch(options)` with its `SendScratchOptions` |
 | `deadline` | names the next instant the connection needs to run | |
 | `on_instant` | runs what that instant is for | |
 

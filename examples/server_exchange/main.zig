@@ -281,7 +281,7 @@ fn accept_closed() !void {
 }
 
 /// One turn of the server: fire the deadlines that passed, pass the engine what each socket
-/// read, act on every event it reports, and send every datagram it owes.
+/// read, act on every event it reports, and send every queued datagram.
 fn server_turn() !void {
     const input = try link.receive(.server);
     const now_ns = link.now_ns(.server);
@@ -360,13 +360,13 @@ fn serve(event: *const server.Event, now_ns: u64) !void {
     switch (router.handle(&app, &engine, event)) {
         .taken => {},
         .event => |other| switch (other.*) {
-            // A TCP connection owes its socket bytes.
+            // A TCP connection has bytes for its socket.
             .send => |connection| try flush(connection, now_ns),
             // RFC 9112 §9.6: the program closes only the write side of this TCP connection's
             // socket, and passes on what the socket reads. The `close` follows.
             .half_close => half_closes += 1,
             // colibri reads and writes nothing more on this TCP connection. A program closes the
-            // socket once it has sent the bytes it took, and owes the engine no call: the
+            // socket once it has sent the bytes it took, and needs no call to the engine: the
             // connection's `ended` follows by itself.
             .close => closes += 1,
             // The connection is over, and its slot takes a later socket or client.
@@ -432,8 +432,8 @@ const Brand = struct {
 
 /// A middleware that wraps each response's body writer: it counts the bytes a route writes, and
 /// writes them on unchanged. Its `State` lives in the request's pool entry. A middleware that
-/// codes a body, such as gzip, wraps the writer the same way, and writes what it owes at the end,
-/// such as its last block, in `finish_response`.
+/// codes a body, such as gzip, wraps the writer the same way, and writes the bytes it still holds
+/// at the end, such as its last block, in `finish_response`.
 const Counted = struct {
     pub const State = struct {
         writer: std.Io.Writer = undefined,
@@ -464,19 +464,19 @@ fn on_error(_: *App, _: *server.RequestContext, _: *const server.Request, _: any
     response.status = .internal_server_error;
 }
 
-/// Sends what `connection` owes its socket, after its `send` event. The engine returns the bytes
-/// where it holds them, so the send copies none into a buffer of the program's (decision 176).
-/// `sent_stream` then says how many the send took: 0 for one that failed. The engine reports
-/// another `send` for any bytes left.
+/// Sends the bytes `connection` has for its socket, after its `send` event. The engine returns the
+/// bytes where it holds them, so the send copies none into a buffer of the program's
+/// (decision 176). `sent_stream` then says how many the send took: 0 for one that failed. The
+/// engine reports another `send` for any bytes left.
 fn flush(connection: server.ConnectionHandle, now_ns: u64) !void {
-    // This example has one TCP link, so only the connection it carries may owe bytes.
+    // This example has one TCP link, so only the connection it carries may have bytes to send.
     if (connection != accepted) return error.ExchangeWrong;
-    const owed = engine.output_stream(connection, now_ns);
-    link.send(.server, owed) catch |failure| {
+    const output = engine.output_stream(connection, now_ns);
+    link.send(.server, output) catch |failure| {
         engine.sent_stream(connection, 0, now_ns);
         return failure;
     };
-    engine.sent_stream(connection, owed.len, now_ns);
+    engine.sent_stream(connection, output.len, now_ns);
 }
 
 /// Counts a connection that is over. `failed` says colibri closed it because its peer broke a

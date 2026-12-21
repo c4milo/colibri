@@ -27,9 +27,9 @@
 //! The route declares no `next`, the callback that writes what did not fit the response's memory.
 //! A TCP connection copies each reply into its own output when it takes it, so the memory is free
 //! again at once. Here each reply is small, the client's window takes it whole, and so each reply
-//! fits. A route whose replies can wait for room keeps what it owes in its `State`, and writes it
-//! in `next`. Over h3, for example, the connection reads a reply in place until the peer
-//! acknowledges it.
+//! fits. A route whose replies can wait for room keeps its unwritten replies in its `State`, and
+//! writes them in `next`. Over h3, for example, the connection reads a reply in place until the
+//! peer acknowledges it.
 //!
 //! The client is in `server_stream_peer.zig`. The link of `link.zig` stands where a program's
 //! socket would be.
@@ -95,7 +95,7 @@ pub const Error = error{
     ExchangeUnfinished,
     /// What arrived is not what was sent.
     ExchangeWrong,
-    /// The connection still owed bytes after `sends_per_event_max` calls to `send_stream`.
+    /// The connection still had unsent bytes after `sends_per_event_max` calls to `send_stream`.
     SendUnfinished,
 };
 
@@ -258,7 +258,7 @@ fn server_turn() !void {
         engine.transport_closed(accepted.?);
         accepted = null;
     }
-    // With no input, `receive` reports what the engine owes.
+    // With no input, `receive` returns the events the engine has to report.
     for (0..events_per_turn_max) |_| {
         engine.receive(.none, now_ns, &received);
         try serve(if (received.event) |*event| event else return, now_ns);
@@ -300,7 +300,7 @@ fn serve(event: *const server.Event, now_ns: u64) !void {
     }
 }
 
-/// Sends what the connection owes its socket, after its `send` event.
+/// Sends the bytes the connection has for its socket, after its `send` event.
 fn flush(connection: server.ConnectionHandle, now_ns: u64) !void {
     if (accepted == null or connection != accepted.?) return error.ExchangeWrong;
     for (0..sends_per_event_max) |_| {

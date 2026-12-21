@@ -28,7 +28,7 @@ const sends_per_event_max = 4;
 pub const Error = error{
     /// What arrived is not what was sent.
     ExchangeWrong,
-    /// A connection still owed bytes after `sends_per_event_max` calls to `send_stream`.
+    /// A connection still had unsent bytes after `sends_per_event_max` calls to `send_stream`.
     SendUnfinished,
 };
 
@@ -138,7 +138,7 @@ fn answer(request: server.Request) !void {
     assert(taken == greeting.len);
 }
 
-/// Writes what `connection` owes into its stream.
+/// Writes the bytes `connection` has to send into its stream.
 fn flush(connection: server.ConnectionHandle, now_ns: u64) !void {
     const stream = stream_of(connection) orelse return error.ExchangeWrong;
     for (0..sends_per_event_max) |_| {

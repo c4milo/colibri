@@ -41,7 +41,7 @@ comptime {
     std.debug.assert(cut_payload_len > 0 and cut_payload_len < names[cut_message].len);
 }
 
-/// The request body: each name as a message. The replies the server owes: `greeting` and each
+/// The request body: each name as a message. The replies the server must send: `greeting` and each
 /// name as a message, in the same order.
 const request_body = frame_all("");
 const replies = frame_all(greeting);
@@ -70,7 +70,7 @@ const section_len = 256;
 const send_stream_calls_max = 4;
 
 pub const Error = error{
-    /// What arrived is not what the server owes.
+    /// What arrived is not what the server must send.
     ExchangeWrong,
 };
 
@@ -130,7 +130,7 @@ pub fn init(stream: *Link) !void {
 }
 
 /// Hands the pool the next piece of the request body. The pool holds one piece of a request at a
-/// time, so the piece before must be taken. Each reply the server owes for it must be back too.
+/// time, so the piece before must be taken. Each reply the server sends for it must be back too.
 fn hand_next() !void {
     if (handed == piece_ends.len or taken < handed) return;
     if (handed > 0 and received_len < messages_len(greeting, replies_after[handed - 1])) return;
@@ -142,7 +142,8 @@ fn hand_next() !void {
 }
 
 /// One turn of the client: pass the pool what the socket read, until it consumes nothing and
-/// reports nothing. With no socket it passes `.none`, which reports what the pool owes.
+/// reports nothing. With no socket it passes `.none`, which returns the events the pool has to
+/// report.
 pub fn turn() !void {
     const input = try link.receive(.client);
     const now_ns = link.now_ns(.client);
@@ -193,8 +194,8 @@ fn on_headers(id: client.RequestId) !void {
     heard_headers = true;
 }
 
-/// `body` holds a piece of the replies. It must be the next bytes the server owes, and come
-/// only from a reply to a message the server could read whole. The client then releases it.
+/// `body` holds a piece of the replies. It must be the next bytes of the server's replies, and
+/// come only from a reply to a message the server could read whole. The client then releases it.
 fn on_piece(held: client.Event.Piece) !void {
     if (held.id != call_id or !heard_headers) return error.ExchangeWrong;
     if (received_len + held.len > messages_len(greeting, replies_after[handed - 1])) return error.ExchangeWrong;

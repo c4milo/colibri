@@ -79,7 +79,7 @@ pub const Error = error{
     ExchangeUnfinished,
     /// What arrived is not what was sent.
     ExchangeWrong,
-    /// The connection still owed bytes after `sends_per_event_max` calls to `send_stream`.
+    /// The connection still had unsent bytes after `sends_per_event_max` calls to `send_stream`.
     SendUnfinished,
 };
 
@@ -228,7 +228,7 @@ fn server_turn() !void {
         engine.transport_closed(accepted.?);
         accepted = null;
     }
-    // With no input, `receive` reports what the engine owes.
+    // With no input, `receive` returns the events the engine has to report.
     for (0..events_per_turn_max) |_| {
         engine.receive(.none, now_ns, &received);
         try serve(if (received.event) |*event| event else return, now_ns);
@@ -270,7 +270,7 @@ fn serve(event: *const server.Event, now_ns: u64) !void {
     }
 }
 
-/// Sends what the connection owes its socket, after its `send` event.
+/// Sends the bytes the connection has for its socket, after its `send` event.
 fn flush(connection: server.ConnectionHandle, now_ns: u64) !void {
     if (accepted == null or connection != accepted.?) return error.ExchangeWrong;
     for (0..sends_per_event_max) |_| {

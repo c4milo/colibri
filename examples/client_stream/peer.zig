@@ -36,7 +36,7 @@ const echo_len_max = 1024;
 pub const Error = error{
     /// What arrived is not what was sent.
     ExchangeWrong,
-    /// A connection still owed bytes after `sends_per_event_max` calls to `send_stream`.
+    /// A connection still had unsent bytes after `sends_per_event_max` calls to `send_stream`.
     SendUnfinished,
 };
 
@@ -92,7 +92,8 @@ pub fn turn() !void {
     engine.on_instant(now_ns);
     var consumed: usize = 0;
     for (0..events_per_turn_max) |_| {
-        // With no socket, `.none` reports what the engine owes: the end of the connection.
+        // With no socket, `.none` returns the events the engine has to report: the end of the
+        // connection.
         const read: server.Input = if (accepted) |connection| .{ .stream = .{ .connection = connection, .bytes = input[consumed..] } } else .none;
         engine.receive(read, now_ns, &received);
         consumed += received.consumed;

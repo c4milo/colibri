@@ -102,7 +102,7 @@ const content_type_len_max = 128;
 const send_stream_calls_max = 4;
 
 pub const Error = error{
-    /// What arrived is not what the server owes.
+    /// What arrived is not what the server must send.
     ExchangeWrong,
 };
 
@@ -232,7 +232,7 @@ fn next_piece() ![]const u8 {
 
 /// One turn of the client: hand the next piece of the body, then pass the pool what the socket
 /// read, until it consumes nothing and reports nothing. With no socket it passes `.none`, which
-/// reports what the pool owes.
+/// returns the events the pool has to report.
 pub fn turn() !void {
     try hand_next();
     const input = try link.receive(.client);

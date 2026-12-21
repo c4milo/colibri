@@ -186,7 +186,8 @@ pub fn init(stream: *Link, source: std.Random, cpu_features: websocket.deflate.C
 }
 
 /// One turn of the client: pass the pool what the socket read, until it consumes nothing and
-/// reports nothing. With no socket it passes `.none`, which reports what the pool owes.
+/// reports nothing. With no socket it passes `.none`, which returns the events the pool has to
+/// report.
 pub fn turn() !void {
     const read = try link.receive(.client);
     const now_ns = link.now_ns(.client);

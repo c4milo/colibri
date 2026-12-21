@@ -24,7 +24,7 @@
 //!    then `closed`.
 //!
 //! Each `open` names the connection it opens, and each later event about it names it too. The
-//! program writes what a TCP connection owes when the pool says `send` (decision 125).
+//! program writes the bytes a TCP connection has to send when the pool says `send` (decision 125).
 //!
 //! The QUIC connection ends after its closing period, three PTOs (RFC 9000 §10.2). It has no RTT
 //! sample, so each PTO is about 1 s (RFC 9002 §6.2.2). The run thus waits about 3 s of real time.
@@ -266,7 +266,7 @@ fn start_client(crypto: stdx.crypto.Context) !void {
 }
 
 /// One turn of the client: pass the pool what each socket read, fire its deadlines, send what
-/// it owes, and read again with the bytes the TCP socket still holds.
+/// it has queued, and read again with the bytes the TCP socket still holds.
 fn client_turn() !void {
     const now_ns = link.now_ns(.client);
     try read_datagrams(now_ns);
