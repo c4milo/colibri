@@ -368,8 +368,9 @@ their top rate in three runs of three.
 - **The output does not take one read's echoes.** A read of 64 KiB brings four frames of 16,392
   bytes, whose echoes take 65,552 bytes, and the output holds 49,161. The engine read the next
   64 KiB while the response waited, so the echoes that waited grew with each read, until the
-  response's memory of 140,000 bytes was full. A build whose output held four echoes, 65,554
-  bytes, passed six ladders of six. Decision 196 says why a longer output is no fix.
+  response's memory of 140,000 bytes was full. A build whose output held 65,554 bytes, room for
+  four echoes of 65,552, passed six ladders of six. Decision 196 says why a longer output is no
+  fix.
 - **The fix.** `take_stream` consumes no byte of an h11 tunnel whose response waits for room.
   The poll after it reports the `writable` once a send gave the output room, and the next read
   takes the bytes. The test server's socket arms no receive once its input of 64 KiB is full.
@@ -419,6 +420,40 @@ with the share of a core the server was busy:
   The engine reported 3 events fewer, each the body of a tunnel: 29 where there were 32. And it
   consumed 288 bytes fewer, of 47,416,679. No other count moved.
 
+## What the judge found for the output's size
+
+The owner asked on 2026-12-20 for an A/B of two sizes of `server.constants.limits.output_len`
+before any change to it: three echoes of 16 KiB, and four, which is one read's whole answer. Each
+ran on the branch alone, and the branch then went back to 49,161 bytes.
+
+- **Three echoes, 49,164 bytes, commit `738c9934`.** Run 50664856854 ran the WebSocket inputs and
+  run 50664858447 the h11 and h2 inputs, each with `31febf49` as the base. Each input of both
+  runs is within the noise in both jobs: the 3 WebSocket inputs, the 4 h11 inputs and the 11 h2
+  inputs. The jobs ran on a Neoverse-N2, except the second job of the h11 and h2 run, which ran
+  on a Neoverse-V3.
+
+  | Job | All instructions, base | Change | Own instructions, base | Change | Cycles, base | Change |
+  |---|---|---|---|---|---|---|
+  | 1 | 29,259.8 | 29,244.7 | 6,401.5 | 6,262.7 | 23,451.9 | 23,983.8 |
+  | 2 | 29,412.5 | 29,316.7 | 6,449.6 | 6,269.6 | 24,036.6 | 24,022.1 |
+
+  These are `websocket-large-many`'s counts for one message. The server's own instructions fall
+  by 2.2% and 2.8%, and all instructions by 0.05% and 0.33%. The load keeps 4 messages on their
+  way on each connection, so the output seldom fills. No latency run measured this size.
+- **Four echoes, 65,552 bytes, commit `7a945459`.** The judge's build failed, and runs
+  50667812046 and 50667814030 were cancelled before they measured. Two assertions at compile time
+  refused the size:
+  - `src/sim/deadline_trace_world.zig` requires `writes_per_offer_max`, 4,917, times 10 bytes to
+    reach the output.
+  - `server_websocket_flood_test.zig` requires one read of the test server, 64 KiB, to bring more
+    bytes than the output holds. At 65,552 bytes the output holds one read's echoes, so the test
+    would not flood, and the hold would never act in it. The size would hide the fault again,
+    as the model of design §8 step 136 shows.
+  - Six tests of `server` failed at that size too. Three drain into a test output of 65,536
+    bytes. Three coded h2 tests assume that the output fills before h2's first window of 65,535
+    bytes.
+- **The owner ruled on 2026-12-20 to keep 49,161 bytes.**
+
 ## What this step leaves
 
 Each of these changes a named limit, the engine or what a program links, and needs the
@@ -426,7 +461,8 @@ owner's word first.
 
 - **The output is 3 bytes short of three echoes.** `server.constants.limits.output_len` is
   49,161 bytes, and three echoes of 16 KiB are 49,164. So one echo of each three goes through
-  the writer, with h11's copy.
+  the writer, with h11's copy. The judge measured three echoes and found no change, and the
+  owner kept 49,161 ("What the judge found for the output's size" above).
 - **A message that a read's end cuts** still goes through the response's memory. A room does
   not hold from one run of a tunnel's bytes to the next.
 - **The kernel's send path.** colibri sends a read's echoes in one send of 49,161 bytes, from
