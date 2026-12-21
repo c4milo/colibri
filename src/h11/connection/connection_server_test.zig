@@ -16,7 +16,7 @@ var test_connection: Connection align(@alignOf(Connection)) = undefined;
 var test_output: [test_output_len]u8 = undefined;
 const test_output_len = 512;
 
-/// Calls `drain` makes past one per byte: the owed end, and the call that finds nothing.
+/// Calls `drain` makes past one per byte: the unreported end, and the call that finds nothing.
 const test_calls_past_len = 2;
 
 fn server() *Connection {
@@ -99,7 +99,7 @@ test "RFC 9112 §9.6: a response that carries the close option ends the connecti
     try testing.expectEqual(connection.Connection.Received{ .consumed = 0, .event = null }, try target.receive(input[first..], &.{}));
 }
 
-test "decision 92: a malformed request owes an error response with the close, by its status" {
+test "decision 92: a malformed request gets an error response with the close, by its status" {
     const cases = [_]struct { input: []const u8, status: []const u8 }{
         .{ .input = "GET / HTTP/1.1\r\n\r\n", .status = "400 Bad Request" },
         .{ .input = "GET / HTTP/2.0\r\nHost: h\r\n\r\n", .status = "505 HTTP Version Not Supported" },
@@ -434,7 +434,7 @@ test "RFC 9931 §8: a refusal of CONNECT that the output does not hold leaves th
     try testing.expectEqual(connection.Phase.tunnel, target.phase);
 }
 
-test "decision 92: a server whose transport closed owes no error response" {
+test "decision 92: a server whose transport closed has no error response to send" {
     const target = server();
     try testing.expectError(error.ConnectionFailed, target.receive("GET / HTTP/1.1\r\n\r\n", &.{}));
     try testing.expect(target.has_pending());

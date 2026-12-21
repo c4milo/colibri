@@ -185,7 +185,7 @@ fn read_body(target: *Connection, input: []const u8, decoded: []u8) connection.C
     };
     if (read.ended) complete_response(target);
     if (read.data.len > 0) {
-        target.end_owed = read.ended;
+        target.end_unreported = read.ended;
         return .{ .consumed = read.consumed, .event = .{ .data = read.data } };
     }
     return .{ .consumed = read.consumed, .event = if (read.ended) .end else null };

@@ -295,7 +295,7 @@ pub fn transport_closed(connection: *Connection) void {
     const session = &connection.session.h11;
     // A connection that failed ended every exchange, and h11 may still hold the end of the
     // response that failed it: a coded body that did not decode. No exchange awaits that end.
-    const awaiting_end = if (session.end_owed and !connection.tail.pending()) connection.slots.oldest_awaiting() else null;
+    const awaiting_end = if (session.end_unreported and !connection.tail.pending()) connection.slots.oldest_awaiting() else null;
     if (awaiting_end) |slot| {
         // RFC 9112 §6.3: the body's last byte arrived, and the caller has every byte of it, so
         // the response is whole. h11 reports its end with no bytes.

@@ -78,7 +78,7 @@ fn h11_reads_with_no_input(connection: *const Connection, session: *const h11.Co
     // Decision 119 as amended: while bytes wait unread, a call with none reads nothing.
     if (connection.unread_len > 0) return false;
     // The `end` of a body h11 read whole is owed with no byte.
-    return session.end_owed;
+    return session.end_unreported;
 }
 
 /// Whether the connection carries a tunnel: h11 sent the 101 of an upgrade, and the bytes after
@@ -108,7 +108,7 @@ pub fn record_failed(connection: *const Connection) bool {
 fn handshake_owed(connection: *const Connection) bool {
     return switch (connection.session) {
         .h2 => connection.session.h2.handshake_owed,
-        .h11 => connection.session.h11.handshake_owed,
+        .h11 => connection.session.h11.alert_unsent,
         .none => false,
     };
 }

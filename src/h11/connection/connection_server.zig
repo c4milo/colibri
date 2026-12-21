@@ -17,8 +17,8 @@
 //! a chunked rest too, to the bound, and the connection closes when the rest does not end within
 //! it.
 //!
-//! A malformed request fails the connection, and the error response colibri owes is written by
-//! `write_pending` with `Connection: close` (decision 92).
+//! A malformed request fails the connection, and `write_pending` writes the error response that
+//! colibri has to send, with `Connection: close` (decision 92).
 //!
 //! A final response to CONNECT other than 2xx ends the connection too (RFC 9931 §8, decision 109).
 //! A client may have sent the tunnel's first bytes before the answer, so nothing after a refused
@@ -103,7 +103,7 @@ fn read_body(target: *Connection, input: []const u8, decoded: []u8) connection.C
     // decision 92: the next request waits for this one's final response.
     if (read.ended) target.phase = .waiting;
     if (read.data.len > 0) {
-        target.end_owed = read.ended;
+        target.end_unreported = read.ended;
         return .{ .consumed = read.consumed, .event = .{ .data = read.data } };
     }
     return .{ .consumed = read.consumed, .event = if (read.ended) .end else null };
@@ -333,7 +333,8 @@ fn rest_may_fit(target: *const Connection) bool {
     };
 }
 
-/// The error response colibri owes for a refused request (decision 92): no content, and the close.
+/// The error response colibri has to send for a refused request (decision 92): no content, and
+/// the close.
 pub fn write_error_response(output: []u8, status: u16) message.WriteError!usize {
     const fields = [_]Field{ close_field, .{ .name = "Content-Length", .value = "0" } };
     return message.write_response_head(output, status, reason_of(status), &fields);

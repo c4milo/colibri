@@ -40,11 +40,12 @@ const Fake = struct {
     alert_held: ?tls_provider.AlertReport = null,
     /// The plaintext the next `decrypt_record` writes. Test-only.
     body: []const u8 = "",
-    /// The handshake bytes the provider owes, which `handshake_write` hands over whole once.
+    /// The handshake bytes the provider has to send, which `handshake_write` hands over whole once.
     /// Test-only.
-    owed: []const u8 = "",
-    /// The error that the next `decrypt_record` returns, or null. The provider then owes
-    /// `refusal_alert`, as chapulin owes the alert of a record it could not open. Test-only.
+    unsent_handshake: []const u8 = "",
+    /// The error that the next `decrypt_record` returns, or null. The provider then has
+    /// `refusal_alert` to send, as chapulin has an alert to send for a record it could not open.
+    /// Test-only.
     refusal: ?tls_provider.provider.OpenError = null,
     /// Whether `encrypt_record` refuses to seal. Test-only.
     refuse_seal: bool = false,
@@ -52,7 +53,7 @@ const Fake = struct {
     seals: u32 = 0,
     closes: u32 = 0,
 
-    /// A sealed alert record's length in bytes, as a provider owes one. Test-only.
+    /// A sealed alert record's length in bytes, as a provider has one to send. Test-only.
     const refusal_alert = "a sealed alert, 24 octets";
 
     fn alpn(context: *const anyopaque) ?[]const u8 {
@@ -75,8 +76,9 @@ const Fake = struct {
     fn open(context: *anyopaque, input: []const u8, plaintext: []u8) tls_provider.provider.OpenError!tls_provider.provider.Opened {
         const self: *Fake = @ptrCast(@alignCast(context));
         if (self.refusal) |failure| {
-            self.owed = refusal_alert;
-            // RFC 9846 §5.2: a record that does not authenticate fails, and its alert is owed.
+            self.unsent_handshake = refusal_alert;
+            // RFC 9846 §5.2: a record that does not authenticate fails, and its alert waits to be
+            // sent.
             return failure;
         }
         if (self.body.len > plaintext.len) return error.NoSpaceLeft;
@@ -98,13 +100,13 @@ const Fake = struct {
         return plaintext_len;
     }
 
-    fn write_owed(context: *anyopaque, output: []u8, now_ns: u64) tls_provider.provider.HandshakeWriteError!usize {
+    fn write_unsent_handshake(context: *anyopaque, output: []u8, now_ns: u64) tls_provider.provider.HandshakeWriteError!usize {
         _ = now_ns;
         const self: *Fake = @ptrCast(@alignCast(context));
-        if (self.owed.len > output.len) return error.NoSpaceLeft;
-        @memcpy(output[0..self.owed.len], self.owed);
-        defer self.owed = "";
-        return self.owed.len;
+        if (self.unsent_handshake.len > output.len) return error.NoSpaceLeft;
+        @memcpy(output[0..self.unsent_handshake.len], self.unsent_handshake);
+        defer self.unsent_handshake = "";
+        return self.unsent_handshake.len;
     }
 
     fn alert_of(context: *anyopaque) ?tls_provider.AlertReport {
@@ -131,7 +133,7 @@ const Fake = struct {
         table.encrypt_record = seal;
         table.take_alert = alert_of;
         table.send_close_notify = close;
-        table.handshake_write = write_owed;
+        table.handshake_write = write_unsent_handshake;
     }
 };
 
@@ -194,17 +196,17 @@ test "application data reaches the caller's buffer, and a cleartext connection h
     try testing.expectEqual(error.NoProvider, close_notify(&test_connection, &test_output));
 }
 
-test "RFC 9846 §4.7.3: a record without data yields nothing, and colibri asks for nothing owed" {
-    // The provider says it owes bytes, and no failure happened: the answer to a KeyUpdate is the
-    // provider's, which `encrypt_record` writes.
-    var state: Fake = .{ .content = .without_data, .body = "ignored", .owed = "stray" };
+test "RFC 9846 §4.7.3: a record without data yields nothing, and colibri asks for no handshake bytes" {
+    // The provider says it has bytes to send, and no failure happened: the answer to a KeyUpdate is
+    // the provider's, which `encrypt_record` writes.
+    var state: Fake = .{ .content = .without_data, .body = "ignored", .unsent_handshake = "stray" };
     const target = try attached(.client, &state);
     const opened = try decrypt(target, &record_octets, &test_plaintext);
     try testing.expectEqual(0, opened.plaintext_len);
-    try testing.expect(!target.handshake_owed);
+    try testing.expect(!target.alert_unsent);
     const sealed = try encrypt_text(target, "data", &test_output);
     try testing.expectEqualStrings("data", test_output[0..sealed]);
-    try testing.expectEqualStrings("stray", state.owed);
+    try testing.expectEqualStrings("stray", state.unsent_handshake);
 }
 
 test "RFC 9846 §6.1: close_notify ends the data, user_canceled does not, and other alerts are fatal" {
@@ -234,7 +236,7 @@ test "a run of records carrying no data is bounded, and one carrying data resets
     for (0..core.constants.limits.records_without_data_max) |_| _ = try decrypt(target, &record_octets, &test_plaintext);
     try testing.expectEqual(error.ConnectionFailed, decrypt(target, &record_octets, &test_plaintext));
     try testing.expectEqual(error.RecordsWithoutData, target.failure.?);
-    // The failure is the transport's: a server owes no response to it.
+    // The failure is the transport's: a server has no response to send for it.
     try testing.expect(!target.has_pending() and target.should_close());
 }
 
@@ -261,19 +263,20 @@ test "RFC 9112 §9.8: over TLS, a body that runs until the close ends only at a 
     try testing.expectEqual(0, whole.unanswered);
 }
 
-/// Checks what a connection whose record layer failed still does. It is closed and owes no
-/// response, it reads no record, `encrypt` writes `alert` once and seals nothing, and no
+/// Checks what a connection whose record layer failed still does. It is closed and has no
+/// response to send, it reads no record, `encrypt` writes `alert` once and seals nothing, and no
 /// close_notify follows. Test-only.
 fn expect_ended(target: *Connection, state: *Fake, alert: []const u8) !void {
     try testing.expect(target.should_close());
     try testing.expect(!target.has_pending());
     // A record that would open is not read.
-    state.* = .{ .body = "late", .owed = state.owed, .seals = state.seals, .closes = state.closes };
+    state.* = .{ .body = "late", .unsent_handshake = state.unsent_handshake, .seals = state.seals, .closes = state.closes };
     try testing.expectEqual(error.TlsFailed, decrypt(target, &record_octets, &test_plaintext));
     const first = try encrypt_text(target, "data", &test_output);
     try testing.expectEqualStrings(alert, test_output[0..first]);
-    // Once the alert is out, the connection does not ask the provider again, whatever it owes.
-    state.owed = "stray";
+    // Once the alert is out, the connection does not ask the provider again, whatever it has to
+    // send.
+    state.unsent_handshake = "stray";
     const second = try encrypt_text(target, "data", &test_output);
     try testing.expectEqual(0, second);
     try testing.expectEqual(0, try close_notify(target, &test_output));
@@ -296,7 +299,7 @@ test "a run of KeyUpdates past the provider's limit ends the connection with its
     try expect_ended(target, &state, Fake.refusal_alert);
 }
 
-test "RFC 9846 §6.2: an error alert from the peer ends the connection, and nothing is owed" {
+test "RFC 9846 §6.2: an error alert from the peer ends the connection, and colibri has nothing to send" {
     var state: Fake = .{ .content = .alert, .alert_held = .{ .description = .bad_record_mac, .origin = .peer } };
     const target = try attached(.client, &state);
     try testing.expectEqual(error.TlsFailed, decrypt(target, &record_octets, &test_plaintext));
@@ -312,10 +315,10 @@ test "RFC 9846 §6: a record the provider will not seal ends the connection too"
     try testing.expectEqual(1, state.seals);
 }
 
-test "RFC 9846 §6: a server whose record layer failed owes no error response" {
+test "RFC 9846 §6: a server whose record layer failed has no error response to send" {
     var state: Fake = .{ .refusal = error.TlsFailed };
     const target = try attached(.server, &state);
-    // RFC 9112 §2.2: a request that broke the framing leaves the server owing a 400.
+    // RFC 9112 §2.2: a request that broke the framing leaves the server a 400 to send.
     try testing.expectEqual(error.ConnectionFailed, target.fail(error.StartLineInvalid, .bad_request));
     try testing.expect(target.has_pending());
     try testing.expectEqual(error.TlsFailed, decrypt(target, &record_octets, &test_plaintext));

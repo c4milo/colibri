@@ -92,7 +92,7 @@ pub const Event = union(enum) {
 /// The state of the connection that the model and the code must share after each step.
 pub const State = struct {
     phase: Phase,
-    end_owed: bool,
+    end_unreported: bool,
     close_after: bool,
     answered: bool,
     responded: bool,
@@ -259,7 +259,7 @@ fn parse_state(text: []const u8) Error!State {
     const wire_tokens = try number(u32, queue.first());
     return .{
         .phase = phase,
-        .end_owed = flags[0],
+        .end_unreported = flags[0],
         .close_after = flags[1],
         .answered = flags[flag_answered],
         .responded = flags[flag_responded],
@@ -278,7 +278,7 @@ fn parse_state(text: []const u8) Error!State {
     };
 }
 
-/// The letters of the flags, in the order the model writes them: `end_owed`, `close_after`,
+/// The letters of the flags, in the order the model writes them: `end_unreported`, `close_after`,
 /// `answered`, `responded`, and whether the connection failed.
 const flag_letters = "ECARF";
 const flag_answered = 2;
@@ -309,7 +309,7 @@ test "a line of a walk gives its step, its event, its result and the model's sta
     const response = line.event.response;
     try std.testing.expect(response.framing == .fixed and response.len == flag_answered and response.keep and !response.close);
     try std.testing.expect(line.state.phase == .body and line.state.close_after and line.state.answered);
-    try std.testing.expect(!line.state.end_owed and !line.state.responded and !line.state.failed);
+    try std.testing.expect(!line.state.end_unreported and !line.state.responded and !line.state.failed);
     try std.testing.expect(line.state.writer_kind == .fixed and line.state.reader_kind == .chunked);
     try std.testing.expect(line.state.chunk_state == .data_end and line.state.delivered_tokens == 1);
 }

@@ -309,7 +309,7 @@ test "decision 160: a known rest that a program left closes the connection when 
     }
 }
 
-test "decision 160: a malformed chunk in a discarded body fails the connection, which owes no second response" {
+test "decision 160: a malformed chunk in a discarded body fails the connection, which has no second response to send" {
     const target = server(test_bound);
     const input = chunked_head ++ "zz\r\n";
     const at = try read_head(target, input);

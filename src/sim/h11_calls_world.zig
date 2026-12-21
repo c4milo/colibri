@@ -268,7 +268,7 @@ pub const World = struct {
         const connection = &world.connection;
         return .{
             .phase = connection.phase,
-            .end_owed = connection.end_owed,
+            .end_unreported = connection.end_unreported,
             .close_after = connection.close_after,
             .answered = connection.answered,
             .responded = connection.responded,
@@ -276,7 +276,7 @@ pub const World = struct {
             .reply_status = connection.reply_status orelse 0,
             .writer_kind = connection.writer.kind,
             .writer_remaining = connection.writer.remaining,
-            .writer_crlf_owed = connection.writer.crlf_owed,
+            .writer_crlf_owed = connection.writer.crlf_unsent,
             .reader_kind = connection.reader.kind,
             .reader_remaining = connection.reader.remaining,
             .chunk_state = connection.reader.decoder.state,

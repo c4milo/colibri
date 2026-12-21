@@ -34,7 +34,8 @@ const crc32_offset_from_end = 8;
 const chunk_size_digits_max = 2;
 /// Bytes of coded data each chunk of a test body carries.
 const test_chunk_len = 37;
-/// Calls `read_all` makes past one per byte decoded: the heads, the owed end, and the last call.
+/// Calls `read_all` makes past one per byte decoded: the heads, the unreported end, and the last
+/// call.
 const test_calls_past_len = 4;
 
 const host: []const Field = &.{.{ .name = "Host", .value = "h" }};
@@ -102,7 +103,7 @@ fn read_all(target: *Connection, input: []const u8, room: usize, body: []u8) !Wh
     return .{ .consumed = offset, .body = body[0..gathered], .ended = ended };
 }
 
-/// Requires the connection to have failed on `input`, owing `status`, with the decoder back.
+/// Requires the connection to have failed on `input` with `status` to send, and the decoder back.
 fn expect_refused(storage: coding.Storage, input: []const u8, status: u16) !void {
     test_connection.init(.{ .cpu_features = .none(), .role = .server, .decoders = storage });
     var body: [test_text.len]u8 = undefined;

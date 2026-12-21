@@ -121,7 +121,7 @@ pub fn tls_failed(connection: *const Connection) bool {
 pub fn handshake_owed(connection: *const Connection) bool {
     return switch (connection.session) {
         .h2 => connection.session.h2.handshake_owed,
-        .h11 => connection.session.h11.handshake_owed,
+        .h11 => connection.session.h11.alert_unsent,
         .none => false,
     };
 }

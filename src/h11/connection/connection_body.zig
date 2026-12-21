@@ -116,11 +116,11 @@ fn give_back(reader: *Reader, octets: usize) void {
 /// Where the writing of one body stands.
 pub const Writer = struct {
     kind: Kind = .none,
-    /// Bytes of a fixed body still owed, or of the chunk whose head `write_chunk_head` wrote.
+    /// Bytes of a fixed body not written yet, or of the chunk whose head `write_chunk_head` wrote.
     remaining: u64 = 0,
     /// The data of the chunk whose head `write_chunk_head` wrote went out, and the CRLF that ends
     /// it goes before the next chunk or the last chunk (RFC 9112 §7.1).
-    crlf_owed: bool = false,
+    crlf_unsent: bool = false,
 
     pub const Kind = enum { none, fixed, chunked, close_delimited, tunnel };
 
@@ -193,15 +193,15 @@ pub fn count(writer: *Writer, len: u64) WriteError!void {
             // and no more.
             if (len > writer.remaining) return error.BodyTooLong;
             writer.remaining -= len;
-            writer.crlf_owed = writer.remaining == 0;
+            writer.crlf_unsent = writer.remaining == 0;
         },
         .close_delimited, .tunnel => {},
     }
 }
 
 /// Writes the head of a chunk of `len` bytes, which the caller sends next from its own buffer and
-/// counts with `count` (decision 139). The head starts with the CRLF the chunk before owes. Returns
-/// the bytes written into `output`.
+/// counts with `count` (decision 139). The head starts with the unsent CRLF of the chunk before.
+/// Returns the bytes written into `output`.
 pub fn write_chunk_head(writer: *Writer, output: []u8, len: u64) WriteError!usize {
     assert(writer.open());
     // RFC 9112 §6.1: only a body in the chunked coding is written in chunks.
@@ -210,7 +210,7 @@ pub fn write_chunk_head(writer: *Writer, output: []u8, len: u64) WriteError!usiz
     if (len == 0) return error.ChunkEmpty;
     // RFC 9112 §7.1: the next chunk-size follows all the chunk-data the last one declared.
     if (writer.remaining > 0) return error.ChunkIncomplete;
-    const written = try chunked.write_chunk_size(try after_owed(writer, output), len);
+    const written = try chunked.write_chunk_size(try after_unsent_crlf(writer, output), len);
     const closed = close_chunk(writer, output);
     writer.remaining = len;
     return closed + written;
@@ -221,7 +221,7 @@ pub fn write_chunk_head(writer: *Writer, output: []u8, len: u64) WriteError!usiz
 fn write_chunked(writer: *Writer, output: []u8, data: []const u8) WriteError!usize {
     assert(writer.kind == .chunked);
     if (writer.remaining == 0) {
-        const written = try chunked.write_chunk(try after_owed(writer, output), data);
+        const written = try chunked.write_chunk(try after_unsent_crlf(writer, output), data);
         return close_chunk(writer, output) + written;
     }
     // RFC 9112 §7.1: the chunk-data is the bytes its chunk-size declared, and no more.
@@ -230,25 +230,25 @@ fn write_chunked(writer: *Writer, output: []u8, data: []const u8) WriteError!usi
     if (data.len > output.len) return error.OutputTooSmall;
     @memcpy(output[0..data.len], data);
     writer.remaining -= data.len;
-    writer.crlf_owed = writer.remaining == 0;
+    writer.crlf_unsent = writer.remaining == 0;
     return data.len;
 }
 
-/// The part of `output` after the CRLF that the chunk before owes, which `close_chunk` writes once
+/// The part of `output` after the unsent CRLF of the chunk before, which `close_chunk` writes once
 /// what follows it was written.
-fn after_owed(writer: *const Writer, output: []u8) WriteError![]u8 {
-    const owed = if (writer.crlf_owed) chunk_data_end.len else 0;
+fn after_unsent_crlf(writer: *const Writer, output: []u8) WriteError![]u8 {
+    const crlf_len = if (writer.crlf_unsent) chunk_data_end.len else 0;
     // RFC 9112 §7.1: the CRLF and what follows it are written together, or not at all.
-    if (output.len < owed) return error.OutputTooSmall;
-    return output[owed..];
+    if (output.len < crlf_len) return error.OutputTooSmall;
+    return output[crlf_len..];
 }
 
-/// Writes the CRLF the chunk before owes at the start of `output`, and returns its length: 0 when
-/// none is owed (RFC 9112 §7.1).
+/// Writes the unsent CRLF of the chunk before at the start of `output`, and returns its length: 0
+/// when no CRLF is unsent (RFC 9112 §7.1).
 fn close_chunk(writer: *Writer, output: []u8) usize {
-    if (!writer.crlf_owed) return 0;
+    if (!writer.crlf_unsent) return 0;
     @memcpy(output[0..chunk_data_end.len], chunk_data_end);
-    writer.crlf_owed = false;
+    writer.crlf_unsent = false;
     return chunk_data_end.len;
 }
 
@@ -271,11 +271,11 @@ pub fn end(writer: *Writer, output: []u8, trailers: []const http.Field) WriteErr
     return written;
 }
 
-/// Writes the last chunk and `trailers` after the CRLF the chunk before owes (RFC 9112 §7.1).
+/// Writes the last chunk and `trailers` after the unsent CRLF of the chunk before (RFC 9112 §7.1).
 fn end_chunked(writer: *Writer, output: []u8, trailers: []const http.Field) WriteError!usize {
     // RFC 9112 §7.1: the last-chunk follows all the chunk-data the last chunk-size declared.
     if (writer.remaining > 0) return error.ChunkIncomplete;
-    const written = try chunked.write_last_chunk(try after_owed(writer, output), trailers);
+    const written = try chunked.write_last_chunk(try after_unsent_crlf(writer, output), trailers);
     return close_chunk(writer, output) + written;
 }
 

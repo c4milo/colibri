@@ -73,8 +73,8 @@ pub const RecordError = error{
     ConnectionFailed,
     /// The provider refused the record, or the peer sent an error alert. RFC 9846 §6 forbids data in
     /// either direction afterwards, so the connection is closed. `encrypt`, called with no
-    /// plaintext, writes the alert the provider owes, and the caller sends it and closes. When a
-    /// run of KeyUpdates passed the provider's limit, `failure` is `error.KeyUpdates`.
+    /// plaintext, writes the alert the provider has to send, and the caller sends it and closes.
+    /// When a run of KeyUpdates passed the provider's limit, `failure` is `error.KeyUpdates`.
     TlsFailed,
     /// The plaintext buffer cannot hold the record's fragment (RFC 9846 §5.1), or the output
     /// cannot hold one record (§5.2). Nothing moved.
@@ -121,7 +121,7 @@ pub fn decrypt(target: *Connection, input: []u8, plaintext: []u8) RecordError!De
         error.TlsFailed => {
             end_tls(target, error.TlsFailed);
             // RFC 9846 §5.2 and §6.2: a record the provider refused, or an error alert, ends the
-            // connection. Its last bytes are the alert that the provider owes.
+            // connection. Its last bytes are the alert that the provider has to send.
             return error.TlsFailed;
         },
         error.KeyUpdates => {
@@ -176,7 +176,7 @@ fn with_data(target: *Connection, opened: tls_provider.provider.Opened) Decrypte
 fn without_data(target: *Connection, consumed: usize) RecordError!Decrypted {
     target.records_without_data += 1;
     if (target.records_without_data > core.constants.limits.records_without_data_max) {
-        // The failure is the transport's and not a request's, so a server owes no response.
+        // The failure is the transport's and not a request's, so a server has no response to send.
         return target.fail(error.RecordsWithoutData, null);
     }
     return .{ .consumed = consumed, .plaintext_len = 0, .end_of_data = false };
@@ -211,18 +211,18 @@ fn on_alert(target: *Connection, provider: tls_provider.Provider, consumed: usiz
 /// the provider's `writable_len(output.len)`: the provider seals them there (decision 182), and
 /// the call returns the bytes written from `output[0]`.
 ///
-/// After the record layer failed, it writes only the alert the provider owes, and a caller with
-/// no plaintext calls it too (RFC 9846 §6). When the output cannot hold the alert, nothing is
+/// After the record layer failed, it writes only the alert the provider has to send, and a caller
+/// with no plaintext calls it too (RFC 9846 §6). When the output cannot hold the alert, nothing is
 /// written.
 pub fn encrypt(target: *Connection, output: []u8, plaintext_len: usize, now_ns: u64) RecordError!usize {
     // RFC 9112 §9.7: a cleartext connection writes its bytes straight to the transport.
     const provider = target.provider orelse return error.NoProvider;
     assert(plaintext_len <= output.len);
-    // RFC 9846 §6: after the record layer failed, the alert the provider owes is the last thing the
-    // connection writes, and the connection seals no data.
-    if (target.tls_failed) return write_owed(target, provider, output, now_ns);
-    // Only `end_tls` makes the provider owe handshake bytes: the alert of the failure.
-    assert(!target.handshake_owed);
+    // RFC 9846 §6: after the record layer failed, the alert the provider has to send is the last
+    // thing the connection writes, and the connection seals no data.
+    if (target.tls_failed) return write_unsent_alert(target, provider, output, now_ns);
+    // Only `end_tls` leaves the provider handshake bytes to send: the alert of the failure.
+    assert(!target.alert_unsent);
     if (plaintext_len == 0) return 0;
     const written = provider.encrypt_record(output, plaintext_len) catch |failure|
         return seal_refused(target, failure);
@@ -231,11 +231,11 @@ pub fn encrypt(target: *Connection, output: []u8, plaintext_len: usize, now_ns: 
 }
 
 /// Ends the connection at the record layer (RFC 9846 §6), with `failure` as the reason. The
-/// provider may owe the alert that says why, which `encrypt` writes. colibri sends no HTTP byte
-/// after it, so a server owes no error response either.
+/// provider may have an alert to send that says why, which `encrypt` writes. colibri sends no HTTP
+/// byte after it, so a server has no error response to send either.
 fn end_tls(target: *Connection, failure: error{ TlsFailed, KeyUpdates }) void {
     target.tls_failed = true;
-    target.handshake_owed = true;
+    target.alert_unsent = true;
     const ended = target.fail(failure, null);
     assert(ended == error.ConnectionFailed);
     assert(target.phase == .closed and !target.has_pending());
@@ -253,18 +253,18 @@ fn seal_refused(target: *Connection, failure: tls_provider.provider.SealError) R
     };
 }
 
-/// Writes the alert the provider owes after a failure, whole, and clears the debt once it is out.
-/// It asks the provider once: after that, nothing is owed.
-fn write_owed(target: *Connection, provider: tls_provider.Provider, output: []u8, now_ns: u64) RecordError!usize {
+/// Writes the alert the provider has to send after a failure, whole, and clears `alert_unsent`
+/// once it is out. It asks the provider once: after that, it has nothing to send.
+fn write_unsent_alert(target: *Connection, provider: tls_provider.Provider, output: []u8, now_ns: u64) RecordError!usize {
     assert(target.tls_failed);
-    if (!target.handshake_owed) return 0;
+    if (!target.alert_unsent) return 0;
     const written = provider.handshake_write(output, now_ns) catch |failure| {
         return switch (failure) {
             error.TlsFailed => error.TlsFailed,
             error.NoSpaceLeft => error.NoSpaceLeft,
         };
     };
-    target.handshake_owed = false;
+    target.alert_unsent = false;
     return written;
 }
 

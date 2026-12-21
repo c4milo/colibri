@@ -9,8 +9,8 @@
 //! A server reads a request, the application answers with `write_response`, `write_body` and
 //! `write_end`, and the connection then reads the next request or, when either side asked for it,
 //! closes (RFC 9112 §9.3, §9.6). A malformed request ends the connection: `receive` returns
-//! `error.ConnectionFailed`, `failure` names why, and the error response colibri owes is written
-//! by `write_pending` (decision 92).
+//! `error.ConnectionFailed`, `failure` names why, and `write_pending` writes the error response
+//! colibri has to send (decision 92).
 //!
 //! A client writes requests with `write_request`, keeps them in order, and gives each response to
 //! the oldest one (RFC 9112 §9.2). It pipelines as decision 88 rules: never after a request whose
@@ -87,8 +87,8 @@ pub const Connection = struct {
     section: http.FieldSection,
     /// The trailer fields of the last chunked body read.
     trailers: http.FieldSection,
-    /// The body read last ended, and the `end` event is owed.
-    end_owed: bool,
+    /// The body read last ended, and the connection has not reported the `end` event.
+    end_unreported: bool,
     /// The connection closes after the current exchange (RFC 9112 §9.3, §9.6).
     close_after: bool,
     /// A server: `Options.discard_len_max`, and the bytes of the current request's body it may
@@ -102,7 +102,7 @@ pub const Connection = struct {
     request_body: RequestBody,
     /// Why the connection failed, once it has.
     failure: ?Failure,
-    /// The status of the error response a server owes until `write_pending` writes it.
+    /// The status of the error response a server has to send, until `write_pending` writes it.
     reply_status: ?u16,
     /// A server: what the current request asked, and whether its final response head is written
     /// and its body finished.
@@ -121,16 +121,16 @@ pub const Connection = struct {
     /// Records in a row that carried no application data. The peer chooses how many it sends, so
     /// the run is bounded (`core.constants.limits.records_without_data_max`).
     records_without_data: u32,
-    /// Whether the provider may owe the alert of a failure (RFC 9846 §6), which
+    /// Whether the provider may have the alert of a failure to send (RFC 9846 §6), which
     /// `connection_tls.encrypt` writes once. The answer to a KeyUpdate is the provider's (RFC 9846
     /// §4.7.3).
-    handshake_owed: bool,
+    alert_unsent: bool,
     /// Whether the peer's `close_notify` arrived (RFC 9846 §6.1). Over TLS it alone ends a body
     /// that runs until the close (RFC 9112 §9.8).
     close_notify_received: bool,
     /// Whether the record layer failed: a record did not open or seal, or an error alert arrived
     /// (RFC 9846 §6). The connection is closed, and `connection_tls.encrypt` writes only the alert
-    /// the provider owes.
+    /// the provider has to send.
     tls_failed: bool,
     /// `Options.decoders`.
     decoders: ?coding.Storage,
@@ -167,8 +167,8 @@ pub const Connection = struct {
         discard_len_max: u64 = 0,
     };
 
-    /// The connection failed: the peer sent what h11 refuses. `failure` names why, a server owes
-    /// the error response `write_pending` writes, and the caller closes the transport after it.
+    /// The connection failed: the peer sent what h11 refuses. `failure` names why, `write_pending`
+    /// writes the error response a server has to send, and the caller then closes the transport.
     pub const Error = error{ConnectionFailed};
 
     /// Why the connection failed, as `failure` holds it and `fail` takes it (decision 158 ruling
@@ -270,7 +270,7 @@ pub const Connection = struct {
         connection.writer = .{};
         connection.section.init();
         connection.trailers.init();
-        connection.end_owed = false;
+        connection.end_unreported = false;
         connection.close_after = false;
         connection.discard_len_max = options.discard_len_max;
         connection.discard_left = 0;
@@ -286,7 +286,7 @@ pub const Connection = struct {
         connection.close_sent = false;
         connection.provider = null;
         connection.records_without_data = 0;
-        connection.handshake_owed = false;
+        connection.alert_unsent = false;
         connection.close_notify_received = false;
         connection.tls_failed = false;
         connection.decoders = options.decoders;
@@ -307,8 +307,8 @@ pub const Connection = struct {
     /// decoder pool passes empty (decision 98). A coded body's bytes wait while the
     /// `decoded` buffer is empty.
     pub fn receive(connection: *Connection, input: []const u8, decoded: []u8) Error!Received {
-        if (connection.end_owed) {
-            connection.end_owed = false;
+        if (connection.end_unreported) {
+            connection.end_unreported = false;
             return .{ .consumed = 0, .event = .end };
         }
         return switch (connection.role) {
@@ -377,12 +377,12 @@ pub const Connection = struct {
         return written;
     }
 
-    /// Whether colibri owes bytes `write_pending` writes.
+    /// Whether colibri has unsent bytes that `write_pending` writes.
     pub fn has_pending(connection: *const Connection) bool {
         return connection.reply_status != null;
     }
 
-    /// Writes the error response a server owes (decision 92). Returns the bytes written.
+    /// Writes the error response a server has to send (decision 92). Returns the bytes written.
     pub fn write_pending(connection: *Connection, output: []u8) message.WriteError!usize {
         const status = connection.reply_status orelse return 0;
         const written = try connection_server.write_error_response(output, status);
@@ -409,13 +409,13 @@ pub const Connection = struct {
         const unanswered = if (ended) connection.outstanding_len - 1 else connection.outstanding_len;
         connection.phase = .closed;
         connection.reader = .{};
-        // No transport is left to write the error response on, so the server owes it no more.
+        // No transport is left to write the error response on, so the server does not send it.
         connection.reply_status = null;
         return .{ .ended_body = ended, .incomplete = mid_message, .unanswered = if (connection.role == .client) unanswered else 0 };
     }
 
-    /// Ends the connection on `failure`: nothing more is read, and a server owes `status` when it
-    /// has not written a response to the current request.
+    /// Ends the connection on `failure`: nothing more is read, and a server has `status` to send
+    /// when it has not written a response to the current request.
     pub fn fail(connection: *Connection, failure: Failure, status: ?http.Status) Error {
         connection.failure = failure;
         connection.phase = .closed;

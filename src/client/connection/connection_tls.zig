@@ -129,7 +129,7 @@ fn read_held(connection: *Connection, now_ns: u64) void {
 /// Whether h11 owes the end of a body after its last bytes, which it reports with no bytes. A
 /// piece of a streamed response held that end back until its release (decision 153).
 fn h11_end_owed(connection: *const Connection) bool {
-    return connection.session == .h11 and connection.session.h11.end_owed;
+    return connection.session == .h11 and connection.session.h11.end_unreported;
 }
 
 /// The server's `close_notify` arrived and every byte before it is read: a body that runs until
