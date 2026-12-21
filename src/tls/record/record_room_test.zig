@@ -22,7 +22,7 @@ const overhead_len: usize = chapulin.c.REC_OVERHEAD;
 /// The records one AES-GCM write key seals at most (chapulin's `public_sizes.h`).
 const aes_gcm_records_max: u64 = chapulin.c.REC_AES_GCM_RECORDS_MAX;
 
-test "an output that holds one record takes it whole while no KeyUpdate may be owed" {
+test "an output that holds one record takes it whole while no KeyUpdate may be due" {
     try support.configure(support.web_pki, .{});
     try support.handshake_both(null);
     const sender = client.provider();

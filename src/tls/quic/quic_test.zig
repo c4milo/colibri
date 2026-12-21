@@ -275,7 +275,7 @@ test "a level colibri has taken every octet of starts empty again" {
     server.close();
 }
 
-test "a session reports nothing before chapulin's starts, and owes nothing it has not written" {
+test "a session reports nothing before chapulin's starts, and has no handshake bytes to send" {
     try support.configure(support.web_pki, .{ .tickets = true });
     // A connection that resumed and was not closed leaves its session in the struct, which the
     // next `start` reuses: nothing of it may be reported before chapulin's new session starts.

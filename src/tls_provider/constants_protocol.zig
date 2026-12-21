@@ -30,7 +30,7 @@ pub const inner_content_type_len: u32 = 1;
 pub const aead_tag_len: u32 = 16;
 
 /// The bytes of a record that carries a KeyUpdate (RFC 9846 §4.7.3): its header, the message, the
-/// content type and the tag. A provider writes one in front of its records when it owes one.
+/// content type and the tag. A provider writes one in front of its records when one is due.
 pub const key_update_record_len: u32 = record_header_len + handshake_header_len + key_update_body_len +
     inner_content_type_len + aead_tag_len;
 

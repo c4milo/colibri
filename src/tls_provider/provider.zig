@@ -27,7 +27,7 @@ const AlertReport = alert.AlertReport;
 /// RFC 9846 §6 forbids sending or receiving data after an error alert, so colibri closes.
 pub const HandshakeReadError = error{TlsFailed};
 
-/// Why a provider did not write the handshake bytes it owes.
+/// Why a provider did not write the handshake bytes it has to send.
 pub const HandshakeWriteError = error{
     /// The provider gave up while producing its flight (RFC 9846 §6).
     TlsFailed,
@@ -40,8 +40,8 @@ pub const HandshakeWriteError = error{
 pub const SealError = error{
     TlsFailed,
     /// The plaintext is longer than `writable_len(output.len)`: the output cannot hold its records
-    /// and the KeyUpdate the provider owes, if any (RFC 9846 §5.2). Nothing was written, and the
-    /// answer stays owed.
+    /// and the KeyUpdate the provider has to send, if any (RFC 9846 §5.2). Nothing was written, and
+    /// the answer stays unsent.
     NoSpaceLeft,
     /// There are no application traffic keys yet: RFC 9846 §7.1 derives them from the transcript
     /// through the Finished. colibri asserts `handshake_complete` before it calls, so a provider
@@ -179,9 +179,10 @@ pub const VTable = struct {
     /// records only, so input holding no whole record returns 0, which is not an error.
     handshake_read: *const fn (context: *anyopaque, input: []const u8, now_ns: u64) HandshakeReadError!usize,
 
-    /// Writes the handshake bytes the provider owes and returns how many. 0 means it owes
-    /// nothing. After the handshake it owes only the alert of a record that failed (RFC 9846 §6).
-    /// `encrypt_record` writes the answer to a peer's KeyUpdate (§4.7.3).
+    /// Writes the handshake bytes the provider has to send and returns how many. 0 means it has
+    /// nothing to send. After the handshake the only bytes it has to send are the alert of a record
+    /// that failed (RFC 9846 §6). `encrypt_record` writes the answer to a peer's KeyUpdate
+    /// (§4.7.3).
     handshake_write: *const fn (context: *anyopaque, output: []u8, now_ns: u64) HandshakeWriteError!usize,
 
     /// Protects the `plaintext_len` bytes the caller wrote at
@@ -194,12 +195,12 @@ pub const VTable = struct {
     /// `update_not_requested`, under the keys it replaces (RFC 9846 §4.7.3), and the records move
     /// after it. They use the new keys. One KeyUpdate answers every request read since this side's
     /// last one, and the bytes written count it. Empty plaintext writes nothing, and the answer
-    /// stays owed.
+    /// stays unsent.
     encrypt_record: *const fn (context: *anyopaque, output: []u8, plaintext_len: usize) SealError!usize,
 
     /// The most plaintext one `encrypt_record` or `encrypt_parts` seals into `output_len` bytes:
-    /// the records' headers and tags, and a KeyUpdate the provider owes (RFC 9846 §4.7.3), take
-    /// the rest.
+    /// the records' headers and tags, and a KeyUpdate the provider has to send (RFC 9846 §4.7.3),
+    /// take the rest.
     writable_len: *const fn (context: *const anyopaque, output_len: usize) usize,
 
     /// Protects `head` and then `data` as one run of plaintext, in the records `encrypt_record`
@@ -239,7 +240,7 @@ pub const VTable = struct {
 
     /// Writes the `close_notify` RFC 9846 §6.1 requires before closing the write side, and
     /// returns how many bytes. A second call returns 0, which is unambiguous because a short
-    /// buffer is an error and not a count. It writes no owed KeyUpdate first, because RFC 9846
+    /// buffer is an error and not a count. It writes no unsent KeyUpdate first, because RFC 9846
     /// §4.7.3 requires the answer only before application data.
     send_close_notify: *const fn (context: *anyopaque, output: []u8) CloseError!usize,
 

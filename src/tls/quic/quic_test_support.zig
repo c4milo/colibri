@@ -81,7 +81,7 @@ pub fn complete(provider: tls_provider.QuicProvider) bool {
     return provider.handshake_complete();
 }
 
-/// Moves what `from` owes at each level to `to`.
+/// Moves to `to` what `from` has to send at each level.
 pub fn move(from: tls_provider.QuicProvider, to: tls_provider.QuicProvider) !void {
     for (levels) |level| {
         const written = try from.vtable.write_handshake(from.context, level, &scratch);

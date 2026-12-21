@@ -25,7 +25,7 @@ pub const State = record_provider.State;
 
 /// Bytes of a sealed alert record, chapulin's `alert_record_len` (RFC 9846 §5.2, §6). A client's
 /// `handshake` reads the server's flight only into an output with this much room left, so the
-/// alert a refused flight owes fits the call that fails.
+/// alert of a refused flight fits the call that fails.
 pub const alert_record_len: usize = chapulin.alert_record_len;
 
 /// Why `Client.fail` or `Server.fail` sent no alert.
@@ -65,14 +65,15 @@ pub const Client = struct {
     /// The instant `start` was given, which the session's clock answers (`config.clock_at`).
     instant: u64,
     state: State,
-    /// Whether chapulin may hold bytes the client owes the server. chapulin reads no record while
-    /// it does (`tcp_nonblocking.h`), and it cannot say so, so `handshake` asks by collecting.
-    owed: bool,
+    /// Whether chapulin may still hold handshake bytes for the server. chapulin reads no record
+    /// while it does (`tcp_nonblocking.h`), and it cannot say so, so `handshake` asks by
+    /// collecting.
+    handshake_unsent: bool,
 
     /// Bytes of the largest record a client's `handshake` writes: a ClientHello, the first or the
     /// one a HelloRetryRequest asks for, chapulin's `REC_HDR + CH_TX_HELLO`. The Finished flight
-    /// and a refused flight's alert are shorter. An output this long takes all the client owes in
-    /// one call, so nothing stays with chapulin for the next.
+    /// and a refused flight's alert are shorter. An output this long takes all the client has to
+    /// send in one call, so nothing stays with chapulin for the next.
     pub const handshake_output_len_min: usize = chapulin.c.REC_HDR + chapulin.c.CH_TX_HELLO;
 
     const Provider = record_provider.Provider(Client);
@@ -83,7 +84,7 @@ pub const Client = struct {
     /// (non-negotiable 3).
     pub fn start(client: *Client, config: *const ClientConfig, now_seconds: u64, resumption: ?values.Resumption) Error!void {
         client.state = .{};
-        client.owed = true;
+        client.handshake_unsent = true;
         var chosen = config.values;
         client.instant = now_seconds;
         switch (chosen.trust) {
@@ -104,25 +105,27 @@ pub const Client = struct {
         client.session.init(config.crypto, &chosen, &client.receive_buffer) catch return error.Refused;
     }
 
-    /// Writes what the client owes into `output`, then passes what the caller read to chapulin and
-    /// writes what that made the client owe. chapulin takes whole records and opens each in place,
-    /// so the input is mutable. The bytes past `consumed` are the caller's to pass again: with
-    /// what it reads next, or, once the handshake completes, to the provider's `decrypt_record`.
+    /// Writes what the client has to send into `output`, then passes what the caller read to
+    /// chapulin and writes what that gave the client to send. chapulin takes whole records and
+    /// opens each in place, so the input is mutable. The bytes past `consumed` are the caller's to
+    /// pass again: with what it reads next, or, once the handshake completes, to the provider's
+    /// `decrypt_record`.
     pub fn handshake(client: *Client, input: []u8, output: []u8) Error!Progress {
         assert(!client.state.completed);
         var written = try client.collect(output);
         var consumed: usize = 0;
-        // RFC 9846 §4.2.4: a client that owes its second ClientHello reads nothing before sending
+        // RFC 9846 §4.2.4: a client whose second ClientHello is unsent reads nothing before sending
         // it, and chapulin refuses the records until it is collected. RFC 9846 §6.2: nor does it
-        // read before the output has room for the alert a refused flight owes the server, whole.
-        if (!client.owed and input.len > 0 and output.len - written >= alert_record_len) {
+        // read before the output has room for the alert it sends the server for a refused flight,
+        // whole.
+        if (!client.handshake_unsent and input.len > 0 and output.len - written >= alert_record_len) {
             consumed = client.session.record_in(input) catch {
                 // The alert that says why goes out after what this call wrote. `alert` names it.
                 client.state.failure_written = written + client.failure_alert(output[written..]);
                 // RFC 9846 §6.2: a flight chapulin refuses ends the handshake.
                 return error.HandshakeFailed;
             };
-            client.owed = true;
+            client.handshake_unsent = true;
             written += try client.collect(output[written..]);
         }
         client.state.completed = client.session.state() == .connected;
@@ -139,7 +142,8 @@ pub const Client = struct {
     }
 
     /// After `handshake` failed, the bytes it wrote at the front of its output, which the caller
-    /// sends before it closes the connection: what the client owed, then the alert (RFC 9846 §6.2).
+    /// sends before it closes the connection: what the client had to send, then the alert
+    /// (RFC 9846 §6.2).
     pub fn failure_written(client: *const Client) usize {
         return client.state.failure_written;
     }
@@ -147,12 +151,12 @@ pub const Client = struct {
     /// What chapulin has staged, as much as `output` holds; the rest stays staged for the next call.
     fn collect(client: *Client, output: []u8) Error!usize {
         // chapulin refuses a capacity of 0.
-        if (!client.owed or output.len == 0) return 0;
-        // RFC 9846 §6.2: a session that failed owes nothing more, and chapulin says so here.
+        if (!client.handshake_unsent or output.len == 0) return 0;
+        // RFC 9846 §6.2: a session that failed has nothing more to send, and chapulin says so here.
         const written = client.session.record_out(output) catch return error.HandshakeFailed;
         assert(written <= output.len);
         // chapulin copies all it has staged or all that fits, so a short answer left none staged.
-        if (written < output.len) client.owed = false;
+        if (written < output.len) client.handshake_unsent = false;
         return written;
     }
 

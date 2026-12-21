@@ -157,8 +157,8 @@ fn protect(role: anytype, sealing: suite_module.Sealing, output: []u8) suite_mod
     // RFC 9001 §5.2: no packet is protected before the session holds its Initial keys.
     if (!role.state.started) return error.KeysUnavailable;
     const level = level_of(sealing.level);
-    // RFC 9001 §4.8: a handshake that failed still owes the peer a CONNECTION_CLOSE. chapulin
-    // seals one close per level after a failure, through its own call, and then drops that
+    // RFC 9001 §4.8: a handshake that failed still has to send the peer a CONNECTION_CLOSE.
+    // chapulin seals one close per level after a failure, through its own call, and then drops that
     // level's write keys, which `keys_available` reports and decision 84's `take_lost` reads.
     const failed = role.session.state() == .failed;
     const named = chapulin_version(sealing.version);

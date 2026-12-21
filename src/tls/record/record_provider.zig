@@ -7,7 +7,7 @@
 //! plaintext where the caller wrote it in the output (decision 182).
 //!
 //! chapulin's `read` opens one whole record. A KeyUpdate that asks for an answer leaves the answer
-//! owed in chapulin's session. chapulin's `seal` writes it beside the next records of data, and
+//! unsent in chapulin's session. chapulin's `seal` writes it beside the next records of data, and
 //! `seal_in_place` moves it in front of them. RFC 9846 §4.7.3 requires the keys that the answer
 //! replaces to protect it. One answer serves every KeyUpdate that asked, read since the last
 //! answer (chapulin's decision 138). A NewSessionTicket and a KeyUpdate produce no plaintext, and
@@ -25,7 +25,7 @@ const provider_module = tls_provider.provider;
 
 /// Room for what a `read` sends: the alert a failed read raises (RFC 9846 §6). chapulin's `seal`
 /// writes the answer to a KeyUpdate, so a `read` sends nothing else.
-pub const owed_len_max = chapulin.alert_record_len;
+pub const unsent_alert_len_max = chapulin.alert_record_len;
 
 /// RFC 9846 §4.3.1: chapulin speaks TLS 1.3 and nothing else.
 const tls_1_3 = tls_provider.constants.protocol.version_tls_1_3;
@@ -33,8 +33,8 @@ const tls_1_3 = tls_provider.constants.protocol.version_tls_1_3;
 /// What the provider keeps beside chapulin's session.
 pub const State = struct {
     /// The alert chapulin sent from inside a failed `read`, which `handshake_write` writes whole.
-    owed: [owed_len_max]u8 = undefined,
-    owed_len: usize = 0,
+    unsent_alert: [unsent_alert_len_max]u8 = undefined,
+    unsent_alert_len: usize = 0,
     /// The peer's close_notify, which `take_alert` reports once (RFC 9846 §6.1).
     pending_alert: ?tls_provider.AlertReport = null,
     /// Whether `take_alert` has reported the fatal alert the peer sent, and the one this side sent.
@@ -146,19 +146,18 @@ fn initiate_key_update(context: *anyopaque, request: provider_module.KeyUpdateRe
 /// The alert chapulin sent from inside a failed `read`, whole, or nothing when `output` cannot
 /// hold it.
 fn hand_over(state: *State, output: []u8) provider_module.HandshakeWriteError!usize {
-    if (state.owed_len > output.len) return error.NoSpaceLeft;
-    const written = state.owed_len;
-    @memcpy(output[0..written], state.owed[0..written]);
-    state.owed_len = 0;
+    if (state.unsent_alert_len > output.len) return error.NoSpaceLeft;
+    const written = state.unsent_alert_len;
+    @memcpy(output[0..written], state.unsent_alert[0..written]);
+    state.unsent_alert_len = 0;
     return written;
 }
 
-/// The most plaintext `seal_in_place` seals into `output_len` bytes, with the KeyUpdate record
-/// that chapulin's `seal` writes beside the records: the answer a peer's request owes (RFC 9846
-/// §4.7.3), or the change of an AES-GCM write key at its limit (RFC 9846 §5.5). chapulin's
-/// `seal_room` counts that record only for a seal that writes one, from the rule its seal reads
-/// (chapulin's decision 253). A seal asks once, after the reads, and `seal_in_place` takes the
-/// answer.
+/// The most plaintext `seal_in_place` seals into `output_len` bytes, with the KeyUpdate record that
+/// chapulin's `seal` writes beside the records: the answer to a peer's request (RFC 9846 §4.7.3),
+/// or the change of an AES-GCM write key at its limit (RFC 9846 §5.5). chapulin's `seal_room`
+/// counts that record only for a seal that writes one, from the rule its seal reads (chapulin's
+/// decision 253). A seal asks once, after the reads, and `seal_in_place` takes the answer.
 fn writable(role: anytype, output_len: usize) usize {
     const room = role.session.seal_room(output_len);
     // chapulin's `sealRoomInPlace_le_cap`: the answer is at most the room it was given.
@@ -168,7 +167,7 @@ fn writable(role: anytype, output_len: usize) usize {
 
 /// Seals the `pt_len` bytes the caller wrote at `output[plaintext_offset..]`, all or none (RFC 9846
 /// §5.2). `writable` sized them with room for the KeyUpdate the seal writes, if it writes one.
-/// Empty plaintext writes nothing, and the answer stays owed.
+/// Empty plaintext writes nothing, and the answer stays unsent.
 fn seal(role: anytype, output: []u8, pt_len: usize) provider_module.SealError!usize {
     if (pt_len == 0) return 0;
     const writable_len = writable(role, output.len);
@@ -193,7 +192,7 @@ fn seal_parts(role: anytype, head: []const u8, data: []const u8, output: []u8) p
 
 /// Seals the `pt_len` bytes of plaintext at `output[plaintext_offset..]` where they lie, and
 /// returns the bytes written. A KeyUpdate that chapulin's `seal` writes beside the records goes
-/// in front of them: the answer a peer's request owes (RFC 9846 §4.7.3), or the change of an
+/// in front of them: the answer to a peer's request (RFC 9846 §4.7.3), or the change of an
 /// AES-GCM write key at its limit (RFC 9846 §5.5). `writable_len`, which `writable` gave for
 /// `output`, left room for it (chapulin's decision 253).
 fn seal_in_place(role: anytype, output: []u8, pt_len: usize, writable_len: usize) provider_module.SealError!usize {
@@ -222,13 +221,14 @@ fn open(role: anytype, input: []u8, plaintext: []u8) provider_module.OpenError!p
     // that long holds all of it and chapulin keeps none back.
     if (plaintext.len < whole - tls_provider.constants.protocol.record_header_len) return error.NoSpaceLeft;
     const state = &role.state;
-    // A failed read ends the session, and h2 and h11 read no record after one, so nothing is owed.
-    assert(state.owed_len == 0);
+    // A failed read ends the session, and h2 and h11 read no record after one, so no alert waits
+    // to be sent.
+    assert(state.unsent_alert_len == 0);
     // chapulin reads one record a call, and a record of the handshake before it completes not at
     // all (RFC 9846 §4): `handshake` reads those, and this read then fails with nothing changed.
-    const read = role.session.read(input, &state.owed) catch |failure| {
-        // The alert a failed read raised is owed to the peer (RFC 9846 §6).
-        state.owed_len = role.session.reply_len();
+    const read = role.session.read(input, &state.unsent_alert) catch |failure| {
+        // The alert a failed read raised waits to be sent to the peer (RFC 9846 §6).
+        state.unsent_alert_len = role.session.reply_len();
         // RFC 9846 §4.7.3 sets no limit on a run of KeyUpdates. chapulin's decision 138 fails the
         // KeyUpdate past `CH_KEY_UPDATE_RUN_MAX` with unexpected_message, and this error names it.
         if (failure == error.KeyUpdateLimit) return error.KeyUpdates;

@@ -143,14 +143,14 @@ test "RFC 9846 §4.7.3: a KeyUpdate that asks is answered in front of the next r
     const opened = try receiver.decrypt_record(update, &support.scratch);
     try testing.expectEqual(update.len, opened.consumed);
     try testing.expectEqual(tls_provider.Content.without_data, opened.content);
-    // chapulin sends the answer from `seal`, so no handshake byte is owed.
+    // chapulin sends the answer from `seal`, so no handshake byte waits to be sent.
     try testing.expectEqual(0, try receiver.handshake_write(&output_storage, 0));
     // Each seal keeps room for the answer until one writes it.
     const answer_len = chapulin.key_update_record_len;
     try testing.expectEqual(room - answer_len, receiver.writable_len(room_len));
     // An output that holds the answer and no record of data takes nothing.
     try testing.expectError(error.NoSpaceLeft, support.seal(receiver, "after", output_storage[0..answer_len]));
-    // Empty plaintext writes nothing, and the answer stays owed.
+    // Empty plaintext writes nothing, and the answer stays unsent.
     const empty = try support.seal(receiver, "", &output_storage);
     try testing.expectEqual(0, empty.consumed + empty.written);
     // The answer is written first, under the keys it replaces, and the data under the next ones.
@@ -198,7 +198,7 @@ test "RFC 9846 §4.7.3: the close_notify after a KeyUpdate that asks has no answ
     const receiver = support.server.provider();
     const update = try seal(Keys.init(logged.client), 0, content_handshake, &key_update_requested, &sealed_storage);
     _ = try receiver.decrypt_record(update, &support.scratch);
-    // The answer is owed only before application data. The alert is the one record written, under
+    // The answer is due only before application data. The alert is the one record written, under
     // the server's first keys.
     const written = try receiver.send_close_notify(&output_storage);
     try testing.expectEqual(chapulin.alert_record_len, written);
@@ -208,7 +208,7 @@ test "RFC 9846 §4.7.3: the close_notify after a KeyUpdate that asks has no answ
     try testing.expectEqualSlices(u8, &close_notify, alert.content);
 }
 
-test "RFC 9846 §4.7.3: a KeyUpdate that asks for none is taken, and nothing is owed" {
+test "RFC 9846 §4.7.3: a KeyUpdate that asks for none is taken, and no answer is due" {
     try connect();
     const receiver = support.server.provider();
     const room = receiver.writable_len(room_len);
@@ -217,7 +217,7 @@ test "RFC 9846 §4.7.3: a KeyUpdate that asks for none is taken, and nothing is 
     try testing.expectEqual(update.len, opened.consumed);
     try testing.expectEqual(0, opened.plaintext_len);
     try testing.expectEqual(0, try receiver.handshake_write(&output_storage, 0));
-    // No answer is owed, so the next seal keeps no room for one (chapulin's decision 253).
+    // No answer is due, so the next seal keeps no room for one (chapulin's decision 253).
     try testing.expectEqual(room, receiver.writable_len(room_len));
 }
 
@@ -241,9 +241,9 @@ test "RFC 9846 §5.1: a KeyUpdate that does not end its record fails the connect
     const both = key_update_requested ++ key_update_requested;
     const update = try seal(Keys.init(logged.client), 0, content_handshake, &both, &sealed_storage);
     try testing.expectError(error.TlsFailed, receiver.decrypt_record(update, &support.scratch));
-    // Only the alert is owed: the record failed before the first KeyUpdate took effect.
-    const owed = try receiver.handshake_write(&output_storage, 0);
-    try testing.expectEqual(chapulin.alert_record_len, owed);
+    // Only the alert waits to be sent: the record failed before the first KeyUpdate took effect.
+    const written = try receiver.handshake_write(&output_storage, 0);
+    try testing.expectEqual(chapulin.alert_record_len, written);
 }
 
 test "RFC 9846 §4.7.3: a KeyUpdate asking for neither answer fails with illegal_parameter" {
@@ -270,11 +270,11 @@ test "a run of KeyUpdates past chapulin's limit fails the read as KeyUpdates, an
     }
     const past = try seal(Keys.init(secret), 0, content_handshake, &key_update_requested, &sealed_storage);
     try testing.expectError(error.KeyUpdates, receiver.decrypt_record(past, &support.scratch));
-    // The alert alone is owed, under the server's first keys: no answer was sent.
-    const owed_len = try receiver.handshake_write(&output_storage, 0);
-    try testing.expectEqual(chapulin.alert_record_len, owed_len);
+    // The alert alone waits to be sent, under the server's first keys: no answer was sent.
+    const alert_len = try receiver.handshake_write(&output_storage, 0);
+    try testing.expectEqual(chapulin.alert_record_len, alert_len);
     var inner: [content_len_max]u8 = undefined;
-    const alert = open(Keys.init(logged.server), 0, output_storage[0..owed_len], &inner).?;
+    const alert = open(Keys.init(logged.server), 0, output_storage[0..alert_len], &inner).?;
     try testing.expectEqual(content_alert, alert.content_type);
     try testing.expectEqualSlices(u8, &unexpected_message, alert.content);
     const report = receiver.take_alert().?;

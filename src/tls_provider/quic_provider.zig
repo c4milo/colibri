@@ -55,10 +55,10 @@ pub const ProvideError = error{
     NoSpaceLeft,
 };
 
-/// Why a provider would not write the handshake bytes it owes.
+/// Why a provider would not write the handshake bytes it has to send.
 pub const WriteError = error{
     TlsFailed,
-    /// The output cannot hold what the provider owes at this level, and nothing was written.
+    /// The output cannot hold what the provider has to send at this level, and nothing was written.
     NoSpaceLeft,
 };
 
@@ -103,9 +103,9 @@ pub const VTable = struct {
     /// `quic.crypto_stream` produces, and a message may arrive across several calls.
     provide_handshake: *const fn (context: *anyopaque, level: Level, data: []const u8) ProvideError!void,
 
-    /// Writes the handshake bytes the provider owes at `level` and returns how many. 0 means it
-    /// owes none there. colibri puts them in CRYPTO frames at the packet type RFC 9001 Table 1
-    /// pairs with the level.
+    /// Writes the handshake bytes the provider has to send at `level` and returns how many. 0 means
+    /// it has none to send there. colibri puts them in CRYPTO frames at the packet type RFC 9001
+    /// Table 1 pairs with the level.
     write_handshake: *const fn (context: *anyopaque, level: Level, output: []u8) WriteError!usize,
 
     /// The protocol the handshake selected (RFC 7301 §3.1), or null before it has one. RFC 9001
@@ -133,7 +133,7 @@ pub const VTable = struct {
 };
 
 /// One TLS session in QUIC mode, as colibri holds it. The wrapper asserts colibri's half of the
-/// contract; what the provider owes is the vtable's documentation.
+/// contract; what the provider must do is the vtable's documentation.
 pub const QuicProvider = struct {
     context: *anyopaque,
     vtable: *const VTable,

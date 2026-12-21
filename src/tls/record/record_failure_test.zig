@@ -1,8 +1,8 @@
-//! The tests of what a failed record-mode handshake owes the peer (`record.zig`): the alert that
-//! says why, which chapulin writes in the clear before the failing side's write key is installed and
-//! sealed after it, and which the caller sends from `failure_written` (RFC 9846 §6.2). Then what a
-//! record leaves in its input once read, which a provider opens where it lies (decision 182). Split
-//! out of `record_test.zig` for length.
+//! The tests of what a failed record-mode handshake has to send the peer (`record.zig`): the alert
+//! that says why, which chapulin writes in the clear before the failing side's write key is
+//! installed and sealed after it, and which the caller sends from `failure_written`
+//! (RFC 9846 §6.2). Then what a record leaves in its input once read, which a provider opens where
+//! it lies (decision 182). Split out of `record_test.zig` for length.
 const std = @import("std");
 const tls_provider = @import("tls_provider");
 const record = @import("record.zig");

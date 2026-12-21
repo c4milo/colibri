@@ -124,7 +124,7 @@ test "RFC 9846 §5.1: a record not yet whole is incomplete, and a short plaintex
     try testing.expectError(error.NoSpaceLeft, receiver.decrypt_record(to_server.octets[0..sealed.written], scratch[0..2]));
 }
 
-test "RFC 9846 §6: a record that does not authenticate fails, and its alert is owed to the peer" {
+test "RFC 9846 §6: a record that does not authenticate fails, and its alert waits to be sent to the peer" {
     try support.configure(support.web_pki, .{});
     try support.handshake_both(null);
     const sender = client.provider();
@@ -288,7 +288,7 @@ test "a ClientHello longer than the output goes out over several calls, and noth
     var piece: [100]u8 = undefined;
     var progress = try client.handshake(&.{}, &piece);
     try testing.expectEqual(piece.len, progress.written);
-    // A record offered while the ClientHello is still owed is left for a later call.
+    // A record offered while the ClientHello is still unsent is left for a later call.
     var early = [_]u8{ 0x16, 0x03, 0x03, 0x00, 0x00 };
     progress = try client.handshake(&early, piece[0..0]);
     try testing.expectEqual(0, progress.consumed + progress.written);
@@ -322,7 +322,7 @@ test "a ClientHello that offers a ticket goes out whole into `handshake_output_l
     const hello = try client.handshake(&.{}, &output);
     // A call that writes less than its output holds has taken all the client staged.
     try testing.expect(hello.written > 0 and hello.written < output.len);
-    try testing.expect(!client.owed);
+    try testing.expect(!client.handshake_unsent);
 }
 
 test "a server whose output cannot hold its flight fails the handshake" {

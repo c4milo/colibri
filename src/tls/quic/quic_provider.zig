@@ -189,13 +189,13 @@ fn server_in(role: anytype, level: Level, data: []const u8) !void {
     };
 }
 
-/// Pulls the message a client staged, at whichever level it is owed.
+/// Pulls the message a client staged, at whichever level it waits to be sent.
 fn pull_staged(role: anytype) void {
     const state = &role.state;
     // Bounded by the levels, of which RFC 9001 §4.1.4 names three.
     for (&state.outgoing, &state.outgoing_len, 0..) |*storage, *len, level| {
         const room = storage[len.*..];
-        // chapulin refuses a capacity of 0, and nothing is staged at a level that owes nothing.
+        // chapulin refuses a capacity of 0, and nothing is staged at a level with nothing to send.
         const written = role.session.crypto_out(@enumFromInt(level), room) catch |failure| {
             if (failure == error.Cap) state.overflowed = true;
             continue;
