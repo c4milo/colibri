@@ -393,9 +393,7 @@ machine() {
   echo "cpu=$(lscpu 2>/dev/null | sed -n 's/^Model name: *//p' | head -1)"
   echo "cores=$(nproc)"
   echo "kernel=$(uname -sr)"
-  if [ -n "$extra_events" ]; then
-    echo "events=$extra_events"
-  fi
+  machine_events
   echo "runner=${RUNNER_LABEL:-none}"
   echo "change=${BENCH_SERVER:-$(git -C "$repository_root" rev-parse --short HEAD 2>/dev/null || echo unknown)}"
   echo "version=$(colibri_version "$repository_root")"
