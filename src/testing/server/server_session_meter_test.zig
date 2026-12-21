@@ -411,7 +411,7 @@ test "design §8 step 80: the router may write at the end of a request and at a 
     try testing.expect(!writes(&.{ .send = counted_connection }));
 }
 
-test "design §8 step 137: in cleartext a step begins a send after a part of a body" {
+test "design §8 step 139: in cleartext a step begins a send after a part of a body" {
     // A tunnel's route echoes each message as it reads it, at a part of the body that ends
     // nothing. The step asks the engine for the bytes before it reads the events, so the engine
     // reports no `send` for them.

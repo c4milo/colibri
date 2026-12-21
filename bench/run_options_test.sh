@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # The options that a profile and the WebSocket inputs of bench/run.sh run with (design §8 step
-# 133), and the events that BENCH_EVENTS adds (step 137). A run reaches these checks with perf
+# 133), and the events that BENCH_EVENTS adds (step 139). A run reaches these checks with perf
 # alone, so this file calls each one by itself: a case
 # assigns the variables that run.sh assigns from its options, calls one check in a subshell, and
 # requires its exit status. `sudo` is a function here, so the profile's check finds an event to

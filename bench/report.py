@@ -616,7 +616,7 @@ class Verdicts(unittest.TestCase):
                 read_counts(path)
 
     def test_a_report_gives_each_added_event_per_unit(self):
-        # Design §8 step 137: bench/run.sh counts BENCH_EVENTS beside the judge's six events.
+        # Design §8 step 139: bench/run.sh counts BENCH_EVENTS beside the judge's six events.
         status, output = self.report(1.0, events={"l2d_cache_refill": (3, 100.0)})
         self.assertEqual(status, 0, output)
         self.assertIn(" | cpu_nanoseconds | l2d_cache_refill |\n", output)

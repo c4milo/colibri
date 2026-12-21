@@ -676,8 +676,11 @@ Everything below exists. Change this section when a step adds or renames a comma
   and `tools/ci.sh` runs it. `bench/run.sh --websocket --profile [--competitors] [report.md]`
   samples the WebSocket inputs, and with `--competitors` each alternative under them too. Each
   section of the report gives the share of its samples that the kernel took (design §8 step 135).
-  `bash bench/run_options_test.sh` checks the options that the two run with, and `tools/ci.sh`
-  runs it.
+  `BENCH_EVENTS`, the workflow's `events` input, names hardware events that a judge run counts
+  beside its own, such as `l1d_cache_refill,stall_backend:u`, and the report gives each per unit
+  (`bench/run_events.sh`, design §8 step 139).
+  `bash bench/run_options_test.sh` checks the options that the two run with and the events, and
+  `tools/ci.sh` runs it.
   `bench/run.sh --throughput [--competitors] [--h11] [--h3] [--rounds <n>] [report.md]` loads each
   server with h2load, or wrk for h11, at full speed for 10 s from the load cores, in place of the
   counts (`bench/run_throughput.sh`, design §8 step 13q). The report gives the requests a second

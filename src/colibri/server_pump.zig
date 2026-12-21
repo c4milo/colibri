@@ -232,7 +232,7 @@ pub fn router_writes(reported: *const server.Event) bool {
 /// Whether the router may leave the connection unsent bytes at `reported`, an event of a request,
 /// over TLS when `tls` says so. In cleartext a route may write at each part of a body, as a tunnel
 /// echoes each message it reads. The step's send then takes the bytes before the engine is asked
-/// for its events, and the engine is not polled for a `send` (design §8 step 137). For a part at
+/// for its events, and the engine is not polled for a `send` (design §8 step 139). For a part at
 /// which the route wrote nothing, `output_stream` returns no byte. Over TLS the send begins once
 /// the turn's steps are over, and the engine's `send` says whether the route wrote: an
 /// `output_stream` that returns no byte would cost a poll of the slot that finds nothing.
