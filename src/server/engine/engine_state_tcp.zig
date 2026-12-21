@@ -10,7 +10,7 @@ const constants = @import("../constants.zig");
 const event = @import("../event.zig");
 const connection_module = @import("../connection/connection.zig");
 const connection_internal = @import("../connection/connection_internal.zig");
-const connection_owed = @import("../connection/connection_owed.zig");
+const connection_queries = @import("../connection/connection_queries.zig");
 const connection_close = @import("../connection/connection_close.zig");
 const connection_output = @import("../connection/connection_output.zig");
 const engine_requests = @import("engine_requests.zig");
@@ -113,7 +113,7 @@ pub fn take_stream(state: *State, input: StreamBytes, now_ns: u64) Taken {
     note_read(state, slot, &received, now_ns);
     // A read may carry the peer's WINDOW_UPDATE, which gives a waiting response room.
     if (received.consumed > 0 or connection.plain_in_read > 0) state.room[slot] +%= 1;
-    const consumed = if (connection_owed.reads_no_input(connection)) input.bytes.len else received.consumed;
+    const consumed = if (connection_queries.reads_no_input(connection)) input.bytes.len else received.consumed;
     const reported = if (received.event) |*reported| reported else return .{ .consumed = consumed, .reported = false };
     return .{ .consumed = consumed, .reported = engine_state_events.pass(state, slot, table, reported, @This()) };
 }
@@ -122,7 +122,7 @@ pub fn take_stream(state: *State, input: StreamBytes, now_ns: u64) Taken {
 /// until the response waits no more (decision 196). The test of the table comes first, so each
 /// other read pays one compare.
 inline fn holds_tunnel(table: *const TcpTable, connection: *const Connection) bool {
-    return table.waiting > 0 and connection_owed.tunnels(connection);
+    return table.waiting > 0 and connection_queries.tunnels(connection);
 }
 
 /// Writes the next event TCP slot `slot` owes the program into the engine's `event`, and returns
@@ -145,7 +145,7 @@ pub fn poll(state: *State, slot: u32, now_ns: u64) bool {
     // the requests its table still holds. With none left, it is asked nothing.
     const silent = state.transports[slot] != .open and table.len() == 0;
     if (!silent and connection_event(state, slot, connection, table, now_ns)) return true;
-    if (connection_owed.stops_requests(connection)) {
+    if (connection_queries.stops_requests(connection)) {
         // INV-30: a request the connection ended without an ending of its own ends here.
         if (table.first()) |entry| {
             state.event = engine_state_events.ending(handle, table, entry.number, .closed);
@@ -203,7 +203,7 @@ fn transport_event(state: *State, slot: u32, connection: *Connection, now_ns: u6
         state.event = end(state, slot, connection);
         return true;
     }
-    if (!state.send_outstanding[slot] and connection_owed.should_send(connection)) {
+    if (!state.send_outstanding[slot] and connection_queries.should_send(connection)) {
         state.send_outstanding[slot] = true;
         state.event = .{ .send = handle };
         return true;
@@ -230,7 +230,7 @@ fn end(state: *State, slot: u32, connection: *Connection) Event {
     assert(connection.phase == .closed and table_of(state, slot).len() == 0);
     const handle = state.slots.handle_of(slot);
     const reason = connection.close_reason();
-    const failed = (state.failed[slot] or connection_owed.record_failed(connection)) and reason == null;
+    const failed = (state.failed[slot] or connection_queries.record_failed(connection)) and reason == null;
     state.heap.forget(slot);
     state.ready.remove(slot);
     state.failed[slot] = false;
@@ -294,7 +294,7 @@ pub fn output_stream(state: *State, handle: ConnectionHandle, now_ns: u64) []con
 /// Whether a poll of the connection in `slot` can report an event once a send freed room in its
 /// output: a `receive` with no bytes reads again, as h2's does, or a response waits to write.
 fn room_brings_event(state: *State, slot: u32, connection: *const Connection) bool {
-    return connection_owed.reads_with_no_input(connection) or table_of(state, slot).waiting > 0;
+    return connection_queries.reads_with_no_input(connection) or table_of(state, slot).waiting > 0;
 }
 
 /// The send of the bytes in flight took their first `sent` bytes. The rest stays owed, and the
@@ -346,9 +346,9 @@ pub fn transport_closed(state: *State, handle: ConnectionHandle) void {
 pub fn takes(state: *State, slot: u32, entry: *const Entry) bool {
     const connection = &state.tcp[slot];
     return switch (entry.waiting_for) {
-        .empty => connection_owed.takes_empty(connection),
-        .content => connection_owed.takes_content(connection, entry.number, entry.waiting_len),
-        .trailers => connection_owed.takes_trailers(connection, entry.number),
+        .empty => connection_queries.takes_empty(connection),
+        .content => connection_queries.takes_content(connection, entry.number, entry.waiting_len),
+        .trailers => connection_queries.takes_trailers(connection, entry.number),
         // A TCP connection writes a head into its output alone, which an empty output takes.
         .head => unreachable,
         // A TCP connection copies the content inside `write_body`, so it holds none to release.

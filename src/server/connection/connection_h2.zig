@@ -30,7 +30,7 @@ pub fn receive(connection: *Connection, plaintext: []const u8, now_ns: u64) Erro
     const session = &connection.session.h2;
     // RFC 9113 §3.4: the server's SETTINGS "MUST be the first frame the server sends", so it goes
     // into the output before any frame is read that could bring a request the caller answers.
-    if (!session.preface_done() and !internal.write_owed(connection, now_ns)) return .{ .consumed = 0, .event = null };
+    if (!session.preface_done() and !internal.write_pending(connection, now_ns)) return .{ .consumed = 0, .event = null };
     var consumed: usize = 0;
     for (0..constants.limits.frames_per_receive_max) |_| {
         const received = session.receive(plaintext[consumed..], now_ns) catch return internal.fail(connection);
@@ -38,7 +38,7 @@ pub fn receive(connection: *Connection, plaintext: []const u8, now_ns: u64) Erro
         if (received.consumed == 0) {
             // RFC 9113 §3.4, §6.5.3: h2 reads nothing more until what it owes is written, such as
             // the server's SETTINGS and the acknowledgment of the peer's.
-            if (!session.has_pending() or !internal.write_owed(connection, now_ns)) return .{ .consumed = consumed, .event = null };
+            if (!session.has_pending() or !internal.write_pending(connection, now_ns)) return .{ .consumed = consumed, .event = null };
             continue;
         }
         const reported = report(connection, received.event orelse continue) orelse continue;
@@ -104,16 +104,16 @@ fn trailer_fields(connection: *Connection) event.Headers {
     return .{ .lines = &connection.header_lines, .first = 0 };
 }
 
-/// Writes what h2 owes ahead of a frame of the caller's, as the client's TCP connection does. A
-/// full reply queue stops the reading, and two engines that each write their own frames first
-/// can fill the transport both ways so that neither queue ever empties (decision 39 as amended,
-/// https://github.com/c4milo/colibri/issues/85).
-fn write_owed_first(connection: *Connection) void {
+/// Writes h2's pending replies ahead of a frame of the caller's, as the client's TCP connection
+/// does. A full reply queue stops the reading, and two engines that each write their own frames
+/// first can fill the transport both ways so that neither queue ever empties (decision 39 as
+/// amended, https://github.com/c4milo/colibri/issues/85).
+fn write_pending_first(connection: *Connection) void {
     const session = &connection.session.h2;
     // Most calls find nothing pending, and then `write_replies` writes nothing.
     if (!session.has_pending()) return;
-    const update_owed = session.window_update_due();
-    internal.take_owed(connection, session.write_replies(internal.room(connection)), update_owed);
+    const update_due = session.window_update_due();
+    internal.note_pending_write(connection, session.write_replies(internal.room(connection)), update_due);
 }
 
 pub fn respond(connection: *Connection, id: Number, status: u16, fields: []const Field, end: bool) SendError!void {
@@ -121,7 +121,7 @@ pub fn respond(connection: *Connection, id: Number, status: u16, fields: []const
     try check_count(fields);
     // RFC 9113 §8.6: HTTP/2 does not support the 101 (Switching Protocols) status code.
     if (status == @intFromEnum(http.Status.switching_protocols)) return error.StatusInvalid;
-    write_owed_first(connection);
+    write_pending_first(connection);
     // RFC 9113 §8.1: only the final response ends the stream, so an interim one carries no
     // END_STREAM whatever the caller asked.
     const interim = status >= http.constants.protocol.status_code_min and status < @intFromEnum(http.Status.ok);
@@ -150,7 +150,7 @@ fn advertise(connection: *Connection, stream_id: u32) SendError!void {
 /// peer's largest frame cuts it into (https://github.com/c4milo/colibri/issues/91).
 pub fn write_body(connection: *Connection, id: Number, octets: []const u8, end: bool) SendError!usize {
     const stream_id = try stream_of(id);
-    write_owed_first(connection);
+    write_pending_first(connection);
     var consumed: usize = 0;
     var written: usize = 0;
     for (0..constants.limits.data_frames_per_write_max) |_| {
@@ -177,7 +177,7 @@ pub fn write_body(connection: *Connection, id: Number, octets: []const u8, end: 
 pub fn write_trailers(connection: *Connection, id: Number, fields: []const Field) SendError!void {
     const stream_id = try stream_of(id);
     try check_count(fields);
-    write_owed_first(connection);
+    write_pending_first(connection);
     const written = connection.session.h2.write_trailers(internal.room(connection), stream_id, fields) catch |failure| {
         return send_error(connection, failure);
     };
@@ -239,7 +239,7 @@ fn send_error(connection: *const Connection, failure: h2.Connection.SendError) S
 /// Writes the 100 (Continue) request `id` is owed (RFC 9110 §10.1.1), an interim response.
 pub fn write_continue(connection: *Connection, id: Number) SendError!usize {
     const stream_id = try stream_of(id);
-    write_owed_first(connection);
+    write_pending_first(connection);
     return connection.session.h2.write_response(internal.room(connection), stream_id, continue_status, &.{}, false) catch |failure| {
         return send_error(connection, failure);
     };

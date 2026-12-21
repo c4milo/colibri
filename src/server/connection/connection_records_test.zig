@@ -10,7 +10,7 @@ const http = @import("http");
 const support = @import("connection_test_support.zig");
 const plain_support = @import("../plain_provider_test_support.zig");
 const connection_tls = @import("connection_tls.zig");
-const connection_owed = @import("connection_owed.zig");
+const connection_queries = @import("connection_queries.zig");
 const internal = @import("connection_internal.zig");
 const constants = @import("../constants.zig");
 
@@ -92,11 +92,11 @@ test "RFC 9846 §4.7.3: a record opens while a KeyUpdate's answer is owed, and t
     try testing.expectEqual(1, received.event.?.request.id.number);
     // Decision 119: the answer alone does not make `send` owe a byte. The provider writes it in
     // front of the next record of data.
-    try testing.expect(!connection_owed.should_send(connection));
+    try testing.expect(!connection_queries.should_send(connection));
     // RFC 9846 §4.7.3: the answer is sent "prior to sending its next Application Data record".
     try connection.respond(received.event.?.request.id.number, .{ .status = ok, .end = true });
     try expect_answer_first(support.drain());
-    try testing.expect(!connection_owed.should_send(connection));
+    try testing.expect(!connection_queries.should_send(connection));
 }
 
 test "RFC 9846 §4.7.3: the connection reads a second KeyUpdate that asks while the answer is owed, and one answer serves both" {
@@ -312,7 +312,7 @@ test "decision 182: a KeyUpdate read after the protocol's bytes filled the room 
     try testing.expect(room.len > 0);
     @memset(room, 'x');
     internal.wrote(connection, room.len);
-    // h2 notes a WINDOW_UPDATE it wrote at the end of the run, as `take_owed` does.
+    // h2 notes a WINDOW_UPDATE it wrote at the end of the run, as `note_pending_write` does.
     connection.update_held_len = connection.output_len;
     // RFC 9846 §4.7.3: a KeyUpdate that asks for an answer arrives before the seal, and the
     // provider writes the answer in front of the records.

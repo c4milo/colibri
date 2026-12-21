@@ -136,12 +136,12 @@ pub fn read_protocol(connection: *Connection, plaintext: []const u8, now_ns: u64
     };
 }
 
-/// Adds `written` bytes the protocol owed to the output. When a WINDOW_UPDATE was owed, it is
-/// among them.
-pub fn take_owed(connection: *Connection, written: usize, update_owed: bool) void {
+/// Adds to the output `written` bytes that the protocol wrote on its own. When a WINDOW_UPDATE was
+/// due, it is among them.
+pub fn note_pending_write(connection: *Connection, written: usize, update_due: bool) void {
     wrote(connection, written);
     // Decision 110 as amended: a WINDOW_UPDATE written now is out once these bytes are.
-    if (update_owed and written > 0) connection.update_held_len = connection.output_len;
+    if (update_due and written > 0) connection.update_held_len = connection.output_len;
 }
 
 /// Ends the connection on a failure: nothing more is read, and what it owes goes out.
@@ -232,18 +232,19 @@ fn record_provider(connection: *const Connection) ?tls_provider.Provider {
     };
 }
 
-/// Writes what the protocol owes on its own, such as its preface, the acknowledgments and a
-/// GOAWAY, after what `output` holds. Returns whether it wrote anything. `send` calls it first.
-pub fn write_owed(connection: *Connection, now_ns: u64) bool {
+/// Writes the bytes that the protocol sends on its own, such as its preface, the acknowledgments
+/// and a GOAWAY, after what `output` holds. Returns whether it wrote anything. `send` calls it
+/// first.
+pub fn write_pending(connection: *Connection, now_ns: u64) bool {
     if (connection.phase != .open) return false;
     const free = room(connection);
-    const update_owed = connection.session == .h2 and connection.session.h2.window_update_due();
+    const update_due = connection.session == .h2 and connection.session.h2.window_update_due();
     const written = switch (connection.session) {
         .h2 => connection.session.h2.write_pending(free, now_ns),
         .h11 => connection.session.h11.write_pending(free) catch 0,
         // An open connection has a protocol.
         .none => unreachable,
     };
-    take_owed(connection, written, update_owed);
+    note_pending_write(connection, written, update_due);
     return written > 0;
 }

@@ -47,7 +47,7 @@ const connection_config = @import("connection_config.zig");
 const coding_pool = @import("../coding/coding_pool.zig");
 const connection_continue = @import("connection_continue.zig");
 const connection_deadline = @import("connection_deadline.zig");
-const connection_owed = @import("connection_owed.zig");
+const connection_queries = @import("connection_queries.zig");
 const connection_bodies = @import("connection_bodies.zig");
 const connection_sends = @import("connection_sends.zig");
 const connection_events = @import("connection_events.zig");
@@ -249,7 +249,7 @@ pub const Connection = struct {
         errdefer failed = true;
         // Design §8 step 56: a call with no bytes reads the protocol only where an event can
         // wait.
-        if (input.len == 0 and !connection_owed.reads_with_no_input(connection)) return .{ .consumed = 0, .event = null };
+        if (input.len == 0 and !connection_queries.reads_with_no_input(connection)) return .{ .consumed = 0, .event = null };
         return connection.receive_event(input, now_ns);
     }
 
@@ -369,17 +369,17 @@ pub const Connection = struct {
     /// `now_ns` ends the connection first (decision 110).
     pub fn send(connection: *Connection, output: []u8, now_ns: u64) usize {
         _ = connection_deadline.fire(connection, now_ns);
-        const written = connection.send_owed(output, now_ns);
+        const written = connection.send_bytes(output, now_ns);
         connection_sends.count(connection, written);
         connection_deadline.observe(connection, now_ns);
         return written;
     }
 
-    fn send_owed(connection: *Connection, output: []u8, now_ns: u64) usize {
-        // What the protocol owes goes out whether or not this call finds any, the 100 first, and
-        // then what the coded responses' rings hold.
+    fn send_bytes(connection: *Connection, output: []u8, now_ns: u64) usize {
+        // The bytes the protocol sends on its own go out whether or not this call finds any, the
+        // 100 first, and then what the coded responses' rings hold.
         _ = connection_continue.write(connection);
-        _ = internal.write_owed(connection, now_ns);
+        _ = internal.write_pending(connection, now_ns);
         connection_coding.drain(connection);
         // Decision 176: a socket sends from the output in place or from a copy, never from both.
         assert(connection.in_flight_len == 0);
