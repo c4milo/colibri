@@ -155,7 +155,7 @@ fn make_room(connection: *Connection, transport: *QuicConnection, buffer: anytyp
     buffer.drop_acknowledged(end);
 }
 
-/// Writes every decoder instruction the QPACK decoder owes that fits (RFC 9204 §4.4).
+/// Writes every unsent decoder instruction of the QPACK decoder that fits (RFC 9204 §4.4).
 pub fn flush_decoder(connection: *Connection, transport: *QuicConnection) Error!void {
     const local = &connection.local;
     const id = local.decoder_id orelse return;

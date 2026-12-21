@@ -10,7 +10,7 @@
 //! references the dynamic table, and waits for the peer to acknowledge it (RFC 9204 §2.1.1). A
 //! section encoded and then not sent would hold its entries forever. So a call first checks that
 //! the caller's buffer holds the largest frame the section can make, and writes nothing if not.
-//! Encoder instructions it writes are owed whether or not the section fits (decision 76).
+//! Encoder instructions it writes must be sent whether or not the section fits (decision 76).
 const std = @import("std");
 const assert = std.debug.assert;
 const core = @import("core");
@@ -161,7 +161,7 @@ fn write_headers(
         Writer.init(&.{});
     var encoded = Writer.init(&connection.scratch);
     const result = connection.encoder.write_section(stream_id, &encoded, &encoder_stream, section, indexing);
-    // Decision 76: what the encoder stream gained is owed either way.
+    // Decision 76: what the encoder stream gained must be sent either way.
     try connection_local.commit_encoder(connection, transport, encoder_stream.written());
     // The scratch holds the longest section `frame_len_max` admits.
     result catch unreachable;

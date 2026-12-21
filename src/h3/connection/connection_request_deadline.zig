@@ -63,7 +63,7 @@ pub fn stop_reading(connection: *Connection, transport: *QuicConnection, stream_
     // stop sending on the request stream". A receiving part that already ended refuses nothing.
     quic.Connection.stop_sending(transport, .{ .value = stream_id }, code) catch {};
     // RFC 9204 §2.2.2.2: a decoder that abandons a stream cancels the references it held.
-    connection_request.owe_cancel(connection, request);
+    connection_request.queue_stream_cancellation(connection, request);
     request.phase = .abandoned;
     request.data_left = 0;
     request.skip_left = 0;

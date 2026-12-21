@@ -162,7 +162,7 @@ const exchange = harness.exchange;
 const next = harness.next;
 
 /// The content the server sends on a held stream: more than half the stream's window, so a
-/// release of all of it owes the peer a MAX_STREAM_DATA (RFC 9000 §4.1). Test-only.
+/// release of all of it makes a MAX_STREAM_DATA due (RFC 9000 §4.1). Test-only.
 const held_content_len: usize = 40000;
 threadlocal var held_content: [held_content_len]u8 = undefined;
 
@@ -197,7 +197,7 @@ fn unread(id: u64) u64 {
     return flow.used - flow.consumed;
 }
 
-/// Whether the client owes the peer a MAX_STREAM_DATA on stream `id` (RFC 9000 §19.10).
+/// Whether the client has a MAX_STREAM_DATA due on stream `id` (RFC 9000 §19.10).
 fn stream_credit_due(id: u64) bool {
     return client.transport.streams.lookup(.{ .value = id }).live.receive_flow.credit_due();
 }
@@ -208,7 +208,7 @@ threadlocal var copied: [held_content_len]u8 = undefined;
 /// The byte `receive`'s buffer is filled with, which no held stream may change. Test-only.
 const untouched_octet: u8 = 0xa5;
 
-test "RFC 9000 §4.1: a held stream gives no credit before release_data, and owes a MAX_STREAM_DATA after it" {
+test "RFC 9000 §4.1: a held stream gives no credit before release_data, and makes a MAX_STREAM_DATA due after it" {
     const id = try held_exchange(&held_content);
     // Decision 153 ruling 12: the held content is copied once, by `peek_data`, and never into the
     // buffer `receive` was given.

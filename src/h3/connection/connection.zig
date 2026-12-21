@@ -19,8 +19,9 @@
 //! used (decision 80). A field section blocked on the QPACK dynamic table stays in the pool.
 //!
 //! A peer that breaks a rule of the whole connection ends it: `receive` returns
-//! `error.ConnectionFailed`, `failure` holds the code, and `quic` owes the peer a CONNECTION_CLOSE
-//! carrying it (RFC 9114 §8). A rule broken on one stream refuses that stream only (§4.1.2).
+//! `error.ConnectionFailed`, `failure` holds the code, and `quic` has to send the peer a
+//! CONNECTION_CLOSE carrying it (RFC 9114 §8). A rule broken on one stream refuses that stream only
+//! (§4.1.2).
 const std = @import("std");
 const assert = std.debug.assert;
 const core = @import("core");
@@ -93,7 +94,7 @@ pub const Connection = struct {
     };
 
     /// Why `receive` stopped: the peer broke a rule of the whole connection, `failure` names the
-    /// code, and `quic` owes the peer a CONNECTION_CLOSE carrying it (RFC 9114 §8).
+    /// code, and `quic` has to send the peer a CONNECTION_CLOSE carrying it (RFC 9114 §8).
     pub const Error = error{ConnectionFailed};
 
     /// What the peer sent, one at a time.
@@ -203,7 +204,7 @@ pub const Connection = struct {
 
     /// Reads what the peer sent and returns at most one event, or null when nothing more can be
     /// read now. Content goes into the front of `body`. Before it returns null it writes the
-    /// QPACK decoder instructions it owes.
+    /// unsent QPACK decoder instructions.
     pub fn receive(connection: *Connection, transport: *QuicConnection, body: []u8, now_ns: u64) Error!?Event {
         // RFC 9000 §10.2: a connection that is closing reads nothing more from its peer.
         if (connection.failure != null) return error.ConnectionFailed;
@@ -324,7 +325,7 @@ pub const Connection = struct {
         return connection_local.goaway_acknowledged(connection, transport);
     }
 
-    /// Ends the connection with `code` (RFC 9114 §8): `quic` owes the peer an application
+    /// Ends the connection with `code` (RFC 9114 §8): `quic` has to send the peer an application
     /// CONNECTION_CLOSE, and every later `receive` fails.
     pub fn fail(connection: *Connection, transport: *QuicConnection, code: u64) Error {
         if (connection.failure == null) connection.failure = code;

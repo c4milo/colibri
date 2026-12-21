@@ -64,8 +64,8 @@ pub const RequestStream = struct {
     head_request: bool = false,
     /// The decoder's insert count when the stream's section blocked (RFC 9204 §2.2.1), or null.
     blocked_at: ?u64 = null,
-    /// A Stream Cancellation the decoder owes but had no room to queue (RFC 9204 §2.2.2.2).
-    cancel_owed: bool = false,
+    /// A Stream Cancellation the decoder has to send but had no room to queue (RFC 9204 §2.2.2.2).
+    cancellation_unqueued: bool = false,
     /// Whether colibri has taken the stream's FIN (RFC 9000 §3.2), so its end comes next.
     fin_read: bool = false,
     /// At a client, whether the stream holds its content in `quic` until `release_data`, so the
@@ -183,7 +183,7 @@ pub fn step(connection: *Connection, transport: *QuicConnection, body: []u8) Err
 
 /// Reads one stream's frames until one produces an event or none is whole.
 fn step_stream(connection: *Connection, transport: *QuicConnection, request: *RequestStream, body: []u8) Error!?Event {
-    if (request.cancel_owed) owe_cancel(connection, request);
+    if (request.cancellation_unqueued) queue_stream_cancellation(connection, request);
     // The caller holds content of the stream, so nothing more is read until it releases it.
     if (request.held_len > 0) return null;
     // A blocked section decodes no sooner than the decoder's insert count moves.
@@ -292,7 +292,7 @@ fn read_headers(connection: *Connection, transport: *QuicConnection, request: *R
             request.blocked_at = connection.decoder.table.insert_count();
             return .wait;
         },
-        // Decision 74: the owed instructions go out first, and the section is read again.
+        // Decision 74: the unsent instructions go out first, and the section is read again.
         .write_instructions_first => {
             try connection_local.flush_decoder(connection, transport);
             return if (connection.decoder.unsent_instruction_count < connection.decoder.unsent_instructions.len) .again else .wait;
@@ -365,16 +365,16 @@ fn on_reset(connection: *Connection, transport: *QuicConnection, request: *Reque
     // Reading reports the reset to `quic`, which may then forget the stream.
     _ = quic.Connection.peek(transport, .{ .value = request.id }, connection.scratch[0..0]) catch {};
     const reported = request.phase != .abandoned;
-    owe_cancel(connection, request);
+    queue_stream_cancellation(connection, request);
     const id = request.id;
-    if (!request.cancel_owed) connection.requests.release(id) else request.phase = .abandoned;
+    if (!request.cancellation_unqueued) connection.requests.release(id) else request.phase = .abandoned;
     if (!reported) return .wait;
     return .{ .event = .{ .reset = .{ .stream_id = id, .error_code = code } } };
 }
 
 /// `quic` has closed the stream, so there is nothing more to read on it.
 pub fn on_closed(connection: *Connection, request: *RequestStream) Step {
-    if (!request.cancel_owed) connection.requests.release(request.id);
+    if (!request.cancellation_unqueued) connection.requests.release(request.id);
     return .wait;
 }
 
@@ -403,7 +403,7 @@ fn refuse_stream(connection: *Connection, transport: *QuicConnection, request: *
     // Either part may have finished already, which is nothing to refuse.
     quic.Connection.stop_sending(transport, id, code) catch {};
     quic.Connection.reset_stream(transport, id, code) catch {};
-    owe_cancel(connection, request);
+    queue_stream_cancellation(connection, request);
     request.phase = .abandoned;
     request.data_left = 0;
     request.skip_left = 0;
@@ -413,8 +413,8 @@ fn refuse_stream(connection: *Connection, transport: *QuicConnection, request: *
 
 /// Has the QPACK decoder cancel the references the stream's sections held (RFC 9204 §2.2.2.2),
 /// and notes a Stream Cancellation it had no room to queue.
-pub fn owe_cancel(connection: *Connection, request: *RequestStream) void {
-    request.cancel_owed = connection.decoder.abandon_stream(request.id) == .write_instructions_first;
+pub fn queue_stream_cancellation(connection: *Connection, request: *RequestStream) void {
+    request.cancellation_unqueued = connection.decoder.abandon_stream(request.id) == .write_instructions_first;
 }
 
 /// Cancels the message on `stream_id` at the caller's request (§4.1.1).

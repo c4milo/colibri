@@ -49,7 +49,8 @@ test "RFC 9204 §2.1: a line the static table lacks is inserted once, and the de
     }
     try testing.expectEqual(1, server.h3.encoder.table.insert_count());
     try testing.expectEqual(1, client.h3.decoder.table.insert_count());
-    // §4.4: the client's decoder stream carries what it owes, and the server's encoder reads it.
+    // §4.4: the client's decoder stream carries its unsent instructions, and the server's encoder
+    // reads them.
     try exchange();
     try testing.expectEqual(null, try next(server));
     try testing.expectEqual(1, server.h3.encoder.state.known_received);

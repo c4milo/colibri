@@ -26,7 +26,8 @@ const testing = std.testing;
 const pool_blocks: usize = 64;
 const pool_capacity: usize = pool_blocks * quic.stream.receive_block_len;
 const kept_max: usize = 8;
-/// More than half the window, so a test can give back enough credit to owe a MAX_STREAM_DATA.
+/// More than half the window, so a test can give back enough credit to make a MAX_STREAM_DATA
+/// due.
 pub const kept_len: usize = 40960;
 /// Enough credit and streams that no test reaches a limit it does not set. A window is at most
 /// the pool (decision 61).
@@ -151,13 +152,13 @@ pub fn pair(client_options: connection_module.Connection.Options, server_options
     try testing.expectEqual(Event.settings, (try next(&server)).?);
 }
 
-/// Moves every STREAM, RESET_STREAM and STOP_SENDING frame `from` owes to `to`.
+/// Moves to `to` every STREAM, RESET_STREAM and STOP_SENDING frame that `from` has to send.
 pub fn transfer(from: *Endpoint, to: *Endpoint) !void {
     return transfer_frames(from, to, kept_max * kept_len);
 }
 
-/// Moves at most `count` STREAM frames `from` owes to `to`, in the order `quic` sends them, and
-/// every RESET_STREAM and STOP_SENDING frame.
+/// Moves to `to` at most `count` STREAM frames that `from` has to send, in the order `quic` sends
+/// them, and every RESET_STREAM and STOP_SENDING frame.
 pub fn transfer_frames(from: *Endpoint, to: *Endpoint, count: usize) !void {
     const stream_provider = from.provider();
     // Bounded by `count`.
@@ -205,7 +206,7 @@ fn apply_all(to: *Endpoint, octets: []const u8) !void {
     }
 }
 
-/// Moves what each side owes to the other.
+/// Moves what each side has to send to the other.
 pub fn exchange() !void {
     try transfer(&client, &server);
     try transfer(&server, &client);

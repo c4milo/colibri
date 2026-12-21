@@ -41,7 +41,7 @@ pub const push_ids_max: u32 = 0;
 /// What the connection keeps of each of its own three streams until the peer acknowledges it
 /// (decision 79). The control stream carries its type, one SETTINGS frame and a few GOAWAY
 /// frames. The encoder stream holds a whole table's worth of inserts in flight. The decoder
-/// stream holds every instruction the decoder may owe at once, each at most
+/// stream holds every instruction the decoder may hold unsent at once, each at most
 /// `decoder_instruction_len_max`.
 pub const control_buffer_len: usize = 256;
 pub const encoder_buffer_len: usize = qpack.constants.limits.dynamic_table_capacity_max;
