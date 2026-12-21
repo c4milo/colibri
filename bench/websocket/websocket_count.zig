@@ -34,6 +34,13 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const websocket = @import("websocket");
+const platform = @import("stdx").platform;
+
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
 
 const Connection = websocket.Connection;
 const protocol = websocket.constants.protocol;

@@ -8,6 +8,9 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{ .preferred_optimize_mode = .ReleaseSafe });
     const release = optimize == .ReleaseSafe;
     const colibri = b.dependency("colibri", .{ .target = target, .release = release });
+    // The stdx colibri pins, with the options colibri gives it, so the program links one stdx.
+    // The program exports stdx's vector `memset` (stdx's decision 41 as amended).
+    const stdx = b.dependency("stdx", .{ .target = target, .release = release, .crypto = true });
     const run_step = b.step("run", "Run the example");
     const test_step = b.step("test", "Run the example, which fails on a wrong byte");
     const program = b.addExecutable(.{ .name = "dnssec_check", .root_module = b.createModule(.{
@@ -16,6 +19,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .imports = &.{
             .{ .name = "colibri", .module = colibri.module("colibri") },
+            .{ .name = "stdx", .module = stdx.module("stdx") },
         },
     }) });
     const run_program = b.addRunArtifact(program);

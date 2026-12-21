@@ -14,6 +14,13 @@
 const std = @import("std");
 const colibri = @import("colibri");
 const dnssec = colibri.dnssec;
+const platform = @import("stdx").platform;
+
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
 
 /// RFC 6605 §6.1: the DNSKEY's flags and key, its key tag, and the RRSIG over the A record.
 const key_flags: u16 = 257;

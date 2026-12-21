@@ -27,8 +27,8 @@
 //!    the long one. The client's response body holds 8 bytes, so each echo comes in pieces.
 //! 5. Nothing waits, so both sides sleep until the engine's `deadline_ns`: the request's timer.
 //!    The route's `on_timer` writes a Ping and sets the timer again.
-//! 6. The client's connection has the Pong due, which the client writes. Then it sends its Close
-//!    frame with the status code 1000.
+//! 6. The client's connection holds an unsent Pong, which the client writes. Then it sends
+//!    its Close frame with the status code 1000.
 //! 7. The route reads the Pong and the Close frame, writes the Close frame that answers it, and
 //!    ends its response. That closes the connection: the server reports `close`, and the
 //!    program closes the socket (RFC 6455 §7.1.1).
@@ -50,6 +50,13 @@ const websocket = colibri.websocket;
 const client = @import("client.zig");
 const echo = @import("echo.zig");
 const link_module = @import("harness").link;
+const platform = @import("stdx").platform;
+
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
 
 const Link = link_module.Link;
 

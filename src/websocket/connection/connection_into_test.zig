@@ -1,7 +1,7 @@
 //! `Connection.receive_into`, `message_len` and `write_data_header` (design §8 step 132): a
 //! caller that reads an input it does not write, and that places a message's bytes where a
 //! frame of its own holds them. `receive_into` is held to `receive`: the same bytes give the
-//! same events, the same failure and the same frames due.
+//! same events, the same failure and the same unsent frames.
 const std = @import("std");
 const testing = std.testing;
 const core = @import("core");
@@ -99,7 +99,7 @@ const Feed = struct {
 };
 
 /// Reads `bytes` through `receive` and through `receive_into`, and requires the same of both:
-/// the events, the failure, and the frame due. A compressed text message past the limit that
+/// the events, the failure, and the unsent frame. A compressed text message past the limit that
 /// is not UTF-8 either fails with the rule its first run of bytes breaks, so the two may name
 /// either rule there.
 fn expect_same(bytes: []const u8, role: Role, agreed: bool, piece_len: usize, output_len: usize) !void {
@@ -126,9 +126,9 @@ fn expect_same(bytes: []const u8, role: Role, agreed: bool, piece_len: usize, ou
         if (expected != actual) return;
     }
     try testing.expectEqual(reference.closed(), subject.closed());
-    var reference_due: [support.frame_room]u8 = undefined;
-    var subject_due: [support.frame_room]u8 = undefined;
-    try testing.expectEqualSlices(u8, support.due_frame_of(&reference, &reference_due), support.due_frame_of(&subject, &subject_due));
+    var reference_unsent: [support.frame_room]u8 = undefined;
+    var subject_unsent: [support.frame_room]u8 = undefined;
+    try testing.expectEqualSlices(u8, support.unsent_frame_of(&reference, &reference_unsent), support.unsent_frame_of(&subject, &subject_unsent));
     _ = reference.transport_closed();
     _ = subject.transport_closed();
     try testing.expectEqual(@as(usize, support.pool_count), support.pool.storage().free_count());
@@ -219,9 +219,9 @@ test "RFC 6455 §5.5: receive_into reads a control frame whatever room the outpu
     const read = try connection.receive_into(ping_unmasked, output[0..0]);
     try testing.expectEqual(ping_unmasked.len, read.consumed);
     try testing.expectEqualStrings("Hello", read.event.?.ping);
-    try testing.expect(connection.frame_due());
-    // A Pong that arrives before the due one left is an event of its own bytes, and the Pong
-    // due still carries the Ping's (RFC 6455 §5.5.3).
+    try testing.expect(connection.has_unsent_frames());
+    // A Pong that arrives before the unsent one left is an event of its own bytes, and the
+    // unsent Pong still carries the Ping's (RFC 6455 §5.5.3).
     const pong = try connection.receive_into("\x8a\x03abc", output[0..0]);
     try testing.expectEqualStrings("abc", pong.event.?.pong);
     const written = connection.write_pending(&output, support.example_key);

@@ -17,6 +17,13 @@ const constants = @import("../constants.zig");
 const check_file = @import("check_file.zig");
 const server_identity = @import("server_identity.zig");
 const check_socket = @import("check_socket.zig");
+const platform = @import("stdx").platform;
+
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
 
 const exit_usage = check_file.exit_usage;
 const exit_failed = check_file.exit_failed;

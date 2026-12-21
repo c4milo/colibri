@@ -48,6 +48,13 @@ const server_options = @import("server/server_options.zig");
 const server_worker = @import("server/server_worker.zig");
 const server_identity = @import("tls/server_identity.zig");
 const server = @import("server");
+const platform = @import("stdx").platform;
+
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
 
 const Protocol = alpn.Protocol;
 

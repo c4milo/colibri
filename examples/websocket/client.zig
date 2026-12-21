@@ -320,7 +320,7 @@ fn on_piece(held: client.Event.Piece) !void {
     input_used += held.len;
     pool.release_body(held.id);
     try read_frames();
-    try write_due_frames();
+    try write_unsent_frames();
     try close_when_done();
     try hand_frames();
 }
@@ -332,7 +332,7 @@ fn read_frames() !void {
     // Bounded: each pass reads a byte, or one of the events at a message's two ends.
     for (0..events_per_piece_max) |_| {
         // A failure is a rule of RFC 6455 or RFC 7692 that the server's bytes broke, which
-        // `connection.failure` names. A program then sends the Close frame that is due.
+        // `connection.failure` names. A program then sends the unsent Close frame.
         const received = connection.receive(input[offset..input_used], &decoded) catch return error.ExchangeWrong;
         offset += received.consumed;
         const event = received.event orelse {
@@ -364,7 +364,7 @@ fn take_event(event: websocket.Connection.Event) !void {
             if (echo_kind != messages[echoes].kind or echo_len != messages[echoes].bytes.len) return error.ExchangeWrong;
             echoes += 1;
         },
-        // The Pong is now due, and `write_due_frames` writes it.
+        // The connection now holds an unsent Pong, which `write_unsent_frames` writes.
         .ping => |payload| {
             if (!std.mem.eql(u8, payload, echo.ping_payload)) return error.ExchangeWrong;
             pings += 1;
@@ -379,9 +379,9 @@ fn take_event(event: websocket.Connection.Event) !void {
     }
 }
 
-/// Writes the Pong due for the last Ping.
-fn write_due_frames() !void {
-    if (!connection.frame_due()) return;
+/// Writes the unsent Pong of the last Ping.
+fn write_unsent_frames() !void {
+    if (!connection.has_unsent_frames()) return;
     const written = connection.write_pending(frames[frames_used..], mask_key());
     if (written == 0) return error.FramesFull;
     frames_used += written;

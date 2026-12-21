@@ -177,6 +177,22 @@ The package exports nothing of stdx ([decision
 170](decisions/0170-the-package-exports-one-module-colibri.md)). A program that codes content itself
 takes `stdx.compress.gzip`, `zlib`, `zstd` or `brotli` from the same stdx.
 
+On Linux, Zig 0.16's `memset` stores one byte at a time, and it serves every `memset` of your
+program, colibri's among them. Export stdx's vector `memset` from the root file of each program,
+as each example does ([decision 198](decisions/0198-each-program-exports-stdxs-memset.md)). From
+[`examples/colibri_server/main.zig`](../examples/colibri_server/main.zig):
+
+```zig
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
+```
+
+`memset_applies` holds on Linux under Zig 0.16 alone, so the block exports nothing elsewhere. A
+library that exports `memset` collides with its program's, so colibri exports none.
+
 ## The TLS stack and the CPU
 
 ```zig
@@ -2193,7 +2209,7 @@ event at most.
 ```zig
 const received = state.connection.receive(state.input[offset..state.input_len], &decoded) catch {
     // The client's bytes broke a rule of RFC 6455 or RFC 7692, which `connection.failure`
-    // names. The Close frame with the rule's status code is due, and the connection
+    // names. The Close frame with the rule's status code waits unsent, and the connection
     // reads nothing more.
     state.failed = true;
     offset = state.input_len;
@@ -2226,11 +2242,11 @@ switch (event) {
         state.message_len += bytes.len;
     },
     .end => try echo(app, state, response),
-    // The Pong is now due, and `write_due_frames` writes it.
+    // The connection now holds an unsent Pong, which `write_unsent_frames` writes.
     .ping => {},
     .pong => |payload| app.pongs += @intFromBool(std.mem.eql(u8, payload, ping_payload)),
-    // The Close frame that answers this one is due, and the connection reads nothing after
-    // it.
+    // The Close frame that answers this one waits unsent, and the connection reads
+    // nothing after it.
     .close => |close| app.close_code = close.code,
 }
 ```
@@ -2262,13 +2278,13 @@ for (0..frames_per_message_max) |_| {
   serves many connections: a connection takes a decoder only while it reads a compressed message.
 - A text message's bytes are your UTF-8. `receive` checks the peer's.
 
-Two frames of the connection's own can be due: the Pong of a Ping, and the Close frame that
-answers the peer's or names a failure. `frame_due()` says whether one is. Write them
-after each read:
+The connection can hold two frames of its own unsent: the Pong of a Ping, and the Close frame
+that answers the peer's or names a failure. `has_unsent_frames()` says whether it holds one.
+Write them after each read:
 
 ```zig
-for (0..frames_due_max) |_| {
-    if (!state.connection.frame_due()) return;
+for (0..unsent_frames_max) |_| {
+    if (!state.connection.has_unsent_frames()) return;
     const written = state.connection.write_pending(&frame, null);
     try write(response, frame[0..written]);
 }
@@ -2327,7 +2343,7 @@ pub fn on_timer(app: *App, _: *server.RequestContext, state: *State, response: *
 ### Close
 
 `write_close` writes your Close frame, and the connection writes no data frame after it. A Close
-frame that arrives is the `close` event, and the connection's answer is then due. Once both
+frame that arrives is the `close` event, and the connection then holds its answer unsent. Once both
 passed, `closed()` is true, and the server closes the transport first (RFC 6455 §7.1.1): the
 route ends its response, and the end of a tunnel's bytes closes its connection.
 

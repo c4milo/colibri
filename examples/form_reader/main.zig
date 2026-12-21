@@ -21,6 +21,13 @@
 const std = @import("std");
 const colibri = @import("colibri");
 const http = colibri.http;
+const platform = @import("stdx").platform;
+
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
 
 /// The fields of the sign-up. A form with no `plan` gets the default, and one with no `referrer`
 /// gets null.

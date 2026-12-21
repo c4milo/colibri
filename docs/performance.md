@@ -63,10 +63,10 @@ Performance section states the rules, and design §11 holds the method's numbers
   server completes a second: the reciprocal of the median CPU time per connection. That is design
   §11.2's handshakes per second for a server whose CPU is the limit. It is a time, so it is
   compared within one job and never across jobs.
-- The programs the judge and `tools/h3load.sh` time, `http-server` and `quic-udp`, export their own
-  `memset` on Linux under Zig 0.16 (`src/testing/memset.zig`), as pepegrillo's guide tells a
-  program to: compiler_rt's writes one byte at a time, for Zig's fills and chapulin's C code
-  alike. The report names the `memset` each build links.
+- The programs the judge and `tools/h3load.sh` time, `http-server` and `quic-udp`, export stdx's
+  vector `memset` on Linux under Zig 0.16, as each program of the tree does (decision 198). The
+  `memset` of compiler_rt writes one byte at a time, for Zig's fills and chapulin's C code alike.
+  The report names the `memset` each build links.
 - The report writes the machine beside the numbers, as decision 33 requires: the CPU, the kernel,
   the core count, the path, the socket buffer sizes, the certificate type, and the cipher suite
   each build ran.
@@ -577,10 +577,11 @@ With chapulin's host objects:
 - **compiler_rt's `memset`.** Symptom: on the judge, a cleartext h2 connection cost 857,000
   instructions against 46,100 for a request on an open one, about 2.8 for each byte of the server's
   TCP connection. Cause: on Linux every `memset` in a Zig 0.16 program is compiler_rt's, which
-  writes one byte at a time, and each connection's structs are filled through it. Rule: the
-  programs colibri times export their own (`src/testing/memset.zig`), which brought the connection
-  to 305,000 instructions. A program that links colibri should export one too, as pepegrillo's guide
-  says.
+  writes one byte at a time, and each connection's structs are filled through it. Rule: each
+  program whose build links stdx exports stdx's vector `memset` from its root file (decision 198).
+  The programs colibri times exported a vector `memset` of their own first (4267c63), which brought
+  the connection to 305,000 instructions. A program that links colibri exports stdx's too, as each
+  example does.
 - **A scratch array as large as its limit.** Symptom: every h2 response cost about 940
   instructions before it wrote a byte, whatever it carried. Cause: ReleaseSafe fills an
   `undefined` local with 0xAA on every call, and `respond` copied the caller's fields into an

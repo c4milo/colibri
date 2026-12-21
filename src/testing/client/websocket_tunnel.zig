@@ -100,8 +100,8 @@ pub const Error = error{
 /// Calls of `write_data` for one part of a message, at most: one that takes the part, and the
 /// ones that write what an encoder held.
 const calls_per_part_max = 4;
-/// The frames due on a connection at once, at most: a Pong and a Close frame.
-const frames_due_max = 2;
+/// The unsent frames a connection holds at once, at most: a Pong and a Close frame.
+const unsent_frames_max = 2;
 /// The bytes of the tunnel the pool gives at a time, and the bytes the client holds until it
 /// read them: one piece, after a frame that the pieces before cut (RFC 6455 §5.2, §5.5).
 const piece_len = constants.websocket.client_piece_len;
@@ -232,7 +232,7 @@ pub fn on_piece(held: client.Event.Piece) !void {
     input_used += held.len;
     pool.release_body(held.id);
     try read_frames();
-    try write_due_frames();
+    try write_unsent_frames();
     try hand_frames();
 }
 
@@ -333,7 +333,7 @@ fn read_frames() !void {
     for (0..constants.websocket.passes_max) |_| {
         const received = connection.receive(input[offset..input_used], &decoded) catch {
             // The server's bytes broke a rule of RFC 6455 or RFC 7692, which `connection.failure`
-            // names. The Close frame with the rule's status code is due.
+            // names. The Close frame with the rule's status code waits unsent.
             failed = true;
             offset = input_used;
             break;
@@ -364,7 +364,7 @@ fn take_event(event: websocket.Connection.Event) !void {
             answer_len += bytes.len;
         },
         .end => try on_answer(),
-        // The Pong is now due, and `write_due_frames` writes it.
+        // The connection now holds an unsent Pong, which `write_unsent_frames` writes.
         .ping => |payload| {
             if (steps[step] != .ask_ping or !std.mem.eql(u8, payload, server_ping_payload)) return error.AnswerWrong;
             server_pings += 1;
@@ -374,7 +374,7 @@ fn take_event(event: websocket.Connection.Event) !void {
             pongs += 1;
             try advance();
         },
-        // The Close frame that answers this one is due, when the client sent none.
+        // The Close frame that answers this one waits unsent, when the client sent none.
         .close => |close| {
             close_seen = true;
             close_code = if (close.code) |code| @intFromEnum(code) else 0;
@@ -402,12 +402,12 @@ fn advance() !void {
     try take_step();
 }
 
-/// Writes each frame due on the connection: the Pong of the last Ping, and the Close frame
+/// Writes each unsent frame of the connection: the Pong of the last Ping, and the Close frame
 /// that answers the server's or names a failure.
-fn write_due_frames() !void {
-    // Bounded: a Pong and a Close frame are due at most.
-    for (0..frames_due_max) |_| {
-        if (!connection.frame_due()) return;
+fn write_unsent_frames() !void {
+    // Bounded: a connection holds two unsent frames at most, a Pong and a Close frame.
+    for (0..unsent_frames_max) |_| {
+        if (!connection.has_unsent_frames()) return;
         const written = connection.write_pending(frames[frames_used..], mask_key());
         if (written == 0) return error.WorkUnfinished;
         frames_used += written;

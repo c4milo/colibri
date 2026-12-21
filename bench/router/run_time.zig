@@ -6,6 +6,13 @@
 const std = @import("std");
 const server = @import("colibri").server;
 const tables = @import("tables.zig");
+const platform = @import("stdx").platform;
+
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
 
 const edge_counts = [_]usize{ 1, 2, 4, 8, 16, 64, 256 };
 

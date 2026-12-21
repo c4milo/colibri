@@ -36,6 +36,13 @@ const assert = std.debug.assert;
 const client = colibri.client;
 const peer = @import("peer.zig");
 const link_module = @import("harness").link_streams;
+const platform = @import("stdx").platform;
+
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
 
 const StreamsLink = link_module.StreamsLink;
 const greeting = peer.greeting;

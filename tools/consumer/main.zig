@@ -15,6 +15,12 @@ const stdx = @import("stdx");
 const gzip = stdx.compress.gzip;
 const platform = stdx.platform;
 
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
+
 var client: h11.Connection align(@alignOf(h11.Connection)) = undefined;
 var h2_client: h2.Connection align(@alignOf(h2.Connection)) = undefined;
 var tls_config: tls.record.ClientConfig align(@alignOf(tls.record.ClientConfig)) = undefined;

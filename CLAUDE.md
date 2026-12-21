@@ -385,7 +385,9 @@ Everything below exists. Change this section when a step adds or renames a comma
   function is named for its thing, never `...Of`) and kept-options-pointer (an `init` copies
   what it keeps of a `*const` options parameter; decision 158 ruling 2) and slow-std (no
   `std.mem.copyForwards` or `std.mem.copyBackwards`, which copy one byte a step in Zig 0.16;
-  `@memmove` in their place, design §8 step 55). The io rule exempts `src/testing/` and,
+  `@memmove` in their place, design §8 step 55) and memset-export (each program whose build
+  links stdx exports stdx's vector `memset` from its root file, and a new program that links no
+  stdx joins the rule's `excluded_programs`; decision 198). The io rule exempts `src/testing/` and,
   of `src/colibri/`, the Rotor adapter and the tests of `.private` on loopback. Every rule
   `tools/lint/main.zig` registers runs, and a canary tree in `build/lint.zig` proves it. A third
   run over the files rotor-import allows must exit 0. The

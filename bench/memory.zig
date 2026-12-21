@@ -14,6 +14,14 @@ const h3 = @import("h3");
 const quic = @import("quic");
 const tls = @import("tls");
 const options = @import("options");
+const platform = @import("stdx").platform;
+
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
+
 const performance_md = @embedFile("performance_md");
 
 /// The line the table follows in `docs/performance.md`, naming the objects its sizes come from:
