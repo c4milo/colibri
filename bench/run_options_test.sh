@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # The options that a profile and the WebSocket inputs of bench/run.sh run with (design §8 step
-# 133). A run reaches these checks with perf alone, so this file calls each one by itself: a case
+# 133), and the events that BENCH_EVENTS adds (step 139). A run reaches these checks with perf
+# alone, so this file calls each one by itself: a case
 # assigns the variables that run.sh assigns from its options, calls one check in a subshell, and
 # requires its exit status. `sudo` is a function here, so the profile's check finds an event to
 # sample with no perf on the machine.
@@ -22,7 +23,7 @@ expect() {  # expect <status> <file> <check> [assignments...]
   shift 3
   (
     # shellcheck disable=SC2030,SC2034 # A case's options stay in its subshell, where the sourced checks read them.
-    mode=judge base="" competitors="" websocket="" profile="" throughput="" latency="" h11="" h3="" rounds=5
+    mode=judge base="" competitors="" websocket="" profile="" throughput="" latency="" h11="" h3="" rounds=5 BENCH_EVENTS=""
     # shellcheck disable=SC2329 # check_profile calls it, in the sourced file.
     sudo() { :; }
     for assignment in "$@"; do declare "$assignment"; done
@@ -57,6 +58,19 @@ expect "$refused" run_websocket_rates.sh check_websocket_options websocket=yes p
 expect "$refused" run_websocket_rates.sh check_websocket_options websocket=yes throughput=yes latency=yes
 expect "$refused" run_websocket_rates.sh check_websocket_options websocket=yes h11=yes
 expect "$refused" run_websocket_rates.sh check_websocket_options websocket=yes h3=yes
+
+# perf stat counts the events of BENCH_EVENTS beside the judge's: names with an optional modifier,
+# joined by commas, in the judge's rounds alone.
+expect "$taken" run_events.sh check_events
+expect "$taken" run_events.sh check_events BENCH_EVENTS=l2d_cache_refill
+expect "$taken" run_events.sh check_events BENCH_EVENTS=l1d_cache_refill,l2d_cache_refill:u websocket=yes competitors=yes
+expect "$refused" run_events.sh check_events "BENCH_EVENTS=l2d_cache_refill --output=/tmp/perf"
+expect "$refused" run_events.sh check_events BENCH_EVENTS=l2d_cache_refill,
+expect "$refused" run_events.sh check_events BENCH_EVENTS=L2D_CACHE_REFILL
+expect "$refused" run_events.sh check_events BENCH_EVENTS=l2d_cache_refill mode=filter
+expect "$refused" run_events.sh check_events BENCH_EVENTS=l2d_cache_refill profile=yes
+expect "$refused" run_events.sh check_events BENCH_EVENTS=l2d_cache_refill websocket=yes throughput=yes
+expect "$refused" run_events.sh check_events BENCH_EVENTS=l2d_cache_refill websocket=yes latency=yes
 
 # The report names colibri's profile by its input, and an alternative's by its input and server.
 expect_section() {  # expect_section <name> <variant> <input>

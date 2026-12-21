@@ -75,6 +75,10 @@ TASK_CLOCK_NANOSECONDS = {"": 1.0, "ns": 1.0, "nsec": 1.0, "usec": 1e3, "msec": 
 # The lines of a server's log the report prints when a load against it failed.
 SERVER_LOG_LINES = 20
 NANOSECONDS_PER_SECOND = 1e9
+# The field of a perf stat -x, line that gives the share of the time an event was counted, and the
+# share of a count that no other event shared its counter with.
+PERF_SHARE_FIELD = 4
+PERF_SHARE_WHOLE = 100.0
 
 
 def read_counts(path):
@@ -88,6 +92,9 @@ def read_counts(path):
         if value.startswith("<"):
             sys.exit(f"report.py: {path}: perf did not count {event}: {value}")
         counts[event] = float(value)
+        # perf scales a count that shared its counter with another event: the report says so.
+        if len(fields) > PERF_SHARE_FIELD and fields[PERF_SHARE_FIELD] and float(fields[PERF_SHARE_FIELD]) < PERF_SHARE_WHOLE:
+            print(f"report.py: {path}: perf counted {event} {fields[PERF_SHARE_FIELD]}% of the time", file=sys.stderr)
         if event == "task-clock":
             if unit not in TASK_CLOCK_NANOSECONDS:
                 sys.exit(f"report.py: {path}: task-clock in an unknown unit: {unit!r}")
@@ -238,7 +245,7 @@ def per_unit(counts, units, mode):
     missing = [event for event in JUDGE_EVENTS if event not in counts]
     if missing:
         sys.exit(f"report.py: perf counted no {', '.join(missing)}")
-    return {
+    metrics = {
         "instructions": (counts["instructions:u"] + counts["instructions:k"]) / units,
         "user_instructions": counts["instructions:u"] / units,
         "cycles": (counts["cycles:u"] + counts["cycles:k"]) / units,
@@ -246,6 +253,11 @@ def per_unit(counts, units, mode):
         # task-clock is the time the server's threads ran, which read_counts gives in nanoseconds.
         "cpu_nanoseconds": counts["task-clock"] / units,
     }
+    # The events that BENCH_EVENTS added, each per unit under its own name (bench/run.sh).
+    for event, value in counts.items():
+        if event not in JUDGE_EVENTS:
+            metrics[event] = value / units
+    return metrics
 
 
 def summarize(values):
@@ -439,7 +451,7 @@ TEST_ROUND_FACTORS = (1.5, 1.004, 0.997, 1.002, 0.999, 1.001)
 def write_test_run(directory, change_factor, changed_inputs=tuple(TEST_UNITS), failed_request=False, mode="judge", kernel_only=False, user_only=False,
                    change_cipher="TLS_AES_256_GCM_SHA384", task_clock_unit="msec", competitors=None, with_base=True,
                    change_protocol=None, served=None, h3=False, h11=False, large=False, large_units=None, websocket=False,
-                   websocket_deflate="on"):
+                   websocket_deflate="on", events=None):
     """Writes the files a run of bench/run.sh leaves, with the change costing `change_factor` times
     the base on each input in `changed_inputs`: in the server's user and kernel instructions both,
     or with `kernel_only` in the kernel's alone, as a change that adds system calls costs, or with
@@ -454,7 +466,8 @@ def write_test_run(directory, change_factor, changed_inputs=tuple(TEST_UNITS), f
     `large_units` requests when it is given. With `websocket` it has TEST_WEBSOCKET_UNITS' inputs,
     whose load is bench/websocket/load's. Its report for the -deflate- input names
     permessage-deflate `websocket_deflate`, and with `failed_request` the change's server echoes
-    one message fewer in one round."""
+    one message fewer in one round. perf counts each event of `events` its count per unit, for the
+    share of the time it gives, as BENCH_EVENTS adds it."""
     factors = dict(competitors or {})
     units_of = dict(TEST_UNITS, **(TEST_H3_UNITS if h3 else {}), **(TEST_H11_UNITS if h11 else {}),
                     **(TEST_WEBSOCKET_UNITS if websocket else {}))
@@ -489,6 +502,8 @@ def write_test_run(directory, change_factor, changed_inputs=tuple(TEST_UNITS), f
                         else:
                             perf.write(f"{nanoseconds:.0f},,task-clock,{nanoseconds:.0f},100.00,,\n")
                         perf.write(f"{units * 4},,raw_syscalls:sys_enter,1,100.00,,\n")
+                        for event, (per_unit_count, share) in (events or {}).items():
+                            perf.write(f"{units * per_unit_count},,{event},1,{share:.2f},,\n")
                 failed = 1 if failed_request and changed and round_number == 3 else 0
                 with open(name + ".server", "w") as server_log:
                     server_log.write("http-server: listening\n" + ("http-server: assertion failed\n" if failed else ""))
@@ -598,6 +613,20 @@ class Verdicts(unittest.TestCase):
                 perf.write("235,furlongs,task-clock,235,100.00,,\n")
             with self.assertRaises(SystemExit):
                 read_counts(path)
+
+    def test_a_report_gives_each_added_event_per_unit(self):
+        # Design §8 step 139: bench/run.sh counts BENCH_EVENTS beside the judge's six events.
+        status, output = self.report(1.0, events={"l2d_cache_refill": (3, 100.0)})
+        self.assertEqual(status, 0, output)
+        self.assertIn(" | cpu_nanoseconds | l2d_cache_refill |\n", output)
+        self.assertIn(" | 3.000 (0.00%) |\n", output)
+        self.assertNotIn("of the time", output)
+
+    def test_a_report_says_when_perf_shared_a_counter(self):
+        # perf scales a count it took for part of the time, and the report names the event.
+        status, output = self.report(1.0, events={"l2d_cache_refill": (3, 50.0)})
+        self.assertEqual(status, 0, output)
+        self.assertIn("perf counted l2d_cache_refill 50.00% of the time", output)
 
     def test_a_report_gives_cpu_time_in_nanoseconds(self):
         # 4,000 ns a unit times the median round's factor, 1.001, in either unit perf writes.
