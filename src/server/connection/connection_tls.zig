@@ -15,7 +15,7 @@ const constants = @import("../constants.zig");
 const event = @import("../event.zig");
 const connection_module = @import("connection.zig");
 const connection_close = @import("connection_close.zig");
-const connection_owed = @import("connection_owed.zig");
+const connection_queries = @import("connection_queries.zig");
 const internal = @import("connection_internal.zig");
 
 const Connection = connection_module.Connection;
@@ -100,7 +100,7 @@ fn open_records(connection: *Connection, input: []u8, now_ns: u64) Error!usize {
         // RFC 9112 §9.6: an h11 connection that closed reads no more either. The engine drops
         // the bytes of a connection that reads no input, which can cut a record, so the bytes
         // of a later call can start inside a record and are not opened.
-        if (connection_owed.reads_no_input(connection)) return consumed;
+        if (connection_queries.reads_no_input(connection)) return consumed;
         const room = connection.tls_session.?.plain_in[connection.plain_in_len..];
         const record = decrypt(connection, input[consumed..], room, now_ns) catch |failure| switch (failure) {
             // The protocol has not read enough of what earlier records held.

@@ -1,7 +1,7 @@
-//! What a server connection over TCP owes its transport, whether it reads or serves any more, and
-//! whether it takes what a response waits to write, which the server's engine asks to report
-//! `send`, `close` and `writable` and to end the requests a connection stopped serving (decision
-//! 119). Split out of `connection.zig` for length;
+//! The questions the server's engine asks a connection over TCP: whether it has bytes for its
+//! transport, whether it reads or serves any more, and whether it takes what a response waits to
+//! write. The engine reports `send`, `close` and `writable` from the answers, and ends the requests
+//! a connection stopped serving (decision 119). Split out of `connection.zig` for length;
 //! `server.zig` does not export this file.
 const std = @import("std");
 const assert = std.debug.assert;

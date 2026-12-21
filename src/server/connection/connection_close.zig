@@ -97,7 +97,7 @@ fn protocol_idle(connection: *const Connection) bool {
     };
 }
 
-/// Whether the protocol owes bytes `write_owed` has not written yet.
+/// Whether the protocol has bytes of its own that `write_pending` has not written yet.
 fn protocol_pending(connection: *const Connection) bool {
     return switch (connection.session) {
         .h2 => connection.session.h2.has_pending(),

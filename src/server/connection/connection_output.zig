@@ -31,7 +31,7 @@ pub fn begin_send(connection: *Connection, now_ns: u64) []const u8 {
     const in_flight_before = connection.in_flight_len;
     _ = connection_deadline.fire(connection, now_ns);
     _ = connection_continue.write(connection);
-    _ = internal.write_owed(connection, now_ns);
+    _ = internal.write_pending(connection, now_ns);
     connection_coding.drain(connection);
     const owed = owed_octets(connection, now_ns);
     // Decision 176: a call never moves or drops the bytes that an earlier call put in flight.
