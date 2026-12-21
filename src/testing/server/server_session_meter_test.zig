@@ -411,6 +411,28 @@ test "design §8 step 80: the router may write at the end of a request and at a 
     try testing.expect(!writes(&.{ .send = counted_connection }));
 }
 
+test "design §8 step 139: in cleartext a step begins a send after a part of a body" {
+    // A tunnel's route echoes each message as it reads it, at a part of the body that ends
+    // nothing. The step asks the engine for the bytes before it reads the events, so the engine
+    // reports no `send` for them.
+    const session = try counted_session(0);
+    session.routes = .{ .taking = &taking_router };
+    session.engine.queued = &body_part;
+    const stepped = session_module.step_entry(session, 0, test_input[0..input_len], true, 0);
+    try testing.expectEqualStrings("rbee", session.calls());
+    try testing.expectEqualStrings(counted_output, stepped.to_send);
+    // Over TLS the send begins once the turn's steps are over, and the engine's `send` says
+    // whether the route wrote.
+    const sealed = try counted_session_over(0, true);
+    sealed.routes = .{ .taking = &taking_router };
+    sealed.engine.queued = &body_part;
+    _ = session_module.step_entry(sealed, 0, test_input[0..input_len], true, 0);
+    try testing.expectEqualStrings("ree", sealed.calls());
+    try testing.expect(!sealed.entries[0].has_unsent);
+}
+/// A part of request 1's body that ends nothing. Test-only.
+const body_part = [_]server.Event{.{ .body = .{ .id = .{ .connection = counted_connection, .number = 1 }, .bytes = "", .end = false } }};
+
 test "a request that a step's read of the engine's events reports is answered in that step" {
     // Over TLS the engine may hold a request of a record after it consumed the record's bytes,
     // and reports it with its events.
