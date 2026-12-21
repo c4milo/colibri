@@ -131,6 +131,9 @@ inline fn holds_tunnel(table: *const TcpTable, connection: *const Connection) bo
 /// connection left open, then a `timer`, then a `writable`, then `send` or `close`, and last its
 /// `ended`.
 pub fn poll(state: *State, slot: u32, now_ns: u64) bool {
+    // Decision 176 as amended a second time: `output_stream` found at this instant that the
+    // poll would report nothing, and no call changed the connection since.
+    if (state.empty_poll_ns[slot] == now_ns) return false;
     // INV-31: the connection's `receive` fires and observes its deadlines (decision 110).
     engine_state.changed(state, slot);
     const handle = state.slots.handle_of(slot);
@@ -276,9 +279,6 @@ pub fn output_stream(state: *State, handle: ConnectionHandle, now_ns: u64) []con
     const held_len = connection.output_len;
     const owed = connection_output.begin_send(connection, now_ns);
     state.send_outstanding[slot] = false;
-    // The slot's poll reports what the call brought: the `half_close` or the `close` of a
-    // connection whose last bytes are now in flight (decision 176 as amended).
-    state.ready.touch(slot);
     engine_state.changed(state, slot);
     // A call that wrote a coded response's bytes out, or sealed the output into records, freed
     // room. A response that waits may then write, and a `receive` with no bytes reports a coded
@@ -288,7 +288,47 @@ pub fn output_stream(state: *State, handle: ConnectionHandle, now_ns: u64) []con
         state.room[slot] +%= 1;
         state.empty_read_ns[slot] = null;
     }
+    // The slot's poll reports what the call brought: the `half_close` or the `close` of a
+    // connection whose last bytes are now in flight (decision 176 as amended).
+    state.ready.touch(slot);
+    // A poll that would report nothing at this instant is skipped. A poll at a later instant
+    // runs, and fires the deadlines that instant reached (decision 176 as amended a second time).
+    // A note from an earlier call at this instant holds: a call that changed the connection
+    // since dropped it.
+    if (poll_finds_nothing(state, slot, connection, now_ns)) state.empty_poll_ns[slot] = now_ns;
     return owed;
+}
+
+/// Whether `poll` would report nothing for the connection in `slot` at `now_ns`, straight after
+/// `output_stream` began its send. Each test answers one step of `poll`. `begin_send` fired and
+/// observed the deadlines at this instant, so a `receive` with no bytes fires none. An h11
+/// connection in cleartext whose `receive` reads nothing with no input then reports nothing, and
+/// its protocol holds no plaintext, so the read frees no room. The first test is the one h2 and
+/// TLS fail, at one compare (design §8 step 140).
+fn poll_finds_nothing(state: *State, slot: u32, connection: *Connection, now_ns: u64) bool {
+    assert(connection.clock.checked_ns == now_ns);
+    if (connection_queries.reads_with_no_input(connection)) return false;
+    const table = table_of(state, slot);
+    if (table.timers > 0 or table.waiting > 0) return false;
+    // A `half_close`, a `close` and the endings of a stopped connection's requests each need the
+    // connection finished, or bytes its protocol has yet to write.
+    if (connection_close.finished(connection)) return false;
+    // Decision 176: bytes that no call returned bring a `send`, here as in `send_first`, since
+    // the connection is open.
+    if (connection_queries.should_send(connection)) return false;
+    // A cancel that the program owes stopped the current request, or names one whose `done` is
+    // owed. A linger runs only once the connection stopped, closed or finished. Each leaves the
+    // connection finished, or with bytes its protocol has yet to write, or with a `done` owed.
+    assert(table.cancels_owed == 0 and !connection.clock.lingered);
+    return true;
+}
+
+/// Sets the timer of request `number` of the connection in `slot` to pass at `at_ns`, or drops it
+/// with null (decision 192). A timer that passed already passes at the slot's next poll, which
+/// `output_stream` may have found empty at this instant (design §8 step 140).
+pub fn set_timer(state: *State, slot: u32, number: event.Number, at_ns: ?u64) void {
+    table_of(state, slot).set_timer(number, at_ns);
+    state.empty_poll_ns[slot] = null;
 }
 
 /// Whether a poll of the connection in `slot` can report an event once a send freed room in its

@@ -93,3 +93,31 @@ The owner approved the rule of the proposal there, and chose the exact heap firs
   - Early wake: the heap may hold an instant before a connection's deadline, so `sent_stream`
     marks nothing. It weakens INV-31 from "equal" to "not later". The owner chose to try the
     exact heap first.
+
+Amended a second time by the owner on 2026-12-21, as "Skip the empty poll", for the gap to
+uWebSockets on small WebSocket messages (design §8 step 140):
+- **`output_stream` notes when the slot's poll would report nothing.** The call queues the slot,
+  so that the poll reports a `half_close` or a `close` that the call brought. In cleartext both
+  loops ask for events straight after the call, at the same instant. For a WebSocket echo that
+  poll found nothing: a `receive` with no bytes that fired no deadline and read nothing. It cost
+  about 400 instructions a turn.
+- **The poll at the noted instant returns at once.** The call's test reads the steps of the poll
+  in order. The connection is h11 in cleartext, whose `receive` reads nothing with no input. Its
+  table holds no timer and no response that waits for room. It has not finished, and it holds no
+  byte that no call returned. `begin_send` fired the deadlines of that instant, so the skipped
+  `receive` would fire none. h2 and TLS fail the first test.
+- **Two steps of the poll need no test.** A cancel that the program owes stopped the current
+  request, or names a request whose `done` is owed. A linger runs only once the connection
+  stopped, closed or finished. Each leaves the connection finished, or with bytes its protocol
+  has yet to write, or with a `done` owed, which the tests read. The test asserts both, since
+  no test could fail without them.
+- **A call that changes the connection drops the note.** Each call that queues the slot drops
+  it. So does `set_timer`, which queues no slot and may set a timer that has passed.
+- **A poll at a later instant runs.** The call still queues the slot. A program that asks for no
+  event at the send's instant then reads the connection at a later instant, and that read fires
+  the deadlines it reached, as before. A first version left the slot out of the ring and saved
+  about 2 instructions a message more. Then 17 of the 256 seeds of `engine_hostile_check` gave
+  another digest. In seed 10 a poll at a later instant no longer ran, and a `send` came 123
+  simulated seconds later.
+- **No event changes.** Each seed of `engine_hostile_check` and `tunnel_flood_check` gives the
+  digest it gave before.
