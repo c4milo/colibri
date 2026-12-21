@@ -1,0 +1,224 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 1032" width="840" height="1032" role="img" aria-labelledby="t d">
+<title id="t">The latency distribution of each server at one rate of each protocol, colibri against other servers</title>
+<desc id="d">Latency of a request at the highest rate that every server sustained. h11 at 20,000 req/s: colibri p50 29 µs and p99 53 µs, net/http + chi p50 41 µs and p99 550 µs, axum p50 32 µs and p99 71 µs, http.zig p50 37 µs and p99 75 µs, Fastify p50 53 µs and p99 400 µs; h2 at 2,000 req/s: colibri p50 52 µs and p99 82 µs, net/http + chi p50 94 µs and p99 146 µs, axum p50 65 µs and p99 108 µs, Fastify p50 216 µs and p99 5.35 ms; h2 over TLS at 2,000 req/s: colibri p50 57 µs and p99 98 µs, net/http + chi p50 105 µs and p99 162 µs, axum p50 71 µs and p99 109 µs, Fastify p50 244 µs and p99 5.72 ms; h3 at 20,000 req/s: colibri p50 48 µs and p99 88 µs, net/http + chi p50 2.39 ms and p99 5.42 ms, axum p50 54 µs and p99 96 µs.</desc>
+<style>
+svg { --surface:#fcfcfb; --ink:#0b0b0b; --ink2:#52514e; --muted:#8a8984; --grid:#e4e3df; --other:#a3a29c;
+  --s1:#2a78d6; }
+@media (prefers-color-scheme: dark) {
+  svg { --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --muted:#8f8e86; --grid:#33332f; --other:#6b6a64;
+    --s1:#3987e5; }
+}
+text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+.title { font-size: 16px; font-weight: 600; }
+.sub { font-size: 12.5px; fill: var(--ink2); }
+.panel { font-size: 14px; font-weight: 600; }
+.row { font-size: 12.5px; fill: var(--ink2); }
+.val { font-size: 11px; font-weight: 600; }
+.tick { font-size: 11px; fill: var(--muted); }
+.legend { font-size: 12.5px; fill: var(--ink2); }
+.better { fill: #1a7f37; } .worse { fill: #cf222e; }
+@media (prefers-color-scheme: dark) { .better { fill: #3fb950; } .worse { fill: #f85149; } }
+.was { stroke: var(--ink2); stroke-width: 1.5; stroke-dasharray: 2 2; }
+</style>
+<rect width="840" height="1032" rx="8" fill="var(--surface)"/>
+<text class="title" x="24" y="34">Latency of a request at the highest rate that every server sustained</text>
+<text class="sub" x="24" y="56">colibri v0.29.1, commit 6e217505</text>
+<text class="sub" x="24" y="74">paila sends GET requests over the GitHub API's routes at fixed rates. Each row counts a server's responses by their time,</text>
+<text class="sub" x="24" y="92">from a request's planned instant to the end of its response. Each protocol runs at the highest rate that every server</text>
+<text class="sub" x="24" y="110">sustained with p99 under 10 ms. core is the share of its core a server ran. chi is a router on Go's net/http, and over</text>
+<text class="sub" x="24" y="128">h3 runs on quic-go, and axum on quinn.</text>
+<text class="sub" x="24" y="146">Each row is the higher p99 of 2 runs. bench.yml run 50857918491 measured all: Neoverse-N2, Linux 7.0.0-1020-azure.</text>
+<text class="sub" x="24" y="164">A rate where paila named itself the limit, since its own sends left late, measures paila, and the chart leaves it out.</text>
+<line x1="25" y1="186" x2="25" y2="200" stroke="var(--ink)" stroke-width="1.5"/>
+<text class="legend" x="34" y="197">p50</text>
+<line x1="79" y1="186" x2="79" y2="200" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 2"/>
+<text class="legend" x="88" y="197">p99</text>
+<rect x="132" y="186" width="14" height="14" fill="var(--ink)" opacity="0.14"/>
+<text class="legend" x="154" y="197">p99 range</text>
+<path d="M241.0,190L237.5,196H244.5Z" fill="var(--ink2)"/>
+<text class="legend" x="252" y="197">load generator's own delay</text>
+<line x1="446" y1="186" x2="446" y2="200" stroke="var(--ink2)" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text class="legend" x="455" y="197">10 ms bound on p99</text>
+<text class="row" x="24" y="293.0">colibri</text>
+<text class="row" x="24" y="355.0">net/http + chi</text>
+<text class="row" x="24" y="417.0">axum</text>
+<text class="row" x="24" y="479.0">http.zig</text>
+<text class="row" x="24" y="541.0">Fastify</text>
+<text class="panel" x="128.0" y="236">h11</text>
+<text class="tick" x="128.0" y="252">at 20,000 req/s</text>
+<path d="M207.8,272V306M207.8,334V368M207.8,396V430M207.8,458V492M207.8,520V554" fill="none" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="207.8" y="580" text-anchor="middle">100 µs</text>
+<path d="M307.4,272V306M307.4,334V368M307.4,396V430M307.4,458V492M307.4,520V554" fill="none" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="307.4" y="580" text-anchor="middle">1 ms</text>
+<path d="M407.1,272V306M407.1,334V368M407.1,396V430M407.1,458V492M407.1,520V554" fill="none" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="407.1" y="580" text-anchor="middle">10 ms</text>
+<path d="M407.1,272V306M407.1,334V368M407.1,396V430M407.1,458V492M407.1,520V554" fill="none" stroke="var(--ink2)" stroke-width="1" stroke-dasharray="4 3"/>
+<text class="tick" x="452.0" y="596" text-anchor="end">time of a request</text>
+<line x1="128.0" y1="306" x2="452.0" y2="306" stroke="var(--grid)" stroke-width="1"/>
+<text class="val" x="128.0" y="266"><tspan class="tick">p50 </tspan>29 µs<tspan class="tick"> · p99 </tspan>53 µs</text>
+<text class="tick" x="452.0" y="266" text-anchor="end">core 30%</text>
+<rect x="168.1" y="272" width="35.1" height="34" fill="var(--ink)" opacity="0.14"/>
+<path d="M128.0,306V304.5H133.0V304.5H138.0V304.5H143.0V303.8H147.9V278.1H152.9V280.6H157.9V301.9H162.9V304.5H167.9V304.5H172.9V304.5H177.8V304.5H182.8V304.5H187.8V304.5H192.8V304.5H197.8V304.5H202.8V304.5H207.8V304.5H212.7V304.5H217.7V304.5H222.7V304.5H227.7V304.5H232.7V304.5H237.7V304.5H242.6V304.5H247.6V304.5H252.6V304.5H257.6V304.5H262.6V304.5H267.6V304.5H272.6V304.5H277.5V304.5H282.5V304.5H287.5V304.5H292.5V304.5H297.5V304.5H302.5V304.5H307.4V304.5H312.4V304.5H317.4V304.5H322.4V304.5H327.4V304.5H332.4V304.5H337.4V304.5H342.3V304.5H347.3V304.5H352.3V304.5H357.3V304.5H362.3V304.5H367.3V304.5H372.2V304.5H377.2V304.5H382.2V304.5H387.2V304.5H392.2V304.5H397.2V306Z" fill="var(--s1)"/>
+<line x1="154.2" y1="270" x2="154.2" y2="309" stroke="var(--ink)" stroke-width="1.5"/>
+<line x1="180.3" y1="270" x2="180.3" y2="309" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 2"/>
+<path d="M164.7,307L161.2,313H168.2Z" fill="var(--ink2)"/>
+<line x1="128.0" y1="368" x2="452.0" y2="368" stroke="var(--grid)" stroke-width="1"/>
+<text class="val" x="128.0" y="328"><tspan class="tick">p50 </tspan>41 µs<tspan class="tick"> · p99 </tspan>550 µs</text>
+<text class="tick" x="452.0" y="328" text-anchor="end">core 59%</text>
+<rect x="273.8" y="334" width="16.3" height="34" fill="var(--ink)" opacity="0.14"/>
+<path d="M138.0,368V366.5H143.0V366.5H147.9V366.5H152.9V366.5H157.9V363.8H162.9V345.1H167.9V347.5H172.9V360.6H177.8V365.9H182.8V366.5H187.8V366.5H192.8V366.5H197.8V366.5H202.8V366.5H207.8V366.5H212.7V366.5H217.7V366.5H222.7V366.5H227.7V366.5H232.7V366.5H237.7V366.5H242.6V366.5H247.6V366.5H252.6V366.5H257.6V366.5H262.6V366.5H267.6V366.5H272.6V366.5H277.5V366.5H282.5V366.5H287.5V366.5H292.5V366.5H297.5V366.5H302.5V366.5H307.4V366.5H312.4V366.5H317.4V366.5H322.4V366.5H327.4V366.5H332.4V366.5H337.4V366.5H342.3V366.5H347.3V366.5H352.3V366.5H357.3V366.5H362.3V366.5H367.3V366.5H372.2V366.5H377.2V366.5H382.2V366.5H387.2V366.5H392.2V366.5H397.2V366.5H402.2V366.5H407.1V366.5H412.1V366.5H417.1V368Z" fill="var(--other)"/>
+<line x1="169.2" y1="332" x2="169.2" y2="371" stroke="var(--ink)" stroke-width="1.5"/>
+<line x1="281.6" y1="332" x2="281.6" y2="371" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 2"/>
+<path d="M354.4,369L350.9,375H357.9Z" fill="var(--ink2)"/>
+<line x1="128.0" y1="430" x2="452.0" y2="430" stroke="var(--grid)" stroke-width="1"/>
+<text class="val" x="128.0" y="390"><tspan class="tick">p50 </tspan>32 µs<tspan class="tick"> · p99 </tspan>71 µs</text>
+<text class="tick" x="452.0" y="390" text-anchor="end">core 33%</text>
+<rect x="177.7" y="396" width="14.6" height="34" fill="var(--ink)" opacity="0.14"/>
+<path d="M133.0,430V428.5H138.0V428.5H143.0V428.5H147.9V428.5H152.9V403.5H157.9V402.5H162.9V425.9H167.9V428.5H172.9V428.5H177.8V428.5H182.8V428.5H187.8V428.5H192.8V428.5H197.8V428.5H202.8V428.5H207.8V428.5H212.7V428.5H217.7V428.5H222.7V428.5H227.7V428.5H232.7V428.5H237.7V428.5H242.6V428.5H247.6V428.5H252.6V428.5H257.6V428.5H262.6V428.5H267.6V428.5H272.6V428.5H277.5V428.5H282.5V428.5H287.5V428.5H292.5V428.5H297.5V428.5H302.5V428.5H307.4V428.5H312.4V428.5H317.4V428.5H322.4V428.5H327.4V428.5H332.4V428.5H337.4V428.5H342.3V428.5H347.3V428.5H352.3V428.5H357.3V428.5H362.3V428.5H367.3V428.5H372.2V428.5H377.2V428.5H382.2V428.5H387.2V428.5H392.2V428.5H397.2V428.5H402.2V428.5H407.1V430Z" fill="var(--other)"/>
+<line x1="158.4" y1="394" x2="158.4" y2="433" stroke="var(--ink)" stroke-width="1.5"/>
+<line x1="192.9" y1="394" x2="192.9" y2="433" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 2"/>
+<path d="M339.8,431L336.3,437H343.3Z" fill="var(--ink2)"/>
+<line x1="128.0" y1="492" x2="452.0" y2="492" stroke="var(--grid)" stroke-width="1"/>
+<text class="val" x="128.0" y="452"><tspan class="tick">p50 </tspan>37 µs<tspan class="tick"> · p99 </tspan>75 µs</text>
+<text class="tick" x="452.0" y="452" text-anchor="end">core 44%</text>
+<rect x="177.7" y="458" width="20.3" height="34" fill="var(--ink)" opacity="0.14"/>
+<path d="M143.0,492V490.5H147.9V490.5H152.9V490.5H157.9V474.4H162.9V458.0H167.9V484.9H172.9V490.5H177.8V490.5H182.8V490.5H187.8V490.5H192.8V490.5H197.8V490.5H202.8V490.5H207.8V490.5H212.7V490.5H217.7V490.5H222.7V490.5H227.7V490.5H232.7V490.5H237.7V490.5H242.6V490.5H247.6V490.5H252.6V490.5H257.6V490.5H262.6V490.5H267.6V490.5H272.6V490.5H277.5V490.5H282.5V490.5H287.5V490.5H292.5V490.5H297.5V490.5H302.5V490.5H307.4V490.5H312.4V490.5H317.4V490.5H322.4V490.5H327.4V490.5H332.4V490.5H337.4V490.5H342.3V490.5H347.3V490.5H352.3V490.5H357.3V490.5H362.3V490.5H367.3V490.5H372.2V490.5H377.2V490.5H382.2V490.5H387.2V490.5H392.2V490.5H397.2V490.5H402.2V490.5H407.1V490.5H412.1V492Z" fill="var(--other)"/>
+<line x1="164.7" y1="456" x2="164.7" y2="495" stroke="var(--ink)" stroke-width="1.5"/>
+<line x1="195.3" y1="456" x2="195.3" y2="495" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 2"/>
+<path d="M331.3,493L327.8,499H334.8Z" fill="var(--ink2)"/>
+<line x1="128.0" y1="554" x2="452.0" y2="554" stroke="var(--grid)" stroke-width="1"/>
+<text class="val" x="128.0" y="514"><tspan class="tick">p50 </tspan>53 µs<tspan class="tick"> · p99 </tspan>400 µs</text>
+<text class="tick" x="452.0" y="514" text-anchor="end">core 86%</text>
+<rect x="243.8" y="520" width="188.9" height="34" fill="var(--ink)" opacity="0.14"/>
+<path d="M152.9,554V552.5H157.9V552.5H162.9V548.7H167.9V544.4H172.9V544.4H177.8V540.7H182.8V540.7H187.8V547.9H192.8V552.5H197.8V552.5H202.8V552.5H207.8V552.5H212.7V552.5H217.7V552.5H222.7V552.5H227.7V552.5H232.7V552.5H237.7V552.5H242.6V552.5H247.6V552.5H252.6V552.5H257.6V552.5H262.6V552.5H267.6V552.5H272.6V552.5H277.5V552.5H282.5V552.5H287.5V552.5H292.5V552.5H297.5V552.5H302.5V552.5H307.4V552.5H312.4V552.5H317.4V552.5H322.4V552.5H327.4V552.5H332.4V552.5H337.4V552.5H342.3V552.5H347.3V552.5H352.3V552.5H357.3V552.5H362.3V552.5H367.3V552.5H372.2V552.5H377.2V552.5H382.2V552.5H387.2V552.5H392.2V552.5H397.2V552.5H402.2V552.5H407.1V552.5H412.1V552.5H417.1V552.5H422.1V552.5H427.1V552.5H432.1V552.5H437.0V552.5H442.0V552.5H447.0V552.5H452.0V554Z" fill="var(--other)"/>
+<line x1="180.3" y1="518" x2="180.3" y2="557" stroke="var(--ink)" stroke-width="1.5"/>
+<line x1="267.8" y1="518" x2="267.8" y2="557" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 2"/>
+<path d="M364.8,555L361.3,561H368.3Z" fill="var(--ink2)"/>
+<text class="panel" x="492.0" y="236">h2</text>
+<text class="tick" x="492.0" y="252">at 2,000 req/s</text>
+<path d="M571.8,272V306M571.8,334V368M571.8,396V430M571.8,458V492M571.8,520V554" fill="none" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="571.8" y="580" text-anchor="middle">100 µs</text>
+<path d="M671.4,272V306M671.4,334V368M671.4,396V430M671.4,458V492M671.4,520V554" fill="none" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="671.4" y="580" text-anchor="middle">1 ms</text>
+<path d="M771.1,272V306M771.1,334V368M771.1,396V430M771.1,458V492M771.1,520V554" fill="none" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="771.1" y="580" text-anchor="middle">10 ms</text>
+<path d="M771.1,272V306M771.1,334V368M771.1,396V430M771.1,458V492M771.1,520V554" fill="none" stroke="var(--ink2)" stroke-width="1" stroke-dasharray="4 3"/>
+<text class="tick" x="816.0" y="596" text-anchor="end">time of a request</text>
+<line x1="492.0" y1="306" x2="816.0" y2="306" stroke="var(--grid)" stroke-width="1"/>
+<text class="val" x="492.0" y="266"><tspan class="tick">p50 </tspan>52 µs<tspan class="tick"> · p99 </tspan>82 µs</text>
+<text class="tick" x="816.0" y="266" text-anchor="end">core 5%</text>
+<path d="M526.9,306V304.5H531.9V303.9H536.9V282.6H541.8V277.2H546.8V299.1H551.8V302.1H556.8V304.5H561.8V304.5H566.8V304.5H571.8V304.5H576.7V304.5H581.7V304.5H586.7V304.5H591.7V304.5H596.7V304.5H601.7V304.5H606.6V304.5H611.6V304.5H616.6V304.5H621.6V304.5H626.6V304.5H631.6V304.5H636.6V304.5H641.5V304.5H646.5V304.5H651.5V304.5H656.5V304.5H661.5V304.5H666.5V304.5H671.4V304.5H676.4V304.5H681.4V304.5H686.4V304.5H691.4V304.5H696.4V306.0H701.4V306.0H706.3V306.0H711.3V304.5H716.3V306Z" fill="var(--s1)"/>
+<line x1="543.4" y1="270" x2="543.4" y2="309" stroke="var(--ink)" stroke-width="1.5"/>
+<line x1="563.2" y1="270" x2="563.2" y2="309" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 2"/>
+<path d="M492.0,307L488.5,313H495.5Z" fill="var(--ink2)"/>
+<line x1="492.0" y1="368" x2="816.0" y2="368" stroke="var(--grid)" stroke-width="1"/>
+<text class="val" x="492.0" y="328"><tspan class="tick">p50 </tspan>94 µs<tspan class="tick"> · p99 </tspan>146 µs</text>
+<text class="tick" x="816.0" y="328" text-anchor="end">core 15%</text>
+<rect x="586.3" y="334" width="10.9" height="34" fill="var(--ink)" opacity="0.14"/>
+<path d="M551.8,368V366.5H556.8V366.5H561.8V351.0H566.8V335.6H571.8V357.2H576.7V364.1H581.7V366.5H586.7V366.5H591.7V366.5H596.7V366.5H601.7V366.5H606.6V366.5H611.6V366.5H616.6V366.5H621.6V366.5H626.6V366.5H631.6V366.5H636.6V366.5H641.5V366.5H646.5V366.5H651.5V366.5H656.5V366.5H661.5V366.5H666.5V366.5H671.4V366.5H676.4V366.5H681.4V366.5H686.4V366.5H691.4V366.5H696.4V366.5H701.4V368.0H706.3V368.0H711.3V366.5H716.3V368Z" fill="var(--other)"/>
+<line x1="569.1" y1="332" x2="569.1" y2="371" stroke="var(--ink)" stroke-width="1.5"/>
+<line x1="588.1" y1="332" x2="588.1" y2="371" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 2"/>
+<path d="M531.0,369L527.5,375H534.5Z" fill="var(--ink2)"/>
+<line x1="492.0" y1="430" x2="816.0" y2="430" stroke="var(--grid)" stroke-width="1"/>
+<text class="val" x="492.0" y="390"><tspan class="tick">p50 </tspan>65 µs<tspan class="tick"> · p99 </tspan>108 µs</text>
+<text class="tick" x="816.0" y="390" text-anchor="end">core 7%</text>
+<rect x="567.2" y="396" width="8.7" height="34" fill="var(--ink)" opacity="0.14"/>
+<path d="M536.9,430V428.5H541.8V428.5H546.8V405.6H551.8V402.2H556.8V422.1H561.8V426.7H566.8V428.5H571.8V428.5H576.7V428.5H581.7V428.5H586.7V428.5H591.7V428.5H596.7V428.5H601.7V428.5H606.6V428.5H611.6V428.5H616.6V428.5H621.6V430.0H626.6V428.5H631.6V428.5H636.6V428.5H641.5V428.5H646.5V428.5H651.5V428.5H656.5V428.5H661.5V428.5H666.5V428.5H671.4V428.5H676.4V428.5H681.4V428.5H686.4V428.5H691.4V428.5H696.4V428.5H701.4V430.0H706.3V430.0H711.3V428.5H716.3V428.5H721.3V430Z" fill="var(--other)"/>
+<line x1="553.1" y1="394" x2="553.1" y2="433" stroke="var(--ink)" stroke-width="1.5"/>
+<line x1="575.1" y1="394" x2="575.1" y2="433" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 2"/>
+<path d="M528.7,431L525.2,437H532.2Z" fill="var(--ink2)"/>
+<text class="tick" x="492.0" y="479.0">no h2</text>
+<line x1="492.0" y1="554" x2="816.0" y2="554" stroke="var(--grid)" stroke-width="1"/>
+<text class="val" x="492.0" y="514"><tspan class="tick">p50 </tspan>216 µs<tspan class="tick"> · p99 </tspan>5.35 ms</text>
+<text class="tick" x="816.0" y="514" text-anchor="end">core 44%</text>
+<rect x="738.2" y="520" width="15.6" height="34" fill="var(--ink)" opacity="0.14"/>
+<path d="M591.7,554V552.5H596.7V547.0H601.7V520.0H606.6V538.0H611.6V551.5H616.6V552.5H621.6V552.5H626.6V552.5H631.6V552.5H636.6V552.5H641.5V552.5H646.5V552.5H651.5V552.5H656.5V552.5H661.5V552.5H666.5V552.5H671.4V552.5H676.4V552.5H681.4V552.5H686.4V552.5H691.4V552.5H696.4V552.5H701.4V552.5H706.3V552.5H711.3V552.5H716.3V552.5H721.3V552.5H726.3V552.5H731.3V552.5H736.2V552.5H741.2V552.5H746.2V552.5H751.2V552.5H756.2V552.5H761.2V552.5H766.2V552.5H771.1V552.5H776.1V552.5H781.1V552.5H786.1V552.5H791.1V552.5H796.1V552.5H801.0V552.5H806.0V552.5H811.0V554Z" fill="var(--other)"/>
+<line x1="605.1" y1="518" x2="605.1" y2="557" stroke="var(--ink)" stroke-width="1.5"/>
+<line x1="744.1" y1="518" x2="744.1" y2="557" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 2"/>
+<path d="M495.0,555L491.5,561H498.5Z" fill="var(--ink2)"/>
+<text class="row" x="24" y="695.0">colibri</text>
+<text class="row" x="24" y="757.0">net/http + chi</text>
+<text class="row" x="24" y="819.0">axum</text>
+<text class="row" x="24" y="881.0">http.zig</text>
+<text class="row" x="24" y="943.0">Fastify</text>
+<text class="panel" x="128.0" y="638">h2 over TLS</text>
+<text class="tick" x="128.0" y="654">at 2,000 req/s</text>
+<path d="M207.8,674V708M207.8,736V770M207.8,798V832M207.8,860V894M207.8,922V956" fill="none" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="207.8" y="982" text-anchor="middle">100 µs</text>
+<path d="M307.4,674V708M307.4,736V770M307.4,798V832M307.4,860V894M307.4,922V956" fill="none" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="307.4" y="982" text-anchor="middle">1 ms</text>
+<path d="M407.1,674V708M407.1,736V770M407.1,798V832M407.1,860V894M407.1,922V956" fill="none" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="407.1" y="982" text-anchor="middle">10 ms</text>
+<path d="M407.1,674V708M407.1,736V770M407.1,798V832M407.1,860V894M407.1,922V956" fill="none" stroke="var(--ink2)" stroke-width="1" stroke-dasharray="4 3"/>
+<text class="tick" x="452.0" y="998" text-anchor="end">time of a request</text>
+<line x1="128.0" y1="708" x2="452.0" y2="708" stroke="var(--grid)" stroke-width="1"/>
+<text class="val" x="128.0" y="668"><tspan class="tick">p50 </tspan>57 µs<tspan class="tick"> · p99 </tspan>98 µs</text>
+<text class="tick" x="452.0" y="668" text-anchor="end">core 6%</text>
+<rect x="198.1" y="674" width="17.6" height="34" fill="var(--ink)" opacity="0.14"/>
+<path d="M167.9,708V706.5H172.9V703.9H177.8V682.7H182.8V684.6H187.8V703.2H192.8V706.5H197.8V706.5H202.8V706.5H207.8V706.5H212.7V706.5H217.7V706.5H222.7V706.5H227.7V706.5H232.7V706.5H237.7V706.5H242.6V706.5H247.6V706.5H252.6V706.5H257.6V706.5H262.6V706.5H267.6V706.5H272.6V706.5H277.5V706.5H282.5V706.5H287.5V706.5H292.5V706.5H297.5V706.5H302.5V706.5H307.4V706.5H312.4V706.5H317.4V706.5H322.4V708.0H327.4V706.5H332.4V706.5H337.4V706.5H342.3V706.5H347.3V708.0H352.3V706.5H357.3V708Z" fill="var(--s1)"/>
+<line x1="183.4" y1="672" x2="183.4" y2="711" stroke="var(--ink)" stroke-width="1.5"/>
+<line x1="206.9" y1="672" x2="206.9" y2="711" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 2"/>
+<path d="M133.5,709L130.0,715H137.0Z" fill="var(--ink2)"/>
+<line x1="128.0" y1="770" x2="452.0" y2="770" stroke="var(--grid)" stroke-width="1"/>
+<text class="val" x="128.0" y="730"><tspan class="tick">p50 </tspan>105 µs<tspan class="tick"> · p99 </tspan>162 µs</text>
+<text class="tick" x="452.0" y="730" text-anchor="end">core 16%</text>
+<rect x="222.3" y="736" width="8.4" height="34" fill="var(--ink)" opacity="0.14"/>
+<path d="M192.8,770V768.5H197.8V768.3H202.8V751.4H207.8V743.2H212.7V762.1H217.7V766.9H222.7V768.5H227.7V768.5H232.7V768.5H237.7V768.5H242.6V768.5H247.6V768.5H252.6V768.5H257.6V768.5H262.6V768.5H267.6V768.5H272.6V768.5H277.5V768.5H282.5V768.5H287.5V768.5H292.5V768.5H297.5V768.5H302.5V768.5H307.4V768.5H312.4V768.5H317.4V768.5H322.4V768.5H327.4V768.5H332.4V768.5H337.4V768.5H342.3V770.0H347.3V768.5H352.3V768.5H357.3V770Z" fill="var(--other)"/>
+<line x1="209.9" y1="734" x2="209.9" y2="773" stroke="var(--ink)" stroke-width="1.5"/>
+<line x1="228.6" y1="734" x2="228.6" y2="773" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 2"/>
+<path d="M172.2,771L168.7,777H175.7Z" fill="var(--ink2)"/>
+<line x1="128.0" y1="832" x2="452.0" y2="832" stroke="var(--grid)" stroke-width="1"/>
+<text class="val" x="128.0" y="792"><tspan class="tick">p50 </tspan>71 µs<tspan class="tick"> · p99 </tspan>109 µs</text>
+<text class="tick" x="452.0" y="792" text-anchor="end">core 8%</text>
+<rect x="207.8" y="798" width="11.4" height="34" fill="var(--ink)" opacity="0.14"/>
+<path d="M172.9,832V830.5H177.8V830.5H182.8V829.1H187.8V806.2H192.8V810.8H197.8V826.3H202.8V829.3H207.8V830.5H212.7V830.5H217.7V830.5H222.7V830.5H227.7V830.5H232.7V830.5H237.7V830.5H242.6V830.5H247.6V830.5H252.6V830.5H257.6V830.5H262.6V830.5H267.6V830.5H272.6V830.5H277.5V830.5H282.5V830.5H287.5V830.5H292.5V830.5H297.5V830.5H302.5V830.5H307.4V830.5H312.4V830.5H317.4V830.5H322.4V830.5H327.4V832.0H332.4V830.5H337.4V832.0H342.3V830.5H347.3V830.5H352.3V832Z" fill="var(--other)"/>
+<line x1="192.9" y1="796" x2="192.9" y2="835" stroke="var(--ink)" stroke-width="1.5"/>
+<line x1="211.5" y1="796" x2="211.5" y2="835" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 2"/>
+<path d="M163.5,833L160.0,839H167.0Z" fill="var(--ink2)"/>
+<text class="tick" x="128.0" y="881.0">no TLS</text>
+<line x1="128.0" y1="956" x2="452.0" y2="956" stroke="var(--grid)" stroke-width="1"/>
+<text class="val" x="128.0" y="916"><tspan class="tick">p50 </tspan>244 µs<tspan class="tick"> · p99 </tspan>5.72 ms</text>
+<text class="tick" x="452.0" y="916" text-anchor="end">core 48%</text>
+<rect x="378.7" y="922" width="22.3" height="34" fill="var(--ink)" opacity="0.14"/>
+<path d="M237.7,956V952.1H242.6V922.0H247.6V943.3H252.6V953.6H257.6V954.5H262.6V954.5H267.6V954.5H272.6V954.5H277.5V954.5H282.5V954.5H287.5V954.5H292.5V954.5H297.5V954.5H302.5V954.5H307.4V954.5H312.4V954.5H317.4V954.5H322.4V954.5H327.4V954.5H332.4V954.5H337.4V954.5H342.3V954.5H347.3V954.5H352.3V954.5H357.3V954.5H362.3V954.5H367.3V954.5H372.2V954.5H377.2V954.5H382.2V954.5H387.2V954.5H392.2V954.5H397.2V954.5H402.2V954.5H407.1V954.5H412.1V954.5H417.1V954.5H422.1V954.5H427.1V954.5H432.1V954.5H437.0V954.5H442.0V954.5H447.0V956Z" fill="var(--other)"/>
+<line x1="246.4" y1="920" x2="246.4" y2="959" stroke="var(--ink)" stroke-width="1.5"/>
+<line x1="382.9" y1="920" x2="382.9" y2="959" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 2"/>
+<path d="M151.1,957L147.6,963H154.6Z" fill="var(--ink2)"/>
+<text class="panel" x="492.0" y="638">h3</text>
+<text class="tick" x="492.0" y="654">at 20,000 req/s</text>
+<path d="M571.8,674V708M571.8,736V770M571.8,798V832M571.8,860V894M571.8,922V956" fill="none" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="571.8" y="982" text-anchor="middle">100 µs</text>
+<path d="M671.4,674V708M671.4,736V770M671.4,798V832M671.4,860V894M671.4,922V956" fill="none" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="671.4" y="982" text-anchor="middle">1 ms</text>
+<path d="M771.1,674V708M771.1,736V770M771.1,798V832M771.1,860V894M771.1,922V956" fill="none" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="771.1" y="982" text-anchor="middle">10 ms</text>
+<path d="M771.1,674V708M771.1,736V770M771.1,798V832M771.1,860V894M771.1,922V956" fill="none" stroke="var(--ink2)" stroke-width="1" stroke-dasharray="4 3"/>
+<text class="tick" x="816.0" y="998" text-anchor="end">time of a request</text>
+<line x1="492.0" y1="708" x2="816.0" y2="708" stroke="var(--grid)" stroke-width="1"/>
+<text class="val" x="492.0" y="668"><tspan class="tick">p50 </tspan>48 µs<tspan class="tick"> · p99 </tspan>88 µs</text>
+<text class="tick" x="816.0" y="668" text-anchor="end">core 53%</text>
+<rect x="556.3" y="674" width="15.4" height="34" fill="var(--ink)" opacity="0.14"/>
+<path d="M511.9,708V706.5H516.9V706.5H521.9V706.5H526.9V706.5H531.9V697.0H536.9V674.0H541.8V697.0H546.8V704.7H551.8V706.5H556.8V706.5H561.8V706.5H566.8V706.5H571.8V706.5H576.7V706.5H581.7V706.5H586.7V706.5H591.7V706.5H596.7V706.5H601.7V706.5H606.6V706.5H611.6V706.5H616.6V706.5H621.6V706.5H626.6V706.5H631.6V706.5H636.6V706.5H641.5V706.5H646.5V706.5H651.5V706.5H656.5V706.5H661.5V706.5H666.5V706.5H671.4V706.5H676.4V706.5H681.4V706.5H686.4V706.5H691.4V706.5H696.4V706.5H701.4V706.5H706.3V706.5H711.3V706.5H716.3V706.5H721.3V706.5H726.3V706.5H731.3V706.5H736.2V706.5H741.2V706.5H746.2V706.5H751.2V706.5H756.2V706.5H761.2V706.5H766.2V706.5H771.1V708Z" fill="var(--s1)"/>
+<line x1="540.0" y1="672" x2="540.0" y2="711" stroke="var(--ink)" stroke-width="1.5"/>
+<line x1="566.2" y1="672" x2="566.2" y2="711" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 2"/>
+<path d="M535.2,709L531.7,715H538.7Z" fill="var(--ink2)"/>
+<line x1="492.0" y1="770" x2="816.0" y2="770" stroke="var(--grid)" stroke-width="1"/>
+<text class="val" x="492.0" y="730"><tspan class="tick">p50 </tspan>2.39 ms<tspan class="tick"> · p99 </tspan>5.42 ms</text>
+<text class="tick" x="816.0" y="730" text-anchor="end">core 100%</text>
+<rect x="734.0" y="736" width="37.6" height="34" fill="var(--ink)" opacity="0.14"/>
+<path d="M576.7,770V768.5H581.7V768.5H586.7V768.5H591.7V768.5H596.7V768.5H601.7V768.5H606.6V768.5H611.6V768.5H616.6V768.5H621.6V768.5H626.6V768.5H631.6V768.5H636.6V768.5H641.5V768.5H646.5V768.5H651.5V768.5H656.5V768.5H661.5V768.5H666.5V768.5H671.4V768.5H676.4V768.5H681.4V768.1H686.4V766.2H691.4V765.0H696.4V762.9H701.4V760.9H706.3V762.7H711.3V764.5H716.3V765.8H721.3V765.2H726.3V765.0H731.3V766.9H736.2V768.0H741.2V768.5H746.2V768.5H751.2V768.5H756.2V768.5H761.2V768.5H766.2V768.5H771.1V768.5H776.1V768.5H781.1V768.5H786.1V768.5H791.1V768.5H796.1V770Z" fill="var(--other)"/>
+<line x1="709.2" y1="734" x2="709.2" y2="773" stroke="var(--ink)" stroke-width="1.5"/>
+<line x1="744.6" y1="734" x2="744.6" y2="773" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 2"/>
+<path d="M533.2,771L529.7,777H536.7Z" fill="var(--ink2)"/>
+<line x1="492.0" y1="832" x2="816.0" y2="832" stroke="var(--grid)" stroke-width="1"/>
+<text class="val" x="492.0" y="792"><tspan class="tick">p50 </tspan>54 µs<tspan class="tick"> · p99 </tspan>96 µs</text>
+<text class="tick" x="816.0" y="792" text-anchor="end">core 70%</text>
+<rect x="562.1" y="798" width="27.2" height="34" fill="var(--ink)" opacity="0.14"/>
+<path d="M516.9,832V830.5H521.9V830.5H526.9V830.0H531.9V829.3H536.9V825.6H541.8V798.3H546.8V820.8H551.8V828.7H556.8V830.5H561.8V830.5H566.8V830.5H571.8V830.5H576.7V830.5H581.7V830.5H586.7V830.5H591.7V830.5H596.7V830.5H601.7V830.5H606.6V830.5H611.6V830.5H616.6V830.5H621.6V830.5H626.6V830.5H631.6V830.5H636.6V830.5H641.5V830.5H646.5V830.5H651.5V830.5H656.5V830.5H661.5V830.5H666.5V830.5H671.4V830.5H676.4V830.5H681.4V830.5H686.4V830.5H691.4V830.5H696.4V830.5H701.4V830.5H706.3V830.5H711.3V830.5H716.3V830.5H721.3V830.5H726.3V830.5H731.3V832Z" fill="var(--other)"/>
+<line x1="545.1" y1="796" x2="545.1" y2="835" stroke="var(--ink)" stroke-width="1.5"/>
+<line x1="570.0" y1="796" x2="570.0" y2="835" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="2 2"/>
+<path d="M534.2,833L530.7,839H537.7Z" fill="var(--ink2)"/>
+<text class="tick" x="492.0" y="881.0">no h3</text>
+<text class="tick" x="492.0" y="943.0">no h3</text>
+<text class="sub" x="24" y="1020">▲ marks colibri's busy share at the highest rate each job held 5% or more better than v0.29.0's, ▼ one that much worse.</text>
+</svg>
