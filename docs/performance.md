@@ -124,6 +124,15 @@ Three runs show the case:
 to 957 user instructions a connection on h11-one, with spreads of 0.31% or less. The totals'
 spreads on that input were 1.75% to 9.04%, so each total stayed within the noise.
 
+The owner extended the amendment to the WebSocket inputs on 2026-12-21. The kernel's count is
+most of a small message's: about 1,500 of the 2,160 instructions of a 64-byte echo. So on those
+inputs too a change wins when its user instructions win past their noise in both jobs, no input's
+total instructions may lose past the noise, and the report compares both counts.
+[50691210139](https://github.com/c4milo/colibri/actions/runs/50691210139) shows the case (design
+§8 step 139). websocket-small-many's user instructions fell from 655.4 to 614.0 and from 654.0 to
+615.0 per message, with spreads of 1.50% or less. Its totals fell by 1.45% and 1.29%, against a
+noise of 1.52% and 0.93%, so one job's total stayed within the noise.
+
 The owner admitted one change that loses by the rule, on 2026-10-26: `TCP_NODELAY` on each socket
 the test-only server accepts. The rule counts instructions, and this change trades instructions
 for latency, which `bench/run.sh --latency` measures (design §8 step 13f).
