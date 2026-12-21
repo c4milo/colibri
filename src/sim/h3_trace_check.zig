@@ -140,7 +140,7 @@ const Run = struct {
         run.storage.tracker.observe_arrivals(run.endpoint(.server));
         for (std.enums.values(Side)) |side| try run.endpoint(side).transport.on_instant(run.now_ns);
         for (std.enums.values(Side)) |side| try run.endpoint(side).step(run.steps, run.now_ns);
-        for (std.enums.values(Side)) |side| try run.send_owed(side);
+        for (std.enums.values(Side)) |side| try run.send_datagrams(side);
         run.now_ns = run.next_instant();
         run.steps += 1;
         try run.record();
@@ -168,7 +168,7 @@ const Run = struct {
         }
     }
 
-    fn send_owed(run: *Run, side: Side) Violation!void {
+    fn send_datagrams(run: *Run, side: Side) Violation!void {
         const held = run.endpoint(side);
         // Bounded by a named limit: the congestion window stops a sender long before it.
         for (0..sends_per_step_max) |_| {
