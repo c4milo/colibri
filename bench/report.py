@@ -2,9 +2,9 @@
 """The report of bench/run.sh (design §8 step 13a): per-unit counts from perf stat and h2load, each
 input's median and spread over the rounds, and with a base, the change's ratio to it. An input
 loses when the change costs more than the base past the noise, the larger of the two spreads and
-the floor, and a loss makes the run fail (decision 33 as amended on 2026-09-30). On the h11 inputs
-the report also compares the server's user instructions: a change wins by them, and loses by either
-count (docs/performance.md). The report has one block for each protocol of the run, h11, then h2,
+the floor, and a loss makes the run fail (decision 33 as amended on 2026-09-30). On the h11 and
+WebSocket inputs the report also compares the server's user instructions: a change wins by them,
+and loses by either count (docs/performance.md). The report has one block for each protocol of the run, h11, then h2,
 then h3, then WebSocket, and each block has the tables of its own inputs. A WebSocket input's unit
 is a message that the server echoed, which bench/websocket/load counts (design §8 step 128).
 
@@ -36,8 +36,9 @@ COLIBRI_VARIANTS = ("base", "change")
 # The protocols whose inputs a judge run also compares by the server's user instructions. wrk's load
 # moves the kernel's count by more than a change of about 1%, so on the h11 inputs a change wins by
 # its user instructions and loses by either count (docs/performance.md, the owner's ruling of
-# 2026-10-21).
-USER_JUDGED_PROTOCOLS = ("h11",)
+# 2026-10-21). The kernel's count is most of a small WebSocket message's too, so the owner extended
+# the rule to the WebSocket inputs on 2026-12-21.
+USER_JUDGED_PROTOCOLS = ("h11", "websocket")
 USER_METRIC = "user_instructions"
 # The order the report lists comparisons in: losses first.
 READING_ORDER = {"loses": 0, "within the noise": 1, "wins": 2}
@@ -849,11 +850,22 @@ class Verdicts(unittest.TestCase):
         self.assertIn("| h11-many | 1.0420 | 5.00% | within the noise |", output)
         self.assertIn("| h11-many | 1.0600 | 5.00% | loses |", output)
 
-    def test_only_the_h11_block_has_a_table_by_user_instructions(self):
-        status, output = self.report(1.0, h11=True, h3=True)
+    def test_a_websocket_input_wins_by_its_user_instructions(self):
+        status, output = self.report(0.94, changed_inputs=("websocket-small-many",), websocket=True, user_only=True)
         self.assertEqual(status, 0, output)
-        self.assertEqual(output.count("by user_instructions"), 1, output)
+        self.assertIn("| websocket-small-many | 0.9400 | 5.00% | wins |", output)
+
+    def test_a_websocket_loss_in_user_instructions_fails_the_run(self):
+        status, output = self.report(1.06, changed_inputs=("websocket-small-many",), websocket=True, user_only=True)
+        self.assertNotEqual(status, 0, output)
+        self.assertIn("| websocket-small-many | 1.0600 | 5.00% | loses |", output)
+
+    def test_only_the_h11_and_websocket_blocks_have_a_table_by_user_instructions(self):
+        status, output = self.report(1.0, h11=True, h3=True, websocket=True)
+        self.assertEqual(status, 0, output)
+        self.assertEqual(output.count("by user_instructions"), 2, output)
         self.assertLess(output.index("by user_instructions"), output.index(TEST_HEADINGS[1]), output)
+        self.assertGreater(output.rindex("by user_instructions"), output.index(TEST_HEADINGS[3]), output)
 
     def test_a_filter_run_has_no_table_by_user_instructions(self):
         status, output = self.report(1.0, mode="filter", h11=True)
