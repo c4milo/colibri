@@ -136,7 +136,7 @@ pub const Run = struct {
             // decision 92: a server reads no request past the one it has not answered.
             if (run.holding) return error.ExchangeDiffers;
             try run.served(event);
-            // The request is read whole once the server waits, and its `end` is not still owed.
+            // The request is read whole once the server waits, and its `end` is reported.
             if (run.server.phase == .waiting and event != .data) {
                 run.holding = true;
                 run.delayed = 0;

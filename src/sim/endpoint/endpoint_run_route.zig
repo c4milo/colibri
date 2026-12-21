@@ -21,7 +21,7 @@ pub fn ns_of(plan: *const plan_module.Plan, ms: u64) u64 {
     return (plan.base_ms + ms) * limits.ns_per_ms;
 }
 
-/// Reads every event the endpoint owes, and returns whether it reported any.
+/// Reads every event the endpoint has to report, and returns whether it reported any.
 pub fn drain(storage: *Storage, now_ns: u64, now_ms: u64) Error!bool {
     var moved = false;
     // Bounded: a pass reads `events_per_pass_max` events at most.
@@ -105,8 +105,8 @@ fn answer_send(storage: *Storage, handle: server.ConnectionHandle, now_ns: u64) 
     return error.RunStalled;
 }
 
-/// The program writes what each answer owes that can be written: its request ended, it waits for
-/// no room, and it is not over. Returns whether the endpoint took anything.
+/// The program writes the unsent part of each answer that can be written: its request ended, it
+/// waits for no room, and it is not over. Returns whether the endpoint took anything.
 pub fn answer_all(storage: *Storage) Error!bool {
     var moved = false;
     const ledger = &storage.ledger;

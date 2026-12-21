@@ -41,8 +41,8 @@
 (*                                                                         *)
 (* QUIC, as this model has it:                                             *)
 (*   - a unit of a request or of a response is one frame, and each frame   *)
-(*     goes in a packet of its own, but for the credit colibri owes, which *)
-(*     one packet carries whole;                                           *)
+(*     goes in a packet of its own, but for the credit colibri has to      *)
+(*     send, which one packet carries whole;                               *)
 (*   - the network delivers colibri's packets in the order it sent them,   *)
 (*     and the client's units of one stream in order, and loses none.      *)
 (*     colibri's CONNECTION_CLOSE may pass any packet sent before it;      *)
@@ -52,7 +52,8 @@
 (*     both, so a close may come between them;                             *)
 (*   - colibri's packets in flight, all of them ack-eliciting, number      *)
 (*     CongestionWindow at most (RFC 9002 §7). Its CONNECTION_CLOSE is not *)
-(*     counted, and once it owes one it sends nothing else (§10.2.1);      *)
+(*     counted, and once it has one to send it sends nothing else          *)
+(*     (§10.2.1);                                                          *)
 (*   - the client acknowledges every packet it read in one step;           *)
 (*   - colibri credits a request stream, or the connection, once what h3   *)
 (*     read plus the window passes the advertised limit by half the        *)
@@ -153,7 +154,7 @@ Packet(kind, r, n) ==
     [kind |-> kind, stream |-> r, n |-> n, limits |-> NoLimits, connection |-> 0]
 CreditPacket(limits, connection) ==
     [kind |-> "credit", stream |-> 0, n |-> 0, limits |-> limits, connection |-> connection]
-(* What colibri owes and sends on its own, besides response units and      *)
+(* What colibri queues and sends on its own, besides response units and    *)
 (* credit: a 408, a RESET_STREAM with either code, STOP_SENDING and the    *)
 (* GOAWAY.                                                                 *)
 ControlKinds == {"timeout", "rejected", "cancelled", "stop", "goaway"}
@@ -194,7 +195,7 @@ VARIABLES
     sent,               \* sent[r]: the units of the response colibri sent
     acked,              \* acked[r]: the units of the response the client acknowledged
     aborted,            \* aborted[r]: whether colibri reset its response on r
-    owed,               \* the control packets colibri owes and has not sent
+    controlUnsent,      \* the control packets colibri has queued and not sent
     ackedControl,       \* the control packets the client acknowledged
     advStream,          \* advStream[r]: the limit colibri last advertised on r
     advConnection,      \* the limit colibri last advertised on the connection
@@ -210,7 +211,7 @@ client == <<opened, cliSent, cliReset, own, resetOut, stopOut, limitStream, limi
 network == <<inFlight, delivered>>
 transport == <<atQuic, resetIn, quicOpened>>
 colibri == <<taken, phase, readUnits, resetRead, processed, rec, bodyWaits, written, sent, acked,
-             aborted, owed, ackedControl, advStream, advConnection, goawayId, firstRequestRead,
+             aborted, controlUnsent, ackedControl, advStream, advConnection, goawayId, firstRequestRead,
              shuttingDown, timedOut, closed, counted>>
 vars == <<client, network, transport, colibri>>
 
@@ -238,7 +239,7 @@ Init ==
     /\ rec = [r \in Requests |-> "none"] /\ bodyWaits = [r \in Requests |-> FALSE]
     /\ written = [r \in Requests |-> 0] /\ sent = [r \in Requests |-> 0]
     /\ acked = [r \in Requests |-> 0] /\ aborted = [r \in Requests |-> FALSE]
-    /\ owed = {} /\ ackedControl = {}
+    /\ controlUnsent = {} /\ ackedControl = {}
     /\ advStream = [r \in Requests |-> StreamWindow] /\ advConnection = ConnectionWindow
     /\ goawayId = NoGoaway /\ firstRequestRead = FALSE /\ shuttingDown = FALSE
     /\ timedOut = "none" /\ closed = "open" /\ counted = [r \in Requests |-> FALSE]
@@ -293,7 +294,7 @@ ConsumedAll == Sum([r \in Requests |-> Consumed(r)])
 (* colibri's server keeps a receive pool of ConnectionWindow units, and    *)
 (* CreditFloor is the part of it that a stream leaves free at its cap.     *)
 StreamGain(r) == Consumed(r) + StreamWindow - advStream[r]
-StreamCreditOwed(r) ==
+StreamCreditDue(r) ==
     /\ phase[r] # "unseen" /\ ~ReceivingDone(r)
     /\ StreamGain(r) > 0 /\ StreamGain(r) >= StreamWindow \div Fraction
 ConnectionGain == ConsumedAll + ConnectionWindow - advConnection
@@ -304,11 +305,11 @@ ReceivedAll == Sum([r \in Requests |-> Received(r)])
 StartWindow == Min(StreamWindow, ConnectionWindow)
 CreditFloor ==
     ConnectionWindow - Max(StartWindow, ConnectionWindow - Reserve * StartWindow)
-ConnectionCreditOwed ==
+ConnectionCreditDue ==
     /\ ConnectionGain > 0
     /\ \/ ConnectionGain >= ConnectionWindow \div Fraction
        \/ advConnection - ReceivedAll < CreditFloor
-CreditOwed == ConnectionCreditOwed \/ \E r \in Requests : StreamCreditOwed(r)
+CreditDue == ConnectionCreditDue \/ \E r \in Requests : StreamCreditDue(r)
 
 (* RFC 9002 §7: the packets in flight leave room for one more.             *)
 Room == Len(inFlight) + Cardinality(delivered) < CongestionWindow
@@ -321,10 +322,10 @@ OnTheWay == {inFlight[i] : i \in 1..Len(inFlight)}
 FirstRequestRuns == TakesRequests /\ ~firstRequestRead
 IdleRuns ==
     /\ TakesRequests /\ firstRequestRead /\ \A r \in Requests : ~OpenRequest(r)
-    /\ ~(PauseForCredit /\ CreditOwed)
-HeadRuns(r) == Running /\ phase[r] = "head" /\ ~(PauseForCredit /\ CreditOwed)
-BodyRuns(r) == Running /\ bodyWaits[r] /\ ~(PauseForCredit /\ CreditOwed)
-TimeoutUnacked(r) == Packet("timeout", r, 0) \in owed \cup OnTheWay \cup delivered
+    /\ ~(PauseForCredit /\ CreditDue)
+HeadRuns(r) == Running /\ phase[r] = "head" /\ ~(PauseForCredit /\ CreditDue)
+BodyRuns(r) == Running /\ bodyWaits[r] /\ ~(PauseForCredit /\ CreditDue)
+TimeoutUnacked(r) == Packet("timeout", r, 0) \in controlUnsent \cup OnTheWay \cup delivered
 Busy(r) == InUse(r) /\ ~aborted[r] /\ (acked[r] < written[r] \/ TimeoutUnacked(r))
 SendRuns == Running /\ \E r \in Requests : Busy(r)
 DrainRuns == Running /\ shuttingDown
@@ -420,7 +421,7 @@ Acknowledge ==
     /\ UNCHANGED <<client, transport>>
     /\ UNCHANGED inFlight
     /\ UNCHANGED <<taken, phase, readUnits, resetRead, processed, rec, bodyWaits, written, sent,
-                   aborted, owed, advStream, advConnection, goawayId, firstRequestRead,
+                   aborted, controlUnsent, advStream, advConnection, goawayId, firstRequestRead,
                    shuttingDown, timedOut, closed, counted>>
 
 -----------------------------------------------------------------------------
@@ -460,7 +461,7 @@ ArriveStop(r) ==
     /\ stopOut' = [stopOut EXCEPT ![r] = FALSE]
     /\ quicOpened' = Max(quicOpened, r + 1)
     /\ aborted' = [aborted EXCEPT ![r] = @ \/ resets]
-    /\ owed' = owed \cup (IF resets THEN {Packet("cancelled", r, 0)} ELSE {})
+    /\ controlUnsent' = controlUnsent \cup (IF resets THEN {Packet("cancelled", r, 0)} ELSE {})
     /\ counted' = [counted EXCEPT ![r] = @ \/ counts]
     /\ rec' = IF counts THEN [rec EXCEPT ![r] = "over"] ELSE rec
     /\ bodyWaits' = IF counts THEN [bodyWaits EXCEPT ![r] = FALSE] ELSE bodyWaits
@@ -526,7 +527,7 @@ Read ==
     /\ firstRequestRead' = (firstRequestRead \/ \E q \in Requests : whole(q))
     /\ counted' = [q \in Requests |-> counted[q] \/ counts(q)]
     /\ aborted' = [q \in Requests |-> aborted[q] \/ q \in refused \/ q \in cancelled]
-    /\ owed' = owed \cup {Packet(k, q, 0) : k \in {"rejected", "stop"}, q \in refused}
+    /\ controlUnsent' = controlUnsent \cup {Packet(k, q, 0) : k \in {"rejected", "stop"}, q \in refused}
                     \cup {Packet(k, q, 0) : k \in {"cancelled", "stop"}, q \in cancelled}
     /\ UNCHANGED <<client, network, transport>>
     /\ UNCHANGED <<written, sent, acked, ackedControl, advStream, advConnection, goawayId,
@@ -542,7 +543,7 @@ Write(r) ==
     /\ written' = [written EXCEPT ![r] = @ + 1]
     /\ UNCHANGED <<client, network, transport>>
     /\ UNCHANGED <<taken, phase, readUnits, resetRead, processed, rec, bodyWaits, sent, acked,
-                   aborted, owed, ackedControl, advStream, advConnection, goawayId,
+                   aborted, controlUnsent, ackedControl, advStream, advConnection, goawayId,
                    firstRequestRead, shuttingDown, timedOut, closed, counted>>
 
 (* quic_deadline.zig's shut_down, and the program's `shutdown`: the        *)
@@ -558,7 +559,7 @@ ShutDown(passed) ==
     /\ goawayId' = taken
     /\ phase' = [r \in Requests |-> IF r \in unread THEN "abandoned" ELSE phase[r]]
     /\ aborted' = [r \in Requests |-> aborted[r] \/ r \in unread]
-    /\ owed' = owed \cup {Packet("goaway", 0, taken)}
+    /\ controlUnsent' = controlUnsent \cup {Packet("goaway", 0, taken)}
                     \cup {Packet(k, r, 0) : k \in {"rejected", "stop"}, r \in unread}
     /\ UNCHANGED <<client, network, transport>>
     /\ UNCHANGED <<taken, readUnits, resetRead, processed, rec, bodyWaits, written, sent, acked,
@@ -570,21 +571,21 @@ Shutdown == Fire /\ ShutDown("none")
 -----------------------------------------------------------------------------
 (* colibri's own steps, which take no time.                                *)
 
-(* It sends a unit of a response, behind any credit it owes.               *)
+(* It sends a unit of a response, behind any credit that is due.           *)
 SendResponse(r) ==
-    /\ Running /\ Room /\ ~CreditOwed /\ ~aborted[r] /\ sent[r] < written[r]
+    /\ Running /\ Room /\ ~CreditDue /\ ~aborted[r] /\ sent[r] < written[r]
     /\ inFlight' = Append(inFlight, Packet("unit", r, sent[r] + 1))
     /\ sent' = [sent EXCEPT ![r] = @ + 1]
     /\ UNCHANGED <<client, transport>>
     /\ UNCHANGED delivered
     /\ UNCHANGED <<taken, phase, readUnits, resetRead, processed, rec, bodyWaits, written, acked,
-                   aborted, owed, ackedControl, advStream, advConnection, goawayId,
+                   aborted, controlUnsent, ackedControl, advStream, advConnection, goawayId,
                    firstRequestRead, shuttingDown, timedOut, closed, counted>>
 
-(* It sends a control packet it owes.                                      *)
+(* It sends a control packet it has queued.                                *)
 SendControl(p) ==
-    /\ Running /\ Room /\ p \in owed
-    /\ owed' = owed \ {p}
+    /\ Running /\ Room /\ p \in controlUnsent
+    /\ controlUnsent' = controlUnsent \ {p}
     /\ inFlight' = Append(inFlight, p)
     /\ UNCHANGED <<client, transport>>
     /\ UNCHANGED delivered
@@ -592,21 +593,21 @@ SendControl(p) ==
                    acked, aborted, ackedControl, advStream, advConnection, goawayId,
                    firstRequestRead, shuttingDown, timedOut, closed, counted>>
 
-(* It sends every credit it owes in one packet: each new limit is what h3  *)
-(* read plus the window.                                                   *)
+(* It sends every credit that is due in one packet: each new limit is what *)
+(* h3 read plus the window.                                                *)
 SendCredit ==
     LET limits == [r \in Requests |->
-                     IF StreamCreditOwed(r) THEN Consumed(r) + StreamWindow ELSE 0]
-        connection == IF ConnectionCreditOwed THEN ConsumedAll + ConnectionWindow ELSE 0
+                     IF StreamCreditDue(r) THEN Consumed(r) + StreamWindow ELSE 0]
+        connection == IF ConnectionCreditDue THEN ConsumedAll + ConnectionWindow ELSE 0
     IN
-    /\ Running /\ Room /\ CreditOwed
+    /\ Running /\ Room /\ CreditDue
     /\ advStream' = [r \in Requests |-> IF limits[r] > 0 THEN limits[r] ELSE advStream[r]]
     /\ advConnection' = IF connection > 0 THEN connection ELSE advConnection
     /\ inFlight' = Append(inFlight, CreditPacket(limits, connection))
     /\ UNCHANGED <<client, transport>>
     /\ UNCHANGED delivered
     /\ UNCHANGED <<taken, phase, readUnits, resetRead, processed, rec, bodyWaits, written, sent,
-                   acked, aborted, owed, ackedControl, goawayId, firstRequestRead, shuttingDown,
+                   acked, aborted, controlUnsent, ackedControl, goawayId, firstRequestRead, shuttingDown,
                    timedOut, closed, counted>>
 
 (* quic_connection_h3.zig's finish_if_drained, which `settle` runs after   *)
@@ -624,13 +625,13 @@ Close ==
     /\ closed' = "drained"
     /\ UNCHANGED <<client, network, transport>>
     /\ UNCHANGED <<taken, phase, readUnits, resetRead, processed, rec, bodyWaits, written, sent,
-                   acked, aborted, owed, ackedControl, advStream, advConnection, goawayId,
+                   acked, aborted, controlUnsent, ackedControl, advStream, advConnection, goawayId,
                    firstRequestRead, shuttingDown, timedOut, counted>>
 
 ColibriStep ==
     \/ Read
     \/ Close
-    \/ \E p \in owed : SendControl(p)
+    \/ \E p \in controlUnsent : SendControl(p)
     \/ SendCredit
     \/ \E r \in Requests : SendResponse(r)
 
@@ -645,7 +646,7 @@ Quiescent == ~ENABLED ColibriStep
 RefuseHead(r) ==
     /\ phase' = [phase EXCEPT ![r] = "abandoned"]
     /\ rec' = [rec EXCEPT ![r] = "over"]
-    /\ owed' = owed \cup {Packet("timeout", r, 0), Packet("stop", r, 0)}
+    /\ controlUnsent' = controlUnsent \cup {Packet("timeout", r, 0), Packet("stop", r, 0)}
     /\ UNCHANGED <<client, network, transport>>
     /\ UNCHANGED <<taken, readUnits, resetRead, processed, bodyWaits, written, sent, acked,
                    aborted, ackedControl, advStream, advConnection, goawayId, firstRequestRead,
@@ -663,7 +664,7 @@ EndRequest(r) ==
     /\ phase' = [phase EXCEPT ![r] = "abandoned"]
     /\ rec' = IF finished THEN rec ELSE [rec EXCEPT ![r] = "over"]
     /\ aborted' = IF ~finished /\ ~none THEN [aborted EXCEPT ![r] = TRUE] ELSE aborted
-    /\ owed' = owed \cup {Packet("stop", r, 0)}
+    /\ controlUnsent' = controlUnsent \cup {Packet("stop", r, 0)}
                     \cup (IF none THEN {Packet("timeout", r, 0)}
                           ELSE IF ~finished THEN {Packet("cancelled", r, 0)} ELSE {})
     /\ UNCHANGED <<client, network, transport>>
@@ -683,7 +684,7 @@ PassDrain ==
     /\ timedOut' = IF timedOut = "none" THEN "drain" ELSE timedOut
     /\ UNCHANGED <<client, network, transport>>
     /\ UNCHANGED <<taken, phase, readUnits, resetRead, processed, rec, bodyWaits, written, sent,
-                   acked, aborted, owed, ackedControl, advStream, advConnection, goawayId,
+                   acked, aborted, controlUnsent, ackedControl, advStream, advConnection, goawayId,
                    firstRequestRead, shuttingDown, counted>>
 
 Next ==
@@ -734,9 +735,9 @@ ConnectionCreditComing == \E p \in OnTheWay : p.connection > TotalSent
 Held(r) ==
     /\ r < opened /\ ~cliReset[r] /\ cliSent[r] < Units
     /\ \/ /\ cliSent[r] >= limitStream[r] /\ ~StreamCreditComing(r)
-          /\ StreamCreditOwed(r)
+          /\ StreamCreditDue(r)
        \/ /\ TotalSent >= limitConnection /\ ~ConnectionCreditComing
-          /\ ConnectionCreditOwed
+          /\ ConnectionCreditDue
 
 (* The head clock judges only what the client has left of the head.        *)
 HeadWaitsOnPeer ==
@@ -761,7 +762,7 @@ WantsRequest ==
 (* it.                                                                     *)
 IdleWaitsOnPeer ==
     Quiescent /\ IdleRuns /\ WantsRequest /\ ~HeadOnItsWay =>
-        ~(TotalSent >= limitConnection /\ ~ConnectionCreditComing /\ ConnectionCreditOwed)
+        ~(TotalSent >= limitConnection /\ ~ConnectionCreditComing /\ ConnectionCreditDue)
 
 (* The send clock runs only while a packet of colibri's is on its way or   *)
 (* read and unacknowledged, which the network or the client holds.         *)

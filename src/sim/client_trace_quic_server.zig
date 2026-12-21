@@ -127,7 +127,8 @@ pub const QuicServer = struct {
         quic.Connection.initiate_close(&server.connection, .{ .layer = .application, .error_code = h3.constants.protocol.error_internal, .frame_type = null, .reason = "" });
     }
 
-    /// Writes the next datagram the server owes into `output`, and returns its length, or null.
+    /// Writes the next datagram the server has to send into `output`, and returns its length, or
+    /// null.
     pub fn send(server: *QuicServer, output: []u8, now_ns: u64) ?usize {
         if (!server.started) return null;
         const provider = server.h3.provider(.{ .context = server, .vtable = &vtable });

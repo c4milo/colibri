@@ -136,7 +136,7 @@ pub fn order_of(world: anytype, slot: *const Slot) u64 {
 }
 
 /// Whether the whole request is in the socket: the connection wrote its end, and the program
-/// took each byte the connection owed.
+/// took each byte the connection had to send.
 pub fn request_whole(connection: *const Connection, slot: *const Slot) bool {
     if (slot.stage != .sent) return connection.output_len == 0;
     // RFC 6455 §4.1: a client sends nothing after its opening handshake until the response.

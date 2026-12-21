@@ -18,8 +18,8 @@ pub const known_streams_max: u32 = 8;
 /// new one (decision 187 ruling 2).
 pub const after_close_steps: u32 = 16;
 
-/// One seed in this many has a program that calls no `send` once the handshake is over, as when
-/// the socket takes no datagram. So nothing colibri owes goes out.
+/// One seed in this many has a program that calls no `send` once the handshake is over, as when the
+/// socket takes no datagram. So nothing colibri has to send goes out.
 pub const stalled_one_in: u64 = 4;
 
 /// One seed in this many has a peer that sends no value an honest peer never sends, so each
@@ -38,8 +38,8 @@ pub const no_ecn_one_in: u64 = 4;
 /// driver's packets meet a connection that holds part of its keys.
 pub const handshake_cut_one_in: u64 = 8;
 
-/// The rounds of an honest handshake: a datagram each way, until neither endpoint owes one. The
-/// null provider's handshake takes fewer.
+/// The rounds of an honest handshake: a datagram each way, until neither endpoint has one to send.
+/// The null provider's handshake takes fewer.
 pub const handshake_rounds_max: u32 = 16;
 
 /// The datagrams one endpoint sends in one round of the handshake at most.

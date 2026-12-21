@@ -234,8 +234,8 @@ pub const SecureHooks = struct {
     server_name: []const u8,
     /// `send_stream` copied `bytes` of the output of `peer`'s connection.
     took: *const fn (world: *World, peer: *Peer, bytes: []const u8) void,
-    /// `output_stream` returned `owed` for `peer`'s connection.
-    output: *const fn (world: *World, peer: *Peer, owed: []const u8) void,
+    /// `output_stream` returned `bytes` for `peer`'s connection.
+    output: *const fn (world: *World, peer: *Peer, bytes: []const u8) void,
     /// The program is about to call `sent_stream` with `len` for `peer`'s connection.
     sent: *const fn (world: *World, peer: *Peer, len: usize) void,
     /// Whether `handle` names a QUIC connection whose `ended` has not come. The first event

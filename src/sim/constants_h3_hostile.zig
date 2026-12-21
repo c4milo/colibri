@@ -32,8 +32,8 @@ pub const stream_len: usize = 512;
 /// new one (decision 187 ruling 2).
 pub const after_failure_steps: u32 = 8;
 
-/// One seed in this many has a program that sends no datagram colibri owes once the handshake
-/// is complete, as when its socket takes none.
+/// One seed in this many has a program that sends none of colibri's datagrams once the handshake is
+/// complete, as when its socket takes none.
 pub const stalled_one_in: u64 = 4;
 
 /// One seed in this many has a peer that reads no stream, so colibri gets no more credit than

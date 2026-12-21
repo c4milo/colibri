@@ -3,8 +3,8 @@
 //! design §8 step 21c). Every other is a hostile peer of the deadline check (`deadline_peer.zig`),
 //! which writes its script in cleartext. Each peer has a socket of two directions. The peer writes
 //! into one at its plan's pace and reads the other at its plan's pace. The run passes the endpoint
-//! what the peer wrote, and writes what the endpoint owes the peer into the other at once, so the
-//! socket is never full (P7).
+//! what the peer wrote, and writes what the endpoint has to send the peer into the other at once,
+//! so the socket is never full (P7).
 const std = @import("std");
 const assert = std.debug.assert;
 const sim = @import("sim");
@@ -86,7 +86,7 @@ pub const Peer = struct {
     /// Whether the peer closes its socket no more: it closed it, or the endpoint did.
     closed: bool,
     /// colibri's client, a pool that opens TCP alone, and whether it reported `close`: its
-    /// connection is over and wrote what it owed, so the peer closes its socket.
+    /// connection is over and wrote all it had to send, so the peer closes its socket.
     client: client.ConnectionPool(.{}),
     client_memory: [client.ConnectionPool(.{}).memory_bytes(.{})]u8 align(client.ConnectionPool(.{}).memory_alignment),
     /// The connection the pool's `open` named (decision 125).
@@ -198,10 +198,10 @@ pub const Peers = struct {
 };
 
 /// The pool asks for its socket, which the endpoint accepted already, and the peer starts the
-/// connection on it. In cleartext the connection owes `connected` from its start, and the pool
-/// hands it the exchanges as it reports it, so the peer's first write carries them. Over TLS the
-/// read that completes the handshake reports it, in `read`. Either way the pool then asks for a
-/// `send` of what the connection owes (decision 125), which the peer's writes take.
+/// connection on it. In cleartext the connection has `connected` to report from its start, and the
+/// pool hands it the exchanges as it reports it, so the peer's first write carries them. Over TLS
+/// the read that completes the handshake reports it, in `read`. Either way the pool then asks for a
+/// `send` of what the connection has to send (decision 125), which the peer's writes take.
 fn connect(peer: *Peer, now_ns: u64) Error!void {
     const asked = peer.client.receive(.none, now_ns);
     assert(asked.event.?.open.transport == .tcp);
@@ -336,7 +336,7 @@ fn on_event(peer: *Peer, plan: *const TcpPeer, reported: client.Event) Error!boo
             peer.close_reported = true;
             return false;
         },
-        // The peer writes what the pool owes as its pace allows, so the `send` moves nothing.
+        // The peer writes the pool's unsent bytes as its pace allows, so the `send` moves nothing.
         .send => return false,
         .connected, .ticket => return true,
         // No body of the run goes in pieces (decision 153).

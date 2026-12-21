@@ -70,8 +70,8 @@ pub const Application = struct {
                 },
             },
             .writable => {},
-            // The run reads `ended`. A QUIC connection owes no `send` or `close`, and the run never
-            // shuts the endpoint down (decision 119), and sets no timer (decision 192).
+            // The run reads `ended`. A QUIC connection reports no `send` or `close`, and the run
+            // never shuts the endpoint down (decision 119), and sets no timer (decision 192).
             .timer, .send, .half_close, .close, .ended, .closed => unreachable,
         }
     }
@@ -96,9 +96,10 @@ pub const Application = struct {
         return null;
     }
 
-    /// Writes what each answer owes at `now_ms`, from the first bytes of `content`, which stay
-    /// the application's (decision 103): its head and first bytes once the request's content has
-    /// ended and its delay has passed, and the rest a gap after. Returns whether anything moved.
+    /// Writes the part of each answer that is due at `now_ms`, from the first bytes of `content`,
+    /// which stay the application's (decision 103): its head and first bytes once the request's
+    /// content has ended and its delay has passed, and the rest a gap after. Returns whether
+    /// anything moved.
     pub fn answer(app: *Application, endpoint: *Engine, plan: *const Plan, content: []const u8, now_ms: u64) Error!bool {
         var moved = false;
         for (app.answers[0..app.answers_len], 0..) |*pending, index| {
@@ -113,7 +114,7 @@ pub const Application = struct {
         return moved;
     }
 
-    /// The next instant an answer owes a write, or `current` when it is sooner or none does.
+    /// The next instant an answer has a write due, or `current` when it is sooner or none does.
     pub fn next_ms(app: *const Application, plan: *const Plan, current: ?u64) ?u64 {
         var soonest = current;
         for (app.answers[0..app.answers_len], 0..) |*pending, index| {
@@ -142,8 +143,9 @@ pub const Application = struct {
     }
 };
 
-/// The instant `pending` owes its next write: its first once its request's content has ended and
-/// its delay has passed, and its second a gap after the first. Null for an answer that owes none.
+/// The instant `pending` has its next write due: its first once its request's content has ended and
+/// its delay has passed, and its second a gap after the first. Null for an answer that has none
+/// due.
 fn next_write_ms(pending: *const Answer, plan: *const Plan, index: usize) ?u64 {
     if (pending.cancelled_ms != null or pending.finished_ms != null) return null;
     const first_ms = pending.answered_ms orelse {

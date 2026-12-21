@@ -25,8 +25,8 @@ pub const capacities: [capacity_count]u32 = values: {
 pub const capacity_max: u32 = capacities[capacity_count - 1];
 
 /// Streams a seed's client opens at most. An aligned seed opens at least `aligned_streams_min`,
-/// more than h2's reply queue holds, so the WINDOW_UPDATE frames one byte more on each stream owes
-/// fill it.
+/// more than h2's reply queue holds, so the WINDOW_UPDATE frames that one byte more on each stream
+/// makes due fill it.
 pub const streams_max: u32 = 48;
 pub const aligned_streams_min: u32 = 40;
 
@@ -52,16 +52,16 @@ pub const rounds_max: u64 = 1_000_000;
 pub const check_seeds_default: u64 = 16;
 
 /// A seed whose endpoints stop each other, found by such a search: aligned, 46 streams, a 4096-byte
-/// transport, and both endpoints writing their own frames before what their connections owe.
+/// transport, and both endpoints writing their own frames before their connections' pending frames.
 pub const stalled_seed: u64 = 0x12c;
 
 /// One seed in this many is aligned; the rest are random.
 pub const aligned_one_in: u64 = 2;
 
-/// One endpoint in this many writes what its connection owes before its own frames; the rest write
-/// their own frames first. The check runs each order on the h2 module itself: colibri's client and
-/// server both write what h2 owes first.
-pub const owed_first_one_in: u64 = 2;
+/// One endpoint in this many writes its connection's pending frames before its own frames; the rest
+/// write their own frames first. The check runs each order on the h2 module itself: colibri's
+/// client and server both write h2's pending frames first.
+pub const pending_first_one_in: u64 = 2;
 
 comptime {
     assert(capacities.len > 0 and capacity_max >= capacities[0]);
@@ -69,5 +69,5 @@ comptime {
     assert(aligned_streams_min <= streams_max);
     assert(chunk_len_max > 0 and aligned_chunk_len_max > 0 and aligned_chunk_len_max <= chunk_len_max);
     assert(writes_per_turn_max > 0 and frames_per_turn_max > 0 and rounds_max > 0);
-    assert(check_seeds_default > 0 and aligned_one_in > 0 and owed_first_one_in > 0);
+    assert(check_seeds_default > 0 and aligned_one_in > 0 and pending_first_one_in > 0);
 }

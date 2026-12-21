@@ -175,9 +175,9 @@ const trailer_sets = [_][]const Field{
 /// The lengths a call counts or declares beside the body lengths: every value of the type.
 const count_lens = [_]u64{ 0, 1, limits.body_len_declared, limits.body_len_long, std.math.maxInt(u64) };
 
-/// The failures a program names when it ends a connection (decision 110), and the statuses of
-/// the response a server then owes: none, three that such a response carries, and two that
-/// carry no such response.
+/// The failures a program names when it ends a connection (decision 110), and the statuses of the
+/// response a server must then write: none, three that such a response carries, and two that carry
+/// no such response.
 const failures = [_]h11.Connection.Failure{ error.RequestTimeout, error.SendTimeout, error.TlsFailed, error.CodingCorrupt };
 const failure_statuses = [_]?h11.http.Status{ null, .request_timeout, .service_unavailable, .bad_request, .ok, .no_content };
 

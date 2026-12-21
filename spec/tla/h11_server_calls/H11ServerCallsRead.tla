@@ -108,7 +108,7 @@ ReadFixed(st, input) ==
         after == [st EXCEPT !.rleft = @ - taken,
                             !.rkind = IF ended THEN "none" ELSE @,
                             !.phase = IF ended THEN "waiting" ELSE @,
-                            !.endOwed = ended /\ taken > 0]
+                            !.endUnreported = ended /\ taken > 0]
     IN IF taken = 0 THEN Result(st, ReceiveResult(0, "none"))
        ELSE Result(Take(after, taken), ReceiveResult(taken, "data" \o ToString(taken)))
 
@@ -161,7 +161,7 @@ Receive(st0, more) ==
                   [] more = "all" -> Len(st0.wire)
         st == [st0 EXCEPT !.delivered = held]
         input == SubSeq(st.wire, 1, held)
-    IN IF st.endOwed THEN Result([st EXCEPT !.endOwed = FALSE], ReceiveResult(0, "end"))
+    IN IF st.endUnreported THEN Result([st EXCEPT !.endUnreported = FALSE], ReceiveResult(0, "end"))
        ELSE CASE st.phase \in {"closed", "waiting"} -> Result(st, ReceiveResult(0, "none"))
               [] st.phase = "tunnel" ->
                    \* RFC 9112 §6.3 rule 2 and RFC 9110 §15.2.2: every byte of a tunnel is the
@@ -173,7 +173,7 @@ Receive(st0, more) ==
                    IF st.rkind = "fixed" THEN ReadFixed(st, input) ELSE ReadChunked(st, input)
               [] st.phase = "discard" -> ReadDiscard(st, input)
 
-\* `transport_closed`: nothing more is read, and the server owes no error response, since no
+\* `transport_closed`: nothing more is read, and the server has no error response to send, since no
 \* transport is left to write it on. RFC 9112 §8: a request whose body had not all arrived is
 \* incomplete.
 TransportClosed(st) ==

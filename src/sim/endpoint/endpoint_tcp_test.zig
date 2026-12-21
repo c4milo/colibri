@@ -49,7 +49,7 @@ fn start(plan: *const TcpPeer) !*Peer {
     return peer;
 }
 
-/// The peer writes what it owes, and the endpoint reads all of it.
+/// The peer writes what is due, and the endpoint reads all of it.
 fn write_all(peer: *Peer, plan: *const TcpPeer) !void {
     var wire = std.hash.Crc32.init();
     _ = try tcp_module.write(peer, plan, now_ns, now_ms, &wire);

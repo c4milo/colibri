@@ -1,8 +1,8 @@
 //! The h3 trace run (https://github.com/c4milo/colibri/issues/58): a colibri client and a colibri
 //! server act out a seed's `h3_trace_plan.zig` over the datagram network of step 8, which drops,
-//! duplicates and reorders by seed. The run passes when the client has ended every request it
-//! could open, and the connection then settles: no request stream holds a slot, no section waits
-//! on the dynamic table, and no decoder owes an instruction.
+//! duplicates and reorders by seed. The run passes when the client has ended every request it could
+//! open, and the connection then settles: no request stream holds a slot, no section waits on the
+//! dynamic table, and no decoder has an instruction to send.
 //!
 //! After each step the run computes the state of `spec/tla/h3_connection`'s model from both
 //! endpoints (`h3_trace_state.zig`) and keeps it when it differs from the last one kept, which is
@@ -214,8 +214,8 @@ const Run = struct {
     }
 };
 
-/// Whether both endpoints have settled: no request stream holds a slot, no field section waits
-/// on the dynamic table, and no decoder owes an instruction.
+/// Whether both endpoints have settled: no request stream holds a slot, no field section waits on
+/// the dynamic table, and no decoder has an instruction to send.
 fn settled(storage: *const Storage) bool {
     for (&storage.endpoints) |*held| {
         const connection = &held.h3;

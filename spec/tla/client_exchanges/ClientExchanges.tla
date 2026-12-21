@@ -185,7 +185,7 @@ ASSUME \A rule \in {ReleaseOnFail, CloseWhenDrained, ReportWhenReleased, CancelR
 Exchanges == 1..N
 ASSUME Idempotent \subseteq Exchanges /\ Streamed \subseteq Exchanges
 \* An exchange's stage: not made; held by the client, which no connection has given it to;
-\* held by a connection, its request not written; written; ended, its event owed; reported;
+\* held by a connection, its request not written; written; ended, its event unreported; reported;
 \* cancelled.
 Stages == {"unmade", "waiting", "queued", "sent", "ended", "reported", "cancelled"}
 \* A connection's phase: never opened; running its handshake; open, taking exchanges; draining,

@@ -14,11 +14,11 @@ const limits = sim.constants.deadline_trace;
 
 /// One action the run draws. `stream` is the model's index, 1 to the plan's `streams`.
 pub const Action = union(enum) {
-    /// The client writes what it owes, then opens its next stream.
+    /// The client writes its pending frames, then opens its next stream.
     open,
-    /// The client writes what it owes, then sends a DATA frame on `stream`.
+    /// The client writes its pending frames, then sends a DATA frame on `stream`.
     upload: u32,
-    /// The client writes what it owes.
+    /// The client writes its pending frames.
     settle,
     /// The client reads the oldest frame toward it.
     read,

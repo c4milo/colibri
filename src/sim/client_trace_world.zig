@@ -93,7 +93,7 @@ pub const World = struct {
     /// §8 step 43).
     first_open: ?Transport,
     first_connected: ?client.Protocol,
-    /// The PINGs the pool's QUIC connections owed to keep an idle timeout off while an exchange
+    /// The PINGs the pool's QUIC connections queued to keep an idle timeout off while an exchange
     /// was outstanding (RFC 9000 §10.1.2, design §8 step 17g).
     keep_alives: u64,
     network: sim.Network,
@@ -208,14 +208,14 @@ pub const World = struct {
         if (world.cancel_on_end()) try world.settle();
     }
 
-    /// Fires the pool's deadlines at the instant, and counts a keep-alive its QUIC connection
-    /// owes from then.
+    /// Fires the pool's deadlines at the instant, and counts a keep-alive its QUIC connection has
+    /// to send from then.
     fn fire_pool(world: *World) void {
         const quic_link = &world.pool.quic_link;
         const running = quic_link.state == .running;
-        const owed_before = running and quic.Connection.has_unsent_keep_alive(&world.pool.quic.transport);
+        const keep_alive_unsent_before = running and quic.Connection.has_unsent_keep_alive(&world.pool.quic.transport);
         world.pool.on_instant(world.now_ns);
-        if (!running or owed_before) return;
+        if (!running or keep_alive_unsent_before) return;
         if (quic.Connection.has_unsent_keep_alive(&world.pool.quic.transport)) world.keep_alives += 1;
     }
 
@@ -348,7 +348,7 @@ pub const World = struct {
         return world.pool.quic_link.state == .running;
     }
 
-    /// Passes a datagram to the pool, reporting each event it owes first.
+    /// Passes a datagram to the pool, and first reports each event the pool has to report.
     fn to_pool(world: *World, input: client.Input) Error!void {
         // Bounded: each pass consumes the datagram or reports one of the pool's events.
         for (0..limits.settle_rounds_max) |_| {
@@ -385,7 +385,7 @@ pub const World = struct {
         return error.Unsettled;
     }
 
-    /// Reports every event the pool owes, and handles each. Returns whether there was one.
+    /// Reports every event the pool has to report, and handles each. Returns whether there was one.
     fn collect(world: *World) Error!bool {
         var any = false;
         for (0..limits.settle_rounds_max) |_| {
@@ -421,7 +421,7 @@ pub const World = struct {
                     .tcp => opens.open_tcp(world, open.connection),
                 }
             },
-            // The world sends what the pool owes at each of its steps, so it waits for none.
+            // The world sends what the pool has to send at each of its steps, so it waits for none.
             .send => {},
             .close => |connection| switch (world.transport_of(connection)) {
                 // The caller closes the flow, so what was in flight reaches no one.

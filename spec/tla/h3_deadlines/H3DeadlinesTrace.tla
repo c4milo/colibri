@@ -50,7 +50,7 @@ Matches(i) ==
     /\ aborted = AsFunction(t.aborted) /\ goawayId = t.goawayId
     /\ firstRequestRead = t.firstRequestRead /\ shuttingDown = t.shuttingDown
     /\ timedOut = t.timedOut /\ closed = t.closed
-    \* colibri reads what arrived and writes what it owes in the action that brings it, and a
+    \* colibri reads what arrived and writes what it has to send in the action that brings it, and a
     \* client's action leaves colibri as it was, so the model's colibri has no step left.
     /\ Quiescent
     \* colibri's clocks run exactly when the model's rules say they do.

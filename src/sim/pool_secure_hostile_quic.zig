@@ -276,7 +276,7 @@ pub const QuicServer = struct {
         return null;
     }
 
-    /// Writes the datagrams the server owes into its queue, at most `datagrams_step_max`.
+    /// Writes the datagrams the server has to send into its queue, at most `datagrams_step_max`.
     fn flush(server: *QuicServer, now_ns: u64) void {
         if (!server.started or server.silent) return;
         const provider = server.h3.provider(.{ .context = server, .vtable = &pool_secure_hostile_quic_reply.vtable });

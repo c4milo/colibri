@@ -82,7 +82,7 @@ fn write_state(writer: *Writer, streams: u32, state: *const State) Error!void {
     try write_numbers(writer, "respWritten", u32, state.resp_written[0..n]);
     try write_numbers(writer, "produced", u32, state.produced[0..n]);
     try write_side(writer, "sendWindow", "sendConnection", "released", "releasedConnection", &state.colibri, n);
-    try write_owed(writer, "acksOwed", "connectionOwed", "streamOwed", &state.colibri);
+    try write_unsent_replies(writer, "acksUnsent", "connectionIncrementUnsent", "streamIncrementsUnsent", &state.colibri);
     try write_frames(writer, "out", state.out.slice());
     try print(writer, "firstRequestRead |-> {s}, idleStarted |-> {s}, ", .{ boolean(state.first_request_read), boolean(state.idle_started) });
     try print(writer, "settingsAcked |-> {s}, smallIncrement |-> {s},\n", .{ boolean(state.settings_acked), boolean(state.small_increment) });
@@ -92,7 +92,7 @@ fn write_state(writer: *Writer, streams: u32, state: *const State) Error!void {
     try write_numbers(writer, "cliSent", u32, state.cli_sent[0..n]);
     try write_parts(writer, "cliResp", state.cli_resp[0..n]);
     try write_side(writer, "cliWindow", "cliConnection", "cliReleased", "cliReleasedConnection", &state.client, n);
-    try write_owed(writer, "cliAcksOwed", "cliConnectionOwed", "cliStreamOwed", &state.client);
+    try write_unsent_replies(writer, "cliAcksUnsent", "cliConnectionIncrementUnsent", "cliStreamIncrementsUnsent", &state.client);
     try print(writer, "arrived |-> {d}, handedOut |-> {d}, settingsRuns |-> {s},\n", .{ state.arrived, state.handed_out, boolean(state.settings_runs) });
     try write_booleans(writer, "bodyRuns", state.body_runs[0..n]);
     try writer.write_bytes("sendRuns |-> ");
@@ -107,10 +107,10 @@ fn write_side(writer: *Writer, window: []const u8, connection: []const u8, relea
     try print(writer, "{s} |-> {d},\n", .{ released_connection, side.released_connection });
 }
 
-fn write_owed(writer: *Writer, acks: []const u8, connection: []const u8, streams: []const u8, side: *const Side) Error!void {
-    try print(writer, "{s} |-> {d}, {s} |-> {d}, {s} |-> <<", .{ acks, side.acks_owed, connection, side.connection_owed, streams });
-    for (side.stream_owed.slice(), 0..) |owed, index| {
-        try print(writer, "{s}<<{d}, {d}>>", .{ separator(index), owed.stream, owed.increment });
+fn write_unsent_replies(writer: *Writer, acks: []const u8, connection: []const u8, streams: []const u8, side: *const Side) Error!void {
+    try print(writer, "{s} |-> {d}, {s} |-> {d}, {s} |-> <<", .{ acks, side.acks_unsent, connection, side.connection_increment_unsent, streams });
+    for (side.stream_increments_unsent.slice(), 0..) |increment, index| {
+        try print(writer, "{s}<<{d}, {d}>>", .{ separator(index), increment.stream, increment.increment });
     }
     try writer.write_bytes(">>,\n");
 }

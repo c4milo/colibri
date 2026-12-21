@@ -5,11 +5,11 @@
 //! A seed is random or aligned:
 //!   - random: bodies of any length up to `body_len_max`, sent in chunks of any size;
 //!   - aligned: every body goes in two parts. The first part is one byte short of the credit a
-//!     receiver gathers before it owes a WINDOW_UPDATE on a stream (`window.Receiver`), and neither
+//!     receiver gathers before a WINDOW_UPDATE on a stream is due (`window.Receiver`), and neither
 //!     endpoint sends a second part before it has sent every first part. The first bytes of the
-//!     second parts then owe the receiver one WINDOW_UPDATE on each stream, and there are more
-//!     streams than h2's reply queue holds. The second parts go in chunks of a few bytes, so they
-//!     reach many streams while the transport is still filling.
+//!     second parts then make one WINDOW_UPDATE of the receiver due on each stream, and there are
+//!     more streams than h2's reply queue holds. The second parts go in chunks of a few bytes, so
+//!     they reach many streams while the transport is still filling.
 const std = @import("std");
 const assert = std.debug.assert;
 const h2 = @import("h2");
@@ -21,8 +21,9 @@ const limits = sim.constants.h2_stall;
 /// Which of the two kinds of seed the file header describes.
 pub const Shape = enum { random, aligned };
 
-/// Which endpoints write what their connection owes before their own frames: both, one, or neither.
-pub const Order = enum { owed_first, mixed, frames_first };
+/// Which endpoints write their connection's pending frames before their own frames: both, one, or
+/// neither.
+pub const Order = enum { pending_first, mixed, frames_first };
 
 /// Bytes of an aligned body's first part: one short of h2's WINDOW_UPDATE threshold.
 pub const aligned_first_len: u32 = h2.constants.policy.window_update_threshold - 1;
@@ -46,11 +47,11 @@ pub const Plan = struct {
     /// Write calls, and frames read, one endpoint's turn makes at most.
     writes_per_turn: u32,
     frames_per_turn: u32,
-    /// Whether each endpoint's writing turn writes what its connection owes before its own frames,
-    /// or after them. The check runs each order on the h2 module itself: colibri's client and
-    /// server both write what h2 owes first.
-    client_owed_first: bool,
-    server_owed_first: bool,
+    /// Whether each endpoint's writing turn writes its connection's pending frames before its own
+    /// frames, or after them. The check runs each order on the h2 module itself: colibri's client
+    /// and server both write h2's pending frames first.
+    client_pending_first: bool,
+    server_pending_first: bool,
 
     /// Draws a seed's plan.
     pub fn draw(plan: *Plan, random: *Random) void {
@@ -58,8 +59,8 @@ pub const Plan = struct {
         plan.capacity = limits.capacities[@intCast(random.below(limits.capacities.len))];
         plan.writes_per_turn = @intCast(random.between(1, limits.writes_per_turn_max));
         plan.frames_per_turn = @intCast(random.between(1, limits.frames_per_turn_max));
-        plan.client_owed_first = random.below(limits.owed_first_one_in) == 0;
-        plan.server_owed_first = random.below(limits.owed_first_one_in) == 0;
+        plan.client_pending_first = random.below(limits.pending_first_one_in) == 0;
+        plan.server_pending_first = random.below(limits.pending_first_one_in) == 0;
         plan.request_len = @splat(0);
         plan.response_len = @splat(0);
         switch (plan.shape) {
@@ -70,10 +71,10 @@ pub const Plan = struct {
         assert(plan.chunk_len > 0 and plan.chunk_len <= limits.chunk_len_max);
     }
 
-    /// Which endpoints write what they owe first.
+    /// Which endpoints write their pending frames first.
     pub fn order(plan: *const Plan) Order {
-        if (plan.client_owed_first and plan.server_owed_first) return .owed_first;
-        if (!plan.client_owed_first and !plan.server_owed_first) return .frames_first;
+        if (plan.client_pending_first and plan.server_pending_first) return .pending_first;
+        if (!plan.client_pending_first and !plan.server_pending_first) return .frames_first;
         return .mixed;
     }
 
@@ -97,7 +98,7 @@ pub const Plan = struct {
         plan.streams = @intCast(random.between(limits.aligned_streams_min, limits.streams_max));
         plan.first_len = aligned_first_len;
         plan.chunk_len = @intCast(random.between(1, limits.aligned_chunk_len_max));
-        // Each second part is at least one byte, which owes the receiver its WINDOW_UPDATE.
+        // Each second part is at least one byte, which makes the receiver's WINDOW_UPDATE due.
         for (0..plan.streams) |index| {
             plan.request_len[index] = aligned_first_len + @as(u32, @intCast(random.between(1, h2.constants.policy.window_update_threshold)));
             plan.response_len[index] = aligned_first_len + @as(u32, @intCast(random.between(1, h2.constants.policy.window_update_threshold)));

@@ -38,8 +38,8 @@ pub const chunk_len_max: u32 = 16_384;
 pub const pattern_period: u32 = 251;
 /// The bytes of the shortest frame: its header alone (RFC 9113 §4.1).
 pub const frame_len_min: u32 = 9;
-/// Frames one endpoint's turn reads at most, every frame its input holds at their shortest, and
-/// its calls of `receive` at most: one for each frame, and one for each write of what it owes.
+/// Frames one endpoint's turn reads at most, every frame its input holds at their shortest, and its
+/// calls of `receive` at most: one for each frame, and one for each write of its pending frames.
 pub const frames_per_input_max: u32 = input_len / frame_len_min;
 pub const calls_per_frame: u32 = 2;
 pub const frames_per_turn_max: u32 = calls_per_frame * frames_per_input_max;

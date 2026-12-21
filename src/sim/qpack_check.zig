@@ -238,7 +238,7 @@ const Run = struct {
         if (try run.decode(index) == .blocked) run.counts.blocked += 1;
     }
 
-    /// Some of what the decoder owes reaches the encoder.
+    /// Delivers to the encoder some of the bytes the decoder has to send.
     fn deliver_decoder_stream(run: *Run) (Violation || sim.trace.Error)!void {
         try run.write_decoder_stream();
         const stream = &run.decoder_stream;
@@ -275,8 +275,8 @@ const Run = struct {
         try run.trace.write(&line);
     }
 
-    /// Hands section `index` to the decoder, writing out what the decoder owes when its queue is
-    /// full, and checks what it decodes.
+    /// Hands section `index` to the decoder, writing out what the decoder has to send when its
+    /// queue is full, and checks what it decodes.
     fn decode(run: *Run, index: u32) (Violation || sim.trace.Error)!qpack.Decoder.Outcome {
         const storage = run.storage;
         const stream_id = storage.plan.sections[index].stream_id;

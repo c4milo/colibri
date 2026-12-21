@@ -21,7 +21,8 @@ pub const Action = union(enum) {
     open,
     /// The client sends the next unit of `request`.
     unit: u32,
-    /// The oldest datagram toward the server arrives, and colibri reads it and writes what it owes.
+    /// The oldest datagram toward the server arrives, and colibri reads it and writes what it has
+    /// to send.
     to_server,
     /// The oldest datagram toward the client arrives, and the client reads it and acknowledges.
     to_client,

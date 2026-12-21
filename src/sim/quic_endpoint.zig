@@ -200,8 +200,8 @@ pub const Endpoint = struct {
         if (endpoint.connection.role == .server and endpoint.application == null) try endpoint.read_transfer();
     }
 
-    /// Decision 72: the path moved, so colibri owes PATH_CHALLENGE frames whose data the caller
-    /// gives.
+    /// Decision 72: the path moved, so colibri has PATH_CHALLENGE frames to send, and the caller
+    /// gives their data.
     fn answer_move(endpoint: *Endpoint) void {
         endpoint.migrations += 1;
         var data: quic.Connection.ChallengeData = undefined;
@@ -239,7 +239,7 @@ pub const Endpoint = struct {
         }
     }
 
-    /// Builds the next datagram into `output`, or answers null when nothing is owed.
+    /// Builds the next datagram into `output`, or answers null when nothing waits to be sent.
     pub fn send(endpoint: *Endpoint, now_ns: u64) Error!?quic.Connection.Sent {
         try endpoint.start_transfer();
         const suite = endpoint.suite.suite();

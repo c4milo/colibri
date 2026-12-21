@@ -1,9 +1,9 @@
 //! The check of design §8 step 4: one h2 connection driven through the byte pipe at seeded chunk
 //! boundaries, over a range of seeds, with invariants 13 to 16 read after every frame it accepts.
 //!
-//! `Subject` is the connection under the pipe's contract. `step` writes what the connection owes,
-//! hands it the bytes the caller holds and reports what it consumed; `check` then reads the four
-//! invariants off it. A broken one is a `Violation`, which ends the run and names the seed.
+//! `Subject` is the connection under the pipe's contract. `step` writes the connection's pending
+//! frames, hands it the bytes the caller holds and reports what it consumed; `check` then reads the
+//! four invariants off it. A broken one is a `Violation`, which ends the run and names the seed.
 //!
 //! Each seed draws a plan and its stream (`connection_stream.zig`), then runs it three times:
 //!
@@ -71,7 +71,7 @@ pub const Subject = struct {
     violation: ?Violation,
     /// What invariants 13 to 16 are read through (`connection_invariants.zig`).
     invariants: connection_invariants.Invariants,
-    /// Where the connection writes the frames it owes. The check reads the connection's state and
+    /// Where the connection writes its pending frames. The check reads the connection's state and
     /// not the bytes it sends, so the bytes are written and dropped.
     output: [constants.connection_check_output_len_max]u8,
 
@@ -89,8 +89,8 @@ pub const Subject = struct {
 
     pub fn step(subject: *Subject, held: []const u8) sim.pipe.Step {
         if (subject.waits_for_preface(held)) return .need_more;
-        // A caller writes what the connection owes before it reads more (connection.zig): a full
-        // reply queue stops the connection reading, and the stream would never end.
+        // A caller writes the connection's pending frames before it reads more (connection.zig): a
+        // full reply queue stops the connection reading, and the stream would never end.
         _ = subject.connection.write_pending(&subject.output, subject.clock.now_ns);
         const received = subject.connection.receive(held, subject.clock.now_ns) catch |failure| {
             // RFC 9113 §5.4.1: the connection is over. The four invariants hold over the state the
@@ -171,9 +171,9 @@ fn rises(seen: ?u32, reached: ?u32) bool {
     return (reached orelse return false) > previous;
 }
 
-/// The bytes the connection may owe at once: its own SETTINGS frame, the acknowledgments its
-/// queues hold, the connection window update, every stream reply and the GOAWAY
-/// (`connection_reply.zig`). The subject asks for no reset, so no stream's record owes a
+/// The bytes the connection may have to send at once: its own SETTINGS frame, the acknowledgments
+/// its queues hold, the connection window update, every stream reply and the GOAWAY
+/// (`connection_reply.zig`). The subject asks for no reset, so no stream's record holds a
 /// RST_STREAM (decision 113).
 const output_len_needed: u32 = h2_constants.protocol.frame_header_len +
     h2_constants.protocol.settings_count * h2_constants.protocol.setting_len +

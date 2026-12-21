@@ -2,9 +2,10 @@
 //! and a colibri server exchange a seed's messages over a transport that holds the plan's
 //! `capacity` bytes each way. Each endpoint is driven the way a caller drives h2 (decision 39):
 //!   - its reading takes frames while `receive` consumes them. When `receive` consumes nothing and
-//!     the connection owes frames, the reading writes them, and reads on only if they fit;
-//!   - its writing writes what the connection owes, then the client's requests and bodies, or the
-//!     server's responses and bodies, in turn over the streams as the windows and the room allow.
+//!     the connection has pending frames, the reading writes them, and reads on only if they fit;
+//!   - its writing writes the connection's pending frames, then the client's requests and bodies,
+//!     or the server's responses and bodies, in turn over the streams as the windows and the room
+//!     allow.
 //! The server answers a request as soon as it reads the head, so both directions carry DATA at
 //! once.
 //!
@@ -180,8 +181,8 @@ pub const Storage = struct {
         storage.reads_stopped_full = 0;
         // RFC 9113 §3.4: each endpoint's preface goes first, before any frame of its caller's, as
         // colibri's server writes it before it reads a frame. The smallest transport holds both.
-        _ = write_owed(&storage.client, &storage.to_server);
-        _ = write_owed(&storage.server, &storage.to_client);
+        _ = write_pending(&storage.client, &storage.to_server);
+        _ = write_pending(&storage.server, &storage.to_client);
         assert(storage.client.preface_done() and storage.server.preface_done());
     }
 
@@ -207,8 +208,8 @@ pub const Storage = struct {
         return moved;
     }
 
-    /// One reading turn: frames while `receive` takes them, and what the connection owes whenever
-    /// it takes none, which is decision 39's loop.
+    /// One reading turn: frames while `receive` takes them, and the connection's pending frames
+    /// whenever it takes none, which is decision 39's loop.
     fn read(storage: *Storage, side: Side, plan: *const Plan) Error!bool {
         const end = storage.end_of(side);
         var consumed: usize = 0;
@@ -238,12 +239,12 @@ pub const Storage = struct {
         };
     }
 
-    /// After `receive` took no frame, writes what the connection owes, counting a stop for a full
-    /// reply queue. Whether the reading goes on: decision 39 has it write what it owes, and read on
-    /// only if that fits.
+    /// After `receive` took no frame, writes the connection's pending frames, counting a stop for a
+    /// full reply queue. Whether the reading goes on: decision 39 has it write its pending frames,
+    /// and read on only if that fits.
     fn write_when_stopped(storage: *Storage, end: End) bool {
         if (end.connection.replies.is_full()) storage.reads_stopped_full += 1;
-        return end.connection.has_pending() and write_owed(end.connection, end.output);
+        return end.connection.has_pending() and write_pending(end.connection, end.output);
     }
 
     /// Raises the most replies about single streams `side`'s connection held at once.
@@ -271,10 +272,10 @@ pub const Storage = struct {
         }
     }
 
-    /// One writing turn of the client: what its connection owes, before or after its requests and
-    /// their bodies as the plan says.
+    /// One writing turn of the client: its connection's pending frames, before or after its
+    /// requests and their bodies as the plan says.
     fn client_write(storage: *Storage, plan: *const Plan) Error!bool {
-        var moved = plan.client_owed_first and write_owed(&storage.client, &storage.to_server);
+        var moved = plan.client_pending_first and write_pending(&storage.client, &storage.to_server);
         for (0..plan.writes_per_turn) |_| {
             const wrote = try storage.open_next(plan) or try send_body(.{
                 .connection = &storage.client,
@@ -285,14 +286,14 @@ pub const Storage = struct {
             if (!wrote) break;
             moved = true;
         }
-        if (!plan.client_owed_first and write_owed(&storage.client, &storage.to_server)) moved = true;
+        if (!plan.client_pending_first and write_pending(&storage.client, &storage.to_server)) moved = true;
         return moved;
     }
 
-    /// One writing turn of the server: what its connection owes, before or after its responses and
-    /// their bodies as the plan says.
+    /// One writing turn of the server: its connection's pending frames, before or after its
+    /// responses and their bodies as the plan says.
     fn server_write(storage: *Storage, plan: *const Plan) Error!bool {
-        var moved = plan.server_owed_first and write_owed(&storage.server, &storage.to_client);
+        var moved = plan.server_pending_first and write_pending(&storage.server, &storage.to_client);
         for (0..plan.writes_per_turn) |_| {
             const wrote = try storage.respond_next(plan) or try send_body(.{
                 .connection = &storage.server,
@@ -303,7 +304,7 @@ pub const Storage = struct {
             if (!wrote) break;
             moved = true;
         }
-        if (!plan.server_owed_first and write_owed(&storage.server, &storage.to_client)) moved = true;
+        if (!plan.server_pending_first and write_pending(&storage.server, &storage.to_client)) moved = true;
         return moved;
     }
 
@@ -337,7 +338,7 @@ pub const Storage = struct {
         return false;
     }
 
-    /// Whether every message arrived whole, and nothing is left in the transport or owed.
+    /// Whether every message arrived whole, and nothing is left in the transport or pending.
     fn finished(storage: *Storage, plan: *const Plan) Error!bool {
         for (0..plan.streams) |index| {
             if (!storage.requests.ended[index] or !storage.responses.ended[index]) return false;
@@ -367,8 +368,8 @@ pub const Storage = struct {
     }
 };
 
-/// Writes what `connection` owes into `output`, and whether any of it fit.
-fn write_owed(connection: *Connection, output: *Queue) bool {
+/// Writes the pending frames of `connection` into `output`, and whether any of them fit.
+fn write_pending(connection: *Connection, output: *Queue) bool {
     const written = connection.write_pending(output.room(), now_ns);
     output.put(written);
     return written > 0;

@@ -11,7 +11,7 @@
 (* each deadline's clock runs, as colibri's code starts, pauses and stops  *)
 (* it, against what the peer must do for the clock to stop. The steps are  *)
 (* of three kinds:                                                         *)
-(*   - colibri's own, which take no time: it writes the replies it owes    *)
+(*   - colibri's own, which take no time: it writes its queued replies     *)
 (*     into its output, its caller's socket takes a frame from the output, *)
 (*     and it takes the content write_body offers;                         *)
 (*   - the peer's and the network's: a frame arrives at colibri, which     *)
@@ -49,18 +49,19 @@
 (*     https://github.com/c4milo/colibri/issues/89), and now waits while   *)
 (*     colibri holds a WINDOW_UPDATE (upload_update_held).                 *)
 (*                                                                         *)
-(* The model counts bytes as colibri does, so that a run of colibri's h2  *)
-(* client and server can be checked against it state for state: each      *)
-(* frame is HeaderLen bytes and its payload, colibri's output holds       *)
-(* OutputLen bytes and each direction ChannelLen, and a DATA frame is as  *)
-(* long as the windows, the floor, FrameMax and the room allow, as         *)
-(* connection_send_window.zig's sendable has it. colibri owes the replies  *)
-(* as connection_reply.zig queues them: SETTINGS acknowledgments, one      *)
-(* increment for the connection, then the streams' in order. The client   *)
-(* is colibri's h2 too, and owes its replies the same way.                 *)
+(* The model counts bytes as colibri does, so that a run of colibri's h2   *)
+(* client and server can be checked against it state for state: each frame *)
+(* is HeaderLen bytes and its payload, colibri's output holds OutputLen    *)
+(* bytes and each direction ChannelLen, and a DATA frame is as long as the *)
+(* windows, the floor, FrameMax and the room allow, as                     *)
+(* connection_send_window.zig's sendable has it. colibri sends its replies *)
+(* in the order connection_reply.zig queues them: SETTINGS                 *)
+(* acknowledgments, one increment for the connection, then the streams' in *)
+(* order. The client is colibri's h2 too, and queues its replies the same  *)
+(* way.                                                                    *)
 (*                                                                         *)
-(* With Grow, each side's receive windows grow (decision 179): a window    *)
-(* owes its WINDOW_UPDATE once its credit reaches its size over            *)
+(* With Grow, each side's receive windows grow (decision 179): the         *)
+(* WINDOW_UPDATE of a window is due once its credit reaches its size over  *)
 (* CreditFraction, and once that side knows its round trip, the            *)
 (* WINDOW_UPDATE may also double the window, up to GrowMax. colibri knows  *)
 (* its round trip once the client acknowledged its SETTINGS, and the       *)
@@ -93,7 +94,7 @@ CONSTANTS
     ProduceStep,        \* the bytes the application offers write_body at once
     ConnectionWindow,   \* the initial connection window, in both directions (§6.9.2)
     LocalWindow,        \* the SETTINGS_INITIAL_WINDOW_SIZE colibri advertises
-    LocalThreshold,     \* the credit colibri gathers before it owes a WINDOW_UPDATE
+    LocalThreshold,     \* the credit colibri gathers before a WINDOW_UPDATE is due
     PeerWindow,         \* the SETTINGS_INITIAL_WINDOW_SIZE the client advertises
     PeerThreshold,      \* the credit the client gathers before it sends a WINDOW_UPDATE
     Floor,              \* data_frame_len_min
@@ -115,7 +116,8 @@ CONSTANTS
     BodyPauseForUpdate, \* whether a body's rate waits while colibri holds a WINDOW_UPDATE
     Grow,               \* whether each side's receive windows grow (decision 179)
     GrowMax,            \* the largest a window grows to (window_grown_max)
-    CreditFraction,     \* a window owes a WINDOW_UPDATE at its size over this (window_credit_fraction)
+    CreditFraction,     \* a window's WINDOW_UPDATE is due at its size over this
+                        \* (window_credit_fraction)
     ConnectionOpen,     \* the connection window colibri opens to after its preface
     PeerConnectionOpen, \* the connection window the client opens to after its preface
     Widens,             \* whether a route opens a stream's window to its body (expect_body)
@@ -140,7 +142,7 @@ ASSUME /\ StreamCount \in Nat \ {0}
        /\ PeerConnectionOpen \in Nat /\ PeerConnectionOpen >= ConnectionWindow
        /\ Widens \in BOOLEAN /\ DefaultWindow \in Nat \ {0}
        /\ Widens => GrowMax >= LocalWindow
-       \* A window that grows owes its WINDOW_UPDATE at its size over CreditFraction, so the
+       \* The WINDOW_UPDATE of a window that grows is due at its size over CreditFraction, so the
        \* thresholds at the initial windows are those sizes over it.
        /\ Grow => /\ LocalThreshold = LocalWindow \div CreditFraction
                   /\ PeerThreshold = PeerWindow \div CreditFraction
@@ -149,15 +151,15 @@ ASSUME /\ StreamCount \in Nat \ {0}
 
 Min(a, b) == IF a < b THEN a ELSE b
 
-(* Whether credit of count bytes on a window of size owes a WINDOW_UPDATE: *)
-(* at the window's part with Grow (window_receiver.zig's credit_due), and  *)
-(* at the fixed threshold without.                                         *)
+(* Whether credit of count bytes on a window of size makes a WINDOW_UPDATE *)
+(* due: at the window's part with Grow (window_receiver.zig's credit_due), *)
+(* and at the fixed threshold without.                                     *)
 Due(count, size, threshold) ==
     count >= (IF Grow THEN size \div CreditFraction ELSE threshold)
 
-(* The growths a window of size may take when it owes a WINDOW_UPDATE and  *)
-(* its side knows the round trip: none, or what doubles it up to GrowMax   *)
-(* (window_receiver.zig's tune).                                           *)
+(* The growths a window of size may take when a WINDOW_UPDATE is due on it *)
+(* and its side knows the round trip: none, or what doubles it up to       *)
+(* GrowMax (window_receiver.zig's tune).                                   *)
 Growths(grows, size) ==
     IF Grow /\ grows /\ size < GrowMax THEN {0, Min(size, GrowMax - size)} ELSE {0}
 
@@ -185,7 +187,7 @@ Used(frames) ==
     LET sum[i \in 0..Len(frames)] == IF i = 0 THEN 0 ELSE sum[i - 1] + Octets(frames[i])
     IN sum[Len(frames)]
 
-(* A queue of replies with the WINDOW_UPDATE frames owed on s dropped      *)
+(* A queue of replies with the unsent WINDOW_UPDATE frames on s dropped    *)
 (* (connection_reply.zig's drop_window_updates).                           *)
 DropStream(queue, s) == SelectSeq(queue, LAMBDA reply : reply[1] # s)
 
@@ -199,11 +201,12 @@ VARIABLES
     produced,           \* produced[s]: the response's bytes the application has offered in all
     sendWindow,         \* sendWindow[s]: colibri's credit on s, which the client advertised
     sendConnection,     \* colibri's credit on the connection
-    released,           \* released[s]: credit colibri gathered on s and does not owe yet
+    released,           \* released[s]: credit colibri gathered on s that is not due yet
     releasedConnection, \* the same for the connection
-    acksOwed,           \* the acknowledgments of the client's SETTINGS colibri owes
-    connectionOwed,     \* the increment colibri owes on the connection, 0 for none
-    streamOwed,         \* the increments colibri owes on streams, oldest first, as <<s, n>>
+    acksUnsent,           \* the acknowledgments of the client's SETTINGS colibri has not sent
+    connectionIncrementUnsent,     \* the connection increment colibri has not sent, 0 for none
+    streamIncrementsUnsent,         \* the stream increments colibri has not sent, oldest first, as
+                        \* <<s, n>>
     out,                \* the frames colibri's output holds, oldest first
     firstRequestRead,   \* whether a whole request head has arrived
     idleStarted,        \* whether the idle deadline's clock has started
@@ -222,19 +225,19 @@ VARIABLES
     cliResp,            \* cliResp[s]: what the client has read of the response to s
     cliReleased,        \* cliReleased[s]: credit the client gathered on s and has not returned
     cliReleasedConnection,
-    cliAcksOwed,        \* the acknowledgments of colibri's SETTINGS the client owes
-    cliConnectionOwed,  \* the increment the client owes on the connection, 0 for none
-    cliStreamOwed,      \* the increments the client owes on streams, oldest first
+    cliAcksUnsent,        \* the acknowledgments of colibri's SETTINGS the client has not sent
+    cliConnectionIncrementUnsent,  \* the connection increment the client has not sent, 0 for none
+    cliStreamIncrementsUnsent,      \* the stream increments the client has not sent, oldest first
     cliSize,            \* cliSize[s]: the receive window the client advertises on s
     cliSizeConnection,  \* the same for the connection
     cliMeasured         \* whether colibri acknowledged the client's SETTINGS, which times its
                         \* round trip
 
 colibri == <<reqRead, resp, respWritten, produced, sendWindow, sendConnection, released,
-             releasedConnection, acksOwed, connectionOwed, streamOwed, out, firstRequestRead,
+             releasedConnection, acksUnsent, connectionIncrementUnsent, streamIncrementsUnsent, out, firstRequestRead,
              idleStarted, settingsAcked, smallIncrement, size, sizeConnection>>
 client == <<cliReq, cliSent, cliWindow, cliConnection, cliResp, cliReleased,
-            cliReleasedConnection, cliAcksOwed, cliConnectionOwed, cliStreamOwed, cliSize,
+            cliReleasedConnection, cliAcksUnsent, cliConnectionIncrementUnsent, cliStreamIncrementsUnsent, cliSize,
             cliSizeConnection, cliMeasured>>
 colibriSizes == <<size, sizeConnection>>
 clientSizes == <<cliSize, cliSizeConnection, cliMeasured>>
@@ -261,9 +264,9 @@ Init ==
     /\ sendConnection = ConnectionWindow
     /\ released = [s \in StreamIds |-> 0]
     /\ releasedConnection = 0
-    /\ acksOwed = 0
-    /\ connectionOwed = 0
-    /\ streamOwed = <<>>
+    /\ acksUnsent = 0
+    /\ connectionIncrementUnsent = 0
+    /\ streamIncrementsUnsent = <<>>
     \* RFC 9113 §3.4: the server's connection preface is its SETTINGS, the first frame it sends.
     /\ out = <<Frame("SETTINGS", Connection, SettingsLen, FALSE, 0)>>
              \o OpeningFrames(ConnectionOpen)
@@ -282,9 +285,9 @@ Init ==
     /\ cliResp = [s \in StreamIds |-> "none"]
     /\ cliReleased = [s \in StreamIds |-> 0]
     /\ cliReleasedConnection = 0
-    /\ cliAcksOwed = 0
-    /\ cliConnectionOwed = 0
-    /\ cliStreamOwed = <<>>
+    /\ cliAcksUnsent = 0
+    /\ cliConnectionIncrementUnsent = 0
+    /\ cliStreamIncrementsUnsent = <<>>
     /\ cliSize = [s \in StreamIds |-> PeerWindow]
     /\ cliSizeConnection = PeerConnectionOpen
     /\ cliMeasured = FALSE
@@ -337,22 +340,22 @@ DataLen(s) == Min(Min(Sendable(s), FrameMax), OutputRoom - HeaderLen)
 Held(s) == resp[s] = "head" /\ Ready(s) > 0 /\ Sendable(s) = 0
 HeldByConnection(s) == sendConnection < sendWindow[s]
 
-(* What colibri owes, in connection_reply.zig's order.                     *)
-Owes == acksOwed > 0 \/ connectionOwed > 0 \/ streamOwed # <<>>
-OwedFrame ==
-    CASE acksOwed > 0 -> Frame("SETTINGS_ACK", Connection, 0, FALSE, 0)
-      [] acksOwed = 0 /\ connectionOwed > 0 ->
-            Frame("WINDOW_UPDATE", Connection, UpdateLen, FALSE, connectionOwed)
-      [] acksOwed = 0 /\ connectionOwed = 0 /\ streamOwed # <<>> ->
-            Frame("WINDOW_UPDATE", Head(streamOwed)[1], UpdateLen, FALSE, Head(streamOwed)[2])
+(* The replies colibri has not sent, in connection_reply.zig's order.      *)
+HasUnsentReplies == acksUnsent > 0 \/ connectionIncrementUnsent > 0 \/ streamIncrementsUnsent # <<>>
+NextUnsentReply ==
+    CASE acksUnsent > 0 -> Frame("SETTINGS_ACK", Connection, 0, FALSE, 0)
+      [] acksUnsent = 0 /\ connectionIncrementUnsent > 0 ->
+            Frame("WINDOW_UPDATE", Connection, UpdateLen, FALSE, connectionIncrementUnsent)
+      [] acksUnsent = 0 /\ connectionIncrementUnsent = 0 /\ streamIncrementsUnsent # <<>> ->
+            Frame("WINDOW_UPDATE", Head(streamIncrementsUnsent)[1], UpdateLen, FALSE, Head(streamIncrementsUnsent)[2])
 
-(* colibri writes the oldest reply it owes into its output.                *)
+(* colibri writes the oldest reply it has not sent into its output.        *)
 Flush ==
-    /\ Owes /\ Octets(OwedFrame) <= OutputRoom
-    /\ out' = Append(out, OwedFrame)
-    /\ acksOwed' = IF acksOwed > 0 THEN acksOwed - 1 ELSE 0
-    /\ connectionOwed' = IF acksOwed = 0 THEN 0 ELSE connectionOwed
-    /\ streamOwed' = IF acksOwed = 0 /\ connectionOwed = 0 THEN Tail(streamOwed) ELSE streamOwed
+    /\ HasUnsentReplies /\ Octets(NextUnsentReply) <= OutputRoom
+    /\ out' = Append(out, NextUnsentReply)
+    /\ acksUnsent' = IF acksUnsent > 0 THEN acksUnsent - 1 ELSE 0
+    /\ connectionIncrementUnsent' = IF acksUnsent = 0 THEN 0 ELSE connectionIncrementUnsent
+    /\ streamIncrementsUnsent' = IF acksUnsent = 0 /\ connectionIncrementUnsent = 0 THEN Tail(streamIncrementsUnsent) ELSE streamIncrementsUnsent
     /\ UNCHANGED <<reqRead, resp, respWritten, produced, sendWindow, sendConnection, released,
                    releasedConnection, firstRequestRead, settingsAcked, smallIncrement, toClient,
                    toServer, size, sizeConnection>>
@@ -365,7 +368,7 @@ Send ==
     /\ toClient' = Append(toClient, Head(out))
     /\ out' = Tail(out)
     /\ UNCHANGED <<reqRead, resp, respWritten, produced, sendWindow, sendConnection, released,
-                   releasedConnection, acksOwed, connectionOwed, streamOwed, firstRequestRead,
+                   releasedConnection, acksUnsent, connectionIncrementUnsent, streamIncrementsUnsent, firstRequestRead,
                    settingsAcked, smallIncrement, toServer, size, sizeConnection>>
     /\ UNCHANGED client
     /\ ObserveIdle
@@ -381,8 +384,8 @@ WriteData(s) ==
        /\ sendWindow' = [sendWindow EXCEPT ![s] = @ - taken]
        /\ sendConnection' = sendConnection - taken
        /\ resp' = [resp EXCEPT ![s] = IF end THEN "ended" ELSE @]
-       /\ UNCHANGED <<reqRead, produced, released, releasedConnection, acksOwed, connectionOwed,
-                      streamOwed, firstRequestRead, settingsAcked, smallIncrement, toClient,
+       /\ UNCHANGED <<reqRead, produced, released, releasedConnection, acksUnsent, connectionIncrementUnsent,
+                      streamIncrementsUnsent, firstRequestRead, settingsAcked, smallIncrement, toClient,
                       toServer, size, sizeConnection>>
        /\ UNCHANGED client
        /\ ObserveIdle
@@ -393,26 +396,26 @@ Quiescent == ~ENABLED ColibriStep
 -----------------------------------------------------------------------------
 (* A frame arrives at colibri, which reads it.                             *)
 
-(* DATA: the credit goes back at once, and colibri owes a WINDOW_UPDATE    *)
+(* DATA: the credit goes back at once, and colibri queues a WINDOW_UPDATE  *)
 (* once it is due (window.Receiver), which may also grow the window once   *)
-(* colibri knows its round trip. A stream the client ended owes nothing    *)
-(* more (connection_reply.zig's drop_window_updates).                      *)
+(* colibri knows its round trip. colibri queues no more credit on a stream *)
+(* the client ended (connection_reply.zig's drop_window_updates).          *)
 ArriveData(f) ==
     LET s == f.stream
-        streamOwes == Due(released[s] + f.len, size[s], LocalThreshold) /\ ~f.end
-        connectionOwes == Due(releasedConnection + f.len, sizeConnection, LocalThreshold)
-        kept == IF f.end THEN DropStream(streamOwed, s) ELSE streamOwed
-    IN \E g \in Growths(settingsAcked /\ streamOwes, size[s]),
-          cg \in Growths(settingsAcked /\ connectionOwes, sizeConnection) :
-       /\ released' = [released EXCEPT ![s] = IF streamOwes \/ f.end THEN 0 ELSE @ + f.len]
-       /\ releasedConnection' = IF connectionOwes THEN 0 ELSE releasedConnection + f.len
-       /\ connectionOwed' = IF connectionOwes THEN connectionOwed + releasedConnection + f.len + cg
-                            ELSE connectionOwed
-       /\ streamOwed' = IF streamOwes THEN Append(kept, <<s, released[s] + f.len + g>>) ELSE kept
+        streamUpdateDue == Due(released[s] + f.len, size[s], LocalThreshold) /\ ~f.end
+        connectionUpdateDue == Due(releasedConnection + f.len, sizeConnection, LocalThreshold)
+        kept == IF f.end THEN DropStream(streamIncrementsUnsent, s) ELSE streamIncrementsUnsent
+    IN \E g \in Growths(settingsAcked /\ streamUpdateDue, size[s]),
+          cg \in Growths(settingsAcked /\ connectionUpdateDue, sizeConnection) :
+       /\ released' = [released EXCEPT ![s] = IF streamUpdateDue \/ f.end THEN 0 ELSE @ + f.len]
+       /\ releasedConnection' = IF connectionUpdateDue THEN 0 ELSE releasedConnection + f.len
+       /\ connectionIncrementUnsent' = IF connectionUpdateDue THEN connectionIncrementUnsent + releasedConnection + f.len + cg
+                            ELSE connectionIncrementUnsent
+       /\ streamIncrementsUnsent' = IF streamUpdateDue THEN Append(kept, <<s, released[s] + f.len + g>>) ELSE kept
        /\ size' = [size EXCEPT ![s] = @ + g]
        /\ sizeConnection' = sizeConnection + cg
        /\ reqRead' = [reqRead EXCEPT ![s] = IF f.end THEN "ended" ELSE @]
-       /\ UNCHANGED <<acksOwed, firstRequestRead, settingsAcked, sendWindow, sendConnection,
+       /\ UNCHANGED <<acksUnsent, firstRequestRead, settingsAcked, sendWindow, sendConnection,
                       smallIncrement>>
 
 (* WINDOW_UPDATE: the increment opens the window it names. colibri         *)
@@ -429,8 +432,8 @@ ArriveUpdate(f) ==
        \* RFC 9113 §10.5: tiny increments can make a sender write many DATA frames. Decision
        \* 110 answers with the floor, which applies once an increment below Floor arrives.
        /\ smallIncrement' = (smallIncrement \/ (f.value < Floor /\ ~ignored))
-       /\ UNCHANGED <<reqRead, released, releasedConnection, acksOwed, connectionOwed,
-                      streamOwed, firstRequestRead, settingsAcked, size, sizeConnection>>
+       /\ UNCHANGED <<reqRead, released, releasedConnection, acksUnsent, connectionIncrementUnsent,
+                      streamIncrementsUnsent, firstRequestRead, settingsAcked, size, sizeConnection>>
 
 Arrive ==
     /\ toServer # <<>>
@@ -439,22 +442,22 @@ Arrive ==
           /\ CASE f.type = "PREFACE" ->
                     \* RFC 9113 §6.5.3: colibri applies the client's SETTINGS and acknowledges
                     \* them. No stream is open, so every stream starts at PeerWindow (§6.9.2).
-                    /\ acksOwed' = acksOwed + 1
+                    /\ acksUnsent' = acksUnsent + 1
                     /\ sendWindow' = [s \in StreamIds |-> PeerWindow]
-                    /\ UNCHANGED <<reqRead, released, releasedConnection, connectionOwed,
-                                   streamOwed, firstRequestRead, settingsAcked,
+                    /\ UNCHANGED <<reqRead, released, releasedConnection, connectionIncrementUnsent,
+                                   streamIncrementsUnsent, firstRequestRead, settingsAcked,
                                    sendConnection, smallIncrement, size, sizeConnection>>
                [] f.type = "HEADERS" ->
                     /\ reqRead' = [reqRead EXCEPT ![f.stream] = IF f.end THEN "ended" ELSE "head"]
                     /\ firstRequestRead' = TRUE
-                    /\ UNCHANGED <<released, releasedConnection, acksOwed, connectionOwed,
-                                   streamOwed, settingsAcked, sendWindow, sendConnection,
+                    /\ UNCHANGED <<released, releasedConnection, acksUnsent, connectionIncrementUnsent,
+                                   streamIncrementsUnsent, settingsAcked, sendWindow, sendConnection,
                                    smallIncrement, size, sizeConnection>>
                [] f.type = "DATA" -> ArriveData(f)
                [] f.type = "SETTINGS_ACK" ->
                     /\ settingsAcked' = TRUE
-                    /\ UNCHANGED <<reqRead, released, releasedConnection, acksOwed,
-                                   connectionOwed, streamOwed, firstRequestRead, sendWindow,
+                    /\ UNCHANGED <<reqRead, released, releasedConnection, acksUnsent,
+                                   connectionIncrementUnsent, streamIncrementsUnsent, firstRequestRead, sendWindow,
                                    sendConnection, smallIncrement, size, sizeConnection>>
                [] f.type = "WINDOW_UPDATE" -> ArriveUpdate(f)
     /\ out' = out
@@ -472,7 +475,7 @@ Respond(s) ==
        /\ out' = Append(out, Frame("HEADERS", s, ResponseHeadLen, end, 0))
        /\ resp' = [resp EXCEPT ![s] = IF end THEN "ended" ELSE "head"]
        /\ UNCHANGED <<reqRead, respWritten, produced, sendWindow, sendConnection, released,
-                      releasedConnection, acksOwed, connectionOwed, streamOwed,
+                      releasedConnection, acksUnsent, connectionIncrementUnsent, streamIncrementsUnsent,
                       firstRequestRead, settingsAcked, smallIncrement, toClient, toServer,
                       size, sizeConnection>>
        /\ UNCHANGED client
@@ -484,31 +487,32 @@ Produce(s) ==
     /\ resp[s] = "head" /\ produced[s] < ResponseBody
     /\ produced' = [produced EXCEPT ![s] = @ + Min(ProduceStep, ResponseBody - @)]
     /\ UNCHANGED <<reqRead, resp, respWritten, sendWindow, sendConnection, released,
-                   releasedConnection, acksOwed, connectionOwed, streamOwed, out,
+                   releasedConnection, acksUnsent, connectionIncrementUnsent, streamIncrementsUnsent, out,
                    firstRequestRead, settingsAcked, smallIncrement, toClient, toServer, size,
                    sizeConnection>>
     /\ UNCHANGED client
     /\ ObserveIdle
 
-(* Its route accepts the body of a request whose head arrived, and opens  *)
-(* the stream's window to it (server.Engine.expect_body). colibri owes the *)
-(* growth in a WINDOW_UPDATE (connection_data_release.zig's widen_stream). *)
+(* Its route accepts the body of a request whose head arrived, and opens   *)
+(* the stream's window to it (server.Engine.expect_body). colibri queues   *)
+(* the growth in a WINDOW_UPDATE (connection_data_release.zig's            *)
+(* widen_stream).                                                          *)
 Widen(s) ==
     /\ Widens /\ reqRead[s] = "head" /\ size[s] < WidenTarget
     /\ size' = [size EXCEPT ![s] = WidenTarget]
-    /\ streamOwed' = Append(streamOwed, <<s, WidenTarget - size[s]>>)
+    /\ streamIncrementsUnsent' = Append(streamIncrementsUnsent, <<s, WidenTarget - size[s]>>)
     /\ UNCHANGED <<reqRead, resp, respWritten, produced, sendWindow, sendConnection, released,
-                   releasedConnection, acksOwed, connectionOwed, out, firstRequestRead,
+                   releasedConnection, acksUnsent, connectionIncrementUnsent, out, firstRequestRead,
                    settingsAcked, smallIncrement, toClient, toServer, sizeConnection>>
     /\ UNCHANGED client
     /\ ObserveIdle
 
 -----------------------------------------------------------------------------
-(* The honest client, colibri's h2. What it owes, its SETTINGS             *)
+(* The honest client, colibri's h2. What it has to send, its SETTINGS      *)
 (* acknowledgments and its WINDOW_UPDATE frames, goes out before anything  *)
 (* it sends later.                                                         *)
 
-ClientOwes == cliAcksOwed > 0 \/ cliConnectionOwed > 0 \/ cliStreamOwed # <<>>
+ClientHasUnsentReplies == cliAcksUnsent > 0 \/ cliConnectionIncrementUnsent > 0 \/ cliStreamIncrementsUnsent # <<>>
 ClientRoom == ChannelLen - Used(toServer)
 ClientPut(f) == toServer' = Append(toServer, f)
 
@@ -522,11 +526,11 @@ Open(i) ==
     IN /\ cliReq[s] = "none"
        /\ \A j \in 1..(i - 1) : cliReq[Streams[j]] # "none"
        /\ Pipelining \/ EarlierRead(i)
-       /\ ~ClientOwes /\ HeaderLen + RequestHeadLen <= ClientRoom
+       /\ ~ClientHasUnsentReplies /\ HeaderLen + RequestHeadLen <= ClientRoom
        /\ ClientPut(Frame("HEADERS", s, RequestHeadLen, end, 0))
        /\ cliReq' = [cliReq EXCEPT ![s] = IF end THEN "ended" ELSE "head"]
        /\ UNCHANGED <<cliSent, cliWindow, cliConnection, cliResp, cliReleased,
-                      cliReleasedConnection, cliAcksOwed, cliConnectionOwed, cliStreamOwed>>
+                      cliReleasedConnection, cliAcksUnsent, cliConnectionIncrementUnsent, cliStreamIncrementsUnsent>>
        /\ UNCHANGED clientSizes
        /\ UNCHANGED <<colibri, toClient>>
 
@@ -539,60 +543,60 @@ UploadLens(s) == IF MaximalUploads THEN {UploadMax(s)} ELSE 1..UploadMax(s)
 (* It sends a DATA frame within both windows, the last ending the stream.  *)
 Upload(s, len) ==
     LET end == cliSent[s] + len = RequestBody
-    IN /\ cliReq[s] = "head" /\ len >= 1 /\ len <= UploadMax(s) /\ ~ClientOwes
+    IN /\ cliReq[s] = "head" /\ len >= 1 /\ len <= UploadMax(s) /\ ~ClientHasUnsentReplies
        /\ ClientPut(Frame("DATA", s, len, end, 0))
        /\ cliSent' = [cliSent EXCEPT ![s] = @ + len]
        /\ cliWindow' = [cliWindow EXCEPT ![s] = @ - len]
        /\ cliConnection' = cliConnection - len
        /\ cliReq' = [cliReq EXCEPT ![s] = IF end THEN "ended" ELSE @]
-       /\ UNCHANGED <<cliResp, cliReleased, cliReleasedConnection, cliAcksOwed,
-                      cliConnectionOwed, cliStreamOwed>>
+       /\ UNCHANGED <<cliResp, cliReleased, cliReleasedConnection, cliAcksUnsent,
+                      cliConnectionIncrementUnsent, cliStreamIncrementsUnsent>>
        /\ UNCHANGED clientSizes
        /\ UNCHANGED <<colibri, toClient>>
 
-(* What the client owes, in connection_reply.zig's order.                  *)
-ClientOwedFrame ==
-    CASE cliAcksOwed > 0 -> Frame("SETTINGS_ACK", Connection, 0, FALSE, 0)
-      [] cliAcksOwed = 0 /\ cliConnectionOwed > 0 ->
-            Frame("WINDOW_UPDATE", Connection, UpdateLen, FALSE, cliConnectionOwed)
-      [] cliAcksOwed = 0 /\ cliConnectionOwed = 0 /\ cliStreamOwed # <<>> ->
-            Frame("WINDOW_UPDATE", Head(cliStreamOwed)[1], UpdateLen, FALSE,
-                  Head(cliStreamOwed)[2])
+(* The replies the client has not sent, in connection_reply.zig's order.   *)
+ClientNextUnsentReply ==
+    CASE cliAcksUnsent > 0 -> Frame("SETTINGS_ACK", Connection, 0, FALSE, 0)
+      [] cliAcksUnsent = 0 /\ cliConnectionIncrementUnsent > 0 ->
+            Frame("WINDOW_UPDATE", Connection, UpdateLen, FALSE, cliConnectionIncrementUnsent)
+      [] cliAcksUnsent = 0 /\ cliConnectionIncrementUnsent = 0 /\ cliStreamIncrementsUnsent # <<>> ->
+            Frame("WINDOW_UPDATE", Head(cliStreamIncrementsUnsent)[1], UpdateLen, FALSE,
+                  Head(cliStreamIncrementsUnsent)[2])
 
-(* It sends the oldest frame it owes.                                      *)
+(* It sends the oldest reply it has not sent.                              *)
 Settle ==
-    /\ ClientOwes /\ Octets(ClientOwedFrame) <= ClientRoom
-    /\ ClientPut(ClientOwedFrame)
-    /\ cliAcksOwed' = IF cliAcksOwed > 0 THEN cliAcksOwed - 1 ELSE 0
-    /\ cliConnectionOwed' = IF cliAcksOwed = 0 THEN 0 ELSE cliConnectionOwed
-    /\ cliStreamOwed' = IF cliAcksOwed = 0 /\ cliConnectionOwed = 0 THEN Tail(cliStreamOwed)
-                        ELSE cliStreamOwed
+    /\ ClientHasUnsentReplies /\ Octets(ClientNextUnsentReply) <= ClientRoom
+    /\ ClientPut(ClientNextUnsentReply)
+    /\ cliAcksUnsent' = IF cliAcksUnsent > 0 THEN cliAcksUnsent - 1 ELSE 0
+    /\ cliConnectionIncrementUnsent' = IF cliAcksUnsent = 0 THEN 0 ELSE cliConnectionIncrementUnsent
+    /\ cliStreamIncrementsUnsent' = IF cliAcksUnsent = 0 /\ cliConnectionIncrementUnsent = 0 THEN Tail(cliStreamIncrementsUnsent)
+                        ELSE cliStreamIncrementsUnsent
     /\ UNCHANGED <<cliReq, cliSent, cliWindow, cliConnection, cliResp, cliReleased,
                    cliReleasedConnection>>
     /\ UNCHANGED clientSizes
     /\ UNCHANGED <<colibri, toClient>>
 
 (* It reads DATA: the credit goes back once it is due, which may also grow *)
-(* the window once the client knows its round trip, and a stream colibri   *)
-(* ended owes nothing more.                                                *)
+(* the window once the client knows its round trip, and the client queues  *)
+(* no more credit on a stream colibri ended.                               *)
 ReadData(f) ==
     LET s == f.stream
-        streamOwes == Due(cliReleased[s] + f.len, cliSize[s], PeerThreshold) /\ ~f.end
-        connectionOwes == Due(cliReleasedConnection + f.len, cliSizeConnection, PeerThreshold)
-        kept == IF f.end THEN DropStream(cliStreamOwed, s) ELSE cliStreamOwed
-    IN \E g \in Growths(cliMeasured /\ streamOwes, cliSize[s]),
-          cg \in Growths(cliMeasured /\ connectionOwes, cliSizeConnection) :
-       /\ cliReleased' = [cliReleased EXCEPT ![s] = IF streamOwes \/ f.end THEN 0 ELSE @ + f.len]
-       /\ cliReleasedConnection' = IF connectionOwes THEN 0 ELSE cliReleasedConnection + f.len
-       /\ cliConnectionOwed' = IF connectionOwes
-                               THEN cliConnectionOwed + cliReleasedConnection + f.len + cg
-                               ELSE cliConnectionOwed
-       /\ cliStreamOwed' = IF streamOwes THEN Append(kept, <<s, cliReleased[s] + f.len + g>>)
+        streamUpdateDue == Due(cliReleased[s] + f.len, cliSize[s], PeerThreshold) /\ ~f.end
+        connectionUpdateDue == Due(cliReleasedConnection + f.len, cliSizeConnection, PeerThreshold)
+        kept == IF f.end THEN DropStream(cliStreamIncrementsUnsent, s) ELSE cliStreamIncrementsUnsent
+    IN \E g \in Growths(cliMeasured /\ streamUpdateDue, cliSize[s]),
+          cg \in Growths(cliMeasured /\ connectionUpdateDue, cliSizeConnection) :
+       /\ cliReleased' = [cliReleased EXCEPT ![s] = IF streamUpdateDue \/ f.end THEN 0 ELSE @ + f.len]
+       /\ cliReleasedConnection' = IF connectionUpdateDue THEN 0 ELSE cliReleasedConnection + f.len
+       /\ cliConnectionIncrementUnsent' = IF connectionUpdateDue
+                               THEN cliConnectionIncrementUnsent + cliReleasedConnection + f.len + cg
+                               ELSE cliConnectionIncrementUnsent
+       /\ cliStreamIncrementsUnsent' = IF streamUpdateDue THEN Append(kept, <<s, cliReleased[s] + f.len + g>>)
                            ELSE kept
        /\ cliResp' = [cliResp EXCEPT ![s] = IF f.end THEN "ended" ELSE @]
        /\ cliSize' = [cliSize EXCEPT ![s] = @ + g]
        /\ cliSizeConnection' = cliSizeConnection + cg
-       /\ UNCHANGED <<cliWindow, cliConnection, cliAcksOwed, cliMeasured>>
+       /\ UNCHANGED <<cliWindow, cliConnection, cliAcksUnsent, cliMeasured>>
 
 (* The client, colibri's h2 too, discards a WINDOW_UPDATE on a stream it   *)
 (* has closed.                                                             *)
@@ -602,8 +606,8 @@ ReadUpdate(f) ==
     IN /\ cliConnection' = IF f.stream = Connection THEN cliConnection + f.value ELSE cliConnection
        /\ cliWindow' = IF f.stream = Connection \/ ignored THEN cliWindow
                        ELSE [cliWindow EXCEPT ![f.stream] = @ + f.value]
-       /\ UNCHANGED <<cliResp, cliReleased, cliReleasedConnection, cliAcksOwed,
-                      cliConnectionOwed, cliStreamOwed>>
+       /\ UNCHANGED <<cliResp, cliReleased, cliReleasedConnection, cliAcksUnsent,
+                      cliConnectionIncrementUnsent, cliStreamIncrementsUnsent>>
        /\ UNCHANGED clientSizes
 
 (* It reads the oldest frame toward it.                                    *)
@@ -613,20 +617,20 @@ Read ==
        IN /\ toClient' = Tail(toClient)
           /\ CASE f.type = "SETTINGS" ->
                     \* RFC 9113 §6.5.3: the receiver acknowledges SETTINGS once it applies them.
-                    /\ cliAcksOwed' = cliAcksOwed + 1
+                    /\ cliAcksUnsent' = cliAcksUnsent + 1
                     /\ UNCHANGED <<cliWindow, cliConnection, cliResp, cliReleased,
-                                   cliReleasedConnection, cliConnectionOwed, cliStreamOwed>>
+                                   cliReleasedConnection, cliConnectionIncrementUnsent, cliStreamIncrementsUnsent>>
                     /\ UNCHANGED clientSizes
                [] f.type = "SETTINGS_ACK" ->
                     \* Decision 179: the acknowledgment times the client's round trip.
                     /\ cliMeasured' = TRUE
                     /\ UNCHANGED <<cliWindow, cliConnection, cliResp, cliReleased,
-                                   cliReleasedConnection, cliAcksOwed, cliConnectionOwed,
-                                   cliStreamOwed, cliSize, cliSizeConnection>>
+                                   cliReleasedConnection, cliAcksUnsent, cliConnectionIncrementUnsent,
+                                   cliStreamIncrementsUnsent, cliSize, cliSizeConnection>>
                [] f.type = "HEADERS" ->
                     /\ cliResp' = [cliResp EXCEPT ![f.stream] = IF f.end THEN "ended" ELSE "head"]
                     /\ UNCHANGED <<cliWindow, cliConnection, cliReleased, cliReleasedConnection,
-                                   cliAcksOwed, cliConnectionOwed, cliStreamOwed>>
+                                   cliAcksUnsent, cliConnectionIncrementUnsent, cliStreamIncrementsUnsent>>
                     /\ UNCHANGED clientSizes
                [] f.type = "DATA" -> ReadData(f)
                [] f.type = "WINDOW_UPDATE" -> ReadUpdate(f)
@@ -647,19 +651,19 @@ Spec == Init /\ [][Next]_vars
 -----------------------------------------------------------------------------
 (* When each clock runs, as colibri's code has it.                         *)
 
-(* connection_deadline.zig: the SETTINGS acknowledgment is owed from the   *)
+(* connection_deadline.zig: the SETTINGS acknowledgment is due from the    *)
 (* instant the SETTINGS is written, and its clock pauses while a body      *)
 (* waits (decision 110 as amended).                                        *)
 SettingsRuns == ~settingsAcked /\ ~(SettingsPause /\ BodiesWait)
 
 (* A WINDOW_UPDATE on `stream` colibri has not handed to the caller's      *)
-(* socket: owed, or in its output.                                         *)
+(* socket: queued, or in its output.                                       *)
 UpdateHeld(stream) ==
-    \/ stream = Connection /\ connectionOwed > 0
-    \/ \E i \in 1..Len(streamOwed) : streamOwed[i][1] = stream
+    \/ stream = Connection /\ connectionIncrementUnsent > 0
+    \/ \E i \in 1..Len(streamIncrementsUnsent) : streamIncrementsUnsent[i][1] = stream
     \/ \E i \in 1..Len(out) : out[i].type = "WINDOW_UPDATE" /\ out[i].stream = stream
 UpdateHeldAny ==
-    \/ connectionOwed > 0 \/ streamOwed # <<>>
+    \/ connectionIncrementUnsent > 0 \/ streamIncrementsUnsent # <<>>
     \/ \E i \in 1..Len(out) : out[i].type = "WINDOW_UPDATE"
 
 (* connection_bodies.zig: a body's rate runs from its head to its end,     *)
@@ -705,8 +709,8 @@ UnreadAll == UnreadOf(toClient, StreamIds)
 (* WINDOW_UPDATE on its way, or credit that reaches its threshold once it  *)
 (* reads what is in flight.                                                *)
 UpdateOnItsWay(stream) ==
-    \/ stream = Connection /\ cliConnectionOwed > 0
-    \/ \E i \in 1..Len(cliStreamOwed) : cliStreamOwed[i][1] = stream
+    \/ stream = Connection /\ cliConnectionIncrementUnsent > 0
+    \/ \E i \in 1..Len(cliStreamIncrementsUnsent) : cliStreamIncrementsUnsent[i][1] = stream
     \/ \E i \in 1..Len(toServer) : toServer[i].type = "WINDOW_UPDATE" /\ toServer[i].stream = stream
 WillCredit(s) ==
     IF HeldByConnection(s)

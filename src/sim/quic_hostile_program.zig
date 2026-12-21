@@ -165,8 +165,8 @@ fn fired_bits(fired: anytype) u64 {
 
 /// Decision 72: gives `challenge_path` the data of a move that still waits for it.
 fn challenge(world: *World) void {
-    if (!world.challenge_owed) return;
-    world.challenge_owed = false;
+    if (!world.should_call_challenge_path) return;
+    world.should_call_challenge_path = false;
     Connection.challenge_path(&world.subject.connection, world.challenge);
     world.fold(tag_challenge, 0);
 }

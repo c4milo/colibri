@@ -29,8 +29,8 @@ pub const levels_count = quic.core.levels_count;
 pub const Violation = error{
     /// A call returned more bytes than its room, or changed a byte after its room.
     WrittenPastRoom,
-    /// `receive` returned its error and the connection owes no CONNECTION_CLOSE (RFC 9000 §10.2).
-    CloseNotOwed,
+    /// `receive` returned its error and queued no CONNECTION_CLOSE (RFC 9000 §10.2).
+    CloseNotPending,
     /// `send` wrote a datagram on a connection that was draining or closed (RFC 9000 §10.2.2).
     SentAfterDraining,
     /// A byte the program read off a stream is not the byte the peer sent at that offset.
@@ -41,7 +41,7 @@ pub const Violation = error{
     HonestPeerRefused,
 };
 
-/// What the program of a seed does with the datagrams colibri owes.
+/// What the program of a seed does with the datagrams colibri has to send.
 pub const Shape = enum(u8) {
     /// It calls `send` at some of its steps.
     busy,
@@ -163,7 +163,7 @@ pub const World = struct {
     /// still waits for its call (decision 72).
     challenge: Connection.ChallengeData,
     challenge_given: bool,
-    challenge_owed: bool,
+    should_call_challenge_path: bool,
     /// The steps taken since the connection closed or failed.
     ended_steps: u32,
     crc32: std.hash.Crc32,
@@ -210,7 +210,7 @@ pub const World = struct {
         world.issued_last = null;
         world.challenge = std.mem.zeroes(Connection.ChallengeData);
         world.challenge_given = false;
-        world.challenge_owed = false;
+        world.should_call_challenge_path = false;
         world.ended_steps = 0;
         world.counts.lives += 1;
         try world.handshake();
@@ -232,7 +232,7 @@ pub const World = struct {
         if (!cut and !complete) return error.HandshakeIncomplete;
     }
 
-    /// Sends each datagram `from` owes now to `to`, and returns how many went.
+    /// Passes to `to` each datagram that `from` has to send now, and returns how many went.
     fn exchange(world: *World, from: *Endpoint, to: *Endpoint) Violation!u32 {
         const address = if (from.connection.role == .server) sim.network.server_address else sim.network.client_address_initial;
         for (0..limits.handshake_sends_max) |index| {
@@ -297,8 +297,8 @@ pub const World = struct {
         world.now_ns += if (long) world.pick(u64, &limits.long_durations_ns) else world.pick(u64, &limits.step_durations_ns);
     }
 
-    /// Whether the connection closed or failed: it left the active state, or it owes its
-    /// CONNECTION_CLOSE (RFC 9000 §10.2).
+    /// Whether the connection closed or failed: it left the active state, or its CONNECTION_CLOSE
+    /// waits to be sent (RFC 9000 §10.2).
     pub fn ended(world: *const World) bool {
         const connection = &world.subject.connection;
         return connection.termination.state != .active or connection.pending_close != null;

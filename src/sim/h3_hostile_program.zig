@@ -25,7 +25,7 @@ const Indexing = h3.qpack.Encoder.Indexing;
 /// What the program does at one step.
 pub const Kind = enum(u8) {
     receive,
-    /// Sends the datagrams colibri's `quic` owes, and gives it the peer's answers.
+    /// Sends the datagrams colibri's `quic` has to send, and gives it the peer's answers.
     send,
     /// `write_request` at a client, and `write_response` at a server.
     head,

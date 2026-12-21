@@ -33,12 +33,12 @@ pub const actions_per_round_max: u32 = actions_per_stream * streams_max + action
 /// client whose windows open wide lets colibri fill its output with the small DATA frames of a
 /// small `ProduceStep` (decision 179 as amended), so the bound is 160 and not 48.
 pub const frames_max: u32 = 160;
-/// WINDOW_UPDATE frames about streams one endpoint owes at once at most.
-pub const stream_owed_max: u32 = 8;
+/// Unsent WINDOW_UPDATE frames about streams one endpoint holds at once at most.
+pub const stream_increments_unsent_max: u32 = 8;
 /// Calls to `receive` that one frame's arrival takes at most, and to `write_body` one retry takes.
 pub const receives_per_frame_max: u32 = 8;
-/// Events the endpoint owes after one action at most: each stream's `done` and `writable`, and the
-/// connection's `send`.
+/// Events the endpoint has to report after one action at most: each stream's `done` and `writable`,
+/// and the connection's `send`.
 const events_per_stream: u32 = 2;
 pub const events_per_action_max: u32 = events_per_stream * streams_max + 1;
 /// Calls to `write_body` one offer of a response's content makes at most. Each call writes one DATA

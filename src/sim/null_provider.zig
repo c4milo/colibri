@@ -7,9 +7,9 @@
 //! boundaries fall in different places from h2 frame boundaries and a check sees colibri reassemble
 //! across them. The body is copied, not protected.
 //!
-//! Everything it answers is set by the test before the run: how many handshake flights it owes,
-//! which protocol it reports, which version and suite, and what each record holds. It reads no
-//! clock, draws no random number and allocates nothing, so one seed replays byte for byte
+//! Everything it answers is set by the test before the run: how many handshake flights it has to
+//! send, which protocol it reports, which version and suite, and what each record holds. It reads
+//! no clock, draws no random number and allocates nothing, so one seed replays byte for byte
 //! (invariants 4, 5 and 6).
 const std = @import("std");
 const assert = std.debug.assert;
@@ -33,9 +33,9 @@ pub const HandshakeType = enum(u8) {
 /// What one endpoint of the null provider answers. A test fills it before the run and never during
 /// one.
 pub const NullProvider = struct {
-    /// Handshake flights still owed before the handshake completes. A flight is one record.
-    flights_owed: u8 = 0,
-    /// Flights the peer still owes, counted down as `handshake_read` consumes them.
+    /// Handshake flights left to send before the handshake completes. A flight is one record.
+    flights_unsent: u8 = 0,
+    /// Flights left for the peer to send, counted down as `handshake_read` consumes them.
     flights_expected: u8 = 0,
     /// What `negotiated_alpn` reports. Null reports no selection at all.
     alpn: ?[]const u8 = &tls_provider.constants.protocol.alpn_h2,
@@ -102,9 +102,9 @@ pub const NullProvider = struct {
     fn handshake_write(context: *anyopaque, output: []u8, now_ns: u64) tls_provider.provider.HandshakeWriteError!usize {
         _ = now_ns;
         const self = of(context);
-        if (self.flights_owed == 0) return 0;
+        if (self.flights_unsent == 0) return 0;
         const written = write_record(output, .handshake, &.{}) catch return error.NoSpaceLeft;
-        self.flights_owed -= 1;
+        self.flights_unsent -= 1;
         return written;
     }
 
@@ -160,13 +160,13 @@ pub const NullProvider = struct {
     fn negotiated_alpn(context: *const anyopaque) ?[]const u8 {
         const self = of_const(context);
         // RFC 7301 §3.1: the selected protocol is known only once the handshake has chosen it.
-        if (self.flights_owed != 0 or self.flights_expected != 0) return null;
+        if (self.flights_unsent != 0 or self.flights_expected != 0) return null;
         return self.alpn;
     }
 
     fn handshake_complete(context: *const anyopaque) bool {
         const self = of_const(context);
-        return self.flights_owed == 0 and self.flights_expected == 0;
+        return self.flights_unsent == 0 and self.flights_expected == 0;
     }
 
     fn negotiated_parameters(context: *const anyopaque) ?tls_provider.Negotiated {
@@ -402,7 +402,7 @@ test "§4: the handshake message type decides what a post-handshake record holds
 
 test "the handshake completes after the scripted flights, and nothing is negotiated before" {
     NullProvider.install();
-    var endpoint: NullProvider = .{ .flights_owed = 1, .flights_expected = 1 };
+    var endpoint: NullProvider = .{ .flights_unsent = 1, .flights_expected = 1 };
     const view = endpoint.provider();
     // RFC 7301 §3.1: in TLS 1.3 the selected protocol arrives in EncryptedExtensions, so there is
     // no answer before the handshake finishes.

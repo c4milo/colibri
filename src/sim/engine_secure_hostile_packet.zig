@@ -34,7 +34,7 @@ pub const Kind = enum(u8) {
     /// A peer with no connection waits.
     idle,
     connect,
-    /// The peer fires its timers and writes the datagrams it owes.
+    /// The peer fires its timers and writes the datagrams it has to send.
     flush,
     request,
     /// More of a request's stream, or its end.
@@ -145,7 +145,7 @@ fn connect(secure: *Secure, endpoint: *Endpoint) void {
     secure.counts.connections += 1;
 }
 
-/// Fires the peer's timers, and passes the engine each datagram the peer owes.
+/// Fires the peer's timers, and passes the engine each datagram the peer has to send.
 fn flush(secure: *Secure, endpoint: *Endpoint) Violation!void {
     const world = &secure.world;
     assert(endpoint.stage == .running);
@@ -279,7 +279,7 @@ fn cut(secure: *Secure, endpoint: *Endpoint, kind: Kind) void {
     secure.counts.streams_cut += 1;
 }
 
-/// Owes a CONNECTION_CLOSE, which the peer's next `flush` writes.
+/// Queues a CONNECTION_CLOSE, which the peer's next `flush` writes.
 fn close(secure: *Secure, endpoint: *Endpoint) void {
     const world = &secure.world;
     const code = world.pick(u64, &close_codes);

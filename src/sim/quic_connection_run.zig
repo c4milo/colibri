@@ -2,8 +2,8 @@
 //! file of its own because a hand-written source file stays at or under 500 lines (CLAUDE.md).
 //!
 //! What it does each step: give each endpoint what the network delivered, fire whichever of its
-//! deadlines have come, have it send until colibri owes nothing more, read invariants 17 to 21 off
-//! both, and move time to the next instant anything is due at.
+//! deadlines have come, have it send until colibri has nothing more to send, read invariants
+//! 17 to 21 off both, and move time to the next instant anything is due at.
 const std = @import("std");
 const assert = std.debug.assert;
 const sim = @import("sim");

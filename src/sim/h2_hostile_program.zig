@@ -1,8 +1,8 @@
 //! The program of the h2 hostile check (`h2_hostile_check.zig`): one call a step, or a burst of
-//! one. Each call keeps the contract its doc comment states, since a program that breaks one is
-//! in error and colibri may halt on it. What the seed chooses is the order: a call between any
-//! two frames of the peer, on any stream, on a connection that failed, and no write of what
-//! colibri owes for as long as the seed says (decision 187 rulings 1 and 2).
+//! one. Each call keeps the contract its doc comment states, since a program that breaks one is in
+//! error and colibri may halt on it. What the seed chooses is the order: a call between any two
+//! frames of the peer, on any stream, on a connection that failed, and no write of colibri's
+//! pending frames for as long as the seed says (decision 187 rulings 1 and 2).
 //!
 //! `release_stream` is not called with a stream the peer opened: it has a contract over what the
 //! program read before, which this driver does not track. A call may
@@ -85,8 +85,8 @@ fn draw_kind(world: *World) Kind {
     return allowed_or_query(world, @enumFromInt(world.random.below(std.meta.fields(Kind).len)));
 }
 
-/// A program that writes nothing colibri owes asks a question where another would write. So
-/// does each program at most of the calls that end what its connection does.
+/// A program that writes none of colibri's pending frames asks a question where another would
+/// write. So does each program at most of the calls that end what its connection does.
 fn allowed_or_query(world: *World, kind: Kind) Kind {
     return switch (kind) {
         .write_pending, .write_replies => if (world.plan.shape == .busy) kind else .query,

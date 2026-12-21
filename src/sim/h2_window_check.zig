@@ -15,8 +15,8 @@
 //!
 //! Each step of the run advances the clock by `step_ns`. In a step each direction of the path
 //! delivers what is due to its endpoint's input, then each endpoint reads every frame and writes
-//! what its connection owes, then its own frames. A direction takes at most `link_len_per_step`
-//! bytes a step, and delivers each byte `one_way_ns` after it took it.
+//! its connection's pending frames, then its own frames. A direction takes at most
+//! `link_len_per_step` bytes a step, and delivers each byte `one_way_ns` after it took it.
 const std = @import("std");
 const assert = std.debug.assert;
 const h2 = @import("h2");
@@ -212,8 +212,8 @@ pub const Storage = struct {
         storage.to_server.init();
         storage.to_client.init();
         // RFC 9113 §3.4: each endpoint's preface goes first.
-        _ = storage.write_owed(.client);
-        _ = storage.write_owed(.server);
+        _ = storage.write_pending(.client);
+        _ = storage.write_pending(.server);
         assert(storage.client.connection.preface_done() and storage.server.connection.preface_done());
     }
 
@@ -240,23 +240,24 @@ pub const Storage = struct {
         return if (side == .client) &storage.to_server else &storage.to_client;
     }
 
-    /// Writes what `side`'s connection owes into its direction, and whether any of it fit.
-    fn write_owed(storage: *Storage, side: Side) bool {
+    /// Writes the pending frames of `side`'s connection into its direction, and whether any of them
+    /// fit.
+    fn write_pending(storage: *Storage, side: Side) bool {
         const link = storage.link_from(side);
         const written = storage.endpoint_of(side).connection.write_pending(link.room(), storage.now_ns);
         link.put(written, storage.now_ns + limits.one_way_ns);
         return written > 0;
     }
 
-    /// Reads every frame `side`'s input holds, and writes what its connection owes whenever it
-    /// reads none, which is decision 39's loop.
+    /// Reads every frame `side`'s input holds, and writes its connection's pending frames whenever
+    /// it reads none, which is decision 39's loop.
     fn read(storage: *Storage, side: Side) Error!void {
         const endpoint = storage.endpoint_of(side);
         var consumed: usize = 0;
         for (0..limits.frames_per_turn_max) |_| {
             const received = endpoint.connection.receive(endpoint.input.octets[consumed..endpoint.input.len], storage.now_ns) catch return error.ConnectionFailed;
             if (received.consumed == 0) {
-                if (!endpoint.connection.has_pending() or !storage.write_owed(side)) break;
+                if (!endpoint.connection.has_pending() or !storage.write_pending(side)) break;
                 continue;
             }
             consumed += received.consumed;
@@ -287,11 +288,11 @@ pub const Storage = struct {
         }
     }
 
-    /// The client's turn: what it owes, its request's head, the body of an upload, and what it
-    /// owes after.
+    /// The client's turn: its pending frames, its request's head, the body of an upload, and its
+    /// pending frames after.
     fn write_client(storage: *Storage) Error!void {
         const client = &storage.client;
-        _ = storage.write_owed(.client);
+        _ = storage.write_pending(.client);
         if (!client.headed) {
             const download = storage.transfer == .download;
             const request = if (download) &download_request else &upload_request;
@@ -301,15 +302,15 @@ pub const Storage = struct {
             client.headed = true;
         }
         if (storage.transfer != .download) try storage.send_body(.client);
-        _ = storage.write_owed(.client);
+        _ = storage.write_pending(.client);
     }
 
-    /// The server's turn: what it owes, the response's head once it may go, the body of a
-    /// download, and what it owes after.
+    /// The server's turn: its pending frames, the response's head once it may go, the body of a
+    /// download, and its pending frames after.
     fn write_server(storage: *Storage) Error!void {
         const server = &storage.server;
         const download = storage.transfer == .download;
-        _ = storage.write_owed(.server);
+        _ = storage.write_pending(.server);
         // A download's answer goes at the request's head, and an upload's once the body ended.
         const may_answer = server.head_read and (download or server.ended_read);
         if (may_answer and !server.headed) {
@@ -322,7 +323,7 @@ pub const Storage = struct {
             server.headed = true;
         }
         if (download and server.headed) try storage.send_body(.server);
-        _ = storage.write_owed(.server);
+        _ = storage.write_pending(.server);
     }
 
     /// Writes the body's next DATA frames from `side` while the windows and the step's room let

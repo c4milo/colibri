@@ -71,15 +71,15 @@ Packets == {Packet(e, l, k) : e \in Endpoints, l \in Levels, k \in Kinds}
 Min(a, b) == IF a < b THEN a ELSE b
 
 (* The CRYPTO data (or HANDSHAKE_DONE) each endpoint sends at each level:  *)
-(* "none" when there is none or it was acknowledged, "owed" when it is to  *)
-(* be sent, "flight" when it is on its way unacknowledged.                 *)
-DataStates == {"none", "owed", "flight"}
+(* "none" when there is none or it was acknowledged, "unsent" when it is   *)
+(* to be sent, "flight" when it is on its way unacknowledged.              *)
+DataStates == {"none", "unsent", "flight"}
 
 VARIABLES
     keys,           \* keys[e][l][d]: "none", "available" or "discarded" (invariant 21)
-    data,           \* data[e][l]: the CRYPTO data e owes at l
+    data,           \* data[e][l]: the state of the CRYPTO data e sends at l
     pinged,         \* pinged[e][l]: a PING e sent at l is unacknowledged
-    ackOwed,        \* ackOwed[e][l]: e received an ack-eliciting packet at l
+    ackUnsent,        \* ackUnsent[e][l]: e received an ack-eliciting packet at l
     complete,       \* complete[e]: the handshake is complete (§4.1.1)
     confirmed,      \* confirmed[e]: the handshake is confirmed (§4.1.2)
     validated,      \* the server has validated the client's address (RFC 9000 §8.1)
@@ -89,7 +89,7 @@ VARIABLES
     net,            \* packets on their way
     losses
 
-vars == <<keys, data, pinged, ackOwed, complete, confirmed, validated, peerValidated,
+vars == <<keys, data, pinged, ackUnsent, complete, confirmed, validated, peerValidated,
           credit, resends, net, losses>>
 
 KeyStates == {"none", "available", "discarded"}
@@ -98,22 +98,22 @@ TypeOK ==
     /\ keys \in [Endpoints -> [Levels -> [Directions -> KeyStates]]]
     /\ data \in [Endpoints -> [Levels -> DataStates]]
     /\ pinged \in [Endpoints -> [Levels -> BOOLEAN]]
-    /\ ackOwed \in [Endpoints -> [Levels -> BOOLEAN]]
+    /\ ackUnsent \in [Endpoints -> [Levels -> BOOLEAN]]
     /\ complete \in [Endpoints -> BOOLEAN] /\ confirmed \in [Endpoints -> BOOLEAN]
     /\ validated \in BOOLEAN /\ peerValidated \in BOOLEAN
     /\ credit \in 0..CreditMax /\ resends \in 0..2
     /\ net \subseteq Packets /\ losses \in 0..LossMax
 
 (* Both endpoints begin with the Initial keys, which RFC 9001 §5.2 derives *)
-(* from the client's first Destination Connection ID, and the client owes  *)
-(* its ClientHello.                                                        *)
+(* from the client's first Destination Connection ID, and the client has   *)
+(* its ClientHello to send.                                                *)
 Init ==
     /\ keys = [e \in Endpoints |-> [l \in Levels |-> [d \in Directions |->
                   IF l = "initial" THEN "available" ELSE "none"]]]
     /\ data = [e \in Endpoints |-> [l \in Levels |->
-                  IF e = C /\ l = "initial" THEN "owed" ELSE "none"]]
+                  IF e = C /\ l = "initial" THEN "unsent" ELSE "none"]]
     /\ pinged = [e \in Endpoints |-> [l \in Levels |-> FALSE]]
-    /\ ackOwed = [e \in Endpoints |-> [l \in Levels |-> FALSE]]
+    /\ ackUnsent = [e \in Endpoints |-> [l \in Levels |-> FALSE]]
     /\ complete = [e \in Endpoints |-> FALSE] /\ confirmed = [e \in Endpoints |-> FALSE]
     /\ validated = FALSE /\ peerValidated = FALSE
     /\ credit = 0 /\ resends = 0
@@ -159,18 +159,18 @@ AfterSend(k, e, l) ==
     THEN Discard(k, e, "initial") ELSE k
 
 (* What e would put in a datagram now: the CRYPTO data and the ACK frames  *)
-(* it owes at each level it can seal.                                      *)
-DataDue(e, l) == data[e][l] = "owed" /\ CanSeal(e, l)
+(* it has to send at each level it can seal.                               *)
+DataDue(e, l) == data[e][l] = "unsent" /\ CanSeal(e, l)
 (* Only the server's ACK frames are modeled. Nothing the server waits for  *)
 (* depends on the client's: it discards its Initial and Handshake keys on  *)
 (* §4.9's triggers, and a server left unacknowledged only probes again.    *)
-AckDue(e, l) == e = S /\ ackOwed[e][l] /\ CanSeal(e, l)
+AckDue(e, l) == e = S /\ ackUnsent[e][l] /\ CanSeal(e, l)
 Due(e) == \E l \in Levels : DataDue(e, l) \/ AckDue(e, l)
 Carried(e) == {Packet(e, l, "crypto") : l \in {x \in Levels : DataDue(e, x)}}
               \cup {Packet(e, l, "ack") : l \in {x \in Levels : AckDue(e, x)}}
 SendsHandshake(e) == DataDue(e, "handshake") \/ AckDue(e, "handshake")
 
-(* connection_send.send: one datagram carrying everything owed at every    *)
+(* connection_send.send: one datagram carrying everything due at every     *)
 (* level, coalesced in order of level (RFC 9000 §12.2). With               *)
 (* DiscardOnComplete, the client discards its Handshake keys once it has   *)
 (* sent its Finished, which completes its handshake, instead of when the   *)
@@ -179,7 +179,7 @@ Flush(e) ==
     /\ Due(e) /\ MaySend(e)
     /\ net' = net \cup Carried(e)
     /\ data' = [data EXCEPT ![e] = [l \in Levels |-> IF DataDue(e, l) THEN "flight" ELSE @[l]]]
-    /\ ackOwed' = [ackOwed EXCEPT ![e] = [l \in Levels |-> IF AckDue(e, l) THEN FALSE ELSE @[l]]]
+    /\ ackUnsent' = [ackUnsent EXCEPT ![e] = [l \in Levels |-> IF AckDue(e, l) THEN FALSE ELSE @[l]]]
     /\ credit' = Spend(e)
     /\ LET k1 == IF SendsHandshake(e) THEN AfterSend(keys, e, "handshake") ELSE keys
        IN keys' = IF DiscardOnComplete /\ e = C /\ DataDue(C, "handshake") /\ complete[C]
@@ -203,7 +203,7 @@ Probe(e, l) ==
     /\ credit' = Spend(e)
     /\ keys' = AfterSend(keys, e, l)
     /\ UNCHANGED <<data, pinged>>
-    /\ UNCHANGED <<ackOwed, complete, confirmed, validated, peerValidated, resends,
+    /\ UNCHANGED <<ackUnsent, complete, confirmed, validated, peerValidated, resends,
                    losses>>
 
 (* RFC 9002 §6.2.2.1: a client whose address the server has not validated  *)
@@ -213,11 +213,11 @@ AntiDeadlockProbe ==
     /\ AntiDeadlock /\ ~peerValidated /\ ~AnyInFlight(C) /\ ~confirmed[C] /\ CanSeal(C, l)
     \* The timer counts from the client's last send, and it has something
     \* to send before it has anything to probe for.
-    /\ ~Due(C) /\ data[C]["initial"] # "owed"
+    /\ ~Due(C) /\ data[C]["initial"] # "unsent"
     /\ net' = net \cup {Packet(C, l, "ping")}
     /\ pinged' = [pinged EXCEPT ![C][l] = TRUE]
     /\ keys' = AfterSend(keys, C, l)
-    /\ UNCHANGED <<data, ackOwed, complete, confirmed, validated, peerValidated,
+    /\ UNCHANGED <<data, ackUnsent, complete, confirmed, validated, peerValidated,
                    credit, resends, losses>>
 
 ---------------------------------------------------------------------------
@@ -228,27 +228,27 @@ TakeCrypto(e, l, k0, d0) ==
     CASE e = S /\ l = "initial" ->
             IF k0[S]["handshake"]["write"] = "none"
             \* The ClientHello: the Handshake keys, the 1-RTT write keys, and the
-            \* ServerHello and the flight to Finished owed.
+            \* ServerHello and the flight to Finished to send.
             THEN [keys |-> Install(Install(k0, S, "handshake", Directions), S, "application",
                                    {"write"}),
-                  data |-> [d0 EXCEPT ![S]["initial"] = "owed", ![S]["handshake"] = "owed"],
+                  data |-> [d0 EXCEPT ![S]["initial"] = "unsent", ![S]["handshake"] = "unsent"],
                   resend |-> FALSE]
             \* A repeat: decision 65's early resend of the ServerHello.
             ELSE [keys |-> k0,
                   data |-> IF d0[S]["initial"] = "flight" /\ resends < 2
-                           THEN [d0 EXCEPT ![S]["initial"] = "owed"] ELSE d0,
+                           THEN [d0 EXCEPT ![S]["initial"] = "unsent"] ELSE d0,
                   resend |-> d0[S]["initial"] = "flight" /\ resends < 2]
       [] e = C /\ l = "initial" ->
             [keys |-> Install(k0, C, "handshake", Directions), data |-> d0, resend |-> FALSE]
       [] e = C /\ l = "handshake" /\ GotHello ->
-            \* The server's flight to Finished: the 1-RTT keys, and the Finished owed.
+            \* The server's flight to Finished: the 1-RTT keys, and the Finished to send.
             [keys |-> Install(k0, C, "application", Directions),
-             data |-> IF complete[C] THEN d0 ELSE [d0 EXCEPT ![C]["handshake"] = "owed"],
+             data |-> IF complete[C] THEN d0 ELSE [d0 EXCEPT ![C]["handshake"] = "unsent"],
              resend |-> FALSE]
       [] e = S /\ l = "handshake" ->
-            \* The client's Finished: the 1-RTT read keys, and HANDSHAKE_DONE owed.
+            \* The client's Finished: the 1-RTT read keys, and HANDSHAKE_DONE to send.
             [keys |-> Install(k0, S, "application", {"read"}),
-             data |-> IF confirmed[S] THEN d0 ELSE [d0 EXCEPT ![S]["application"] = "owed"],
+             data |-> IF confirmed[S] THEN d0 ELSE [d0 EXCEPT ![S]["application"] = "unsent"],
              resend |-> FALSE]
       [] OTHER -> [keys |-> k0, data |-> d0, resend |-> FALSE]
 
@@ -261,7 +261,7 @@ Receive(e, p) ==
            counted == IF e = S /\ ~validated THEN Min(credit + 3, CreditMax) ELSE credit
        IN IF ~CanOpen(e, l)
           THEN /\ credit' = counted
-               /\ UNCHANGED <<keys, data, pinged, ackOwed, complete, confirmed,
+               /\ UNCHANGED <<keys, data, pinged, ackUnsent, complete, confirmed,
                               validated, peerValidated, resends, losses>>
           ELSE LET taken == IF p.kind = "crypto"
                             THEN TakeCrypto(e, l, keys, data)
@@ -284,7 +284,7 @@ Receive(e, p) ==
                   /\ data' = IF acked /\ Heard(Peer(e), l) /\ taken.data[e][l] # "none"
                              THEN [taken.data EXCEPT ![e][l] = "none"] ELSE taken.data
                   /\ pinged' = IF acked THEN [pinged EXCEPT ![e][l] = FALSE] ELSE pinged
-                  /\ ackOwed' = IF ~acked /\ e = S THEN [ackOwed EXCEPT ![e][l] = TRUE] ELSE ackOwed
+                  /\ ackUnsent' = IF ~acked /\ e = S THEN [ackUnsent EXCEPT ![e][l] = TRUE] ELSE ackUnsent
                   /\ complete' = [complete EXCEPT ![e] = @ \/ finished \/ serverDone]
                   /\ confirmed' = [confirmed EXCEPT ![e] = @ \/ serverDone \/ clientDone]
                   /\ validated' = (validated \/ (e = S /\ l = "handshake"))
@@ -298,7 +298,7 @@ Lose(p) ==
     /\ p \in net /\ losses < LossMax
     /\ net' = net \ {p}
     /\ losses' = losses + 1
-    /\ UNCHANGED <<keys, data, pinged, ackOwed, complete, confirmed, validated,
+    /\ UNCHANGED <<keys, data, pinged, ackUnsent, complete, confirmed, validated,
                    peerValidated, credit, resends>>
 
 ---------------------------------------------------------------------------
@@ -311,7 +311,7 @@ Next ==
 
 (* RFC 9002 Appendix A.8 fires the PTO for the space whose deadline comes  *)
 (* first, so a space that keeps something in flight is probed in the end,  *)
-(* however often another is; and what is owed goes out once the server has *)
+(* however often another is; and what is due goes out once the server has  *)
 (* credit, however often it runs out. Both are strong fairness here, since *)
 (* the server's credit switches them on and off.                           *)
 Fairness ==

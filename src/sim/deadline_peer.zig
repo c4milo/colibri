@@ -75,7 +75,7 @@ pub const Hostile = struct {
     /// The bytes of the server's output this peer has read as whole frames (h2).
     parsed: usize,
     /// SETTINGS frames of the server this peer has not acknowledged (RFC 9113 §6.5.3).
-    acks_owed: u32,
+    acks_unsent: u32,
     /// The error code of the GOAWAY the server sent, if one arrived (h2).
     goaway_code: ?u32,
     /// The status of the last response the server sent, and the error code of the first RST_STREAM
@@ -97,7 +97,7 @@ pub const Hostile = struct {
         hostile.pieces_len = 0;
         hostile.next_piece = 0;
         hostile.parsed = 0;
-        hostile.acks_owed = 0;
+        hostile.acks_unsent = 0;
         hostile.goaway_code = null;
         hostile.response_status = null;
         hostile.reset_code = null;
@@ -127,8 +127,8 @@ pub const Hostile = struct {
     }
 
     /// Reads the server's whole frames from `received` at `now_ms`, noting each SETTINGS frame it
-    /// owes an acknowledgment, the responses and resets of its streams, and the GOAWAY that ends
-    /// the connection (h2).
+    /// has to acknowledge, the responses and resets of its streams, and the GOAWAY that ends the
+    /// connection (h2).
     pub fn read_h2(hostile: *Hostile, received: []const u8, now_ms: u64) void {
         // Bounded: each pass reads one whole frame of `received`, or stops.
         for (0..received.len + 1) |_| {
@@ -144,7 +144,7 @@ pub const Hostile = struct {
 
     fn on_frame(hostile: *Hostile, frame_type: u8, flags: u8, payload: []const u8, now_ms: u64) void {
         const settings = frame_type == constants.protocol.frame_type_settings and flags & constants.protocol.flag_ack == 0;
-        if (settings) hostile.acks_owed += 1;
+        if (settings) hostile.acks_unsent += 1;
         if (frame_type == constants.protocol.frame_type_goaway and payload.len >= goaway_code_end) {
             hostile.goaway_code = std.mem.readInt(u32, payload[goaway_code_start..goaway_code_end], .big);
         }
@@ -193,12 +193,12 @@ pub const Hostile = struct {
         return block;
     }
 
-    /// Writes the SETTINGS acknowledgments owed into `output`, and returns the bytes written.
+    /// Writes the unsent SETTINGS acknowledgments into `output`, and returns the bytes written.
     pub fn write_acks(hostile: *Hostile, output: []u8) Error!usize {
         var writer = Writer.init(output);
         // Bounded by the SETTINGS frames the server sent.
-        for (0..hostile.acks_owed) |_| try h2.frame.write_settings_ack(&writer);
-        hostile.acks_owed = 0;
+        for (0..hostile.acks_unsent) |_| try h2.frame.write_settings_ack(&writer);
+        hostile.acks_unsent = 0;
         return writer.written().len;
     }
 

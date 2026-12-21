@@ -119,8 +119,8 @@ pub const Storage = struct {
     endpoint: app_module.Engine,
     /// The one connection the endpoint holds.
     accepted: server.ConnectionHandle,
-    /// Whether the endpoint said to close the socket, whether the connection's linger had passed
-    /// by then, so it closed with bytes still owed (decision 110), and how the connection ended.
+    /// Whether the endpoint said to close the socket, whether the connection's linger had passed by
+    /// then, so it closed with unsent bytes (decision 110), and how the connection ended.
     closed: bool,
     lingered: bool,
     ended: ?server.Ended,
@@ -230,8 +230,8 @@ pub fn start(storage: *Storage, plan: *const Plan, seed: u64) Error!void {
     try connect(storage, ns_of(plan, 0));
 }
 
-/// Reads the pool's `open`, and starts its connection on the socket it asked for. In cleartext
-/// the connection owes `connected` from its start, and the pool hands it the waiting exchanges
+/// Reads the pool's `open`, and starts its connection on the socket it asked for. In cleartext the
+/// connection has `connected` to report from its start, and the pool hands it the waiting exchanges
 /// as it reports it, so the peer's first write carries them.
 fn connect(storage: *Storage, now_ns: u64) Error!void {
     const asked = storage.pool.receive(.none, now_ns).event orelse return error.RunStalled;
@@ -240,9 +240,10 @@ fn connect(storage: *Storage, now_ns: u64) Error!void {
     try storage.pool.start_tcp(storage.connection, 0, null);
     const reported = storage.pool.receive(.none, now_ns).event orelse return error.RunStalled;
     assert(reported == .connected);
-    // The connection owes the waiting requests (decision 125), which the run sends in its rounds.
-    const owed = storage.pool.receive(.none, now_ns).event orelse return error.RunStalled;
-    assert(owed == .send);
+    // The pool reports `send`: the connection has the waiting requests to send (decision 125),
+    // which the run sends in its rounds.
+    const sending = storage.pool.receive(.none, now_ns).event orelse return error.RunStalled;
+    assert(sending == .send);
     assert(storage.pool.receive(.none, now_ns).event == null);
 }
 
@@ -270,7 +271,7 @@ fn settle(storage: *Storage, plan: *const Plan, now_ms: u64) Error!void {
         moved = try server_read(storage, plan, now_ms) or moved;
         moved = try storage.record.app.answer(&storage.endpoint, plan, &storage.content, now_ms) or moved;
         moved = server_send(storage, plan, now_ms) or moved;
-        // A connection its linger closed dropped the bytes it still owed: they never left.
+        // A connection its linger closed dropped its unsent bytes: they never left.
         if (!storage.lingered) storage.record.app.note_drained(output_len(storage), plan, now_ms);
         moved = try peer_read(storage, plan, now_ms) or moved;
         if (!moved) return;
@@ -418,7 +419,7 @@ fn on_event(storage: *Storage, plan: *const Plan, reported: client.Event) Error!
             assert(asked.transport == .tcp);
             storage.pool.transport_closed(asked.connection);
         },
-        // The run sends what the pool owes at each of its instants.
+        // The run sends what the pool has to send at each of its instants.
         .send, .connected, .ticket, .close => {},
         // No body of the run goes in pieces (decision 153).
         .body_taken, .headers, .body => unreachable,

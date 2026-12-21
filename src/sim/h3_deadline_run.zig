@@ -200,8 +200,8 @@ fn settle(storage: *Storage, plan: *const Plan, now_ms: u64) Error!void {
     return error.RunStalled;
 }
 
-/// The peer writes every datagram it owes, and the endpoint takes each one a muted peer did not
-/// write, and reports the next event it owes.
+/// The peer writes every datagram it has to send, and the endpoint takes each one a muted peer did
+/// not write, and reports its next event.
 fn peer_send(storage: *Storage, now_ns: u64, now_ms: u64) Error!bool {
     const peer = &storage.peer;
     var moved = false;
@@ -242,7 +242,7 @@ fn note(storage: *Storage, reported: server.Event, now_ms: u64) void {
     }
 }
 
-/// The endpoint writes every datagram it owes into the link, and the peer takes each one the
+/// The endpoint writes every datagram it has to send into the link, and the peer takes each one the
 /// link has carried by `now_ms`.
 fn server_send(storage: *Storage, now_ns: u64, now_ms: u64) Error!bool {
     var moved = try deliver(storage, now_ns, now_ms);

@@ -4,9 +4,9 @@
 //!
 //! The peer is a second QUIC endpoint over the null suite. Its QUIC is honest, and the driver
 //! writes h3 bytes of its own making on its streams (`h3_hostile_peer.zig`). `carry` moves each
-//! datagram one endpoint owes to the other at once and in order. The driver holds the few request
-//! streams it aims at, the bytes each side wrote on each stream (`h3_hostile_streams.zig`), and
-//! the instant it passes to each call.
+//! datagram one endpoint has to send to the other at once and in order. The driver holds the few
+//! request streams it aims at, the bytes each side wrote on each stream (`h3_hostile_streams.zig`),
+//! and the instant it passes to each call.
 //!
 //! Every field of the driver is set at the start of each run or of each connection: a field that
 //! kept a value from the connection before made two runs of one seed differ in the h2 check.
@@ -42,7 +42,7 @@ pub const Violation = error{
 /// Which end of the connection colibri is.
 pub const Role = enum(u8) { client, server };
 
-/// What the program and the peer of a seed do with the bytes colibri owes.
+/// What the program and the peer of a seed do with the bytes colibri has to send.
 pub const Shape = enum(u8) {
     /// The program sends colibri's datagrams at some of its steps, and the peer reads.
     busy,
@@ -238,7 +238,7 @@ pub const World = struct {
         world.refusable(world.h3.start(&world.colibri.connection, world.now_ns));
     }
 
-    /// Moves each datagram `from` owes to `to`, in order and at once.
+    /// Moves each datagram `from` has to send to `to`, in order and at once.
     pub fn carry(world: *World, from: *Endpoint, to: *Endpoint) Violation!void {
         const address = if (from.connection.role == .client) sim.network.client_address_initial else sim.network.server_address;
         for (0..limits.sends_per_pump_max) |_| {

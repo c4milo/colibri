@@ -18,7 +18,7 @@
 (*   - Follow: colibri addresses its packets to an active ID in the set,   *)
 (*     and moves off one it retired before it sends again. Before, every   *)
 (*     packet went to ID 0 (connection_identity.destination);              *)
-(*   - OverflowCloses: a retirement past the queue that holds the owed     *)
+(*   - OverflowCloses: a retirement past the queue that holds the unsent   *)
 (*     RETIRE_CONNECTION_ID frames closes the connection with              *)
 (*     CONNECTION_ID_LIMIT_ERROR, which §5.1.2 allows. Before, it was      *)
 (*     forgotten, which §5.1.2 forbids: "An endpoint MUST NOT forget a     *)
@@ -52,14 +52,14 @@ VARIABLES
     rpt,            \* the largest Retire Prior To it sent
     rptOf,          \* rptOf[s]: the Retire Prior To the NEW_CONNECTION_ID for s carries
     retiredAtPeer,  \* IDs colibri's RETIRE_CONNECTION_ID frames retired
-    ncidOwed,       \* NEW_CONNECTION_ID frames owed, by sequence number
+    ncidUnsent,       \* unsent NEW_CONNECTION_ID frames, by sequence number
     ncidInflight,   \* NEW_CONNECTION_ID frames sent and neither acknowledged nor declared lost
     \* colibri
     active,         \* the peer's IDs colibri holds active
     rptSeen,        \* the largest Retire Prior To colibri received
     dcid,           \* the ID colibri addresses its packets to
     retiring,       \* retirements whose frames the peer has not acknowledged
-    owed,           \* retirements whose frames are owed now
+    retireUnsent,           \* retirements whose frames wait to be sent now
     retireInflight, \* retirements whose frames are sent and neither acknowledged nor declared lost
     reported,       \* every ID colibri retired
     \* both
@@ -70,18 +70,18 @@ VARIABLES
     sentOnRetired,  \* colibri sent a packet to an ID it had retired (§5.1.2)
     retireOnItself  \* a RETIRE_CONNECTION_ID named its own packet's ID (§19.16)
 
-vars == <<issued, rpt, rptOf, retiredAtPeer, ncidOwed, ncidInflight, active, rptSeen, dcid,
-          retiring, owed, retireInflight, reported, toColibri, toPeer, losses, failure,
+vars == <<issued, rpt, rptOf, retiredAtPeer, ncidUnsent, ncidInflight, active, rptSeen, dcid,
+          retiring, retireUnsent, retireInflight, reported, toColibri, toPeer, losses, failure,
           sentOnRetired, retireOnItself>>
-peerVars == <<issued, rpt, rptOf, retiredAtPeer, ncidOwed, ncidInflight>>
-colibriVars == <<active, rptSeen, dcid, retiring, owed, retireInflight, reported>>
+peerVars == <<issued, rpt, rptOf, retiredAtPeer, ncidUnsent, ncidInflight>>
+colibriVars == <<active, rptSeen, dcid, retiring, retireUnsent, retireInflight, reported>>
 flags == <<failure, sentOnRetired, retireOnItself>>
 
 TypeOK ==
     /\ issued \in 1..MaxSeq + 1 /\ rpt \in Seqs /\ rptOf \in [Seqs -> Seqs]
-    /\ retiredAtPeer \subseteq Seqs /\ ncidOwed \subseteq Seqs /\ ncidInflight \subseteq Seqs
+    /\ retiredAtPeer \subseteq Seqs /\ ncidUnsent \subseteq Seqs /\ ncidInflight \subseteq Seqs
     /\ active \subseteq Seqs /\ rptSeen \in Seqs /\ dcid \in Seqs
-    /\ retiring \subseteq Seqs /\ owed \subseteq retiring /\ retireInflight \subseteq retiring
+    /\ retiring \subseteq Seqs /\ retireUnsent \subseteq retiring /\ retireInflight \subseteq retiring
     /\ reported \subseteq Seqs
     /\ toColibri \subseteq Seqs /\ toPeer \subseteq Packets
     /\ losses \in 0..LossMax /\ failure \in {"none", "limit"}
@@ -89,10 +89,10 @@ TypeOK ==
 
 Init ==
     /\ issued = 1 /\ rpt = 0 /\ rptOf = [s \in Seqs |-> 0]
-    /\ retiredAtPeer = {} /\ ncidOwed = {} /\ ncidInflight = {}
+    /\ retiredAtPeer = {} /\ ncidUnsent = {} /\ ncidInflight = {}
     /\ active = IF TrackInitial THEN {0} ELSE {}
     /\ rptSeen = 0 /\ dcid = 0
-    /\ retiring = {} /\ owed = {} /\ retireInflight = {} /\ reported = {}
+    /\ retiring = {} /\ retireUnsent = {} /\ retireInflight = {} /\ reported = {}
     /\ toColibri = {} /\ toPeer = {} /\ losses = 0
     /\ failure = "none" /\ sentOnRetired = FALSE /\ retireOnItself = FALSE
 
@@ -118,12 +118,12 @@ Issue(newRpt) ==
        /\ issued' = s + 1
        /\ rpt' = newRpt
        /\ rptOf' = [rptOf EXCEPT ![s] = newRpt]
-       /\ ncidOwed' = ncidOwed \cup {s}
+       /\ ncidUnsent' = ncidUnsent \cup {s}
        /\ UNCHANGED <<retiredAtPeer, ncidInflight, colibriVars, toColibri, toPeer, losses, flags>>
 
 SendNcid(s) ==
-    /\ Live /\ s \in ncidOwed
-    /\ ncidOwed' = ncidOwed \ {s}
+    /\ Live /\ s \in ncidUnsent
+    /\ ncidUnsent' = ncidUnsent \ {s}
     /\ ncidInflight' = ncidInflight \cup {s}
     /\ toColibri' = toColibri \cup {s}
     /\ UNCHANGED <<issued, rpt, rptOf, retiredAtPeer, colibriVars, toPeer, losses, flags>>
@@ -132,14 +132,14 @@ SendNcid(s) ==
 NcidLost(s) ==
     /\ Live /\ s \in ncidInflight /\ s \notin toColibri
     /\ ncidInflight' = ncidInflight \ {s}
-    /\ ncidOwed' = ncidOwed \cup {s}
+    /\ ncidUnsent' = ncidUnsent \cup {s}
     /\ UNCHANGED <<issued, rpt, rptOf, retiredAtPeer, colibriVars, toColibri, toPeer, losses,
                    flags>>
 
 ---------------------------------------------------------------------------
 (* colibri.                                                                *)
 
-(* `Remote.record_retiring`: a retirement is owed a frame once, and one    *)
+(* `Remote.record_retiring`: a retirement queues a frame once, and one     *)
 (* past the queue closes the connection or is forgotten.                   *)
 RetireAll(ids, held, queue, known) ==
     LET fresh == ids \ known
@@ -166,7 +166,7 @@ TakeNcid(s) ==
        ELSE /\ rptSeen' = raised
             /\ reported' = after.known
             /\ retiring' = after.queue
-            /\ owed' = owed \cup (after.queue \ retiring)
+            /\ retireUnsent' = retireUnsent \cup (after.queue \ retiring)
             /\ IF after.closes \/ Cardinality(added) > Limit
                THEN /\ failure' = "limit"
                     /\ active' = after.held
@@ -182,14 +182,14 @@ DeliverNcid(s, acknowledged) ==
     /\ losses' = IF acknowledged THEN losses ELSE losses + 1
     /\ ncidInflight' = IF acknowledged THEN ncidInflight \ {s} ELSE ncidInflight
     /\ TakeNcid(s)
-    /\ UNCHANGED <<issued, rpt, rptOf, retiredAtPeer, ncidOwed, toPeer, sentOnRetired,
+    /\ UNCHANGED <<issued, rpt, rptOf, retiredAtPeer, ncidUnsent, toPeer, sentOnRetired,
                    retireOnItself>>
 
 (* With Follow, colibri moves off an ID it retired to an active one.       *)
 SwitchDcid ==
     /\ Live /\ Follow /\ dcid \notin active /\ active # {}
     /\ dcid' = CHOOSE a \in active : \A b \in active : a <= b
-    /\ UNCHANGED <<peerVars, active, rptSeen, retiring, owed, retireInflight, reported,
+    /\ UNCHANGED <<peerVars, active, rptSeen, retiring, retireUnsent, retireInflight, reported,
                    toColibri, toPeer, losses, flags>>
 
 (* §5.1.2: an ID colibri retired is one it no longer sends to.             *)
@@ -204,8 +204,8 @@ Put(x) ==
     /\ retireOnItself' = (retireOnItself \/ x = dcid)
 
 SendRetire(x) ==
-    /\ Live /\ Ready /\ x \in owed
-    /\ owed' = owed \ {x}
+    /\ Live /\ Ready /\ x \in retireUnsent
+    /\ retireUnsent' = retireUnsent \ {x}
     /\ retireInflight' = retireInflight \cup {x}
     /\ Put(x)
     /\ UNCHANGED <<peerVars, active, rptSeen, dcid, retiring, reported, toColibri, losses, failure>>
@@ -221,7 +221,7 @@ Talk ==
 RetireLost(x) ==
     /\ Live /\ x \in retireInflight /\ \A p \in toPeer : p.retire # x
     /\ retireInflight' = retireInflight \ {x}
-    /\ owed' = owed \cup {x}
+    /\ retireUnsent' = retireUnsent \cup {x}
     /\ UNCHANGED <<peerVars, active, rptSeen, dcid, retiring, reported, toColibri, toPeer, losses,
                    flags>>
 
@@ -239,7 +239,7 @@ DeliverPacket(p, acknowledged) ==
        THEN /\ retiring' = retiring \ {p.retire}
             /\ retireInflight' = retireInflight \ {p.retire}
        ELSE UNCHANGED <<retiring, retireInflight>>
-    /\ UNCHANGED <<issued, rpt, rptOf, ncidOwed, ncidInflight, active, rptSeen, dcid, owed,
+    /\ UNCHANGED <<issued, rpt, rptOf, ncidUnsent, ncidInflight, active, rptSeen, dcid, retireUnsent,
                    reported, toColibri, flags>>
 
 ---------------------------------------------------------------------------
@@ -251,9 +251,10 @@ Next ==
     \/ \E x \in Seqs : SendRetire(x) \/ RetireLost(x)
     \/ \E p \in Packets : \E a \in BOOLEAN : DeliverPacket(p, a)
 
-(* Both endpoints send what they owe, colibri moves off a retired ID, and  *)
-(* a frame the network keeps carrying arrives with its acknowledgment in   *)
-(* the end. Neither endpoint need issue an ID or send anything else.       *)
+(* Both endpoints send their queued frames, colibri moves off a retired    *)
+(* ID, and a frame the network keeps carrying arrives with its             *)
+(* acknowledgment in the end. Neither endpoint need issue an ID or send    *)
+(* anything else.                                                          *)
 Fairness ==
     /\ WF_vars(SwitchDcid)
     /\ \A s \in Seqs : WF_vars(SendNcid(s)) /\ WF_vars(NcidLost(s)) /\ WF_vars(DeliverNcid(s, TRUE))

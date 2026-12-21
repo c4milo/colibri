@@ -22,10 +22,10 @@ const Record = h2_stall_run.Record;
 pub const Violation = h2_stall_run.Error || error{
     /// Two runs of one seed did different things.
     ReplayDiverged,
-    /// A run stalled although both endpoints write what their connections owe before their own
-    /// frames. An endpoint fills its reply queue only by reading, which frees room in its peer's
-    /// output, and that peer's next writing turn puts its owed replies there first.
-    StalledOwedFirst,
+    /// A run stalled although both endpoints write their connections' pending frames before their
+    /// own frames. An endpoint fills its reply queue only by reading, which frees room in its
+    /// peer's output, and that peer's next writing turn puts its unsent replies there first.
+    StalledPendingFirst,
 };
 
 /// The storage one seed runs in, outside any stack frame (decision 35).
@@ -62,7 +62,7 @@ pub const Census = struct {
     /// Body bytes that arrived over every run, both ways.
     octets: u64 = 0,
     cells: [shape_count][limits.capacities.len]Cell = @splat(@splat(.{})),
-    /// The same counts by which endpoints write what they owe first.
+    /// The same counts by which endpoints write their pending frames first.
     orders: [order_count]Cell = @splat(.{}),
 
     fn count(census: *Census, result: Result) void {
@@ -106,7 +106,7 @@ pub fn run_seed(storage: *Storage, seed: u64) Violation!Result {
     const first = try run_once(storage, seed);
     const second = try run_once(storage, seed);
     if (!std.meta.eql(first, second)) return error.ReplayDiverged;
-    if (first.outcome == .stalled and storage.plan.order() == .owed_first) return error.StalledOwedFirst;
+    if (first.outcome == .stalled and storage.plan.order() == .pending_first) return error.StalledPendingFirst;
     return .{ .plan = storage.plan, .record = first };
 }
 

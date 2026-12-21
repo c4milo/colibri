@@ -140,7 +140,7 @@ SampleFromNewest == sample.from # 0 =>
 
 (* §4.1.1.3: the mark clears only once more packets were delivered since it than were in      *)
 (* flight at it, which is when the bubble has left the path.                                   *)
-HeldWhileBubbleOwed == (marked /\ until = 0) => Cardinality(sinceMark) > Cardinality(bubble)
+HeldUntilBubbleDelivered == (marked /\ until = 0) => Cardinality(sinceMark) > Cardinality(bubble)
 
 (* §4.1.2.3: the mark clears once the bubble and one more packet are delivered, or two more    *)
 (* on a path that held nothing, since a mark is never 0.                                        *)
@@ -150,6 +150,6 @@ ClearedOnceDelivered ==
 
 Properties ==
     /\ SampleFromNewest
-    /\ HeldWhileBubbleOwed
+    /\ HeldUntilBubbleDelivered
     /\ ClearedOnceDelivered
 =============================================================================

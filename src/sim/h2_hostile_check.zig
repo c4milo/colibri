@@ -5,7 +5,7 @@
 //!
 //! A step is a frame of the peer (`h2_hostile_peer.zig`) or a call of the program
 //! (`h2_hostile_program.zig`), or a burst of one. The program of one seed in `stalled_one_in`
-//! writes nothing colibri owes once its preface is out. A connection that failed takes
+//! writes none of colibri's pending frames once its preface is out. A connection that failed takes
 //! `after_failure_steps` more steps, and then a new one starts.
 //!
 //! The check requires that each call returns: assertions stay on, so a halt stops the run. It

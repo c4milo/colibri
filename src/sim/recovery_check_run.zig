@@ -2,8 +2,8 @@
 //! own because a hand-written source file stays at or under 500 lines (CLAUDE.md), and the check
 //! keeps the name while the turn-by-turn driving lives here.
 //!
-//! What it does each turn: give the receiver what has arrived, write the acknowledgment RFC 9000
-//! §13.2.1 owes, give the sender what came back, fire the one loss detection timer where it is
+//! What it does each turn: give the receiver what has arrived, write each acknowledgment due under
+//! RFC 9000 §13.2.1, give the sender what came back, fire the one loss detection timer where it is
 //! due, send while the window and the pacer allow, and step time to the next instant anything is
 //! due at.
 const std = @import("std");
@@ -129,7 +129,7 @@ const Run = struct {
         _ = run.storage.receiver.receive(number, run.now_ns, true, space_ecn(ecn));
     }
 
-    /// The receiver writes an ACK frame where RFC 9000 §13.2.1 says one is owed.
+    /// The receiver writes an ACK frame where RFC 9000 §13.2.1 makes one due.
     fn answer(run: *Run) Violation!void {
         // RFC 9000 §18.2's default max_ack_delay, which is what an endpoint that advertised nothing
         // promises: §13.2.1 makes it the deadline every ack-eliciting packet must be acknowledged by.

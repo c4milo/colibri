@@ -110,7 +110,7 @@ pub const connection_check_trace_len_max: u32 = (connection_check_stream_len_max
     connection_check_frames_max * connection_check_fragments_max +
     connection_check_refusal_frames_max + 3) * trace_record_len_max;
 
-/// Bytes the connection-check subject gives the connection to write the frames it owes: its own
+/// Bytes the connection-check subject gives the connection to write its pending frames: its own
 /// SETTINGS frame and every reply its queues can hold. `connection_check.zig` pins it.
 pub const connection_check_output_len_max: u32 = 1024;
 
@@ -238,7 +238,7 @@ pub const record_tag_len: u32 = 16;
 /// request. It is fixed, because what the check varies is where the records cut it.
 pub const tls_check_stream_len_max: u32 = 512;
 
-/// Where the TLS check's connection writes what it owes, which the check drops.
+/// Where the TLS check's connection writes its pending frames, which the check drops.
 pub const tls_check_output_len_max: u32 = 1024;
 
 /// The plaintext one `decrypt` call writes, which is one record's body.

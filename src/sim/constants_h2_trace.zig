@@ -36,7 +36,7 @@ pub const headers_max: u32 = streams_max * (1 + interims_max + 1);
 
 /// Receive calls one delivery makes for each frame of the model's kinds at most. Each such frame
 /// takes one call to read it, and a direction holds at most as many frames the model leaves out
-/// (SETTINGS, its acknowledgment). Before each read, one more call can find replies owed.
+/// (SETTINGS, its acknowledgment). Before each read, one more call can find unsent replies.
 pub const receives_per_frame_max: u32 = 4;
 
 /// Rounds of delivery after the last action, each one way and then the other. A round that moves

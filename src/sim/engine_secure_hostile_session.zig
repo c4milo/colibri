@@ -158,7 +158,7 @@ fn handshake(secure: *Secure, session: *Session) void {
     const room = session.free();
     if (room.len < limits.handshake_room_min) return;
     const progress = session.client.handshake(session.inbound[0..session.inbound_len], room) catch |cause| {
-        // RFC 9846 §6.2: what the client owed, and then its alert, go out before it closes.
+        // RFC 9846 §6.2: what the client had to send, and then its alert, go out before it closes.
         session.cipher_len += session.client.failure_written();
         return fail(secure, session, cause);
     };
@@ -174,7 +174,7 @@ fn handshake(secure: *Secure, session: *Session) void {
 fn open(secure: *Secure, session: *Session) void {
     const provider = session.client.provider();
     const opened = provider.decrypt_record(session.inbound[0..session.inbound_len], &secure.plain) catch |cause| {
-        // RFC 9846 §6: the alert a failed read raised is owed to the peer.
+        // RFC 9846 §6: the alert that a failed read raised must go to the peer.
         const room = session.free();
         if (room.len >= limits.seal_room_min) session.cipher_len += provider.handshake_write(room, secure.world.now_ns) catch 0;
         return fail(secure, session, cause);

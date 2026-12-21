@@ -46,7 +46,7 @@ pub const Peer = struct {
     /// When the endpoint read the peer's first request, and whether the peer cancelled it.
     first_read_ms: ?u64,
     reset_done: bool,
-    /// When h3 started, and whether the peer owes its close.
+    /// When h3 started, and whether the peer has its close to send.
     h3_started_ms: ?u64,
     closing: bool,
     random: Random,

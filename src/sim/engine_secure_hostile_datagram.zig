@@ -162,7 +162,7 @@ pub const Endpoint = struct {
         return endpoint.stage == .running and endpoint.connection.termination.state == .active;
     }
 
-    /// Writes the next datagram the peer owes into `output`, or returns null.
+    /// Writes the next datagram the peer has to send into `output`, or returns null.
     pub fn send(endpoint: *Endpoint, output: []u8, now_ns: u64) Error!?[]u8 {
         assert(endpoint.stage == .running);
         const provider = endpoint.h3.provider(.{ .context = endpoint, .vtable = &vtable });

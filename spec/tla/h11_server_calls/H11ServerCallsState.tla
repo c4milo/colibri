@@ -79,9 +79,9 @@ WriterKinds == {"none", "fixed", "chunked", "close_delimited", "tunnel"}
 ChunkStates == {"size_line", "data", "data_end", "trailer"}
 
 InitState(discardMax) ==
-    [phase |-> "head", endOwed |-> FALSE, closeAfter |-> FALSE, answered |-> FALSE,
+    [phase |-> "head", endUnreported |-> FALSE, closeAfter |-> FALSE, answered |-> FALSE,
      responded |-> FALSE, asked |-> "other", failed |-> FALSE,
-     \* `reply_status`: the status of the error response that `write_pending` owes, or 0.
+     \* `reply_status`: the status of the error response that `write_pending` must write, or 0.
      reply |-> 0,
      \* `request_body == .keep_reading`.
      keep |-> FALSE,
@@ -89,8 +89,8 @@ InitState(discardMax) ==
      \* `reader`: its kind, the bytes of a fixed body still to come, and the chunked decoder's
      \* state with the bytes of an unfinished line that its search read.
      rkind |-> "none", rleft |-> 0, cstate |-> "size_line", scanned |-> 0,
-     \* `writer`: its kind, the bytes still owed of a fixed body or of the open chunk, and
-     \* whether the CRLF of the chunk before is owed.
+     \* `writer`: its kind, the unsent bytes of a fixed body or of the open chunk, and whether the
+     \* CRLF of the chunk before is unsent.
      wkind |-> "none", wleft |-> 0, wcrlf |-> FALSE,
      \* The peer's tokens the connection has not consumed, and how many of them the program
      \* holds and passes to `receive`.
@@ -115,14 +115,15 @@ TypeOK(st) ==
 
 \* What a call may change of the connection itself. A refused call changes none of it.
 Connection(st) ==
-    <<st.phase, st.endOwed, st.closeAfter, st.answered, st.responded, st.asked, st.failed,
+    <<st.phase, st.endUnreported, st.closeAfter, st.answered, st.responded, st.asked, st.failed,
       st.reply, st.discardLeft, st.rkind, st.rleft, st.cstate, st.scanned, st.wkind, st.wleft,
       st.wcrlf>>
 
 Halt(st) == [st EXCEPT !.faults = @ \cup {"halt"}]
 
-\* `Connection.fail`: nothing more is read or written, and a server owes `status` when it has
-\* not written a final response head to the current request (decision 92). 0 is no status.
+\* `Connection.fail`: nothing more is read or written, and a server must write an error response of
+\* `status` when it has not written a final response head to the current request (decision 92). 0 is
+\* no status.
 Fail(st, status) ==
     [st EXCEPT !.failed = TRUE, !.phase = "closed", !.wkind = "none", !.wleft = 0,
                !.wcrlf = FALSE, !.reply = IF st.answered THEN @ ELSE status]

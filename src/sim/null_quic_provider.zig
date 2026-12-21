@@ -326,7 +326,7 @@ pub const NullQuicProvider = struct {
         if (self.fails_with) |description| return self.fail(description);
         const step = self.current() orelse return 0;
         // RFC 9001 §4.1.3: handshake bytes are appended to the flow of the current sending
-        // encryption level, so a level this endpoint owes nothing at writes nothing.
+        // encryption level, so a level at which this endpoint has nothing to send writes nothing.
         if (!step.writes or step.level != level) return 0;
         const written = try write_framed(output, step.message, self.body_of(step.message));
         self.step += 1;

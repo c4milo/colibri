@@ -12,7 +12,8 @@ pub const check_seeds_default: u64 = 256;
 pub const steps: u32 = 1024;
 
 /// The steps of the drain at most, after the peers write no more. Each delivers every socket's
-/// bytes, sends each connection's whole output, and polls until nothing is owed.
+/// bytes, sends each connection's whole output, and polls, until no byte waits to be delivered or
+/// sent.
 pub const drain_steps_max: u32 = 256;
 
 /// The TCP slots of the engine under test, and its peers: one tunnel each.

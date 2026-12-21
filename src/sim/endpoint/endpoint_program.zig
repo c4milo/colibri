@@ -2,8 +2,8 @@
 //! makes to the endpoint goes through here, and after each one P5 holds: `deadline_ns()` is the
 //! soonest deadline of every live slot, each read from that slot's connection alone (INV-31).
 //!
-//! When a pass of the run moves nothing, `quiescence` checks P6, that the endpoint owes the
-//! program nothing it has not reported, and then P8, that no deadline it reports has come.
+//! When a pass of the run moves nothing, `quiescence` checks P6, that the endpoint has nothing left
+//! to report to the program, and then P8, that no deadline it reports has come.
 //!
 //! The oracle of P5 is `State.deadline_of`, which the check calls through the endpoint's field
 //! `state`: a program reads no slot's deadline, and this check reads it as the server's own
@@ -39,7 +39,7 @@ pub const Violation = ledger_module.Violation || error{
     /// P6: a response waiting for room took a write, with no `writable` first.
     WritableMissed,
     /// P6: `send_datagram` wrote a datagram once a pass moved nothing.
-    DatagramOwed,
+    DatagramMissed,
     /// P7: the first `send_stream` after a `send` wrote nothing.
     SendEmpty,
     /// A write by the id of an open request was refused for another reason than room or a
@@ -223,9 +223,9 @@ pub const Program = struct {
         };
     }
 
-    /// P6, once a pass moved nothing, then P8. P6: a TCP connection with no `send` outstanding owes
-    /// its socket nothing, the endpoint owes no event, a response that waits for room takes no
-    /// write, and the endpoint owes no datagram.
+    /// P6, once a pass moved nothing, then P8. P6: a TCP connection with no `send` outstanding has
+    /// nothing to send to its socket, the endpoint has no event to report, a response that waits
+    /// for room takes no write, and the endpoint has no datagram to send.
     pub fn quiescence(program: *Program, now_ns: u64) Violation!void {
         // P8: after `on_instant(now)`, the drains and the datagrams it brought, the endpoint wants
         // no instant that has come. It goes first: the probes below fire each TCP connection's
@@ -246,7 +246,7 @@ pub const Program = struct {
         try program.expect_no_event(now_ns);
         if (try program.send_datagram(&program.datagram, now_ns)) |sent| {
             _ = sent;
-            return program.fail(error.DatagramOwed, "send_datagram", nothing, 0);
+            return program.fail(error.DatagramMissed, "send_datagram", nothing, 0);
         }
     }
 

@@ -137,8 +137,8 @@ fn cancel(world: *World) bool {
     return true;
 }
 
-/// Takes the bytes the pool owes a server into a room of any length. The bytes after the room
-/// stay the program's, and the call reports no more bytes than the room holds.
+/// Takes the bytes the pool has to send to a server into a room of any length. The bytes after the
+/// room stay the program's, and the call reports no more bytes than the room holds.
 fn send(world: *World) Violation!bool {
     const index = world.random.below(world.config.tcp_connections);
     const drawn = world.pick(usize, &limits.send_rooms);

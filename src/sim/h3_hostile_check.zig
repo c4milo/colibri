@@ -5,8 +5,8 @@
 //! both from one seed for h3.
 //!
 //! A step is a step of the peer (`h3_hostile_peer.zig`) or a call of the program
-//! (`h3_hostile_program.zig`), or a burst of one. The program of one seed in `stalled_one_in`
-//! sends no datagram colibri owes once the handshake is complete, and the peer of one in
+//! (`h3_hostile_program.zig`), or a burst of one. The program of one seed in `stalled_one_in` sends
+//! none of colibri's datagrams once the handshake is complete, and the peer of one in
 //! `peer_deaf_one_in` reads no stream. A connection that failed or closed takes
 //! `after_failure_steps` more steps, and then a new one starts.
 //!

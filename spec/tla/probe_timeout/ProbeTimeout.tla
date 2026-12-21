@@ -34,15 +34,15 @@ AckValue == [items : SUBSET Items, ping : BOOLEAN]
 
 VARIABLES
     flight,     \* what the sender has in flight, oldest first
-    waiting,    \* items not yet sent, or declared lost and owed again
+    waiting,    \* items not yet sent, or declared lost and queued again
     acked,      \* items the receiver acknowledged
     toPeer,     \* packets on their way to the receiver
     got,        \* the items the receiver holds
     pingSeen,   \* whether a PING arrived since the receiver last sent an ACK
-    ackOwed,    \* RFC 9000 §13.2.1: an ack-eliciting packet arrived
+    ackUnsent,  \* RFC 9000 §13.2.1: an ack-eliciting packet arrived
     toSender    \* the ACK on its way back, or NoAck. A newer one replaces it.
 
-vars == <<flight, waiting, acked, toPeer, got, pingSeen, ackOwed, toSender>>
+vars == <<flight, waiting, acked, toPeer, got, pingSeen, ackUnsent, toSender>>
 
 Range(s) == {s[i] : i \in 1..Len(s)}
 Without(s, drop) == SelectSeq(s, LAMBDA e : e \notin drop)
@@ -56,7 +56,7 @@ TypeOK ==
     /\ toPeer \subseteq Items \cup {Ping}
     /\ got \subseteq Items
     /\ pingSeen \in BOOLEAN
-    /\ ackOwed \in BOOLEAN
+    /\ ackUnsent \in BOOLEAN
     /\ toSender \in AckValue \cup {NoAck}
 
 (* Invariant 29 of docs/invariants.md, for this model: every item is in    *)
@@ -76,7 +76,7 @@ Init ==
     /\ toPeer = {}
     /\ got = {}
     /\ pingSeen = FALSE
-    /\ ackOwed = FALSE
+    /\ ackUnsent = FALSE
     /\ toSender = NoAck
 
 (* The send path: an item waiting goes out in a new packet.                *)
@@ -85,7 +85,7 @@ Send(i) ==
     /\ waiting' = waiting \ {i}
     /\ flight' = Append(flight, i)
     /\ toPeer' = toPeer \cup {i}
-    /\ UNCHANGED <<acked, got, pingSeen, ackOwed, toSender>>
+    /\ UNCHANGED <<acked, got, pingSeen, ackUnsent, toSender>>
 
 (* The packets a PTO declares lost before its probes go out.               *)
 Declared ==
@@ -103,7 +103,7 @@ Probe ==
            ping     == IF Len(carried) < ProbePackets THEN <<Ping>> ELSE <<>>
        IN /\ flight' = (IF ping = <<>> THEN kept ELSE Without(kept, {Ping})) \o carried \o ping
           /\ toPeer' = toPeer \cup Range(carried) \cup Range(ping)
-    /\ UNCHANGED <<waiting, acked, got, pingSeen, ackOwed, toSender>>
+    /\ UNCHANGED <<waiting, acked, got, pingSeen, ackUnsent, toSender>>
 
 Deliver(p) ==
     /\ p \in toPeer
@@ -113,19 +113,19 @@ Deliver(p) ==
               /\ UNCHANGED got
          ELSE /\ got' = got \cup {p}
               /\ UNCHANGED pingSeen
-    /\ ackOwed' = TRUE
+    /\ ackUnsent' = TRUE
     /\ UNCHANGED <<flight, waiting, acked, toSender>>
 
 DropToPeer(p) ==
     /\ p \in toPeer
     /\ toPeer' = toPeer \ {p}
-    /\ UNCHANGED <<flight, waiting, acked, got, pingSeen, ackOwed, toSender>>
+    /\ UNCHANGED <<flight, waiting, acked, got, pingSeen, ackUnsent, toSender>>
 
 (* The receiver acknowledges in a packet of ACK frames alone.              *)
 Acknowledge ==
-    /\ ackOwed
+    /\ ackUnsent
     /\ toSender' = [items |-> got, ping |-> pingSeen]
-    /\ ackOwed' = FALSE
+    /\ ackUnsent' = FALSE
     /\ pingSeen' = FALSE
     /\ UNCHANGED <<flight, waiting, acked, toPeer, got>>
 
@@ -143,12 +143,12 @@ ReceiveAck ==
           /\ waiting' = (waiting \cup (gone \ {Ping})) \ a.items
           /\ flight' = Without(SubSeq(flight, largest + 1, Len(flight)), a.items)
     /\ toSender' = NoAck
-    /\ UNCHANGED <<toPeer, got, pingSeen, ackOwed>>
+    /\ UNCHANGED <<toPeer, got, pingSeen, ackUnsent>>
 
 DropToSender ==
     /\ toSender # NoAck
     /\ toSender' = NoAck
-    /\ UNCHANGED <<flight, waiting, acked, toPeer, got, pingSeen, ackOwed>>
+    /\ UNCHANGED <<flight, waiting, acked, toPeer, got, pingSeen, ackUnsent>>
 
 Next ==
     \/ \E i \in Items : Send(i)

@@ -32,10 +32,11 @@ EventToken(st, e) ==
       [] e.kind = "end" -> "end:" \o Flag(e.trailers, "t") \o ":" \o e.room
       [] e.kind = "fail" -> "fail:" \o ToString(e.status)
 
-\* The state: the phase, the flags, the owed status, the writer, the reader, the bytes the
-\* `discard` phase may still read, and the tokens on the wire with those the program holds.
+\* The state: the phase, the flags, the status of the unsent error response, the writer, the reader,
+\* the bytes the `discard` phase may still read, and the tokens on the wire with those the program
+\* holds.
 Line(st) ==
-    st.phase \o " " \o Flag(st.endOwed, "E") \o Flag(st.closeAfter, "C") \o
+    st.phase \o " " \o Flag(st.endUnreported, "E") \o Flag(st.closeAfter, "C") \o
     Flag(st.answered, "A") \o Flag(st.responded, "R") \o Flag(st.failed, "F") \o
     " p" \o ToString(st.reply) \o
     " w" \o st.wkind \o "/" \o ToString(st.wleft) \o "/" \o Flag(st.wcrlf, "c") \o

@@ -167,7 +167,7 @@ WriteEnd(st, e) ==
        ELSE IF st.wkind = "fixed" /\ st.wleft > 0 THEN Result(st, "BodyIncomplete")
        ELSE Result(ended, IF "halt" \in ended.faults THEN "halt" ELSE "nothing")
 
-\* `write_pending` writes the error response a server owes (decision 92), once.
+\* `write_pending` writes the error response that a server must send (decision 92), once.
 WritePending(st, e) ==
     IF st.reply = 0 THEN Result(st, "nothing")
     ELSE IF e.room = "zero" THEN Result(st, "OutputTooSmall")
@@ -230,8 +230,8 @@ Refusals ==
 
 \* The rules a step broke, beside "halt".
 Broken(st, e, result) ==
-    \* A call that wrote bytes on a connection that had closed. The error response that a
-    \* failure owes is the one exception (decision 92).
+    \* A call that wrote bytes on a connection that had closed. The error response that follows a
+    \* failure is the one exception (decision 92).
     (IF st.phase = "closed" /\ result.r = "wrote" /\ e.kind # "pending"
      THEN {"wrote_after_close"} ELSE {}) \cup
     \* A refused call that changed the connection.
@@ -257,7 +257,7 @@ NoHalt == "halt" \notin s.faults
 \* RFC 9112 §9.2: one final response answers each request.
 OneFinalResponse == s.finals <= 1
 
-\* RFC 9112 §9.6: nothing is written after the connection closed, but the owed error response.
+\* RFC 9112 §9.6: nothing is written after the connection closed, but the unsent error response.
 NothingAfterClose == "wrote_after_close" \notin s.faults
 
 \* A refused call leaves the connection as it was.

@@ -83,8 +83,8 @@ pub const Storage = struct {
     };
 };
 
-/// Feeds `input` frame by frame, writing what the connection owes before each read, and counts
-/// what it took (design §4.1).
+/// Feeds `input` frame by frame, writing the connection's pending frames before each read, and
+/// counts what it took (design §4.1).
 fn drive(storage: *Storage, input: []const u8, cost: *Cost) !void {
     var offset: usize = 0;
     // The loop is bounded by the bytes fed: every turn consumes one or ends the loop

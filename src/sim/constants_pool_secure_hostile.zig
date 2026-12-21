@@ -10,9 +10,9 @@ pub const check_seeds_default: u64 = 256;
 /// Steps of one run. A TLS handshake takes several steps of each side, so a run is longer than
 /// one of the pool hostile check.
 pub const steps: u32 = 3072;
-/// A seed in which the program gives `send_datagram` a room of a few dozen bytes while the
-/// pool's QUIC connection owes a Handshake packet (design §8 step 119). It is in the range of
-/// the nightly run of 2026-12-13, which stopped at a seed of the h3 hostile check before it.
+/// A seed in which the program gives `send_datagram` a room of a few dozen bytes while the pool's
+/// QUIC connection has a Handshake packet to send (design §8 step 119). It is in the range of the
+/// nightly run of 2026-12-13, which stopped at a seed of the h3 hostile check before it.
 pub const seed_length_in_small_room: u64 = 0x6b1f1c5f;
 
 /// The port of the origin, the port an HTTPS record names, and the port Alt-Svc names.
@@ -134,7 +134,7 @@ comptime {
 
 /// A TCP server does one harm once in these steps that draw one.
 pub const harm_one_in: u64 = 3;
-/// The least room in which a pool over TLS writes each record it owes
+/// The least room in which a pool over TLS writes each record it has to send
 /// (`client.constants.limits.stream_output_len_min`), and the rooms `send_stream` writes into.
 pub const room_record: usize = 16_645;
 pub const send_rooms = pool_hostile.send_rooms ++ [_]usize{ room_record, room_record, pool_hostile.output_len };

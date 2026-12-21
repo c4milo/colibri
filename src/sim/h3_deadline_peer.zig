@@ -163,7 +163,8 @@ pub const Peer = struct {
         peer.pings = 0;
     }
 
-    /// Writes the next datagram the peer owes into `output`, and returns its length, or null.
+    /// Writes the next datagram the peer has to send into `output`, and returns its length, or
+    /// null.
     pub fn send(peer: *Peer, output: []u8, now_ns: u64) Error!?usize {
         const provider = peer.h3.provider(.{ .context = peer, .vtable = &vtable });
         const sent = quic.Connection.send(&peer.connection, peer.session.suite(), peer.session.provider(), provider, .{}, &peer.send_scratch, output, now_ns) catch return error.PeerFailed;
@@ -340,7 +341,7 @@ pub const Peer = struct {
         peer.h3.cancel(&peer.connection, fetch.id, h3.constants.protocol.error_request_cancelled);
     }
 
-    /// Owes a PING, which keeps QUIC's idle timeout away and is no request (RFC 9000 §10.1.2).
+    /// Queues a PING, which keeps QUIC's idle timeout away and is no request (RFC 9000 §10.1.2).
     pub fn ping(peer: *Peer) void {
         if (!peer.active() or !peer.connection.handshake_complete) return;
         quic.Connection.queue_keep_alive(&peer.connection);

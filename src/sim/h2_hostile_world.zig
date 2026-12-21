@@ -28,7 +28,7 @@ pub const Violation = error{
     PrefaceNotWritten,
 };
 
-/// What the program of a seed does with the frames colibri owes.
+/// What the program of a seed does with colibri's pending frames.
 pub const Shape = enum(u8) {
     /// It writes them at some of its steps.
     busy,

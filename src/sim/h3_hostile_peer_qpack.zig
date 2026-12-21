@@ -114,10 +114,10 @@ fn acknowledgment(world: *World, writer: *Writer, hostile: bool) void {
 /// writes one of 0, or one past the inserts, which RFC 9204 §4.4.3 makes an error.
 fn increment(world: *World, writer: *Writer, hostile: bool) void {
     const encoder = &world.h3.encoder;
-    const owed = encoder.table.insert_count() - encoder.state.known_received;
-    if (hostile) return h3_hostile_wire.insert_count_increment(writer, if (world.coin()) 0 else owed + 1);
-    if (!fresh(world) or owed == 0) return;
-    h3_hostile_wire.insert_count_increment(writer, world.random.between(1, owed));
+    const unacknowledged = encoder.table.insert_count() - encoder.state.known_received;
+    if (hostile) return h3_hostile_wire.insert_count_increment(writer, if (world.coin()) 0 else unacknowledged + 1);
+    if (!fresh(world) or unacknowledged == 0) return;
+    h3_hostile_wire.insert_count_increment(writer, world.random.between(1, unacknowledged));
     note(world);
 }
 

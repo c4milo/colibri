@@ -21,18 +21,18 @@
 (*     reaches window / Fraction (flow.Receiver), and sends                *)
 (*     MAX_STREAM_DATA only in "Recv" (§13.3);                             *)
 (*   - a limit frame, a BLOCKED frame, RESET_STREAM and STOP_SENDING are   *)
-(*     owed again when the packet carrying the most recent one of their    *)
+(*     queued again when the packet carrying the most recent one of their  *)
 (*     kind is declared lost (frame.Latest, §13.3);                        *)
 (*   - a BLOCKED frame goes out once per limit, and again one PTO after    *)
 (*     the last ack-eliciting packet while the sender is blocked with      *)
 (*     nothing in flight (Repeat,                                          *)
 (*     https://github.com/c4milo/colibri/issues/43);                       *)
 (*   - a received BLOCKED frame changes nothing;                           *)
-(*   - colibri drops an owed BLOCKED or STOP_SENDING frame once it no      *)
+(*   - colibri drops a queued BLOCKED or STOP_SENDING frame once it no     *)
 (*     longer applies. Here the flag stays, and nothing sends it.          *)
 (*                                                                         *)
 (* The idle timeout (§10.1) closes the connection once nothing is in       *)
-(* flight, nothing is owed and no shorter timer is armed. A PTO and the    *)
+(* flight, nothing is queued and no shorter timer is armed. A PTO and the  *)
 (* BLOCKED repeat are both shorter. The receiver's application may read    *)
 (* later than the idle timeout, so without Repeat a blocked sender loses   *)
 (* the connection. Configuration no_repeat keeps that path.                *)
@@ -55,7 +55,7 @@ CONSTANTS
     ConnectionWindow,   \* the receiver's connection window, and the connection's first limit
     Fraction,           \* flow_credit_fraction
     Repeat,             \* whether a blocked sender with nothing in flight sends BLOCKED again
-    ResendLimits,       \* whether a lost MAX_DATA or MAX_STREAM_DATA is owed again
+    ResendLimits,       \* whether a lost MAX_DATA or MAX_STREAM_DATA is queued again
     ReturnOnReset,      \* whether a reset gives the bytes never read back to the connection
     Resets,             \* whether the sender's application may reset the stream
     Stops,              \* whether the receiver's application may send STOP_SENDING
@@ -94,7 +94,7 @@ RecvStates == {"recv", "size_known", "data_recvd", "data_read", "reset_recvd", "
 (* The frame kinds a frame.Latest tracks.                                  *)
 LatestKinds == {"data_blocked", "stream_data_blocked", "reset_stream",
                 "max_data", "max_stream_data", "stop_sending"}
-LatestValue == [owed : BOOLEAN, sent : BOOLEAN, value : {None} \cup 0..ConnectionMax + StreamMax]
+LatestValue == [queued : BOOLEAN, sent : BOOLEAN, value : {None} \cup 0..ConnectionMax + StreamMax]
 
 VARIABLES
     \* the sender
@@ -103,7 +103,7 @@ VARIABLES
     sendStreamLimit,    \* the stream limit the receiver gave
     sendConnectionLimit,\* the connection limit the receiver gave
     acked,              \* bytes acknowledged
-    lost,               \* bytes declared lost and owed again
+    lost,               \* bytes declared lost and queued again
     streamReported,     \* the stream limit a STREAM_DATA_BLOCKED last named, or None
     connectionReported, \* the connection limit a DATA_BLOCKED last named, or None
     sentAny,            \* whether the sender has sent an ack-eliciting packet
@@ -172,7 +172,7 @@ Init ==
     /\ recvStreamLimit = StreamWindow /\ recvStreamUsed = 0 /\ recvStreamConsumed = 0
     /\ recvConnectionLimit = ConnectionWindow /\ recvConnectionUsed = 0
     /\ recvConnectionConsumed = 0
-    /\ latest = [k \in LatestKinds |-> [owed |-> FALSE, sent |-> FALSE, value |-> None]]
+    /\ latest = [k \in LatestKinds |-> [queued |-> FALSE, sent |-> FALSE, value |-> None]]
     /\ net = [e \in Endpoints |-> {}]
     /\ inflight = [e \in Endpoints |-> {}]
     /\ losses = 0
@@ -196,8 +196,8 @@ Send(e, f) ==
     /\ forbidden' = (forbidden \/ Forbidden(e, f))
 
 (* frame.Latest: packet `value` carried the most recent frame of kind k.   *)
-Sent(k, v) == [latest EXCEPT ![k] = [owed |-> FALSE, sent |-> TRUE, value |-> v]]
-Owe(k) == [latest EXCEPT ![k].owed = TRUE]
+Sent(k, v) == [latest EXCEPT ![k] = [queued |-> FALSE, sent |-> TRUE, value |-> v]]
+Queue(k) == [latest EXCEPT ![k].queued = TRUE]
 
 ---------------------------------------------------------------------------
 (* The sender.                                                             *)
@@ -229,10 +229,10 @@ Retransmit(i) ==
                    streamReported, connectionReported, sentAny, receiverVars, latest,
                    losses, closed, failure>>
 
-(* write_blocked_frame: a new limit reached, or a lost frame owed again.   *)
+(* write_blocked_frame: a new limit reached, or a lost frame queued again. *)
 CanSendDataBlocked ==
     Live /\ DataBlocked
-    /\ (connectionReported # sendConnectionLimit \/ latest["data_blocked"].owed)
+    /\ (connectionReported # sendConnectionLimit \/ latest["data_blocked"].queued)
 
 SendDataBlocked ==
     /\ CanSendDataBlocked
@@ -245,7 +245,7 @@ SendDataBlocked ==
 
 CanSendStreamDataBlocked ==
     Live /\ StreamDataBlocked
-    /\ (streamReported # sendStreamLimit \/ latest["stream_data_blocked"].owed)
+    /\ (streamReported # sendStreamLimit \/ latest["stream_data_blocked"].queued)
 
 SendStreamDataBlocked ==
     /\ CanSendStreamDataBlocked
@@ -256,7 +256,7 @@ SendStreamDataBlocked ==
     /\ UNCHANGED <<sendState, framed, sendStreamLimit, sendConnectionLimit, acked, lost,
                    connectionReported, receiverVars, losses, closed, failure>>
 
-CanSendReset == Live /\ latest["reset_stream"].owed /\ sendState = "reset_sent"
+CanSendReset == Live /\ latest["reset_stream"].queued /\ sendState = "reset_sent"
 
 (* §19.4: the final size is every byte framed, the same in every copy.    *)
 SendReset ==
@@ -269,7 +269,7 @@ SendReset ==
 AppReset ==
     /\ Resets /\ Live /\ sendState \in {"ready", "send", "data_sent"}
     /\ sendState' = "reset_sent"
-    /\ latest' = Owe("reset_stream")
+    /\ latest' = Queue("reset_stream")
     /\ UNCHANGED <<framed, sendStreamLimit, sendConnectionLimit, acked, lost, streamReported,
                    connectionReported, sentAny, receiverVars, net, inflight, losses, closed,
                    failure, forbidden>>
@@ -281,10 +281,10 @@ BlockedArmed ==
 
 BlockedRepeat ==
     /\ BlockedArmed
-    /\ \/ DataBlocked /\ ~latest["data_blocked"].owed
-       \/ StreamDataBlocked /\ ~latest["stream_data_blocked"].owed
-    /\ latest' = [latest EXCEPT !["data_blocked"].owed = @ \/ DataBlocked,
-                                !["stream_data_blocked"].owed = @ \/ StreamDataBlocked]
+    /\ \/ DataBlocked /\ ~latest["data_blocked"].queued
+       \/ StreamDataBlocked /\ ~latest["stream_data_blocked"].queued
+    /\ latest' = [latest EXCEPT !["data_blocked"].queued = @ \/ DataBlocked,
+                                !["stream_data_blocked"].queued = @ \/ StreamDataBlocked]
     /\ UNCHANGED <<senderVars, receiverVars, net, inflight, losses, closed, failure, forbidden>>
 
 ---------------------------------------------------------------------------
@@ -297,7 +297,7 @@ ConnectionGain == recvConnectionConsumed + ConnectionWindow - recvConnectionLimi
 Fresh(gain, window) == gain > 0 /\ gain >= window \div Fraction
 
 CanSendMaxData ==
-    Live /\ (Fresh(ConnectionGain, ConnectionWindow) \/ latest["max_data"].owed)
+    Live /\ (Fresh(ConnectionGain, ConnectionWindow) \/ latest["max_data"].queued)
 
 SendMaxData ==
     /\ CanSendMaxData
@@ -313,7 +313,7 @@ SendMaxData ==
 
 CanSendMaxStreamData ==
     Live /\ opened /\ recvState = "recv"
-    /\ (Fresh(StreamGain, StreamWindow) \/ latest["max_stream_data"].owed)
+    /\ (Fresh(StreamGain, StreamWindow) \/ latest["max_stream_data"].queued)
 
 SendMaxStreamData ==
     /\ CanSendMaxStreamData
@@ -329,7 +329,7 @@ SendMaxStreamData ==
 
 WantsStop == recvState \in {"recv", "size_known"}
 
-CanSendStopSending == Live /\ latest["stop_sending"].owed /\ WantsStop
+CanSendStopSending == Live /\ latest["stop_sending"].queued /\ WantsStop
 
 SendStopSending ==
     /\ CanSendStopSending
@@ -361,8 +361,8 @@ ReadReset ==
 (* §3.5: the application reads no more; connection_stream_send.stop_sending. *)
 AppStop ==
     /\ Stops /\ Live /\ opened /\ WantsStop
-    /\ ~latest["stop_sending"].owed /\ ~latest["stop_sending"].sent
-    /\ latest' = Owe("stop_sending")
+    /\ ~latest["stop_sending"].queued /\ ~latest["stop_sending"].sent
+    /\ latest' = Queue("stop_sending")
     /\ UNCHANGED <<senderVars, receiverVars, net, inflight, losses, closed, failure, forbidden>>
 
 ---------------------------------------------------------------------------
@@ -444,7 +444,7 @@ SenderIgnores == UNCHANGED <<sendState, sendStreamLimit, sendConnectionLimit, la
 TakeStop ==
     IF sendState \in {"ready", "send", "data_sent"}
     THEN /\ sendState' = "reset_sent"
-         /\ latest' = Owe("reset_stream")
+         /\ latest' = Queue("reset_stream")
          /\ UNCHANGED <<sendStreamLimit, sendConnectionLimit>>
     ELSE SenderIgnores
 
@@ -467,11 +467,11 @@ SenderAcked(f) ==
             /\ sendState' = IF now = Octets /\ sendState = "data_sent"
                             THEN "data_recvd" ELSE sendState
             /\ UNCHANGED latest
-      \* Streams.on_reset_acknowledged: "Reset Recvd" (§3.1), and nothing more owed.
+      \* Streams.on_reset_acknowledged: "Reset Recvd" (§3.1), and nothing more to send.
       [] f.type = "reset_stream" ->
             /\ sendState' = "reset_recvd"
             /\ latest' = [latest EXCEPT !["reset_stream"] =
-                              [owed |-> FALSE, sent |-> FALSE, value |-> None]]
+                              [queued |-> FALSE, sent |-> FALSE, value |-> None]]
             /\ UNCHANGED acked
       [] OTHER -> UNCHANGED <<acked, sendState, latest>>
 
@@ -500,11 +500,11 @@ Drop(e, f) ==
     /\ losses' = losses + 1
     /\ UNCHANGED <<senderVars, receiverVars, latest, inflight, closed, failure, forbidden>>
 
-(* frame.Latest.on_lost: owed again only when it was the most recent.      *)
+(* frame.Latest.on_lost: queued again only when it was the most recent.    *)
 OnLostLatest(k, v) ==
     IF /\ latest[k].sent /\ latest[k].value = v
        /\ (ResendLimits \/ k \notin {"max_data", "max_stream_data"})
-    THEN [latest EXCEPT ![k].owed = TRUE, ![k].sent = FALSE]
+    THEN [latest EXCEPT ![k].queued = TRUE, ![k].sent = FALSE]
     ELSE latest
 
 DeclareLost(e, f) ==
@@ -523,7 +523,7 @@ DeclareLost(e, f) ==
     /\ UNCHANGED <<sendState, framed, sendStreamLimit, sendConnectionLimit, acked, streamReported,
                    connectionReported, sentAny, receiverVars, net, closed, failure, forbidden>>
 
-(* §10.1: nothing in flight, nothing owed, and no shorter timer armed.     *)
+(* §10.1: nothing in flight, nothing queued, and no shorter timer armed.   *)
 Quiet ==
     /\ Live
     /\ \A e \in Endpoints : net[e] = {} /\ inflight[e] = {}
@@ -550,7 +550,7 @@ Next ==
           \/ Drop(e, f) \/ DeclareLost(e, f)
     \/ IdleTimeout
 
-(* The endpoints send what they owe, the application reads what arrived,   *)
+(* The endpoints send what is queued, the application reads what arrived,  *)
 (* a network that keeps carrying a frame delivers it and its               *)
 (* acknowledgment in the end, and a frame gone unacknowledged is declared  *)
 (* lost in the end.                                                        *)

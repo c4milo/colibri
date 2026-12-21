@@ -5,7 +5,7 @@
 //! entry that does not exist. `h3_hostile_peer_message.zig` holds the steps that write a message's
 //! parts, and `h3_hostile_peer_qpack.zig` the steps on its QPACK streams.
 //!
-//! After each step the peer's QUIC sends what it owes, and colibri's QUIC takes it at once.
+//! After each step the peer's QUIC sends what it has to send, and colibri's QUIC takes it at once.
 const std = @import("std");
 const assert = std.debug.assert;
 const sim = @import("sim");

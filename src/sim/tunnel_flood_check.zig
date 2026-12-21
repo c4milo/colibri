@@ -1,6 +1,6 @@
 //! The tunnel flood check (decision 196): one `server.Engine` whose peers each open a websocket
-//! tunnel and then write as fast as their sockets take, while the program sends what the engine
-//! owes at a pace the seed draws. The program echoes each byte, and holds what the engine does
+//! tunnel and then write as fast as their sockets take, while the program sends what the engine has
+//! to send at a pace the seed draws. The program echoes each byte, and holds what the engine does
 //! not take in a memory of `memory_len` bytes for each tunnel (`tunnel_flood_world.zig`).
 //!
 //! A step is a peer's write, a delivery of a socket's bytes, a send of a connection's output into
@@ -133,16 +133,16 @@ fn deliver(world: *World, peer: *Peer, part: bool) Violation!void {
     peer.offered_len = len - consumed;
 }
 
-/// Sends what the connection owes: a copy into a room of `room_len` bytes, or at most that many
-/// bytes where the engine holds them (decision 176). Each byte must be the echo of the byte at
+/// Sends what the connection has to send: a copy into a room of `room_len` bytes, or at most that
+/// many bytes where the engine holds them (decision 176). Each byte must be the echo of the byte at
 /// its place.
 fn send(world: *World, peer: *Peer, room_len: usize) Violation!void {
     assert(room_len <= limits.send_room_max);
-    var owed_len: usize = 0;
+    var held_len: usize = 0;
     const bytes: []const u8 = if (peer.in_place) bytes: {
-        const owed = world.engine.output_stream(peer.handle, world.now_ns);
-        owed_len = owed.len;
-        break :bytes owed[0..@min(owed.len, room_len)];
+        const output = world.engine.output_stream(peer.handle, world.now_ns);
+        held_len = output.len;
+        break :bytes output[0..@min(output.len, room_len)];
     } else bytes: {
         const written = world.engine.send_stream(peer.handle, world.output[0..room_len], world.now_ns);
         if (written > room_len) return error.WrittenPastRoom;
@@ -157,7 +157,7 @@ fn send(world: *World, peer: *Peer, room_len: usize) Violation!void {
     world.fold(tag_sent, bytes.len);
     // The send took the bytes it checked: `sent_stream` follows each `output_stream` that
     // returned bytes.
-    if (owed_len > 0) world.engine.sent_stream(peer.handle, bytes.len, world.now_ns);
+    if (held_len > 0) world.engine.sent_stream(peer.handle, bytes.len, world.now_ns);
     if (!peer.in_place) @memset(world.output[0..bytes.len], tunnel_flood_world.guard_byte);
 }
 

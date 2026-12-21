@@ -299,12 +299,12 @@ fn took(world: *World, peer: *Peer, bytes: []const u8) void {
 
 /// The engine keeps what `output_stream` returned in place until `sent_stream` (decision 176),
 /// so the peer reads from there the bytes its socket took.
-fn output(world: *World, peer: *Peer, owed: []const u8) void {
+fn output(world: *World, peer: *Peer, bytes: []const u8) void {
     const secure = Secure.of(world);
-    if (trace) std.debug.print("  slot {d}: output_stream returned {d} bytes\n", .{ peer.handle.slot, owed.len });
+    if (trace) std.debug.print("  slot {d}: output_stream returned {d} bytes\n", .{ peer.handle.slot, bytes.len });
     const session = secure.session_of(peer);
-    session.flight = owed;
-    session.flight_crc32 = std.hash.Crc32.hash(owed);
+    session.flight = bytes;
+    session.flight_crc32 = std.hash.Crc32.hash(bytes);
 }
 
 fn sent(world: *World, peer: *Peer, len: usize) void {

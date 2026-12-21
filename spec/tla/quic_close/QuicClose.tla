@@ -10,7 +10,7 @@
 (* moves in ticks: one tick is the PTO, and every timer counts down in     *)
 (* whole ticks. Nothing is left undone when a tick passes: every packet    *)
 (* due is delivered or lost, every timer at zero fires, and everything     *)
-(* owed is sent.                                                           *)
+(* queued is sent.                                                         *)
 (*                                                                         *)
 (* colibri's rules, as this model has them:                                *)
 (*   - an endpoint that closes sends one CONNECTION_CLOSE and enters       *)
@@ -69,7 +69,7 @@ NoPackets == [k \in Kinds |-> 0]
 
 VARIABLES
     state,          \* state[e]: §10.2's state
-    closeOwed,      \* closeOwed[e]: the application closed and the CONNECTION_CLOSE is not yet sent
+    closeUnsent,    \* closeUnsent[e]: the application closed, and the CONNECTION_CLOSE is unsent
     closed,         \* closed[e]: the application may close only once
     idleLeft,       \* idleLeft[e]: ticks until the idle timeout
     sentSinceReceive, \* sentSinceReceive[e]: an ack-eliciting packet went out since
@@ -78,7 +78,7 @@ VARIABLES
     inflight,       \* inflight[e]: an ack-eliciting packet is unacknowledged
     ptoLeft,        \* ptoLeft[e]: ticks until the PTO
     backoff,        \* backoff[e]: how many times the PTO doubled
-    ackOwed,        \* ackOwed[e]: an ack-eliciting packet arrived and is not yet acknowledged
+    ackUnsent,      \* ackUnsent[e]: an ack-eliciting packet arrived and is not yet acknowledged
     received,       \* received[e]: packets received while closing
     answerAt,       \* answerAt[e]: the count at which the next answer goes out
     answers,        \* answers[e]: answers sent while closing
@@ -88,19 +88,19 @@ VARIABLES
     losses,         \* packets lost so far
     wrongSend       \* whether a packet went out that its sender's state forbids
 
-vars == <<state, closeOwed, closed, idleLeft, sentSinceReceive, periodLeft, inflight, ptoLeft,
-          backoff, ackOwed, received, answerAt, answers, talked, now, later, losses, wrongSend>>
+vars == <<state, closeUnsent, closed, idleLeft, sentSinceReceive, periodLeft, inflight, ptoLeft,
+          backoff, ackUnsent, received, answerAt, answers, talked, now, later, losses, wrongSend>>
 
 TypeOK ==
     /\ state \in [Endpoints -> States]
-    /\ closeOwed \in [Endpoints -> BOOLEAN] /\ closed \in [Endpoints -> BOOLEAN]
+    /\ closeUnsent \in [Endpoints -> BOOLEAN] /\ closed \in [Endpoints -> BOOLEAN]
     /\ idleLeft \in [Endpoints -> 0..Idle]
     /\ sentSinceReceive \in [Endpoints -> BOOLEAN]
     /\ periodLeft \in [Endpoints -> 0..Period]
     /\ inflight \in [Endpoints -> BOOLEAN]
     /\ ptoLeft \in [Endpoints -> 0..PtoTicks(BackoffMax)]
     /\ backoff \in [Endpoints -> 0..BackoffMax]
-    /\ ackOwed \in [Endpoints -> BOOLEAN]
+    /\ ackUnsent \in [Endpoints -> BOOLEAN]
     /\ received \in [Endpoints -> 0..CountMax]
     /\ answerAt \in [Endpoints -> 1..2 * CountMax]
     /\ answers \in [Endpoints -> 0..CountMax]
@@ -112,7 +112,7 @@ TypeOK ==
 
 Init ==
     /\ state = [e \in Endpoints |-> "active"]
-    /\ closeOwed = [e \in Endpoints |-> FALSE]
+    /\ closeUnsent = [e \in Endpoints |-> FALSE]
     /\ closed = [e \in Endpoints |-> FALSE]
     /\ idleLeft = [e \in Endpoints |-> Idle]
     /\ sentSinceReceive = [e \in Endpoints |-> FALSE]
@@ -120,7 +120,7 @@ Init ==
     /\ inflight = [e \in Endpoints |-> FALSE]
     /\ ptoLeft = [e \in Endpoints |-> 0]
     /\ backoff = [e \in Endpoints |-> 0]
-    /\ ackOwed = [e \in Endpoints |-> FALSE]
+    /\ ackUnsent = [e \in Endpoints |-> FALSE]
     /\ received = [e \in Endpoints |-> 0]
     /\ answerAt = [e \in Endpoints |-> 1]
     /\ answers = [e \in Endpoints |-> 0]
@@ -161,38 +161,38 @@ AckElicitingSent(e) ==
 
 (* The application sends a packet, at most one a tick.                     *)
 Talk(e) ==
-    /\ e \in Talkers /\ state[e] = "active" /\ ~closeOwed[e] /\ ~talked[e]
+    /\ e \in Talkers /\ state[e] = "active" /\ ~closeUnsent[e] /\ ~talked[e]
     /\ talked' = [talked EXCEPT ![e] = TRUE]
     /\ Put(e, "data")
     /\ AckElicitingSent(e)
     /\ ptoLeft' = [ptoLeft EXCEPT ![e] = PtoTicks(backoff[e])]
-    /\ UNCHANGED <<state, closeOwed, closed, periodLeft, backoff, ackOwed, received, answerAt,
+    /\ UNCHANGED <<state, closeUnsent, closed, periodLeft, backoff, ackUnsent, received, answerAt,
                    answers, losses>>
 
 (* The application closes the connection (§10.2).                          *)
 AppClose(e) ==
     /\ e \in Closers /\ state[e] = "active" /\ ~closed[e]
     /\ closed' = [closed EXCEPT ![e] = TRUE]
-    /\ closeOwed' = [closeOwed EXCEPT ![e] = TRUE]
+    /\ closeUnsent' = [closeUnsent EXCEPT ![e] = TRUE]
     /\ UNCHANGED <<state, idleLeft, sentSinceReceive, periodLeft, inflight, ptoLeft, backoff,
-                   ackOwed, received, answerAt, answers, talked, now, later, losses, wrongSend>>
+                   ackUnsent, received, answerAt, answers, talked, now, later, losses, wrongSend>>
 
 (* connection_send.note_close_sent: the close goes out and the endpoint    *)
 (* enters "closing" for three PTOs (§10.2, §10.2.1).                       *)
 SendClose(e) ==
-    /\ state[e] = "active" /\ closeOwed[e]
+    /\ state[e] = "active" /\ closeUnsent[e]
     /\ Put(e, "close")
     /\ state' = [state EXCEPT ![e] = "closing"]
-    /\ closeOwed' = [closeOwed EXCEPT ![e] = FALSE]
+    /\ closeUnsent' = [closeUnsent EXCEPT ![e] = FALSE]
     /\ periodLeft' = [periodLeft EXCEPT ![e] = Period]
-    /\ UNCHANGED <<closed, idleLeft, sentSinceReceive, inflight, ptoLeft, backoff, ackOwed,
+    /\ UNCHANGED <<closed, idleLeft, sentSinceReceive, inflight, ptoLeft, backoff, ackUnsent,
                    received, answerAt, answers, talked, losses>>
 
 SendAck(e) ==
-    /\ state[e] = "active" /\ ackOwed[e]
+    /\ state[e] = "active" /\ ackUnsent[e]
     /\ Put(e, "ack")
-    /\ ackOwed' = [ackOwed EXCEPT ![e] = FALSE]
-    /\ UNCHANGED <<state, closeOwed, closed, idleLeft, sentSinceReceive, periodLeft, inflight,
+    /\ ackUnsent' = [ackUnsent EXCEPT ![e] = FALSE]
+    /\ UNCHANGED <<state, closeUnsent, closed, idleLeft, sentSinceReceive, periodLeft, inflight,
                    ptoLeft, backoff, received, answerAt, answers, talked, losses>>
 
 (* RFC 9002 §6.2: the PTO sends a probe and doubles.                       *)
@@ -202,7 +202,7 @@ Probe(e) ==
     /\ AckElicitingSent(e)
     /\ backoff' = [backoff EXCEPT ![e] = Min(@ + 1, BackoffMax)]
     /\ ptoLeft' = [ptoLeft EXCEPT ![e] = PtoTicks(Min(backoff[e] + 1, BackoffMax))]
-    /\ UNCHANGED <<state, closeOwed, closed, periodLeft, ackOwed, received, answerAt, answers,
+    /\ UNCHANGED <<state, closeUnsent, closed, periodLeft, ackUnsent, received, answerAt, answers,
                    talked, losses>>
 
 (* Termination.permission: a closing endpoint answers once the packets it  *)
@@ -215,8 +215,8 @@ Answer(e) ==
     /\ answerAt' = [answerAt EXCEPT ![e] =
                        Min(IF RateLimit THEN 2 * @ ELSE @ + 1, 2 * CountMax)]
     /\ answers' = [answers EXCEPT ![e] = Min(@ + 1, CountMax)]
-    /\ UNCHANGED <<state, closeOwed, closed, idleLeft, sentSinceReceive, periodLeft, inflight,
-                   ptoLeft, backoff, ackOwed, received, talked, losses>>
+    /\ UNCHANGED <<state, closeUnsent, closed, idleLeft, sentSinceReceive, periodLeft, inflight,
+                   ptoLeft, backoff, ackUnsent, received, talked, losses>>
 
 ---------------------------------------------------------------------------
 (* Receiving.                                                              *)
@@ -226,17 +226,17 @@ TakeActive(e, kind) ==
     /\ idleLeft' = [idleLeft EXCEPT ![e] = Idle]
     /\ sentSinceReceive' = [sentSinceReceive EXCEPT ![e] = FALSE]
     /\ CASE kind = "data" ->
-              /\ ackOwed' = [ackOwed EXCEPT ![e] = TRUE]
+              /\ ackUnsent' = [ackUnsent EXCEPT ![e] = TRUE]
               /\ UNCHANGED <<state, periodLeft, inflight, backoff>>
          [] kind = "ack" ->
               /\ inflight' = [inflight EXCEPT ![e] = FALSE]
               /\ backoff' = [backoff EXCEPT ![e] = 0]
-              /\ UNCHANGED <<state, periodLeft, ackOwed>>
+              /\ UNCHANGED <<state, periodLeft, ackUnsent>>
          [] kind = "close" ->
               \* §10.2.2: draining, for three PTOs, sending nothing.
               /\ state' = [state EXCEPT ![e] = "draining"]
               /\ periodLeft' = [periodLeft EXCEPT ![e] = Period]
-              /\ UNCHANGED <<inflight, backoff, ackOwed>>
+              /\ UNCHANGED <<inflight, backoff, ackUnsent>>
     /\ UNCHANGED <<received>>
 
 (* A packet from e's peer arrives at e.                                    *)
@@ -249,18 +249,18 @@ Receive(e, kind) ==
          [] state[e] = "closing" ->
               /\ received' = [received EXCEPT ![e] = Min(@ + 1, CountMax)]
               /\ UNCHANGED <<state, idleLeft, sentSinceReceive, periodLeft, inflight, backoff,
-                             ackOwed>>
+                             ackUnsent>>
          \* §10.2.2: a draining endpoint sends nothing, so nothing that arrives matters.
          [] OTHER -> UNCHANGED <<state, idleLeft, sentSinceReceive, periodLeft, inflight, backoff,
-                                 ackOwed, received>>
-    /\ UNCHANGED <<closeOwed, closed, ptoLeft, answerAt, answers, talked, later, losses, wrongSend>>
+                                 ackUnsent, received>>
+    /\ UNCHANGED <<closeUnsent, closed, ptoLeft, answerAt, answers, talked, later, losses, wrongSend>>
 
 Lose(e, kind) ==
     /\ now[e][kind] > 0 /\ losses < LossMax
     /\ now' = [now EXCEPT ![e][kind] = @ - 1]
     /\ losses' = losses + 1
-    /\ UNCHANGED <<state, closeOwed, closed, idleLeft, sentSinceReceive, periodLeft, inflight,
-                   ptoLeft, backoff, ackOwed, received, answerAt, answers, talked, later,
+    /\ UNCHANGED <<state, closeUnsent, closed, idleLeft, sentSinceReceive, periodLeft, inflight,
+                   ptoLeft, backoff, ackUnsent, received, answerAt, answers, talked, later,
                    wrongSend>>
 
 ---------------------------------------------------------------------------
@@ -270,23 +270,23 @@ Lose(e, kind) ==
 IdleOut(e) ==
     /\ IdleEnabled /\ state[e] = "active" /\ idleLeft[e] = 0
     /\ state' = [state EXCEPT ![e] = "closed"]
-    /\ UNCHANGED <<closeOwed, closed, idleLeft, sentSinceReceive, periodLeft, inflight, ptoLeft,
-                   backoff, ackOwed, received, answerAt, answers, talked, now, later, losses,
+    /\ UNCHANGED <<closeUnsent, closed, idleLeft, sentSinceReceive, periodLeft, inflight, ptoLeft,
+                   backoff, ackUnsent, received, answerAt, answers, talked, now, later, losses,
                    wrongSend>>
 
 (* §10.2: the closing or draining period is over.                          *)
 PeriodEnd(e) ==
     /\ state[e] \in {"closing", "draining"} /\ periodLeft[e] = 0
     /\ state' = [state EXCEPT ![e] = "closed"]
-    /\ UNCHANGED <<closeOwed, closed, idleLeft, sentSinceReceive, periodLeft, inflight, ptoLeft,
-                   backoff, ackOwed, received, answerAt, answers, talked, now, later, losses,
+    /\ UNCHANGED <<closeUnsent, closed, idleLeft, sentSinceReceive, periodLeft, inflight, ptoLeft,
+                   backoff, ackUnsent, received, answerAt, answers, talked, now, later, losses,
                    wrongSend>>
 
 (* Something must happen before time moves on.                             *)
 Due(e) ==
     \/ \E k \in Kinds : now[e][k] > 0
     \/ /\ state[e] = "active"
-       /\ \/ closeOwed[e] \/ ackOwed[e]
+       /\ \/ closeUnsent[e] \/ ackUnsent[e]
           \/ inflight[e] /\ ptoLeft[e] = 0
           \/ IdleEnabled /\ idleLeft[e] = 0
     \/ AnswerDue(e)
@@ -304,7 +304,7 @@ Tick ==
     /\ now' = later
     /\ later' = [e \in Endpoints |-> NoPackets]
     /\ talked' = [e \in Endpoints |-> FALSE]
-    /\ UNCHANGED <<state, closeOwed, closed, sentSinceReceive, inflight, backoff, ackOwed,
+    /\ UNCHANGED <<state, closeUnsent, closed, sentSinceReceive, inflight, backoff, ackUnsent,
                    received, answerAt, answers, losses, wrongSend>>
 
 ---------------------------------------------------------------------------
@@ -316,8 +316,8 @@ Next ==
           \/ \E k \in Kinds : Receive(e, k) \/ Lose(e, k)
     \/ Tick
 
-(* Every endpoint does what it owes and takes what arrives, and time       *)
-(* moves on. The applications need do nothing.                             *)
+(* Every endpoint sends what is due and takes what arrives, and time moves *)
+(* on. The applications need do nothing.                                   *)
 Fairness ==
     /\ \A e \in Endpoints :
           /\ WF_vars(SendClose(e)) /\ WF_vars(SendAck(e)) /\ WF_vars(Probe(e))

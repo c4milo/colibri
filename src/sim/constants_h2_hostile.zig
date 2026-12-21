@@ -18,7 +18,7 @@ pub const known_streams_max: u32 = 8;
 /// (decision 187 ruling 2).
 pub const after_failure_steps: u32 = 8;
 
-/// One seed in this many has a program that writes nothing colibri owes once its preface is
+/// One seed in this many has a program that writes nothing colibri has to send once its preface is
 /// out, as when the peer reads nothing.
 pub const stalled_one_in: u64 = 4;
 

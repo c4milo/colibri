@@ -4,8 +4,8 @@
 //! time.
 //!
 //! The client sends each unit of a request in a datagram of its own: its head in `head_units`
-//! pieces, and its content in `content_units`, the last with the stream's end. colibri reads what
-//! a datagram brings and writes what it owes in the action that delivers it, as the model's
+//! pieces, and its content in `content_units`, the last with the stream's end. colibri reads what a
+//! datagram brings and writes what it has to send in the action that delivers it, as the model's
 //! colibri takes its own steps at once. Time moves only while no datagram is in flight, to the
 //! instant the endpoint or the client is next due at, which `deadline_ns` and the client's QUIC
 //! timer name: the run adds no timer of its own.
@@ -343,7 +343,7 @@ pub const World = struct {
         try world.client_sends();
     }
 
-    /// colibri takes `input`, reports every event it owes to the application, and sends.
+    /// colibri takes `input`, reports each of its events to the application, and sends.
     fn server_step(world: *World, input: server.Input) Error!void {
         var received: server.ReceiveResult = undefined;
         world.endpoint.receive(input, world.now_ns, &received);

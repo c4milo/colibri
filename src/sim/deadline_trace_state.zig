@@ -3,7 +3,7 @@
 //! model names, in bytes as the model counts them, and three more are colibri's own clocks, which
 //! TLC requires to run exactly when the model says they do.
 //!
-//! The windows, the credit gathered and the replies owed come from each endpoint's h2 connection.
+//! The windows, the credit gathered and the unsent replies come from each endpoint's h2 connection.
 //! A stream's window keeps its last value once the stream's record is gone, as the model's does,
 //! and credit gathered on a stream whose DATA ended is dropped, as the model drops it. The frames
 //! in flight, and those colibri's output holds, are parsed out of the bytes. What each message
@@ -42,18 +42,18 @@ pub const Frames = struct {
     }
 };
 
-/// A WINDOW_UPDATE owed on a stream.
-pub const Owed = struct {
+/// An unsent WINDOW_UPDATE on a stream.
+pub const UnsentIncrement = struct {
     stream: u32 = 0,
     increment: u32 = 0,
 };
 
-pub const OwedList = struct {
-    items: [limits.stream_owed_max]Owed = @splat(.{}),
+pub const UnsentIncrements = struct {
+    items: [limits.stream_increments_unsent_max]UnsentIncrement = @splat(.{}),
     len: u32 = 0,
 
-    pub fn slice(owed: *const OwedList) []const Owed {
-        return owed.items[0..owed.len];
+    pub fn slice(increments: *const UnsentIncrements) []const UnsentIncrement {
+        return increments.items[0..increments.len];
     }
 };
 
@@ -63,9 +63,9 @@ pub const Side = struct {
     connection: i64 = 0,
     released: [limits.streams_max]u32 = @splat(0),
     released_connection: u32 = 0,
-    acks_owed: u32 = 0,
-    connection_owed: u32 = 0,
-    stream_owed: OwedList = .{},
+    acks_unsent: u32 = 0,
+    connection_increment_unsent: u32 = 0,
+    stream_increments_unsent: UnsentIncrements = .{},
 };
 
 pub const State = struct {
@@ -73,7 +73,7 @@ pub const State = struct {
     resp: [limits.streams_max]Part = @splat(.none),
     resp_written: [limits.streams_max]u32 = @splat(0),
     produced: [limits.streams_max]u32 = @splat(0),
-    /// colibri's side: its send windows, the credit it gathered and what it owes.
+    /// colibri's side: its send windows, the credit it gathered and its unsent replies.
     colibri: Side = .{},
     out: Frames = .{},
     first_request_read: bool = false,
@@ -97,8 +97,9 @@ pub const State = struct {
 };
 
 pub const Error = error{
-    /// A queue, or colibri's output, held more frames than `frames_max`, or an endpoint owed more
-    /// WINDOW_UPDATE frames about streams than `stream_owed_max`: a harness defect.
+    /// A queue, or colibri's output, held more frames than `frames_max`, or an endpoint held more
+    /// unsent WINDOW_UPDATE frames about streams than `stream_increments_unsent_max`: a harness
+    /// defect.
     FramesFull,
 };
 
@@ -156,13 +157,13 @@ fn side_of(connection: *h2.Connection, n: usize, ended: *const [limits.streams_m
     }
     side.connection = connection.send_window.available;
     side.released_connection = connection.receive_window.released;
-    side.acks_owed = connection.replies.settings_acks;
-    side.connection_owed = connection.replies.connection_increment;
+    side.acks_unsent = connection.replies.settings_acks;
+    side.connection_increment_unsent = connection.replies.connection_increment;
     for (connection.replies.stream_replies[0..connection.replies.stream_reply_count]) |reply| {
         if (reply.kind != .window_update) continue;
-        if (side.stream_owed.len == side.stream_owed.items.len) return error.FramesFull;
-        side.stream_owed.items[side.stream_owed.len] = .{ .stream = reply.stream_id, .increment = reply.value };
-        side.stream_owed.len += 1;
+        if (side.stream_increments_unsent.len == side.stream_increments_unsent.items.len) return error.FramesFull;
+        side.stream_increments_unsent.items[side.stream_increments_unsent.len] = .{ .stream = reply.stream_id, .increment = reply.value };
+        side.stream_increments_unsent.len += 1;
     }
     return side;
 }

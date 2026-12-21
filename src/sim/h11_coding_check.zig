@@ -249,7 +249,7 @@ fn check_outcome(storage: *Storage, run: *const Run) Violation!void {
     probe.release(pool);
 }
 
-/// A server owes the status decision 91 gives the defect, and a client failed on it.
+/// A server must answer with the status decision 91 gives the defect, and a client failed on it.
 fn check_refusal(storage: *const Storage) Violation!void {
     switch (storage.plan.role) {
         .server => if (storage.connection.reply_status != storage.plan.expected_status()) return error.OutcomeUnexpected,

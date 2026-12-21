@@ -107,8 +107,8 @@ const h2_major: u8 = 2;
 /// What one write did to an answer.
 const Step = enum { more, moved, stopped };
 
-/// Writes what the request's answer owes, until it is whole, waits for room, or is cancelled.
-/// Returns whether the endpoint took anything.
+/// Writes the unsent part of the request's answer, until it is whole, waits for room, or is
+/// cancelled. Returns whether the endpoint took anything.
 pub fn write(program: *Program, request: *Request, random: *Random) Violation!bool {
     if (request.answer.waiting or !request.open or program.now_ms < request.answer.due_ms) return false;
     var moved = false;
@@ -238,8 +238,8 @@ pub fn probe(program: *Program, request: *Request) Violation!bool {
 
 /// Whether a repeated write took anything: it did unless the endpoint refused it as it documents
 /// for that write, `respond` with `NoSpaceLeft`, `write_body` with `Blocked` or `NoSpaceLeft`, and
-/// `write_trailers` with either, or any of them on a connection that closes. P3: once the
-/// endpoint owes no event, an open request's id names it still.
+/// `write_trailers` with either, or any of them on a connection that closes. P3: once the endpoint
+/// has no event to report, an open request's id names it still.
 fn probe_taken(program: *Program, request: *const Request, failure: server.SendError) Violation!bool {
     return switch (failure) {
         error.NoSpaceLeft, error.ConnectionClosed => false,

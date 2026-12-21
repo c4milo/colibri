@@ -21,18 +21,18 @@
 (* acknowledges has nothing to send again, and no server could find it.  *)
 (* Keeping a connection alive is the application's (RFC 9000 §10.1.2).   *)
 (*                                                                         *)
-(* Every challenge repeats the server's latest ACK once it has something  *)
-(* to acknowledge. Four constants are the defects colibri had or would    *)
-(* have: WithholdAcks, NoAckRepeat (an ACK only when newly owed), one     *)
-(* attempt, and FillWithData, a challenge's packet filled with stream     *)
-(* data up to the allowance.                                              *)
+(* Every challenge repeats the server's latest ACK once it has something   *)
+(* to acknowledge. Four constants are the defects colibri had or would     *)
+(* have: WithholdAcks, NoAckRepeat (an ACK only when one is newly due),    *)
+(* one attempt, and FillWithData, a challenge's packet filled with stream  *)
+(* data up to the allowance.                                               *)
 (***************************************************************************)
 EXTENDS Naturals
 
 CONSTANTS
     Attempts,           \* path_challenge_attempts
     WithholdAcks,       \* the server sends no ACK on the path until validated
-    NoAckRepeat,        \* a challenge carries an ACK only when one is newly owed
+    NoAckRepeat,        \* a challenge carries an ACK only when one is newly due
     FillWithData,       \* a challenge's packet takes every byte §8 allows
     Window,             \* the client's congestion window, in packets
     ClientData,         \* packets the client uploads from the new address
@@ -53,34 +53,34 @@ ToServerKinds == {"data", "ack", "response"}
 ToClientKinds == {"challenge", "challenge_ack", "ack"}
 
 VARIABLES
-    moved, validated, failed, allowance, attempts, serverAckOwed, ackable,
-    toSend, inflight, responseOwed, clientAckOwed,
+    moved, validated, failed, allowance, attempts, serverAckUnsent, ackable,
+    toSend, inflight, responseUnsent, clientAckUnsent,
     toServer, toClient, lossesLeft
 
-vars == <<moved, validated, failed, allowance, attempts, serverAckOwed, ackable,
-          toSend, inflight, responseOwed, clientAckOwed,
+vars == <<moved, validated, failed, allowance, attempts, serverAckUnsent, ackable,
+          toSend, inflight, responseUnsent, clientAckUnsent,
           toServer, toClient, lossesLeft>>
 
-server == <<moved, validated, failed, allowance, attempts, serverAckOwed, ackable>>
-client == <<toSend, inflight, responseOwed, clientAckOwed>>
+server == <<moved, validated, failed, allowance, attempts, serverAckUnsent, ackable>>
+client == <<toSend, inflight, responseUnsent, clientAckUnsent>>
 
 TypeOK ==
     /\ moved \in BOOLEAN /\ validated \in BOOLEAN /\ failed \in BOOLEAN
     /\ allowance \in 0..AllowanceMax
     /\ attempts \in 0..Attempts
-    /\ serverAckOwed \in BOOLEAN /\ ackable \in BOOLEAN
+    /\ serverAckUnsent \in BOOLEAN /\ ackable \in BOOLEAN
     /\ toSend \in 0..ClientData
     /\ inflight \in 0..(Window + 1)
-    /\ responseOwed \in BOOLEAN /\ clientAckOwed \in BOOLEAN
+    /\ responseUnsent \in BOOLEAN /\ clientAckUnsent \in BOOLEAN
     /\ toServer \in [ToServerKinds -> 0..InFlightMax]
     /\ toClient \in [ToClientKinds -> 0..InFlightMax]
     /\ lossesLeft \in 0..MaxLosses
 
 Init ==
     /\ moved = FALSE /\ validated = FALSE /\ failed = FALSE
-    /\ allowance = 0 /\ attempts = 0 /\ serverAckOwed = FALSE /\ ackable = FALSE
+    /\ allowance = 0 /\ attempts = 0 /\ serverAckUnsent = FALSE /\ ackable = FALSE
     /\ toSend = ClientData /\ inflight = 0
-    /\ responseOwed = FALSE /\ clientAckOwed = InitialAck
+    /\ responseUnsent = FALSE /\ clientAckUnsent = InitialAck
     /\ toServer = [k \in ToServerKinds |-> 0]
     /\ toClient = [k \in ToClientKinds |-> 0]
     /\ lossesLeft = MaxLosses
@@ -99,29 +99,29 @@ ClientSend ==
     /\ toSend > 0 /\ inflight < Window /\ toServer["data"] < InFlightMax
     /\ toSend' = toSend - 1 /\ inflight' = inflight + 1
     /\ ToServer("data")
-    /\ UNCHANGED <<server, responseOwed, clientAckOwed, toClient, lossesLeft>>
+    /\ UNCHANGED <<server, responseUnsent, clientAckUnsent, toClient, lossesLeft>>
 
 (* A packet of ACK frames alone, which no window holds back (RFC 9002 §7). *)
 ClientAck ==
-    /\ clientAckOwed /\ toServer["ack"] < InFlightMax
-    /\ clientAckOwed' = FALSE
+    /\ clientAckUnsent /\ toServer["ack"] < InFlightMax
+    /\ clientAckUnsent' = FALSE
     /\ ToServer("ack")
-    /\ UNCHANGED <<server, toSend, inflight, responseOwed, toClient, lossesLeft>>
+    /\ UNCHANGED <<server, toSend, inflight, responseUnsent, toClient, lossesLeft>>
 
 (* RFC 9000 §8.2.2: a PATH_RESPONSE, in flight like any ack-eliciting      *)
 (* packet, so the window holds it back.                                    *)
 ClientRespond ==
-    /\ responseOwed /\ inflight < Window /\ toServer["response"] < InFlightMax
-    /\ responseOwed' = FALSE /\ inflight' = inflight + 1
+    /\ responseUnsent /\ inflight < Window /\ toServer["response"] < InFlightMax
+    /\ responseUnsent' = FALSE /\ inflight' = inflight + 1
     /\ ToServer("response")
-    /\ UNCHANGED <<server, toSend, clientAckOwed, toClient, lossesLeft>>
+    /\ UNCHANGED <<server, toSend, clientAckUnsent, toClient, lossesLeft>>
 
 ClientReceive(k) ==
     /\ toClient[k] > 0
     /\ toClient' = [toClient EXCEPT ![k] = @ - 1]
-    /\ responseOwed' = (responseOwed \/ k \in {"challenge", "challenge_ack"})
+    /\ responseUnsent' = (responseUnsent \/ k \in {"challenge", "challenge_ack"})
     /\ inflight' = IF k \in {"challenge_ack", "ack"} THEN 0 ELSE inflight
-    /\ UNCHANGED <<server, toSend, clientAckOwed, toServer, lossesLeft>>
+    /\ UNCHANGED <<server, toSend, clientAckUnsent, toServer, lossesLeft>>
 
 (* The server ------------------------------------------------------------ *)
 
@@ -132,7 +132,7 @@ ServerReceive(k) ==
     /\ toServer' = [toServer EXCEPT ![k] = @ - 1]
     /\ allowance' = Min(AllowanceMax, allowance + Amplification)
     /\ moved' = (moved \/ k \in {"data", "ack"})
-    /\ serverAckOwed' = (serverAckOwed \/ k \in {"data", "response"})
+    /\ serverAckUnsent' = (serverAckUnsent \/ k \in {"data", "response"})
     /\ ackable' = (ackable \/ k \in {"data", "response"})
     /\ validated' = (validated \/ (k = "response" /\ moved /\ attempts > 0))
     /\ UNCHANGED <<failed, attempts, client, toClient, lossesLeft>>
@@ -144,22 +144,22 @@ CanChallenge ==
 (* A PATH_CHALLENGE, with the latest ACK once there is anything to        *)
 (* acknowledge, in a packet that costs one packet of allowance, or all of *)
 (* it.                                                                     *)
-CarriesAck == ~WithholdAcks /\ IF NoAckRepeat THEN serverAckOwed ELSE ackable
+CarriesAck == ~WithholdAcks /\ IF NoAckRepeat THEN serverAckUnsent ELSE ackable
 
 SendChallenge ==
     /\ attempts' = attempts + 1
     /\ allowance' = IF FillWithData THEN 0 ELSE allowance - 1
     /\ IF CarriesAck
-       THEN /\ serverAckOwed' = FALSE /\ ToClient("challenge_ack")
-       ELSE /\ UNCHANGED serverAckOwed /\ ToClient("challenge")
+       THEN /\ serverAckUnsent' = FALSE /\ ToClient("challenge_ack")
+       ELSE /\ UNCHANGED serverAckUnsent /\ ToClient("challenge")
     /\ UNCHANGED <<moved, validated, failed, ackable, client, toServer, lossesLeft>>
 
 ServerChallenge == CanChallenge /\ attempts = 0 /\ SendChallenge
 
 ServerAck ==
-    /\ moved /\ serverAckOwed /\ ~failed /\ toClient["ack"] < InFlightMax
+    /\ moved /\ serverAckUnsent /\ ~failed /\ toClient["ack"] < InFlightMax
     /\ validated \/ (~WithholdAcks /\ allowance >= 1)
-    /\ serverAckOwed' = FALSE
+    /\ serverAckUnsent' = FALSE
     /\ allowance' = IF validated THEN allowance ELSE allowance - 1
     /\ ToClient("ack")
     /\ UNCHANGED <<moved, validated, failed, attempts, ackable, client, toServer, lossesLeft>>
@@ -175,13 +175,14 @@ Idle == Quiet /\ ~ENABLED Immediate
 (* The timers ------------------------------------------------------------ *)
 
 (* RFC 9002 §6.2.4: a PTO probe, which §7.5 lets past the window. It       *)
-(* carries the PATH_RESPONSE when one is owed, and data sent again if not. *)
+(* carries the PATH_RESPONSE when one waits to be sent, and data sent      *)
+(* again if not.                                                           *)
 ClientProbe ==
     /\ Idle /\ inflight > 0
-    /\ IF responseOwed
-       THEN /\ responseOwed' = FALSE /\ ToServer("response")
-       ELSE /\ UNCHANGED responseOwed /\ ToServer("data")
-    /\ UNCHANGED <<server, toSend, inflight, clientAckOwed, toClient, lossesLeft>>
+    /\ IF responseUnsent
+       THEN /\ responseUnsent' = FALSE /\ ToServer("response")
+       ELSE /\ UNCHANGED responseUnsent /\ ToServer("data")
+    /\ UNCHANGED <<server, toSend, inflight, clientAckUnsent, toClient, lossesLeft>>
 
 (* RFC 9000 §13.3: the next challenge, a PTO after the last went unanswered. *)
 ServerResend == Idle /\ CanChallenge /\ 0 < attempts /\ attempts < Attempts /\ SendChallenge
@@ -192,7 +193,7 @@ Abandon ==
     /\ Idle /\ moved /\ ~validated /\ ~failed /\ attempts > 0
     /\ attempts = Attempts \/ allowance = 0
     /\ failed' = TRUE
-    /\ UNCHANGED <<moved, validated, allowance, attempts, serverAckOwed, ackable, client, toServer, toClient, lossesLeft>>
+    /\ UNCHANGED <<moved, validated, allowance, attempts, serverAckUnsent, ackable, client, toServer, toClient, lossesLeft>>
 
 (* The network ----------------------------------------------------------- *)
 

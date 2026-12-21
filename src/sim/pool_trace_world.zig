@@ -2,15 +2,15 @@
 //! `client.ConnectionPool(.{ .quic = false })` of two or three TCP slots, which speaks h11 in cleartext,
 //! and a `server.Engine` that accepts each connection the pool opens and answers each request
 //! as the seed's plan says. Each slot has a socket: a pipe each way between the pool's connection
-//! and the endpoint's. The caller writes what a connection owes when the pool says `send`, and the
-//! server when the endpoint says `send`.
+//! and the endpoint's. The caller writes what a connection has to send when the pool says `send`,
+//! and what the server has to send when the endpoint says `send`.
 //!
 //! The run moves in instants. At each the caller makes, cancels or shuts down as the plan says,
 //! then the pool takes one turn and the server one: each reads what its sockets hold and reports
-//! what it owes. A response thus arrives an instant after its request, and a cancel may come
-//! while the request is in flight. The world calls its observer after each act and each event, so
-//! the run logs each step of the model apart. No clock is read and no deadline passes: every call
-//! takes the instant 0.
+//! its unreported events. A response thus arrives an instant after its request, and a cancel may
+//! come while the request is in flight. The world calls its observer after each act and each event,
+//! so the run logs each step of the model apart. No clock is read and no deadline passes: every
+//! call takes the instant 0.
 const std = @import("std");
 const assert = std.debug.assert;
 const tls = @import("tls");
@@ -170,7 +170,7 @@ pub const World = struct {
         world.cancelled[index] = true;
     }
 
-    /// The pool reads what each socket holds, then reports what it owes with no bytes.
+    /// The pool reads what each socket holds, then reports its unreported events with no bytes.
     fn client_turn(world: *World, observer: anytype) !void {
         for (world.sockets[0..world.plan.slots]) |*socket| {
             if (socket.connected and socket.to_client.len > 0) {
@@ -228,7 +228,7 @@ pub const World = struct {
         world.pool.start_tcp(open.connection, 0, null) catch return error.Refused;
     }
 
-    /// Writes what the pool's connection owes, until a write leaves room.
+    /// Writes what the pool's connection has to send, until a write leaves room.
     fn client_send(world: *World, connection: client.ConnectionHandle) Error!void {
         const socket = &world.sockets[connection.slot];
         // Bounded: each pass writes a byte or leaves room.
@@ -250,7 +250,7 @@ pub const World = struct {
         socket.* = .{ .opens = socket.opens };
     }
 
-    /// The endpoint reads what each socket holds, then reports what it owes with no bytes.
+    /// The endpoint reads what each socket holds, then reports its unreported events with no bytes.
     fn server_turn(world: *World, observer: anytype) !void {
         for (world.sockets[0..world.plan.slots]) |*socket| {
             if (!socket.connected or socket.server_closed or socket.to_server.len == 0) continue;

@@ -3,7 +3,7 @@
 //! connection take, in `spec/tla/h2_connection`'s terms.
 //!
 //! An action makes one write call, or delivers every whole frame one direction holds. After each,
-//! the endpoint writes every frame it owes, such as a RST_STREAM or a GOAWAY, into its queue at
+//! the endpoint writes every pending frame, such as a RST_STREAM or a GOAWAY, into its queue at
 //! once, as the model's actions send a frame in the step that decides it. A call the connection
 //! refuses changes nothing, and the run carries on. A call it takes moves the model's written
 //! state, so a call it should have refused shows as a state the model cannot reach.
@@ -89,8 +89,8 @@ const final_status: u16 = 200;
 /// One byte of content a DATA frame carries.
 const content_octet = "x";
 
-/// Receive calls one delivery makes at most: every frame a direction holds, and the replies they
-/// owe.
+/// Receive calls one delivery makes at most: every frame a direction holds, and the replies those
+/// frames queue.
 const receives_per_delivery_max: usize = limits.receives_per_frame_max * limits.frames_max;
 
 pub const Pair = struct {
@@ -234,8 +234,8 @@ pub const Pair = struct {
         pair.flush(.server);
     }
 
-    /// The endpoint at `side` reads every whole frame its queue holds, writing what it owes as
-    /// it goes.
+    /// The endpoint at `side` reads every whole frame its queue holds, writing its pending frames
+    /// as it goes.
     fn deliver(pair: *Pair, side: sim.network.Endpoint) void {
         const connection = pair.endpoint(side);
         const queue = pair.incoming(side);
@@ -243,7 +243,7 @@ pub const Pair = struct {
             if (connection.has_failed()) return;
             const received = connection.receive(queue.held(), pair.now_ns) catch return;
             if (received.consumed == 0) {
-                // RFC 9113 §6.5.3: what the connection owes goes out before it reads on.
+                // RFC 9113 §6.5.3: the connection's pending frames go out before it reads on.
                 if (!connection.has_pending()) return;
                 pair.flush(side);
                 continue;
@@ -295,7 +295,7 @@ pub const Pair = struct {
         pair.seen.refused += 1;
     }
 
-    /// Writes every frame the endpoint at `side` owes into its queue.
+    /// Writes every pending frame of the endpoint at `side` into its queue.
     fn flush(pair: *Pair, side: sim.network.Endpoint) void {
         const connection = pair.endpoint(side);
         const queue = pair.outgoing(side);

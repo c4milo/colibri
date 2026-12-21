@@ -9,8 +9,9 @@
 //! and the connection then settles within `h3_check_settle_steps_max` steps:
 //! - every request stream's slot is free again on both sides;
 //! - no field section waits on the QPACK dynamic table (RFC 9204 §2.2.1);
-//! - neither decoder owes an instruction, and each encoder's Known Received Count has reached its
-//!   insert count (RFC 9204 §2.1.4), which colibri's decoder reports in full (decision 74).
+//! - neither decoder has an instruction to send, and each encoder's Known Received Count has
+//!   reached its insert count (RFC 9204 §2.1.4), which colibri's decoder reports in full
+//!   (decision 74).
 //!
 //! Each seed runs twice and must send the same datagrams, which is invariant 5.
 const std = @import("std");
@@ -44,7 +45,7 @@ pub const Violation = h3_endpoint.Error || qlog_records.Error || error{
     /// The run hit its step bound before the client read every response.
     StepsExhausted,
     /// The connection did not settle after the client read every response: a slot, a blocked
-    /// section or an owed instruction was left, or an insert was never acknowledged.
+    /// section or an unsent instruction was left, or an insert was never acknowledged.
     Unsettled,
     /// The seed's second run sent different datagrams from its first (invariant 5).
     ReplayDiverged,
@@ -259,8 +260,8 @@ const Run = struct {
     }
 };
 
-/// Whether both endpoints have settled: no request stream holds a slot, no field section waits
-/// on the dynamic table, no decoder owes an instruction, and every insert is acknowledged.
+/// Whether both endpoints have settled: no request stream holds a slot, no field section waits on
+/// the dynamic table, no decoder has an instruction to send, and every insert is acknowledged.
 fn settled(storage: *const Storage) bool {
     for (&storage.endpoints) |*held| {
         const connection = &held.h3;

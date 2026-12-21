@@ -100,7 +100,7 @@ pub const State = struct {
     reply_status: u16,
     writer_kind: WriterKind,
     writer_remaining: u64,
-    writer_crlf_owed: bool,
+    writer_crlf_unsent: bool,
     reader_kind: ReaderKind,
     reader_remaining: u64,
     chunk_state: ChunkState,
@@ -248,7 +248,7 @@ fn parse_state(text: []const u8) Error!State {
     var writer = std.mem.splitScalar(u8, try field(&words, 'w'), '/');
     const writer_kind = try word(WriterKind, writer.first());
     const writer_remaining = try number(u64, try next(&writer));
-    const writer_crlf_owed = try flag(try next(&writer), "c");
+    const writer_crlf_unsent = try flag(try next(&writer), "c");
     var reader = std.mem.splitScalar(u8, try field(&words, 'r'), '/');
     const reader_kind = try word(ReaderKind, reader.first());
     const reader_remaining = try number(u64, try next(&reader));
@@ -267,7 +267,7 @@ fn parse_state(text: []const u8) Error!State {
         .reply_status = reply_status,
         .writer_kind = writer_kind,
         .writer_remaining = writer_remaining,
-        .writer_crlf_owed = writer_crlf_owed,
+        .writer_crlf_unsent = writer_crlf_unsent,
         .reader_kind = reader_kind,
         .reader_remaining = reader_remaining,
         .chunk_state = chunk_state,

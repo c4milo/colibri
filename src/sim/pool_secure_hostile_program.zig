@@ -146,8 +146,8 @@ fn cancel(world: *World) bool {
     return true;
 }
 
-/// Takes what the pool owes one transport the seed draws among those the program holds: the
-/// records of a TCP connection, or the datagrams of the QUIC connection.
+/// Takes what the pool has to send on one transport the seed draws among those the program holds:
+/// the records of a TCP connection, or the datagrams of the QUIC connection.
 fn send(world: *World) Violation!bool {
     const drawn = world.random.below(world.config.tcp_connections + 1);
     const room_drawn = world.pick(usize, &secure.send_rooms);
@@ -170,8 +170,8 @@ fn send(world: *World) Violation!bool {
     return true;
 }
 
-/// Takes the bytes the pool owes a TCP connection into a room of any length. The bytes after
-/// the room stay the program's, and the call reports no more bytes than the room holds.
+/// Takes the bytes the pool has to send on a TCP connection into a room of any length. The bytes
+/// after the room stay the program's, and the call reports no more bytes than the room holds.
 fn send_into(world: *World, handle: client.ConnectionHandle, room: usize) Violation!usize {
     const written = world.pool.send_stream(handle, world.output[0..room], world.now_ns);
     if (written > room or !std.mem.allEqual(u8, world.output[room..], guard_byte)) return error.WrittenPastRoom;
@@ -181,8 +181,8 @@ fn send_into(world: *World, handle: client.ConnectionHandle, room: usize) Violat
     return written;
 }
 
-/// Takes the datagrams the pool owes, each into a room of one drawn length, and passes each to
-/// the server. A seed that is not honest loses one now and then. An honest program gives a room
+/// Takes the datagrams the pool has to send, each into a room of one drawn length, and passes each
+/// to the server. A seed that is not honest loses one now and then. An honest program gives a room
 /// that holds a whole datagram (RFC 9000 §14.1).
 fn send_datagrams(world: *World) Violation!void {
     const server = &world.quic;

@@ -8,8 +8,8 @@
 //!     its handle or by an ended request's id is refused (`endpoint_program_stale.zig`);
 //!   - P5: after every call, `deadline_ns()` is the soonest deadline of the live slots
 //!     (`endpoint_program.zig`);
-//!   - P6: once a pass moves nothing, the endpoint owes no byte, no event, no datagram and no
-//!     `writable`;
+//!   - P6: once a pass moves nothing, the endpoint has no byte and no datagram to send, and no
+//!     event and no `writable` to report;
 //!   - P7: every `send` brings a byte (`endpoint_run_route.zig`);
 //!   - P8: once a pass moves nothing, the endpoint's deadline has not come.
 //!

@@ -44,9 +44,9 @@ fn pair() void {
     test_server = .{ .role = .server };
 }
 
-/// Moves every byte `from` owes at `level` to `to`, and answers how many moved. It is what
-/// `connection_crypto.write_crypto` and `connection_crypto.provide_handshake` do together, with
-/// the CRYPTO frame left out.
+/// Moves every byte that `from` has to send at `level` to `to`, and answers how many moved. It is
+/// what `connection_crypto.write_crypto` and `connection_crypto.provide_handshake` do together,
+/// with the CRYPTO frame left out.
 fn flight(from: *NullQuicProvider, to: *NullQuicProvider, level: Level) !usize {
     var filled: usize = 0;
     for (0..constants.null_quic_steps_max) |_| {
@@ -58,7 +58,7 @@ fn flight(from: *NullQuicProvider, to: *NullQuicProvider, level: Level) !usize {
     return filled;
 }
 
-/// Drives a pair until neither owes anything, at every level of RFC 9001 §4.1.4.
+/// Drives a pair until neither has anything to send, at every level of RFC 9001 §4.1.4.
 fn run_handshake(client: *NullQuicProvider, server: *NullQuicProvider) !void {
     for (0..constants.null_quic_steps_max) |_| {
         var moved: usize = 0;
@@ -93,18 +93,18 @@ test "RFC 9001 §4.1.4: the ClientHello moves at Initial and every message after
     pair();
     try test_client.provider().set_transport_params(client_params);
     try test_server.provider().set_transport_params(server_params);
-    // Nothing is owed at Handshake before the ClientHello, which is Initial.
+    // Nothing waits to be sent at Handshake before the ClientHello, which is Initial.
     try testing.expectEqual(0, try flight(&test_client, &test_server, .handshake));
     try testing.expect(try flight(&test_client, &test_server, .initial) > 0);
     try testing.expectEqual(@intFromEnum(MessageType.client_hello), test_flight[0]);
-    // The server answers the ServerHello at Initial and owes nothing more there.
+    // The server answers the ServerHello at Initial and has nothing more to send there.
     try testing.expect(try flight(&test_server, &test_client, .initial) > 0);
     try testing.expectEqual(@intFromEnum(MessageType.server_hello), test_flight[0]);
     try testing.expectEqual(0, try flight(&test_server, &test_client, .initial));
     // The rest of the server's flight is Handshake: EncryptedExtensions, then Finished.
     try testing.expect(try flight(&test_server, &test_client, .handshake) > 0);
     try testing.expectEqual(@intFromEnum(MessageType.encrypted_extensions), test_flight[0]);
-    // So is the client's Finished, and the client owes nothing at Initial again.
+    // So is the client's Finished, and the client has nothing to send at Initial again.
     try testing.expectEqual(0, try flight(&test_client, &test_server, .initial));
     try testing.expect(try flight(&test_client, &test_server, .handshake) > 0);
     try testing.expectEqual(@intFromEnum(MessageType.finished), test_flight[0]);
@@ -186,7 +186,7 @@ test "RFC 9001 §4.1.3: the parameters are set before the handshake starts and r
 
 test "RFC 9001 §4.1.3: each role starts the handshake at its own call and not at the other's" {
     pair();
-    // colibri asks every level for what a provider owes before the peer's first flight arrives.
+    // colibri asks each level what a provider has to send before the peer's first flight arrives.
     // "A QUIC server starts the process by providing TLS with the client's handshake bytes", so
     // being asked is not the server's start and its parameters can still be set.
     try testing.expectEqual(0, try test_server.provider().write_handshake(.initial, &test_flight));

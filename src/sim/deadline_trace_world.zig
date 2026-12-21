@@ -6,12 +6,12 @@
 //!
 //! Only whole frames move between the endpoints, as the model's frames do: an arrival hands colibri
 //! the oldest one, and a hand-out gives the socket the oldest one colibri's output holds. colibri
-//! writes what it owes, and takes content write_body offered, in the calls the model's colibri
-//! steps stand for. After each action write_body is offered what the application offered and
-//! colibri has not taken, until colibri takes no more, as the model's colibri takes content the
-//! moment it can. Then the run reads what the endpoint owes until it reports nothing, as a program
+//! writes its pending frames, and takes content write_body offered, in the calls the model's
+//! colibri steps stand for. After each action write_body is offered what the application offered
+//! and colibri has not taken, until colibri takes no more, as the model's colibri takes content the
+//! moment it can. Then the run reads the endpoint's events until it reports nothing, as a program
 //! does after it answers: each read hands colibri the instant, so its clocks see what the action
-//! changed, and colibri writes what h2 owes into its output.
+//! changed, and colibri writes h2's pending frames into its output.
 //!
 //! The endpoint reports nothing of a request once its response is `done` (decision 119), so the
 //! run reads the end of such a request from h2's stream table.
@@ -202,7 +202,7 @@ pub const World = struct {
         world.note_ends();
     }
 
-    /// Reads what the endpoint owes until it reports nothing.
+    /// Reads the endpoint's events until it reports nothing.
     fn drain(world: *World, plan: *const Plan) void {
         for (0..limits.events_per_action_max) |_| {
             var received_2: server.ReceiveResult = undefined;
@@ -229,8 +229,8 @@ pub const World = struct {
         }
     }
 
-    /// Whether the client owes the server a frame it has not written (RFC 9113 §6.5.3, §6.9).
-    pub fn client_owes(world: *const World) bool {
+    /// Whether the client has a pending frame for the server (RFC 9113 §6.5.3, §6.9).
+    pub fn client_has_pending(world: *const World) bool {
         return world.client.has_pending();
     }
 
@@ -240,7 +240,7 @@ pub const World = struct {
 
     fn open(world: *World, plan: *const Plan) void {
         world.settle(plan);
-        if (world.client_owes() or world.opened == plan.streams) return;
+        if (world.client_has_pending() or world.opened == plan.streams) return;
         const index = world.opened;
         // The model's honest client opens a stream once it has read every response before it,
         // unless it pipelines.
@@ -265,7 +265,7 @@ pub const World = struct {
     fn upload(world: *World, stream: u32, plan: *const Plan) void {
         world.settle(plan);
         const index = stream - 1;
-        if (world.client_owes() or world.cli_req[index] != .head) return;
+        if (world.client_has_pending() or world.cli_req[index] != .head) return;
         const payload = content[world.cli_sent[index]..plan.request_body];
         const sent = world.client.write_data(world.to_server.room(plan.channel_len), id_of(index), payload, true) catch return;
         if (sent.written == 0) return;
@@ -321,7 +321,7 @@ pub const World = struct {
             if (received.consumed == 0 and received.event == null) break;
             taken += received.consumed;
         }
-        // colibri reads a frame whole once it has room for what it owes, which a hand-out makes.
+        // colibri reads a frame whole once a hand-out makes room for its pending frames.
         if (taken < len) {
             assert(taken == 0);
             return;
@@ -355,7 +355,7 @@ pub const World = struct {
     }
 
     /// colibri's caller hands the socket the oldest frame colibri's output holds, once the socket
-    /// has room for it. colibri writes what it owes into its output first.
+    /// has room for it. colibri writes its pending frames into its output first.
     fn hand_out(world: *World, plan: *const Plan) void {
         const held = world.server_connection();
         const len = frame_len(held.output[0..held.output_len]);

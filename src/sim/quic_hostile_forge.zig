@@ -172,8 +172,8 @@ pub fn feed(world: *World, len: usize, ecn: quic.connection_receive.Datagram.Ecn
         .{ .octets = world.input[0..len], .now_ns = world.now_ns, .ecn = ecn, .from = from },
         &world.subject.scratch,
     ) catch |failure| {
-        // RFC 9000 §10.2: `receive` owes the CONNECTION_CLOSE that carries the error's code.
-        if (!world.ended()) return error.CloseNotOwed;
+        // RFC 9000 §10.2: `receive` queues the CONNECTION_CLOSE that carries the error's code.
+        if (!world.ended()) return error.CloseNotPending;
         if (world.plan.shape == .honest) return error.HonestPeerRefused;
         world.counts.receive_errors += 1;
         world.fold(tag_receive_failed, Connection.receive_error_code(connection, failure));
@@ -204,15 +204,15 @@ fn flags_of(received: Connection.Received) u64 {
     return flags << flag_count_shift | received.completed_streams;
 }
 
-/// Decision 72: the path moved, so the program owes `challenge_path` the data of the
+/// Decision 72: the path moved, so the program must call `challenge_path` with the data of the
 /// PATH_CHALLENGE frames. It gives the data at once, or at a later step of its own.
 fn on_migrated(world: *World) void {
     world.counts.moves += 1;
     for (&world.challenge.new_path) |*data| std.mem.writeInt(u64, data, world.random.next(), .big);
     std.mem.writeInt(u64, &world.challenge.previous_path, world.random.next(), .big);
     world.challenge_given = true;
-    world.challenge_owed = world.one_in(limits.challenge_later_one_in);
-    if (!world.challenge_owed) Connection.challenge_path(&world.subject.connection, world.challenge);
+    world.should_call_challenge_path = world.one_in(limits.challenge_later_one_in);
+    if (!world.should_call_challenge_path) Connection.challenge_path(&world.subject.connection, world.challenge);
 }
 
 /// How far a packet number jumps past the last: a few packets, and more than the ranges a

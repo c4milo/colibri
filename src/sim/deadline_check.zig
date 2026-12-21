@@ -291,8 +291,8 @@ fn body_cut(plan: *const Plan) Cut {
     return body_cut_at(.body, cap_ms);
 }
 
-/// The instant of the first piece from `start_ms` to before `end_ms` that makes colibri owe a
-/// WINDOW_UPDATE, or null when none does. h2 owes one once the bytes it took since the last
+/// The instant of the first piece from `start_ms` to before `end_ms` that makes a WINDOW_UPDATE of
+/// colibri's due, or null when none does. h2 makes one due once the bytes it took since the last
 /// reach `window_update_threshold` (RFC 9113 §6.9.1), and each piece is one DATA frame, so every
 /// update takes the same count of pieces.
 fn update_ms(plan: *const Plan, start_ms: u64, end_ms: u64) ?u64 {
@@ -409,8 +409,8 @@ test "decision 110: every seed replays, honest peers finish their exchanges, and
     try std.testing.expectEqual(census_wire_crc32_expected, census.wire_crc32.final());
 }
 
-/// The first seed whose slow h2 body lasts until colibri owes a WINDOW_UPDATE: its tenth piece
-/// brings one at 37,070 ms, inside a window that would have ended short at 40,000 ms.
+/// The first seed whose slow h2 body lasts until a WINDOW_UPDATE of colibri's is due: its tenth
+/// piece brings one at 37,070 ms, inside a window that would have ended short at 40,000 ms.
 const update_seed: u64 = 0xffe;
 const update_seed_reset_ms: u64 = 67_070;
 
@@ -448,7 +448,7 @@ test "decision 110 as amended: a piece due as the body stops is never sent, and 
     try std.testing.expectEqual(70_000, try slow_body_reset_ms(2_500, 2_731));
 }
 
-/// The first seed whose slow h11 body brings as many bytes as make h2 owe a WINDOW_UPDATE.
+/// The first seed whose slow h11 body brings as many bytes as make a WINDOW_UPDATE due in h2.
 const h11_body_seed: u64 = 0x16ec;
 
 test "decision 110: an h11 body has no window to update, and its rate never starts again" {

@@ -41,7 +41,7 @@ pub const Violation = error{
     /// request or a connection that no one ended.
     EventWrong,
     /// The drain ended with bytes the engine did not consume, echoes the program holds, or bytes
-    /// the engine owes.
+    /// the engine still has to send.
     DrainIncomplete,
 };
 

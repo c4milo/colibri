@@ -11,38 +11,39 @@
 (*     window a SETTINGS change drove negative waits for WINDOW_UPDATE     *)
 (*     frames (§6.9.2);                                                    *)
 (*   - a receiver charges each DATA frame to both windows and gives the    *)
-(*     credit back at once, and owes a WINDOW_UPDATE once the credit       *)
+(*     credit back at once, and a WINDOW_UPDATE is due once the credit     *)
 (*     reaches Threshold (window.Receiver);                                *)
-(*   - what a receiver owes is queued and written later, the SETTINGS      *)
-(*     acknowledgments, then the connection's increment, then each         *)
-(*     stream's (connection_reply.zig);                                    *)
-(*   - once the peer ends its side of a stream, the credit owed on it is   *)
+(*   - a receiver queues what it has to send and writes it later: the      *)
+(*     SETTINGS acknowledgments, then the connection's increment, then     *)
+(*     each stream's (connection_reply.zig);                               *)
+(*   - once the peer ends its side of a stream, the unsent credit on it is *)
 (*     dropped, since no more DATA comes (DropOnEnd). Without that, a      *)
 (*     WINDOW_UPDATE went out on a stream already closed, which §5.1       *)
 (*     forbids: this model found it, and the configuration                 *)
 (*     update_after_end keeps the path;                                    *)
 (*   - a receiver reads a frame only while its queue of replies about      *)
 (*     single streams has a free slot (QueueMax, stream_replies_max), and  *)
-(*     one frame owes at most one of them, so the queue never passes its   *)
+(*     one frame adds at most one of them, so the queue never passes its   *)
 (*     limit (QueueBounded);                                               *)
 (*   - the caller of Resetter, one of the two endpoints, may reset any     *)
 (*     active stream (§6.4), which closes it at once. The stream's record  *)
-(*     owes the RST_STREAM, written after the queued replies (decision     *)
-(*     113), and the credit owed on the stream is dropped (DropOnReset).   *)
-(*     The receiver of the RST_STREAM closes the stream and drops its      *)
-(*     credit too. DATA on a stream the receiver reset is discarded, and   *)
-(*     still counts toward the connection window, which §5.1 requires      *)
-(*     (ChargeAfterReset). Resets queued with the replies with no room     *)
-(*     checked, as colibri queued them before decision 113, overflow the   *)
-(*     queue: the configuration reset_in_queue keeps that path;            *)
-(*   - with Grow, a receiver that owes a WINDOW_UPDATE may also grow its   *)
-(*     window: double it, up to Cap, and add the growth to the increment   *)
+(*     holds the unsent RST_STREAM, written after the queued replies       *)
+(*     (decision 113), and the unsent credit on the stream is dropped      *)
+(*     (DropOnReset). The receiver of the RST_STREAM closes the stream and *)
+(*     drops its credit too. DATA on a stream the receiver reset is        *)
+(*     discarded, and still counts toward the connection window, which     *)
+(*     §5.1 requires (ChargeAfterReset). Resets queued with the replies    *)
+(*     with no room checked, as colibri queued them before decision 113,   *)
+(*     overflow the queue: the configuration reset_in_queue keeps that     *)
+(*     path;                                                               *)
+(*   - with Grow, a receiver may also grow its window when a WINDOW_UPDATE *)
+(*     is due: double it, up to Cap, and add the growth to the increment   *)
 (*     (decision 179). Time is out of the model, so it may grow whenever   *)
-(*     it owes one. Its window's size is what it can still be sent and the *)
-(*     credit it owes, since its credit goes back at once. A receiver that *)
-(*     sends the growth and does not count it in its own window refuses    *)
-(*     DATA the sender may send: the configuration grow_unrecorded keeps   *)
-(*     that path;                                                          *)
+(*     one is due. Its window's size is what it can still be sent and the  *)
+(*     credit it has not sent, since its credit goes back at once. A       *)
+(*     receiver that sends the growth and does not count it in its own     *)
+(*     window refuses DATA the sender may send: the configuration          *)
+(*     grow_unrecorded keeps that path;                                    *)
 (*   - the client advertises ClientInit, and each endpoint opens the       *)
 (*     connection window to ConnectionOpen with a WINDOW_UPDATE that       *)
 (*     follows its preface. With Widens, the server's caller opens a       *)
@@ -67,10 +68,10 @@
 (*     channel toward the client stays full (decision 110). It ends the    *)
 (*     stall of https://github.com/c4milo/colibri/issues/85, which the     *)
 (*     configuration queue_stall keeps;                                    *)
-(*   - an endpoint in OwedFirst writes what it owes before a frame of its  *)
-(*     own, so its HEADERS and DATA wait while it owes anything (decision  *)
-(*     39 as amended). colibri's client and server both do. With           *)
-(*     OwedFirst empty the order is free, as in queue_stall;               *)
+(*   - an endpoint in PendingFirst writes its pending frames before its    *)
+(*     HEADERS and DATA, which wait while it has any reply to send         *)
+(*     (decision 39 as amended). colibri's client and server both do. With *)
+(*     PendingFirst empty the order is free, as in queue_stall;            *)
 (*   - with Weighted, the channel counts units, not frames: a DATA frame   *)
 (*     takes its units and one more for its header, any other frame one,   *)
 (*     and a DATA frame is cut to the room left (sendable). A reply then   *)
@@ -78,10 +79,11 @@
 (*     16,384. Without Weighted every frame takes one of ChannelMax slots. *)
 (*                                                                         *)
 (* Numbers are small stand-ins: Max for 2^31-1 (§6.9.1), InitialWindow for *)
-(* the 65,535-byte initial window, Threshold for window_update_threshold, *)
+(* the 65,535-byte initial window, Threshold for window_update_threshold,  *)
 (* Floor for data_frame_len_min, FrameMax for SETTINGS_MAX_FRAME_SIZE and  *)
-(* Cap for window_grown_max. A grown window owes its WINDOW_UPDATE at half *)
-(* its own size, and the model keeps Threshold, which owes it no later.    *)
+(* Cap for window_grown_max. The WINDOW_UPDATE of a grown window is due at *)
+(* half its own size, and the model keeps Threshold, which makes it due no *)
+(* later.                                                                  *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 
@@ -91,18 +93,18 @@ CONSTANTS
     Streams,            \* the client's streams, as positive numbers
     Body,               \* DATA units each side sends on each stream
     InitialWindow,      \* the initial window, of the connection and of every stream
-    Threshold,          \* the credit a receiver gathers before it owes a WINDOW_UPDATE
+    Threshold,          \* the credit a receiver gathers before a WINDOW_UPDATE is due
     Max,                \* the largest window (§6.9.1)
     ChannelMax,         \* frames in flight toward one endpoint at once
     Changer,            \* the endpoint that changes its SETTINGS_INITIAL_WINDOW_SIZE, or Nobody
     NewInits,           \* the values it may change it to
     ChangesMax,         \* how many times it may
     HonourNegative,     \* whether a sender waits while a window is not positive (§6.9.2)
-    DropOnEnd,          \* whether a receiver drops the stream credit it owes once the peer ends
+    DropOnEnd,          \* whether a receiver drops its unsent stream credit once the peer ends
     QueueMax,           \* the replies about single streams a receiver's queue holds
     Resetter,           \* the endpoint whose caller resets streams (§6.4), or Nobody
-    ResetOnRecord,      \* whether a reset is owed by the stream's record, not queued (decision 113)
-    DropOnReset,        \* whether a reset drops the stream credit owed on that stream
+    ResetOnRecord,      \* whether the stream's record holds a reset, not the queue (decision 113)
+    DropOnReset,        \* whether a reset drops the unsent credit on that stream
     ChargeAfterReset,   \* whether DATA on a stream the receiver reset counts toward the connection
                         \* window (§5.1)
     FrameMax,           \* the most units one DATA frame carries (§4.2)
@@ -113,7 +115,7 @@ CONSTANTS
     FloorAfterSmall,    \* whether it applies only once the peer sent an increment below Floor
     ServerTimeout,      \* whether the server's send deadline ends a connection whose client takes
                         \* nothing (decision 110)
-    OwedFirst,          \* the endpoints that write what they owe before a frame of their own
+    PendingFirst,       \* the endpoints that write their pending frames before a frame of their own
     Weighted,           \* whether the channel counts DATA units rather than frames
     Grow,               \* whether a receiver grows its windows (decision 179)
     Cap,                \* the largest a window grows to (window_grown_max)
@@ -137,7 +139,7 @@ ASSUME /\ Streams \subseteq Nat \ {Connection}
        /\ {ResetOnRecord, DropOnReset, ChargeAfterReset} \subseteq BOOLEAN
        /\ {FrameMax, Chunk} \subseteq Nat \ {0} /\ Floor \in Nat /\ Floor <= FrameMax
        /\ {FloorOnlyAbove, FloorAfterSmall, ServerTimeout} \subseteq BOOLEAN
-       /\ OwedFirst \subseteq Endpoints /\ Weighted \in BOOLEAN
+       /\ PendingFirst \subseteq Endpoints /\ Weighted \in BOOLEAN
        \* A weighted channel cuts a frame to the windows, so it sends none on a window not positive.
        /\ Weighted => HonourNegative
        /\ Grow \in BOOLEAN /\ GrowRecorded \in BOOLEAN /\ Cap \in Nat
@@ -179,11 +181,14 @@ VARIABLES
     unacknowledged, \* unacknowledged[e]: SETTINGS frames e sent that the peer has not acknowledged
     changesLeft,    \* changes Changer may still make
     toward,         \* toward[e]: the frames in flight toward e, in order
-    acksOwed,       \* acksOwed[e]: SETTINGS acknowledgments e owes
-    connectionOwed, \* connectionOwed[e]: the connection increment e owes, 0 for none
-    streamOwed,     \* streamOwed[e]: the stream replies e owes, oldest first, as <<s, n>>: an
-                    \* increment n, or 0 for a RST_STREAM queued when ResetOnRecord is FALSE
-    resetOwed,      \* resetOwed[e]: the streams whose records owe a RST_STREAM e's caller asked for
+    acksUnsent,       \* acksUnsent[e]: the SETTINGS acknowledgments e has not sent
+    connectionIncrementUnsent, \* connectionIncrementUnsent[e]: the connection increment e has not
+                    \* sent, 0 for none
+    streamRepliesUnsent,     \* streamRepliesUnsent[e]: the stream replies e has not sent, oldest
+                    \* first, as <<s, n>>: an increment n, or 0 for a RST_STREAM queued when
+                    \* ResetOnRecord is FALSE
+    resetsUnsent,      \* resetsUnsent[e]: the streams whose records hold an unsent RST_STREAM that
+                    \* e's caller asked for
     resetSent,      \* resetSent[e][s]: e's caller reset s
     forbiddenSent,  \* a frame went out that its stream's state forbids (§5.1)
     flowError,      \* a sender sent on a window that was not positive (§6.9.2), a receiver
@@ -193,7 +198,7 @@ VARIABLES
 
 vars == <<state, headersSent, left, sendWindow, connectionSend, receiveWindow, released,
           connectionReceive, connectionReleased, peerInit, localInit, unacknowledged, changesLeft,
-          toward, acksOwed, connectionOwed, streamOwed, resetOwed, resetSent, forbiddenSent,
+          toward, acksUnsent, connectionIncrementUnsent, streamRepliesUnsent, resetsUnsent, resetSent, forbiddenSent,
           flowError, smallIncrement, ended>>
 
 TypeOK ==
@@ -204,7 +209,7 @@ TypeOK ==
     /\ connectionSend \in [Endpoints -> -Max..Max]
     \* Changer's may go further below zero while it takes what §6.9.3 lets it.
     /\ receiveWindow \in [Endpoints -> [Streams -> (-2 * Max)..Max]]
-    /\ resetOwed \in [Endpoints -> SUBSET Streams]
+    /\ resetsUnsent \in [Endpoints -> SUBSET Streams]
     /\ resetSent \in [Endpoints -> [Streams -> BOOLEAN]]
     /\ forbiddenSent \in BOOLEAN /\ flowError \in BOOLEAN
     /\ smallIncrement \in [Endpoints -> BOOLEAN] /\ ended \in BOOLEAN
@@ -226,10 +231,10 @@ Init ==
     /\ unacknowledged = [e \in Endpoints |-> 0]
     /\ changesLeft = ChangesMax
     /\ toward = [e \in Endpoints |-> Opening]
-    /\ acksOwed = [e \in Endpoints |-> 0]
-    /\ connectionOwed = [e \in Endpoints |-> 0]
-    /\ streamOwed = [e \in Endpoints |-> <<>>]
-    /\ resetOwed = [e \in Endpoints |-> {}]
+    /\ acksUnsent = [e \in Endpoints |-> 0]
+    /\ connectionIncrementUnsent = [e \in Endpoints |-> 0]
+    /\ streamRepliesUnsent = [e \in Endpoints |-> <<>>]
+    /\ resetsUnsent = [e \in Endpoints |-> {}]
     /\ resetSent = [e \in Endpoints |-> [s \in Streams |-> FALSE]]
     /\ forbiddenSent = FALSE
     /\ flowError = FALSE
@@ -252,20 +257,21 @@ Room(e) == Used(Peer(e)) < ChannelMax
 DataRoom(e) == ChannelMax - Used(Peer(e)) - 1
 Put(e, frame) == toward' = [toward EXCEPT ![Peer(e)] = Append(@, frame)]
 
-(* Whether e owes a frame it has not written: a SETTINGS acknowledgment,   *)
-(* an increment, or a RST_STREAM a record owes.                            *)
-Owes(e) ==
-    \/ acksOwed[e] > 0 \/ connectionOwed[e] > 0
-    \/ streamOwed[e] # <<>> \/ resetOwed[e] # {}
+(* Whether e has a reply to send: a SETTINGS acknowledgment, an increment, *)
+(* or a RST_STREAM that a record holds.                                    *)
+HasUnsentReplies(e) ==
+    \/ acksUnsent[e] > 0 \/ connectionIncrementUnsent[e] > 0
+    \/ streamRepliesUnsent[e] # <<>> \/ resetsUnsent[e] # {}
 
 (* Whether e may write a frame of its own, HEADERS or DATA: an endpoint in *)
-(* OwedFirst writes what it owes first (h2's write_replies, decision 39 as *)
-(* amended).                                                               *)
-OwnFrameAllowed(e) == e \notin OwedFirst \/ ~Owes(e)
+(* PendingFirst writes its pending frames first (h2's write_replies,       *)
+(* decision 39 as amended).                                                *)
+OwnFrameAllowed(e) == e \notin PendingFirst \/ ~HasUnsentReplies(e)
 
-(* The replies e owes with the credit it owes on s dropped. A queued       *)
-(* RST_STREAM on s stays (connection_reply.zig's drop_window_updates).     *)
-DropCredit(owed, s) == SelectSeq(owed, LAMBDA reply : reply[1] # s \/ reply[2] = 0)
+(* The replies e has not sent, with its unsent credit on s dropped. A      *)
+(* queued RST_STREAM on s stays (connection_reply.zig's                    *)
+(* drop_window_updates).                                                   *)
+DropCredit(replies, s) == SelectSeq(replies, LAMBDA reply : reply[1] # s \/ reply[2] = 0)
 
 (* The state a frame carrying END_STREAM leaves behind, sent or received   *)
 (* (§5.1).                                                                 *)
@@ -285,8 +291,8 @@ Open(s) ==
        /\ sendWindow' = [sendWindow EXCEPT ![e][s] = peerInit[e]]
        /\ receiveWindow' = [receiveWindow EXCEPT ![e][s] = localInit[e]]
        /\ UNCHANGED <<left, connectionSend, released, connectionReceive, connectionReleased,
-                      peerInit, localInit, unacknowledged, changesLeft, acksOwed,
-                      connectionOwed, streamOwed, resetOwed, resetSent, forbiddenSent, flowError,
+                      peerInit, localInit, unacknowledged, changesLeft, acksUnsent,
+                      connectionIncrementUnsent, streamRepliesUnsent, resetsUnsent, resetSent, forbiddenSent, flowError,
                       smallIncrement>>
 
 (* The server answers a stream the request opened with its response's      *)
@@ -302,8 +308,8 @@ Respond(s) ==
        /\ state' = IF end THEN [state EXCEPT ![e][s] = AfterSentEnd(@)] ELSE state
        /\ UNCHANGED <<left, sendWindow, connectionSend, receiveWindow, released,
                       connectionReceive, connectionReleased, peerInit, localInit,
-                      unacknowledged, changesLeft, acksOwed, connectionOwed, streamOwed,
-                      resetOwed, resetSent, forbiddenSent, flowError, smallIncrement>>
+                      unacknowledged, changesLeft, acksUnsent, connectionIncrementUnsent, streamRepliesUnsent,
+                      resetsUnsent, resetSent, forbiddenSent, flowError, smallIncrement>>
 
 (* Whether the server holds a DATA frame shorter than Floor: once the       *)
 (* peer's initial window is at least Floor, and once the peer has sent an   *)
@@ -351,63 +357,63 @@ SendData(e, s) ==
        /\ flowError' = (flowError \/ sendWindow[e][s] < n \/ connectionSend[e] < n)
        /\ UNCHANGED <<headersSent, receiveWindow, released, connectionReceive,
                       connectionReleased, peerInit, localInit, unacknowledged, changesLeft,
-                      acksOwed, connectionOwed, streamOwed, resetOwed, resetSent, forbiddenSent,
+                      acksUnsent, connectionIncrementUnsent, streamRepliesUnsent, resetsUnsent, resetSent, forbiddenSent,
                       smallIncrement>>
 
-(* Writes the oldest thing e owes, in connection_reply.zig's order, then a *)
-(* RST_STREAM a record owes, in any order, since slot order is not         *)
-(* modeled. A stream's WINDOW_UPDATE on a closed stream is a frame §5.1    *)
-(* forbids: "An endpoint MUST NOT send frames other than PRIORITY on a     *)
-(* closed stream." A RST_STREAM is the frame that closed it.               *)
+(* Writes the oldest reply e has not sent, in connection_reply.zig's       *)
+(* order, then a RST_STREAM that a record holds, in any order, since slot  *)
+(* order is not modeled. A stream's WINDOW_UPDATE on a closed stream is a  *)
+(* frame §5.1 forbids: "An endpoint MUST NOT send frames other than        *)
+(* PRIORITY on a closed stream." A RST_STREAM is the frame that closed it. *)
 Flush(e) ==
     /\ Room(e)
-    /\ \/ /\ acksOwed[e] > 0
+    /\ \/ /\ acksUnsent[e] > 0
           /\ Put(e, Frame("SETTINGS_ACK", Connection, FALSE, 0))
-          /\ acksOwed' = [acksOwed EXCEPT ![e] = @ - 1]
-          /\ UNCHANGED <<connectionOwed, streamOwed, resetOwed, forbiddenSent>>
-       \/ /\ acksOwed[e] = 0
-          /\ connectionOwed[e] > 0
-          /\ Put(e, Frame("WINDOW_UPDATE", Connection, FALSE, connectionOwed[e]))
-          /\ connectionOwed' = [connectionOwed EXCEPT ![e] = 0]
-          /\ UNCHANGED <<acksOwed, streamOwed, resetOwed, forbiddenSent>>
-       \/ /\ acksOwed[e] = 0 /\ connectionOwed[e] = 0
-          /\ streamOwed[e] # <<>>
-          /\ LET owed == Head(streamOwed[e])
-             IN IF owed[2] = 0
-                THEN /\ Put(e, Frame("RST_STREAM", owed[1], FALSE, 0))
+          /\ acksUnsent' = [acksUnsent EXCEPT ![e] = @ - 1]
+          /\ UNCHANGED <<connectionIncrementUnsent, streamRepliesUnsent, resetsUnsent, forbiddenSent>>
+       \/ /\ acksUnsent[e] = 0
+          /\ connectionIncrementUnsent[e] > 0
+          /\ Put(e, Frame("WINDOW_UPDATE", Connection, FALSE, connectionIncrementUnsent[e]))
+          /\ connectionIncrementUnsent' = [connectionIncrementUnsent EXCEPT ![e] = 0]
+          /\ UNCHANGED <<acksUnsent, streamRepliesUnsent, resetsUnsent, forbiddenSent>>
+       \/ /\ acksUnsent[e] = 0 /\ connectionIncrementUnsent[e] = 0
+          /\ streamRepliesUnsent[e] # <<>>
+          /\ LET reply == Head(streamRepliesUnsent[e])
+             IN IF reply[2] = 0
+                THEN /\ Put(e, Frame("RST_STREAM", reply[1], FALSE, 0))
                      /\ UNCHANGED forbiddenSent
-                ELSE /\ Put(e, Frame("WINDOW_UPDATE", owed[1], FALSE, owed[2]))
-                     /\ forbiddenSent' = (forbiddenSent \/ state[e][owed[1]] = "closed")
-          /\ streamOwed' = [streamOwed EXCEPT ![e] = Tail(@)]
-          /\ UNCHANGED <<acksOwed, connectionOwed, resetOwed>>
-       \/ /\ acksOwed[e] = 0 /\ connectionOwed[e] = 0 /\ streamOwed[e] = <<>>
-          /\ \E s \in resetOwed[e] :
+                ELSE /\ Put(e, Frame("WINDOW_UPDATE", reply[1], FALSE, reply[2]))
+                     /\ forbiddenSent' = (forbiddenSent \/ state[e][reply[1]] = "closed")
+          /\ streamRepliesUnsent' = [streamRepliesUnsent EXCEPT ![e] = Tail(@)]
+          /\ UNCHANGED <<acksUnsent, connectionIncrementUnsent, resetsUnsent>>
+       \/ /\ acksUnsent[e] = 0 /\ connectionIncrementUnsent[e] = 0 /\ streamRepliesUnsent[e] = <<>>
+          /\ \E s \in resetsUnsent[e] :
                 /\ Put(e, Frame("RST_STREAM", s, FALSE, 0))
-                /\ resetOwed' = [resetOwed EXCEPT ![e] = @ \ {s}]
-          /\ UNCHANGED <<acksOwed, connectionOwed, streamOwed, forbiddenSent>>
+                /\ resetsUnsent' = [resetsUnsent EXCEPT ![e] = @ \ {s}]
+          /\ UNCHANGED <<acksUnsent, connectionIncrementUnsent, streamRepliesUnsent, forbiddenSent>>
     /\ UNCHANGED <<state, headersSent, left, sendWindow, connectionSend, receiveWindow, released,
                    connectionReceive, connectionReleased, peerInit, localInit, unacknowledged,
                    changesLeft, resetSent, flowError, smallIncrement>>
 
 (* Resetter's caller resets stream s (§6.4), which only an active stream   *)
-(* allows, and the stream closes at once. The record owes the RST_STREAM   *)
-(* (decision 113), or, with ResetOnRecord FALSE, it is queued with the     *)
-(* replies with no room checked. The credit e owes on s is dropped, since  *)
-(* no DATA on s is read any more (§5.1).                                   *)
+(* allows, and the stream closes at once. The record holds the unsent      *)
+(* RST_STREAM (decision 113), or, with ResetOnRecord FALSE, it is queued   *)
+(* with the replies with no room checked. The unsent credit of e on s is   *)
+(* dropped, since no DATA on s is read any more (§5.1).                    *)
 Reset(e, s) ==
-    LET kept == IF DropOnReset THEN DropCredit(streamOwed[e], s) ELSE streamOwed[e]
+    LET kept == IF DropOnReset THEN DropCredit(streamRepliesUnsent[e], s) ELSE streamRepliesUnsent[e]
     IN /\ e = Resetter
        /\ state[e][s] \in Active
        /\ state' = [state EXCEPT ![e][s] = "closed"]
        /\ resetSent' = [resetSent EXCEPT ![e][s] = TRUE]
        /\ IF ResetOnRecord
-          THEN /\ streamOwed' = [streamOwed EXCEPT ![e] = kept]
-               /\ resetOwed' = [resetOwed EXCEPT ![e] = @ \cup {s}]
-          ELSE /\ streamOwed' = [streamOwed EXCEPT ![e] = Append(kept, <<s, 0>>)]
-               /\ UNCHANGED resetOwed
+          THEN /\ streamRepliesUnsent' = [streamRepliesUnsent EXCEPT ![e] = kept]
+               /\ resetsUnsent' = [resetsUnsent EXCEPT ![e] = @ \cup {s}]
+          ELSE /\ streamRepliesUnsent' = [streamRepliesUnsent EXCEPT ![e] = Append(kept, <<s, 0>>)]
+               /\ UNCHANGED resetsUnsent
        /\ UNCHANGED <<headersSent, left, sendWindow, connectionSend, receiveWindow, released,
                       connectionReceive, connectionReleased, peerInit, localInit, unacknowledged,
-                      changesLeft, toward, acksOwed, connectionOwed, forbiddenSent, flowError,
+                      changesLeft, toward, acksUnsent, connectionIncrementUnsent, forbiddenSent, flowError,
                       smallIncrement>>
 
 (* Changer advertises another initial window. It moves what it advertised  *)
@@ -425,24 +431,25 @@ ChangeSettings(e, value) ==
     /\ unacknowledged' = [unacknowledged EXCEPT ![e] = @ + 1]
     /\ changesLeft' = changesLeft - 1
     /\ UNCHANGED <<state, headersSent, left, sendWindow, connectionSend, released,
-                   connectionReceive, connectionReleased, peerInit, acksOwed, connectionOwed,
-                   streamOwed, resetOwed, resetSent, forbiddenSent, flowError, smallIncrement>>
+                   connectionReceive, connectionReleased, peerInit, acksUnsent, connectionIncrementUnsent,
+                   streamRepliesUnsent, resetsUnsent, resetSent, forbiddenSent, flowError, smallIncrement>>
 
-(* Whether the credit gathered, with a DATA frame's n more units, now owes *)
-(* a WINDOW_UPDATE (window.Receiver.release). The frame is charged to the  *)
-(* window, then everything gathered goes back into it at once, so the      *)
-(* window moves by what was gathered before.                               *)
+(* Whether the credit gathered, with a DATA frame's n more units, now      *)
+(* makes a WINDOW_UPDATE due (window.Receiver.release). The frame is       *)
+(* charged to the window, then everything gathered goes back into it at    *)
+(* once, so the window moves by what was gathered before.                  *)
 Gathered(count, n) == count + n >= Threshold
 
-(* A window's size at e: what the peer may still fill and the credit e     *)
-(* owes on it, since e gives credit back at once (window.Receiver.size).   *)
+(* A window's size at e: what the peer may still fill and the credit e has *)
+(* not sent on it, since e gives credit back at once                       *)
+(* (window.Receiver.size).                                                 *)
 StreamSize(e, s) == receiveWindow[e][s] + released[e][s]
 ConnectionSize(e) == connectionReceive[e] + connectionReleased[e]
 
-(* The growths a window of size may take when it owes a WINDOW_UPDATE:     *)
-(* none, or what doubles it up to Cap (window_receiver.zig's tune). Which  *)
-(* one depends on the time since the last credit, which the model leaves   *)
-(* free.                                                                   *)
+(* The growths a window of size may take when a WINDOW_UPDATE is due on    *)
+(* it: none, or what doubles it up to Cap (window_receiver.zig's tune).    *)
+(* Which one depends on the time since the last credit, which the model    *)
+(* leaves free.                                                            *)
 Growths(gathered, size) ==
     IF Grow /\ gathered /\ size < Cap THEN {0, Min(size, Cap - size)} ELSE {0}
 
@@ -452,21 +459,21 @@ Recorded(g) == IF GrowRecorded THEN g ELSE 0
 
 (* The connection window takes a DATA frame's n units and its credit goes  *)
 (* back at once (window.Receiver), whatever the stream does with the       *)
-(* frame, with a growth of g when it owes a WINDOW_UPDATE.                 *)
+(* frame, with a growth of g when a WINDOW_UPDATE is due.                  *)
 ChargeConnection(e, n, g) ==
     /\ connectionReceive' = [connectionReceive EXCEPT ![e] =
             IF Gathered(connectionReleased[e], n) THEN @ + connectionReleased[e] + Recorded(g)
             ELSE @ - n]
     /\ connectionReleased' = [connectionReleased EXCEPT ![e] =
             IF Gathered(@, n) THEN 0 ELSE @ + n]
-    /\ connectionOwed' = [connectionOwed EXCEPT ![e] =
+    /\ connectionIncrementUnsent' = [connectionIncrementUnsent EXCEPT ![e] =
             IF Gathered(connectionReleased[e], n) THEN @ + connectionReleased[e] + n + g ELSE @]
 
 (* Reads a DATA frame of n units on s: both windows count it, the credit   *)
 (* goes back at once, and a stream that ends changes state after the       *)
-(* counting, as connection_data.zig orders it. With DropOnEnd, the credit  *)
-(* a stream owes is dropped once the peer has ended its side, since no     *)
-(* more DATA comes.                                                        *)
+(* counting, as connection_data.zig orders it. With DropOnEnd, the unsent  *)
+(* credit of a stream is dropped once the peer has ended its side, since   *)
+(* no more DATA comes.                                                     *)
 ReceiveData(e, frame) ==
     LET s == frame.stream
         n == frame.value
@@ -475,10 +482,10 @@ ReceiveData(e, frame) ==
         connectionGathered == Gathered(connectionReleased[e], n)
     IN \E g \in Growths(streamGathered, StreamSize(e, s)),
           cg \in Growths(connectionGathered, ConnectionSize(e)) :
-       LET owedHere == IF streamGathered /\ ~(DropOnEnd /\ frame.end)
-                       THEN Append(streamOwed[e], <<s, released[e][s] + n + g>>)
-                       ELSE streamOwed[e]
-           stillOwed == IF DropOnEnd /\ frame.end THEN DropCredit(owedHere, s) ELSE owedHere
+       LET withIncrement == IF streamGathered /\ ~(DropOnEnd /\ frame.end)
+                       THEN Append(streamRepliesUnsent[e], <<s, released[e][s] + n + g>>)
+                       ELSE streamRepliesUnsent[e]
+           kept == IF DropOnEnd /\ frame.end THEN DropCredit(withIncrement, s) ELSE withIncrement
        IN
        /\ flowError' = (flowError \/ connectionReceive[e] < n
                                    \/ (receiveWindow[e][s] < n /\ ~tolerated))
@@ -486,10 +493,10 @@ ReceiveData(e, frame) ==
        /\ receiveWindow' = [receiveWindow EXCEPT ![e][s] =
             IF streamGathered THEN @ + released[e][s] + Recorded(g) ELSE @ - n]
        /\ released' = [released EXCEPT ![e][s] = IF streamGathered THEN 0 ELSE @ + n]
-       /\ streamOwed' = [streamOwed EXCEPT ![e] = stillOwed]
+       /\ streamRepliesUnsent' = [streamRepliesUnsent EXCEPT ![e] = kept]
        /\ state' = IF frame.end THEN [state EXCEPT ![e][s] = AfterReceivedEnd(@)] ELSE state
        /\ UNCHANGED <<headersSent, left, sendWindow, connectionSend, peerInit, localInit,
-                      unacknowledged, acksOwed>>
+                      unacknowledged, acksUnsent>>
 
 (* Reads one DATA unit on a stream e reset. §5.1 has e discard it, and     *)
 (* "the content of DATA frames counts toward the connection flow-control   *)
@@ -499,40 +506,40 @@ ReceiveDataAfterReset(e, frame) ==
     /\ IF ChargeAfterReset
        THEN \E cg \in Growths(Gathered(connectionReleased[e], frame.value), ConnectionSize(e)) :
                 ChargeConnection(e, frame.value, cg)
-       ELSE UNCHANGED <<connectionReceive, connectionReleased, connectionOwed>>
+       ELSE UNCHANGED <<connectionReceive, connectionReleased, connectionIncrementUnsent>>
     /\ UNCHANGED <<state, headersSent, left, sendWindow, connectionSend, receiveWindow, released,
-                   peerInit, localInit, unacknowledged, acksOwed, streamOwed>>
+                   peerInit, localInit, unacknowledged, acksUnsent, streamRepliesUnsent>>
 
 (* The server's caller accepts the body of a request whose head arrived,   *)
 (* and opens the stream's window to Cap (server.Engine.expect_body). The   *)
-(* server owes the growth, while the client may still send on the stream   *)
-(* and the queue has a free slot (connection_data_release.zig's            *)
-(* widen_stream).                                                          *)
+(* server queues the growth as an increment, while the client may still    *)
+(* send on the stream and the queue has a free slot                        *)
+(* (connection_data_release.zig's widen_stream).                           *)
 Widen(s) ==
     LET e == Server
         growth == Cap - StreamSize(e, s)
     IN /\ Widens
        /\ state[e][s] \in {"open", "half_closed_local"}
-       /\ growth > 0 /\ Len(streamOwed[e]) < QueueMax
+       /\ growth > 0 /\ Len(streamRepliesUnsent[e]) < QueueMax
        /\ receiveWindow' = [receiveWindow EXCEPT ![e][s] = @ + growth]
-       /\ streamOwed' = [streamOwed EXCEPT ![e] = Append(@, <<s, growth>>)]
+       /\ streamRepliesUnsent' = [streamRepliesUnsent EXCEPT ![e] = Append(@, <<s, growth>>)]
        /\ UNCHANGED <<state, headersSent, left, sendWindow, connectionSend, released,
                       connectionReceive, connectionReleased, peerInit, localInit, unacknowledged,
-                      changesLeft, toward, acksOwed, connectionOwed, resetOwed, resetSent,
+                      changesLeft, toward, acksUnsent, connectionIncrementUnsent, resetsUnsent, resetSent,
                       forbiddenSent, flowError, smallIncrement>>
 
-(* Reads a RST_STREAM. An active stream closes at once and the credit e    *)
-(* owes on it is dropped (connection_stream.zig's on_rst_stream); a closed *)
-(* stream ignores it (§5.1).                                               *)
+(* Reads a RST_STREAM. An active stream closes at once and the unsent      *)
+(* credit of e on it is dropped (connection_stream.zig's on_rst_stream); a *)
+(* closed stream ignores it (§5.1).                                        *)
 ReceiveReset(e, frame) ==
     LET s == frame.stream
     IN /\ IF state[e][s] \in Active
           THEN /\ state' = [state EXCEPT ![e][s] = "closed"]
-               /\ streamOwed' = [streamOwed EXCEPT ![e] = DropCredit(@, s)]
-          ELSE UNCHANGED <<state, streamOwed>>
+               /\ streamRepliesUnsent' = [streamRepliesUnsent EXCEPT ![e] = DropCredit(@, s)]
+          ELSE UNCHANGED <<state, streamRepliesUnsent>>
        /\ UNCHANGED <<headersSent, left, sendWindow, connectionSend, receiveWindow, released,
                       connectionReceive, connectionReleased, peerInit, localInit,
-                      unacknowledged, acksOwed, connectionOwed, flowError>>
+                      unacknowledged, acksUnsent, connectionIncrementUnsent, flowError>>
 
 (* Reads HEADERS: a request opens the server's stream, and its windows     *)
 (* start at the initial values the server knows (§6.9.2).                  *)
@@ -547,8 +554,8 @@ ReceiveHeaders(e, frame) ==
                                         ELSE state
                /\ UNCHANGED <<sendWindow, receiveWindow>>
        /\ UNCHANGED <<headersSent, left, connectionSend, released, connectionReceive,
-                      connectionReleased, peerInit, localInit, unacknowledged, acksOwed,
-                      connectionOwed, streamOwed, flowError>>
+                      connectionReleased, peerInit, localInit, unacknowledged, acksUnsent,
+                      connectionIncrementUnsent, streamRepliesUnsent, flowError>>
 
 (* Reads a WINDOW_UPDATE. One past Max is an error, and one for a stream   *)
 (* that is no longer active is taken and ignored (§5.1, §6.9). Receive     *)
@@ -567,7 +574,7 @@ ReceiveUpdate(e, frame) ==
             /\ UNCHANGED connectionSend
 
 (* Reads SETTINGS: every active stream's send window moves by the change,  *)
-(* and may go negative (§6.9.2); past Max is an error. Then it owes the    *)
+(* and may go negative (§6.9.2); past Max is an error. Then it queues the  *)
 (* acknowledgment (§6.5.3).                                                *)
 ReceiveSettings(e, frame) ==
     LET delta == frame.value - peerInit[e]
@@ -576,7 +583,7 @@ ReceiveSettings(e, frame) ==
     IN /\ flowError' = (flowError \/ \E s \in Streams : moved[s] > Max)
        /\ sendWindow' = [sendWindow EXCEPT ![e] = moved]
        /\ peerInit' = [peerInit EXCEPT ![e] = frame.value]
-       /\ acksOwed' = [acksOwed EXCEPT ![e] = @ + 1]
+       /\ acksUnsent' = [acksUnsent EXCEPT ![e] = @ + 1]
 
 (* An increment below Floor, on the connection or on a stream it is still  *)
 (* active on, which h2's note_increment notes (decision 110 as amended).   *)
@@ -588,7 +595,7 @@ Small(e, frame) ==
 (* single streams has a free slot (connection_receive.zig's is_full).      *)
 Receive(e) ==
     /\ toward[e] # <<>>
-    /\ Len(streamOwed[e]) < QueueMax
+    /\ Len(streamRepliesUnsent[e]) < QueueMax
     /\ LET frame == Head(toward[e])
        IN /\ toward' = [toward EXCEPT ![e] = Tail(@)]
           /\ smallIncrement' = [smallIncrement EXCEPT ![e] = @ \/ Small(e, frame)]
@@ -601,19 +608,19 @@ Receive(e) ==
                     /\ ReceiveUpdate(e, frame)
                     /\ UNCHANGED <<state, headersSent, left, receiveWindow, released,
                                    connectionReceive, connectionReleased, peerInit, localInit,
-                                   unacknowledged, acksOwed, connectionOwed, streamOwed>>
+                                   unacknowledged, acksUnsent, connectionIncrementUnsent, streamRepliesUnsent>>
                [] frame.type = "SETTINGS" ->
                     /\ ReceiveSettings(e, frame)
                     /\ UNCHANGED <<state, headersSent, left, connectionSend, receiveWindow,
                                    released, connectionReceive, connectionReleased, localInit,
-                                   unacknowledged, connectionOwed, streamOwed>>
+                                   unacknowledged, connectionIncrementUnsent, streamRepliesUnsent>>
                [] frame.type = "SETTINGS_ACK" ->
                     /\ unacknowledged' = [unacknowledged EXCEPT ![e] = @ - 1]
                     /\ UNCHANGED <<state, headersSent, left, sendWindow, connectionSend,
                                    receiveWindow, released, connectionReceive, connectionReleased,
-                                   peerInit, localInit, acksOwed, connectionOwed, streamOwed,
+                                   peerInit, localInit, acksUnsent, connectionIncrementUnsent, streamRepliesUnsent,
                                    flowError>>
-    /\ UNCHANGED <<changesLeft, resetOwed, resetSent, forbiddenSent>>
+    /\ UNCHANGED <<changesLeft, resetsUnsent, resetSent, forbiddenSent>>
 
 (* The server's send deadline passes while the client takes nothing it     *)
 (* sends, and after its linger the server ends the connection (decision    *)
@@ -624,7 +631,7 @@ Timeout ==
     /\ ended' = TRUE
     /\ UNCHANGED <<state, headersSent, left, sendWindow, connectionSend, receiveWindow, released,
                    connectionReceive, connectionReleased, peerInit, localInit, unacknowledged,
-                   changesLeft, toward, acksOwed, connectionOwed, streamOwed, resetOwed, resetSent,
+                   changesLeft, toward, acksUnsent, connectionIncrementUnsent, streamRepliesUnsent, resetsUnsent, resetSent,
                    forbiddenSent, flowError, smallIncrement>>
 
 (* A step of an endpoint, which a connection the server ended takes no     *)
@@ -657,19 +664,19 @@ NoFlowError == ~flowError
 
 (* Safety: the replies a receiver's queue holds never pass its limit, so   *)
 (* colibri never asserts a push into a full queue (decision 113).          *)
-QueueBounded == \A e \in Endpoints : Len(streamOwed[e]) <= QueueMax
+QueueBounded == \A e \in Endpoints : Len(streamRepliesUnsent[e]) <= QueueMax
 
 (* Safety: the frames in flight toward an endpoint never take more room    *)
 (* than the channel has, which a DATA frame cut to the room keeps.         *)
 ChannelBounded == \A e \in Endpoints : Used(e) <= ChannelMax
 
-(* Liveness: every exchange finishes, or the server ends the connection.   *)
-(* A sender that flow control holds is released once the receiver takes    *)
-(* the data, and every stream closes at both ends with nothing left in     *)
-(* flight or owed: every RST_STREAM a record owed has gone out.            *)
+(* Liveness: every exchange finishes, or the server ends the connection. A *)
+(* sender that flow control holds is released once the receiver takes the  *)
+(* data, and every stream closes at both ends with nothing left in flight  *)
+(* or unsent: every RST_STREAM a record held has gone out.                 *)
 Finished ==
     /\ \A e \in Endpoints, s \in Streams : state[e][s] = "closed"
-    /\ \A e \in Endpoints : toward[e] = <<>> /\ resetOwed[e] = {}
+    /\ \A e \in Endpoints : toward[e] = <<>> /\ resetsUnsent[e] = {}
 Finishes == <>(Finished \/ ended)
 
 (* Found violated by a configuration of its own: a SETTINGS change drives  *)

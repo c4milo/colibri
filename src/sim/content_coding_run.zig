@@ -165,8 +165,8 @@ fn start(storage: *Storage, plan: *const Plan, content_seed: u64) Error!void {
     try connect(storage);
 }
 
-/// Reads the pool's `open`, and starts its connection on the socket it asked for. In cleartext
-/// the connection owes `connected` from its start, and the pool hands it the waiting exchanges
+/// Reads the pool's `open`, and starts its connection on the socket it asked for. In cleartext the
+/// connection has `connected` to report from its start, and the pool hands it the waiting exchanges
 /// as it reports it, so the first round's send carries them.
 fn connect(storage: *Storage) Error!void {
     const asked = storage.pool.receive(.none, now_ns).event orelse return error.RunStalled;
@@ -175,9 +175,10 @@ fn connect(storage: *Storage) Error!void {
     try storage.pool.start_tcp(storage.connection, 0, null);
     const reported = storage.pool.receive(.none, now_ns).event orelse return error.RunStalled;
     assert(reported == .connected);
-    // The connection owes the waiting requests (decision 125), which the run sends in its rounds.
-    const owed = storage.pool.receive(.none, now_ns).event orelse return error.RunStalled;
-    assert(owed == .send);
+    // The pool reports `send`: the connection has the waiting requests to send (decision 125),
+    // which the run sends in its rounds.
+    const sending = storage.pool.receive(.none, now_ns).event orelse return error.RunStalled;
+    assert(sending == .send);
     assert(storage.pool.receive(.none, now_ns).event == null);
 }
 

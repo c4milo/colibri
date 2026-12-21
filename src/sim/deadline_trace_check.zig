@@ -10,7 +10,7 @@
 //! rule for it says. Two honest endpoints never cancel a request or fail the connection, so either
 //! is a violation here too, found without TLC. A log that stops early is still a behavior of the
 //! model, so the run also requires the drain to end with every exchange finished at both
-//! endpoints, no frame in flight or in colibri's output, and no reply owed.
+//! endpoints, no frame in flight or in colibri's output, and no unsent reply.
 //!
 //! Each seed runs twice and must go through the same states, which is invariant 5.
 const std = @import("std");
@@ -35,8 +35,8 @@ pub const Violation = state_module.Error || error{
     Broken,
     /// The run went through more of the model's states than `states_max`.
     TraceFull,
-    /// The drain ended with an exchange unfinished, a frame in flight or in colibri's output, or a
-    /// reply owed.
+    /// The drain ended with an exchange unfinished, a frame in flight or in colibri's output, or an
+    /// unsent reply.
     Unfinished,
     /// The seed's second run went through different states from its first (invariant 5).
     ReplayDiverged,
@@ -127,7 +127,7 @@ fn run_once(storage: *Storage, seed: u64) Violation!Result {
 }
 
 /// Whether `last` has every exchange finished at both endpoints, nothing in flight or in colibri's
-/// output, nothing owed on either side, and colibri's SETTINGS acknowledged.
+/// output, no unsent reply on either side, and colibri's SETTINGS acknowledged.
 fn finished(last: *const State, streams: u32) bool {
     for (0..streams) |index| {
         if (last.req_read[index] != .ended or last.resp[index] != .ended) return false;
@@ -138,7 +138,7 @@ fn finished(last: *const State, streams: u32) bool {
 }
 
 fn nothing_due(side: *const state_module.Side) bool {
-    return side.acks_owed == 0 and side.connection_owed == 0 and side.stream_owed.len == 0;
+    return side.acks_unsent == 0 and side.connection_increment_unsent == 0 and side.stream_increments_unsent.len == 0;
 }
 
 /// One round of the drain: the client settles, opens and uploads, colibri reads and hands out,

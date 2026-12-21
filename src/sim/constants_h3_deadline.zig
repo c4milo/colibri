@@ -139,9 +139,9 @@ pub const short_limit_ms_min: u64 = 5_000;
 pub const short_rate_ms_min: u64 = 2_000;
 pub const short_rate_max: u32 = 2_048;
 
-/// The bytes a window owes at its minimum rate, at least, in the limits a plan draws: past half
-/// a unit of 16,384 bytes, which `Deadlines.validate_units` requires, and past the credit a
-/// reader's stream starts with, so a peer that gives no more falls short.
+/// The least quota of a window at its minimum rate, in bytes, in the limits a plan draws: past half
+/// a unit of 16,384 bytes, which `Timeouts.validate_units` requires, and past the credit a reader's
+/// stream starts with, so a peer that gives no more falls short.
 pub const window_quota_min: u64 = 9_216;
 
 /// The instants one run visits at most, the passes one instant takes at most before nothing

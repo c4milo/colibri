@@ -28,7 +28,7 @@ const Endpoint = engine_secure_hostile_datagram.Endpoint;
 
 /// What the program does at one step.
 pub const Kind = enum(u8) {
-    /// `send_datagram`, until the engine owes none or the step's count is reached.
+    /// `send_datagram`, until the engine has none to send or the step's count is reached.
     send,
     /// A TCP call by the handle of a QUIC connection that runs.
     stream_call,
@@ -59,7 +59,7 @@ pub fn step(secure: *Secure) Violation!Kind {
     return kind;
 }
 
-/// Takes the datagrams the engine owes into a room of a drawn length, and passes each to its
+/// Takes the datagrams the engine has to send into a room of a drawn length, and passes each to its
 /// peer. A room too short for a datagram takes none.
 fn send(secure: *Secure) Violation!void {
     const world = &secure.world;
@@ -68,11 +68,11 @@ fn send(secure: *Secure) Violation!void {
         const room = secure.datagram[0..room_len];
         // The datagram before is the peer's now, and the room holds nothing.
         @memset(&secure.datagram, engine_hostile_world.guard_byte);
-        const owed = world.engine.send_datagram(room, world.now_ns);
+        const datagram = world.engine.send_datagram(room, world.now_ns);
         for (secure.datagram[room_len..][0..base.guard_len]) |byte| {
             if (byte != engine_hostile_world.guard_byte) return error.DatagramPastRoom;
         }
-        const sent = owed orelse break;
+        const sent = datagram orelse break;
         const len = sent.bytes.len;
         if (sent.bytes.ptr != room.ptr or len > room_len or len == 0) return error.DatagramPastRoom;
         secure.counts.datagrams_out += 1;

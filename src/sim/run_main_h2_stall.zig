@@ -18,9 +18,9 @@ pub fn seed(value: u64) !void {
         return failure;
     };
     const plan = &result.plan;
-    std.debug.print("h2-stall: seed=0x{x} shape={t} capacity={d} streams={d} chunk={d} writes={d} frames={d} client_owed_first={d} server_owed_first={d}\n", .{
-        value,                                plan.shape,                           plan.capacity, plan.streams, plan.chunk_len, plan.writes_per_turn, plan.frames_per_turn,
-        @intFromBool(plan.client_owed_first), @intFromBool(plan.server_owed_first),
+    std.debug.print("h2-stall: seed=0x{x} shape={t} capacity={d} streams={d} chunk={d} writes={d} frames={d} client_pending_first={d} server_pending_first={d}\n", .{
+        value,                                   plan.shape,                              plan.capacity, plan.streams, plan.chunk_len, plan.writes_per_turn, plan.frames_per_turn,
+        @intFromBool(plan.client_pending_first), @intFromBool(plan.server_pending_first),
     });
     const record = &result.record;
     std.debug.print("h2-stall: outcome={t} rounds={d} octets={d} client_queue_full={d} server_queue_full={d} to_server={d} to_client={d}" ++

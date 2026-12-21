@@ -240,8 +240,8 @@ fn connected(world: *World) ?*Peer {
     return if (peer.socket == .none) null else peer;
 }
 
-/// Takes what a connection owes its socket, when its peer reads: a copy into a room the seed
-/// draws, or the bytes where the engine holds them.
+/// Takes what a connection has to send to its socket, when its peer reads: a copy into a room the
+/// seed draws, or the bytes where the engine holds them.
 fn send(world: *World) Violation!void {
     const peer = connected(world) orelse return;
     if (!peer.reads and !world.one_in(limits.hostile_one_in)) return;
@@ -271,15 +271,15 @@ fn took(world: *World, peer: *Peer, bytes: []const u8) void {
 /// Begins a send from the engine's output in place (decision 176). A second call before the
 /// send's `sent_stream` returns the same bytes, and those written since.
 fn output(world: *World, peer: *Peer) Violation!void {
-    const owed = world.engine.output_stream(peer.handle, world.now_ns);
-    if (owed.len > server.constants.limits.output_len) return error.OutputWrong;
-    world.fold(tag_output, owed.len);
-    world.fold(tag_output, std.hash.Crc32.hash(owed));
+    const bytes = world.engine.output_stream(peer.handle, world.now_ns);
+    if (bytes.len > server.constants.limits.output_len) return error.OutputWrong;
+    world.fold(tag_output, bytes.len);
+    world.fold(tag_output, std.hash.Crc32.hash(bytes));
     // `output_stream` returns nothing for a socket that closed, whose send keeps what it holds.
-    if (peer.socket != .open) return if (owed.len == 0) {} else error.StaleCallTaken;
-    if (owed.len < peer.in_flight_len) return error.OutputWrong;
-    peer.in_flight_len = owed.len;
-    if (world.secure) |secure| secure.output(world, peer, owed);
+    if (peer.socket != .open) return if (bytes.len == 0) {} else error.StaleCallTaken;
+    if (bytes.len < peer.in_flight_len) return error.OutputWrong;
+    peer.in_flight_len = bytes.len;
+    if (world.secure) |secure| secure.output(world, peer, bytes);
 }
 
 /// The send of the bytes `output_stream` returned took some of them, all, or none.

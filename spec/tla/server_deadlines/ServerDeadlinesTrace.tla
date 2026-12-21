@@ -9,15 +9,15 @@
 (* functions over the streams are sequences, stream 1 first.               *)
 (*                                                                         *)
 (* One of the run's actions can take several of the model's steps: colibri *)
-(* writes what it owes and takes content in the call an action makes. So   *)
-(* between two logged states the model moves freely, up to StepsMax steps, *)
-(* and the trace advances when the model's state equals the next logged    *)
-(* one, each clock runs as the model's rule for it says, and colibri has   *)
-(* taken all the content the model lets it take. The log is a behavior of  *)
-(* the model when TLC reaches its last state, so a seed's configuration    *)
-(* expects the invariant Unfinished to be violated. A log with a state the *)
-(* model cannot reach, a clock the rules do not run, or content colibri    *)
-(* could have taken leaves it holding.                                     *)
+(* writes its queued replies and takes content in the call an action       *)
+(* makes. So between two logged states the model moves freely, up to       *)
+(* StepsMax steps, and the trace advances when the model's state equals    *)
+(* the next logged one, each clock runs as the model's rule for it says,   *)
+(* and colibri has taken all the content the model lets it take. The log   *)
+(* is a behavior of the model when TLC reaches its last state, so a seed's *)
+(* configuration expects the invariant Unfinished to be violated. A log    *)
+(* with a state the model cannot reach, a clock the rules do not run, or   *)
+(* content colibri could have taken leaves it holding.                     *)
 (***************************************************************************)
 EXTENDS ServerDeadlines
 
@@ -52,7 +52,7 @@ Matches(i) ==
     /\ respWritten = AsFunction(t.respWritten) /\ produced = AsFunction(t.produced)
     /\ sendWindow = AsFunction(t.sendWindow) /\ sendConnection = t.sendConnection
     /\ released = AsFunction(t.released) /\ releasedConnection = t.releasedConnection
-    /\ acksOwed = t.acksOwed /\ connectionOwed = t.connectionOwed /\ streamOwed = t.streamOwed
+    /\ acksUnsent = t.acksUnsent /\ connectionIncrementUnsent = t.connectionIncrementUnsent /\ streamIncrementsUnsent = t.streamIncrementsUnsent
     /\ out = t.out
     /\ firstRequestRead = t.firstRequestRead /\ idleStarted = t.idleStarted
     /\ settingsAcked = t.settingsAcked /\ smallIncrement = t.smallIncrement
@@ -61,8 +61,8 @@ Matches(i) ==
     /\ cliWindow = AsFunction(t.cliWindow) /\ cliConnection = t.cliConnection
     /\ cliResp = AsFunction(t.cliResp) /\ cliReleased = AsFunction(t.cliReleased)
     /\ cliReleasedConnection = t.cliReleasedConnection
-    /\ cliAcksOwed = t.cliAcksOwed /\ cliConnectionOwed = t.cliConnectionOwed
-    /\ cliStreamOwed = t.cliStreamOwed
+    /\ cliAcksUnsent = t.cliAcksUnsent /\ cliConnectionIncrementUnsent = t.cliConnectionIncrementUnsent
+    /\ cliStreamIncrementsUnsent = t.cliStreamIncrementsUnsent
     /\ arrived = t.arrived /\ handedOut = t.handedOut
     \* The run offers write_body the rest of each response after every action, so colibri has
     \* taken all the content it can, and the model's colibri has none left to take.

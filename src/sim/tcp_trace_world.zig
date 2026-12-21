@@ -9,15 +9,16 @@
 //! in flight at once, as one read from a socket does, and the reader takes them in as many calls
 //! as it needs.
 //!
-//! A cancel or a shutdown decides a RST_STREAM or a GOAWAY that h2 owes and writes later, at the
+//! A cancel or a shutdown decides a RST_STREAM or a GOAWAY that h2 queues and writes later, at the
 //! caller's next `send`. The model sends either frame in the step that decides it, so after each
 //! the run calls `send` with no room, the server's through the endpoint's `send_stream`: the
-//! connection writes what it owes into its output at once and hands out nothing. The client's call
-//! also writes the requests that wait, as any `send` of its does.
+//! connection writes what it has to send into its output at once and hands out nothing. The
+//! client's call also writes the requests that wait, as any `send` of its does.
 //!
 //! Over TLS a send seals the protocol's bytes into records, so the run calls `send` twice. The
-//! first, with no room, writes what the connection owes and seals nothing; the run copies the
-//! plaintext the connection then holds, and the second call seals it (`tcp_trace_direction.zig`).
+//! first, with no room, writes what the connection has to send and seals nothing; the run copies
+//! the plaintext the connection then holds, and the second call seals it
+//! (`tcp_trace_direction.zig`).
 //!
 //! The endpoint reports nothing of a request once its response is `done` (decision 119), so
 //! `tcp_trace_state.zig` reads the end of such a request from h2's stream table. After its
@@ -273,10 +274,10 @@ pub const World = struct {
         };
     }
 
-    /// Starts the pool's connection at the first request: the pool asks for a socket, and the
-    /// run starts the connection on it. In cleartext the connection owes `connected` from its
-    /// start, and the pool hands it the request as it reports it. Over TLS the read that
-    /// completes the handshake reports it, in `deliver_to_client`.
+    /// Starts the pool's connection at the first request: the pool asks for a socket, and the run
+    /// starts the connection on it. In cleartext the connection has `connected` to report from its
+    /// start, and the pool hands it the request as it reports it. Over TLS the read that completes
+    /// the handshake reports it, in `deliver_to_client`.
     fn start_client(world: *World) void {
         const asked = world.pool.receive(.none, world.now_ns).event orelse unreachable;
         assert(asked.open.transport == .tcp);
@@ -449,8 +450,8 @@ pub const World = struct {
 
     /// Passes the pool what the socket holds, and does what each event asks. It stops after two
     /// calls in a row that consume nothing and report nothing: a call that read the connection's
-    /// `draining`, which the pool keeps, reports nothing, and the call after it reads all the
-    /// connection owes.
+    /// `draining`, which the pool keeps, reports nothing, and the call after it reads all that the
+    /// connection has to report.
     fn read_client(world: *World) void {
         var quiet: u32 = 0;
         for (0..limits.receives_per_delivery_max) |_| {

@@ -3,11 +3,11 @@
 //! program that drives the endpoint as docs/usage.md says a program does, in simulated time.
 //!
 //! At each instant the run makes passes until one moves nothing. A pass hands the endpoint the
-//! instant, accepts the TCP peers that wait while a slot is free, passes the endpoint every byte
-//! a socket holds and every datagram a peer sent, reads every event, answers every request that
-//! can be answered, reads every event again, writes every datagram the endpoint owes, and lets
-//! each peer read. The bytes a TCP connection did not consume are passed again on the next pass,
-//! so after each event that names it. Every `send` is answered at once (P7). Once a pass moves
+//! instant, accepts the TCP peers that wait while a slot is free, passes the endpoint every byte a
+//! socket holds and every datagram a peer sent, reads every event, answers every request that can
+//! be answered, reads every event again, writes every datagram the endpoint has to send, and lets
+//! each peer read. The bytes a TCP connection did not consume are passed again on the next pass, so
+//! after each event that names it. Every `send` is answered at once (P7). Once a pass moves
 //! nothing, the program checks P6 and P8 (`endpoint_program.zig`), and the run goes to the next
 //! instant something is due.
 //!
@@ -283,7 +283,7 @@ fn quic_send(storage: *Storage, plan: *const Plan, now_ns: u64, now_ms: u64) Err
         if (try quic_module.act(peer, peer_plan, now_ns, now_ms)) moved = true;
         if (try send_datagrams(storage, index, peer_plan, now_ns, now_ms)) moved = true;
         if (peer.peer.mute_pending) peer.peer.muted = true;
-        // A peer that owed its close sent it: it is driven no more.
+        // A peer that had its close to send sent it: it is driven no more.
         if (peer.closing) peer.state = .detached;
     }
     return moved;
@@ -333,8 +333,8 @@ fn stale_maybe(storage: *Storage, now_ns: u64, now_ms: u64) Error!bool {
     return true;
 }
 
-/// The endpoint writes every datagram it owes into the link of the peer it names, and the peer
-/// takes each one the link has carried by `now_ms`.
+/// The endpoint writes every datagram it has to send into the link of the peer it names, and the
+/// peer takes each one the link has carried by `now_ms`.
 fn datagrams_out(storage: *Storage, now_ns: u64, now_ms: u64) Error!bool {
     var moved = false;
     // Bounded: the endpoint sends `datagrams_per_pass_max` datagrams in one pass at most.
