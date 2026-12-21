@@ -11,19 +11,19 @@ the peer." A colibri client that only downloads sent only ACK frames, so it had 
 flight and no PTO armed. In the QUIC Interop Runner's rebind case, quic-go's server followed
 the client to its new port and sent one PATH_CHALLENGE, padded to all the bytes §8 allowed
 it. The challenge was lost, and the server could send nothing more until the client sent
-again, which a client that receives nothing and owes nothing never did. With a PING in flight
+again, which a client that receives nothing and has nothing to send never did. With a PING in flight
 the client's PTO stays armed, and its probes give the server the bytes to challenge again.
 (A first reading, that quic-go ignored packets of ACK frames alone, was wrong: it was waiting
 for a spare connection ID, RFC 9000 §9.3, which colibri's test endpoint now issues.)
 
-So at the application level colibri adds a PING to a packet carrying an ACK the space owes,
-when that packet elicits nothing else, a smoothed round trip has passed since its last
-ack-eliciting packet there, and it has sent `ack_only_packets_before_ping` packets of ACK
-frames alone since. The last condition ends the exchange: the peer answers a PING with one
-such packet, which is not enough to add a PING of its own. Without it, two colibri endpoints
-each added a PING to the answer and never went quiet. `spec/tla/ack_elicitation/` checks it
-under entry 67: with the count, two endpoints always go quiet, with or without loss; with a
-PING on every ACK, TLC finds the exchange that never ends.
+So at the application level colibri adds a PING to a packet carrying an ACK that is due in the
+space, when that packet elicits nothing else, a smoothed round trip has passed since its last
+ack-eliciting packet there, and it has sent `ack_only_packets_before_ping` packets of ACK frames
+alone since. The last condition ends the exchange: the peer answers a PING with one such packet,
+which is not enough to add a PING of its own. Without it, two colibri endpoints each added a PING
+to the answer and never went quiet. `spec/tla/ack_elicitation/` checks it under entry 67: with
+the count, two endpoints always go quiet, with or without loss; with a PING on every ACK, TLC
+finds the exchange that never ends.
 
 The alternatives refused:
 - Never adding one, which is what colibri did. A peer that follows only ack-eliciting packets

@@ -52,9 +52,9 @@ Decision 176 as amended a second time, on 2026-12-21:
   `begin_send`, it answers each step of the TCP poll in order: an h11 connection in cleartext
   whose `receive` reads nothing with no input, no timer, no response waiting for room, not
   finished, and no byte that no call returned. The first test is the one h2 and TLS fail, at one
-  compare. It asserts that no cancel is owed and that no linger passed: either leaves the
-  connection finished, or with bytes its protocol owes or a `done` owed. Tests of both were
-  NOT CAUGHT when removed, since no case reaches them.
+  compare. It asserts that no cancel is unreported and that no linger passed: either leaves the
+  connection finished, or with bytes its protocol has to send or an unreported `done`. Tests of
+  both were NOT CAUGHT when removed, since no case reaches them.
 - **`empty_poll_ns`**, one instant per TCP slot in `engine_state.zig`. `output_stream` notes its
   instant when `poll_finds_nothing` holds, and `poll` returns at once at that instant. `touch`
   drops the note, and so does the new `engine_state_tcp.set_timer`, since `set_timer` queues no
@@ -128,7 +128,7 @@ Each mutation ran `zig build test-server`, `test-colibri`, `test-testing`, `test
 | No test of a response that waits | CAUGHT, the tunnel flood check |
 | No test of a finished connection | CAUGHT, `engine_tcp_output_test`, the half-close tests and the hostile checks |
 | No test of bytes that no call returned | CAUGHT, `engine_tcp_output_test`'s coded response |
-| No test of an owed cancel | NOT CAUGHT: no case reaches it, and it is an assertion now |
+| No test of an unreported cancel | NOT CAUGHT: no case reaches it, and it is an assertion now |
 | No test of a passed linger | NOT CAUGHT: no case reaches it, and it is an assertion now |
 
 With both assertions the five suites pass, the hostile check's cancels among them.

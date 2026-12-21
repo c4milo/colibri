@@ -188,7 +188,7 @@ and the names tests of each type and root stay as they are.
          - The engine keeps a `release` wait through a write that found room: the engine's
            test fails.
      - `test(server)`: one writer test for each of the review's four mutations.
-       - `cut_full` does not clear `cut_owed` after a cut. The test: once the bytes that a
+       - `cut_full` does not clear `cut_pending` after a cut. The test: once the bytes that a
          cut kept went, a `writable` cuts no bytes before a `flush`. CAUGHT.
        - `select` refuses the start of the memory when `piece_count` is 16, though the engine
          released the oldest run. The test: with sixteen runs and the oldest released, a
@@ -224,10 +224,10 @@ and the names tests of each type and root stay as they are.
        - `write_kept` had one path with no wait, which the review found:
          - Its cut puts the writer's bytes in the last slot, so its own bytes find no slot.
            It returned `error.Full`, and the run that it cut went to no engine.
-         - When the engine had taken and held each of the 15 runs before, no `writable` was
-           owed, and the response stopped. Only the engine of a test holds 15 runs.
+         - When the engine had taken and held each of the 15 runs before, no `writable` was due,
+           and the response stopped. Only the engine of a test holds 15 runs.
          - `add_piece` now sends what waits before it waits, as `trailers` does since 46e.
-           Then the engine owes a `writable`, or the writer waits for a release.
+           Then the engine has a `writable` to report, or the writer waits for a release.
          - When that push frees a slot, `write_kept` goes on with no error. An engine that
            copies does this once its window opens.
        - Checks: the route above over the router's test engine, with `end` and with

@@ -7,10 +7,10 @@ Ruled by the owner on 2026-11-26, for [#137](https://github.com/c4milo/colibri/i
 - A socket of `colibri.Server` held an output of `output_len` bytes, 49,161, beside the
   engine slot's `output` of the same size. In cleartext, `send_stream` copied the slot's
   bytes into it unchanged.
-- `server.Engine.output_stream(connection, now_ns)` returns the bytes a TCP connection owes
-  its socket, sealed over TLS, where the engine holds them. The program sends them from there.
-  It then calls `sent_stream(connection, sent, now_ns)` with the bytes the send took, 0 for
-  a send that failed or never went.
+- `server.Engine.output_stream(connection, now_ns)` returns the bytes a TCP connection has for
+  its socket, sealed over TLS, where the engine holds them. The program sends them from there. It
+  then calls `sent_stream(connection, sent, now_ns)` with the bytes the send took, 0 for a send
+  that failed or never went.
 - The engine keeps those bytes in place until `sent_stream`, and the connection writes only
   after them. A program calls `output_stream` once a turn, for a socket with no send in
   flight, so the turn's one send carries every byte its writes made (decision 119 as
@@ -106,11 +106,11 @@ uWebSockets on small WebSocket messages (design §8 step 140):
   table holds no timer and no response that waits for room. It has not finished, and it holds no
   byte that no call returned. `begin_send` fired the deadlines of that instant, so the skipped
   `receive` would fire none. h2 and TLS fail the first test.
-- **Two steps of the poll need no test.** A cancel that the program owes stopped the current
-  request, or names a request whose `done` is owed. A linger runs only once the connection
-  stopped, closed or finished. Each leaves the connection finished, or with bytes its protocol
-  has yet to write, or with a `done` owed, which the tests read. The test asserts both, since
-  no test could fail without them.
+- **Two steps of the poll need no test.** An unreported `cancelled` of the program's own `cancel`
+  stopped the current request, or names a request whose `done` is unreported. A linger runs only
+  once the connection stopped, closed or finished. Each leaves the connection finished, or with
+  bytes its protocol has yet to write, or with an unreported `done`, which the tests read. The
+  test asserts both, since no test could fail without them.
 - **A call that changes the connection drops the note.** Each call that queues the slot drops
   it. So does `set_timer`, which queues no slot and may set a timer that has passed.
 - **A poll at a later instant runs.** The call still queues the slot. A program that asks for no

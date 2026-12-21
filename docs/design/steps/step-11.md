@@ -31,7 +31,7 @@ table is public — but the next hop is what the bit is for.
 
 **Check so far:** Appendix B.1's bytes in both directions, the encoder producing the RFC's own
 bytes for the RFC's own example and the decoder reading them back; 29 mutations over the four
-files, all caught after two missing tests were written. **Still owed:** the dynamic table with
+files, all caught after two missing tests were written. **Still to do:** the dynamic table with
 the encoder and decoder streams, and the `qpackers/qifs` vectors, which need it.
 
 **The decoder uses the dynamic table, and the vectors run, 2026-09-24.**
@@ -57,7 +57,7 @@ blocked streams, decodes to its input. 7,342 sections blocked and were decoded o
 entries arrived. The file skipped is the corpus's examples file, for the reason decision 75
 gives.
 
-**Still owed:** the encoder's use of the dynamic table, with colibri's own encoded files for
+**Still to do:** the encoder's use of the dynamic table, with colibri's own encoded files for
 the offline interop; the two `.qif` tools of §9; and fuzzing.
 
 **The encoder uses the dynamic table, 2026-09-24.**
@@ -88,8 +88,9 @@ acknowledgments flowing back:
 The inputs' names and values are 1,144,015 bytes unencoded. These counts are the same on any
 machine; timing waits for `bench/` (decision 32).
 
-**Still owed:** the two `.qif` tools of §9, which write colibri's encoded files for other
-decoders to read; fuzzing; and the TLA+ model of the two tables' state (issue [#46](https://github.com/c4milo/colibri/issues/46)).
+**Still to do:** the two `.qif` tools of §9, which write colibri's encoded files for other
+decoders to read; fuzzing; and the TLA+ model of the two tables' state (issue
+[#46](https://github.com/c4milo/colibri/issues/46)).
 
 **Lean proofs and a seeded check, 2026-09-24.**
 - `1434db1`: [decision 77](../../decisions/0077-lean-4-proves-the-pure-arithmetic.md). `spec/lean/` proves that §4.5.1.1's Required Insert

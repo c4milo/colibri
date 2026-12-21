@@ -124,7 +124,7 @@ by the builder of the check before the fixes:
 | Mutation | Result |
 | --- | --- |
 | Delete the line that gives the TLS session back in `end` of `engine_state_tcp.zig` | CAUGHT, seed `0x0`: `AcceptWrong` |
-| Delete the line that lowers `records_len` in `take_output` | CAUGHT, seed `0x0`: the assertion in `owed_octets` |
+| Delete the line that lowers `records_len` in `take_output` | CAUGHT, seed `0x0`: the assertion in `unsent_bytes` |
 | Delete `state.sendable.remove(slot)` in `end` of `engine_state_quic.zig` | CAUGHT, seed `0x0`: the assertion in `send_datagram` |
 | Report `failed` for each QUIC connection that ends with no reason | NOT CAUGHT by a violation: no QUIC connection of an honest seed reached its `ended`. The census CRC-32 differs, so the pinned test fails |
 
@@ -136,7 +136,7 @@ honest seed below 4,096, and in hostile seeds, so the census changes.
 
 | What failed | Fix |
 | --- | --- |
-| The program shut down an h2 connection over TLS that held no request. The connection sealed its GOAWAY and its close_notify. It then read a frame that the peer sent before it read either, such as a SETTINGS frame, and queued the acknowledgment. chapulin seals nothing after the close_notify, so the seal failed, and `ended` said `failed` for a connection that closed in order. A frame that an earlier record left unread did the same | `connection_tls.zig`: `read` reads nothing once the close_notify is sealed (RFC 9846 §6.1). `connection_owed.zig`: `reads_no_input` then holds, so the engine drops the bytes |
+| The program shut down an h2 connection over TLS that held no request. The connection sealed its GOAWAY and its close_notify. It then read a frame that the peer sent before it read either, such as a SETTINGS frame, and queued the acknowledgment. chapulin seals nothing after the close_notify, so the seal failed, and `ended` said `failed` for a connection that closed in order. A frame that an earlier record left unread did the same | `connection_tls.zig`: `read` reads nothing once the close_notify is sealed (RFC 9846 §6.1). `connection_queries.zig`: `reads_no_input` then holds, so the engine drops the bytes |
 
 Run on x86-64 Linux, Zig 0.16.0, on 2026-12-19.
 

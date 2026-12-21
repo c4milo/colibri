@@ -17,7 +17,7 @@ draws, and requires each call to return.
 `src/sim/h2_hostile_check.zig` runs each seed's plan twice, and the two runs must do the same
 (invariant 6). A plan is a role, client or server, and one of three shapes:
 
-- **busy**: the program writes what colibri owes at some of its steps.
+- **busy**: the program writes what colibri has to send at some of its steps.
 - **stalled**, one seed in 4: the program writes its preface and then nothing, as when the peer
   reads nothing.
 - **flood**, one seed in 16: the program writes nothing, and at one step the peer sends full DATA

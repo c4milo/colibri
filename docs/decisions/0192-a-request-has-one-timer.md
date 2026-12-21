@@ -45,7 +45,7 @@ clock. A route of `server.Router` has none: the router passes it no instant, and
 - **An instant in each callback.** A route could compare two instants, but a peer that sends
   nothing brings no event, so no callback would run when the instant passes.
 - **A deadline of decision 110 on a tunnel.** Such a deadline cancels the request, which closes
-  the connection with no last frame. The protocol in the tunnel owes its peer an end of the
+  the connection with no last frame. The protocol in the tunnel must send its peer an end of the
   stream and a Close frame (RFC 6455 §7.1.2).
 - **A span that counts from the engine's next `receive`.** The step built this first.
   `colibri.Server` reads the engine at a completion or at a deadline alone, so a timer could

@@ -89,7 +89,7 @@ three places where framing and protection must agree (the Length counting the ta
 reported offset of the Packet Number field, the field's length). All 30 **CAUGHT**; the three
 cross-module ones are caught by the packet check and by `quic`'s own tests.
 
-**Still owed for the step.** RFC 9001 Appendix A's sample packet protection, byte for byte.
+**Still to do for the step.** RFC 9001 Appendix A's sample packet protection, byte for byte.
 Under decision 48 those vectors check a provider through the vtable, so they need chapulin's
 `ch_quic_*` calls, which chapulin implemented on 2026-09-20, and they will run from
 `src/testing/` and not from

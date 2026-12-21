@@ -24,10 +24,10 @@ of the priority scheme, leaving §6.3 two rules that colibri does enforce
 crc32=0xe8f7c0b4`, the same number in Debug and `-Drelease`.
 
 - **Connection.** `receive` consumes one frame and returns at most one event, and the frames
-  colibri owes are queued in fixed slots that a short buffer never truncates (decision 39). The
-  send path writes a response, its DATA under both windows, a RST_STREAM and a graceful GOAWAY
-  into the caller's buffer. A connection error queues the GOAWAY and stops the reading; a stream
-  error queues a RST_STREAM and the connection goes on (invariant 27).
+  colibri has to send are queued in fixed slots that a short buffer never truncates (decision
+  39). The send path writes a response, its DATA under both windows, a RST_STREAM and a graceful
+  GOAWAY into the caller's buffer. A connection error queues the GOAWAY and stops the reading; a
+  stream error queues a RST_STREAM and the connection goes on (invariant 27).
 - **Streams.** The table keeps every closed record until an open needs its slot, which is what
   tells a stream the peer opened and closed from an identifier it never opened: h2spec
   `http2/5.1/12` wants `STREAM_CLOSED` for the first and `http2/5.1.1/2` `PROTOCOL_ERROR` for
@@ -100,14 +100,14 @@ forbids.
 **The TLA+ model, 2026-09-26** ([#48](https://github.com/c4milo/colibri/issues/48)).
 - `347f8e7`: `spec/tla/h2_flow_control` models a colibri client and a colibri server over one
   connection: RFC 9113 §5.1's stream states, §6.9's connection and stream windows, colibri's
-  WINDOW_UPDATE threshold and its queue of owed replies, and a peer that changes its
+  WINDOW_UPDATE threshold and its queue of unsent replies, and a peer that changes its
   SETTINGS_INITIAL_WINDOW_SIZE, which may drive a send window negative (§6.9.2). The
   properties: no frame goes out that its stream's state forbids, no window passes its maximum,
   no sender sends on a window that is not positive, and every exchange finishes.
 - It found a defect. colibri queued a stream's WINDOW_UPDATE when DATA arrived and wrote it
   later, so it could follow the frame that closed the stream, which §5.1 forbids ("An endpoint
-  MUST NOT send frames other than PRIORITY on a closed stream"). `3653d52` drops a stream's owed
-  credit once the peer ends its side or either side resets it, since no more DATA comes.
+  MUST NOT send frames other than PRIORITY on a closed stream"). `3653d52` drops a stream's
+  unsent credit once the peer ends its side or either side resets it, since no more DATA comes.
 - What `zig build tla` printed, on macOS arm64:
   - holds, as expected: `colibri`, 6463 distinct states; `two_streams`, 572165; `settings`,
     432411;
@@ -188,27 +188,27 @@ What each check printed on macOS arm64:
   open that must drop the one record it may. Then one reset after the peer's DATA filled the
   queue with WINDOW_UPDATE frames, 128 resets at a client, and 33 cancels through
   `server.Connection.cancel`.
-- The reading could not overflow the queue. A DATA frame that owes a WINDOW_UPDATE and then
+- The reading could not overflow the queue. A DATA frame that makes a WINDOW_UPDATE due and then
   breaks its content-length drops that frame before its RST_STREAM is queued, so it takes one
   slot. A test pins the case with one slot left, and `receive` now asserts after each frame that
-  it owes at most one reply about one stream. No other frame pushes two.
+  it requires at most one reply about one stream. No other frame pushes two.
 - `spec/tla/h2_flow_control` models the resets of one endpoint's caller, `Resetter`, and the
   reading's stop for a full queue, `QueueMax`. `resets` checks safety with a one-slot queue,
   `QueueBounded` among it, and `resets_finish` checks that every exchange finishes. With one slot
   and two frames in flight each way, both endpoints can stop reading while both channels are
   full, with resets or without ([#85](https://github.com/c4milo/colibri/issues/85)), so `resets`
   checks no liveness. Three configurations turn a rule off: `reset_in_queue` queues the resets
-  with no room checked, `reset_keeps_update` keeps the credit owed on a reset stream, and
+  with no room checked, `reset_keeps_update` keeps the unsent credit on a reset stream, and
   `reset_uncharged` leaves DATA after a reset out of the connection window.
 - 18 mutations of colibri, 17 **CAUGHT** and 1 **NOT CAUGHT**:
-  - **CAUGHT**: the reset owes nothing; an open drops a record that owes a reset; a HEADERS
-    frame never waits for a slot; every frame waits, or a client's HEADERS waits too; an open
-    waits with no reset owed, with a free slot, at the peer limit, or while a closed record
-    owes nothing; a written reset keeps its mark, or its count; `owe_reset` counts nothing; the
-    owed resets go before the queued replies; `has_pending` leaves them out; either reset keeps
-    the stream's credit; a reset the reading decides queues its RST_STREAM before it drops the
-    credit.
-  - **NOT CAUGHT**: the write walks the records when none owes a reset. The walk then writes
+  - **CAUGHT**: the reset queues nothing; an open drops a record that has a reset to send; a
+    HEADERS frame never waits for a slot; every frame waits, or a client's HEADERS waits too; an
+    open waits with no reset unsent, with a free slot, at the peer limit, or while a closed
+    record has nothing to send; a written reset keeps its mark, or its count; `queue_reset`
+    counts nothing; the unsent resets go before the queued replies; `has_pending` leaves them
+    out; either reset keeps the stream's credit; a reset the reading decides queues its
+    RST_STREAM before it drops the credit.
+  - **NOT CAUGHT**: the write walks the records when none has a reset to send. The walk then writes
     nothing, so no test can tell.
 
 What each check printed on macOS arm64:
@@ -225,67 +225,69 @@ What each check printed on macOS arm64:
 **The stall check, 2026-09-30** ([#85](https://github.com/c4milo/colibri/issues/85)).
 - `src/sim/h2_stall_check.zig` runs a colibri client and a colibri server over a transport that
   holds 1 to 256 KiB each way. Each endpoint is driven as a caller drives h2 (decision 39): it
-  reads while `receive` takes frames, writes what it owes when `receive` takes none, and reads on
-  only if that fits. It writes what its connection owes before its own frames, as
+  reads while `receive` takes frames, writes what it has to send when `receive` takes none, and
+  reads on only if that fits. It writes what its connection has to send before its own frames, as
   `client.Connection` does, or after them, as `server.Connection`'s `respond` and `write_body`
   do. A round in which nothing moves ends a run, and one whose messages did not all arrive is a
   stall.
 - Random seeds send bodies of up to 128 KiB on up to 48 streams, and seldom fill a reply queue.
   While an endpoint cannot write, its peer can send it at most the connection window, 65,535
   bytes, which gathers two thresholds' worth of stream credit. Only streams whose credit already
-  sits just below the threshold owe more. Aligned seeds make that happen: 40 to 48 streams each
-  send one byte short of the threshold first, so the next byte on each owes a WINDOW_UPDATE.
+  sits just below the threshold have more to send. Aligned seeds make that happen: 40 to 48
+  streams each send one byte short of the threshold first, so the next byte on each makes a
+  WINDOW_UPDATE due.
 - What `zig build sim -Drelease -- --h2-stall-check 8192` printed, on macOS arm64 in 538
   seconds: 30.9 GB of bodies and 4 stalls. All four are aligned seeds over a transport of 1 KiB
   (two) or 4 KiB (two), with both endpoints writing their own frames first and both reply
-  queues full. None of the 6074 runs in which an endpoint writes what it owes first stalled.
+  queues full. None of the 6074 runs in which an endpoint writes what it has pending first stalled.
   Random seeds filled a queue three times, and each of those runs finished.
-- The test runs seeds `[0, 16)`, which finish, and pins seed `0x12c`, which stalls. A stall in
-  a run whose endpoints both write what they owe first is a violation, `StalledOwedFirst`.
+- The test runs seeds `[0, 16)`, which finish, and pins seed `0x12c`, which stalls. A stall in a
+  run whose endpoints both write what they have pending first is a violation,
+  `StalledPendingFirst`.
 - 4 mutations of h2, 4 **CAUGHT**. With no stream WINDOW_UPDATE written, no connection
   WINDOW_UPDATE written, or a reading that does not stop for a full queue, both tests fail. A
   queue of 64 fails the check's build, because its aligned seeds open more streams than the
   queue holds.
 
-**The server writes what h2 owes first, 2026-10-01**
+**The server writes what h2 has pending first, 2026-10-01**
 ([#85](https://github.com/c4milo/colibri/issues/85)). The owner ruled on the stall above in
 decision 39 as amended: the transport holds at least 16 KiB each way, and `server.Connection`
-writes what h2 owes before its own frames, as `client.Connection` already did.
+writes what h2 has pending before its own frames, as `client.Connection` already did.
 - h2's `write_replies` writes the queued replies once the preface is out, and `write_pending`
   writes the preface and then calls it, so no reply goes ahead of the preface (RFC 9113 §3.4).
 - `server.Connection` calls it before a response's head, DATA, a trailer section and a 100
   (Continue). A WINDOW_UPDATE written there holds a body's rate deadline, as one written in
   `send` does (decision 110 as amended).
 - Three tests have the server read a PING and a request in one call, which returns the request
-  while the PING's acknowledgment is owed. The acknowledgment must go out before each frame. A
+  while the PING's acknowledgment is unsent. The acknowledgment must go out before each frame. A
   fourth, in h2, has a connection fail before its preface is out: `write_replies` writes
   nothing, and `write_pending` writes the SETTINGS before the GOAWAY.
 - `zig build test`: 131 of 131 steps and 2536 of 2536 tests passed.
 - 6 mutations, each **CAUGHT**. Each of the four calls removed fails its test. `write_replies`
-  without its preface check fails h2's test. `take_owed` without its note of a WINDOW_UPDATE
-  fails decision 110's test of the send deadline.
+  without its preface check fails h2's test. `note_pending_write` without its note of a
+  WINDOW_UPDATE fails decision 110's test of the send deadline.
 
 **The write order in the flow-control model, 2026-10-01**
 ([#85](https://github.com/c4milo/colibri/issues/85)). The stall check found no stall when an
-endpoint writes what it owes first. `spec/tla/h2_flow_control` now checks that order.
-- `OwedFirst` names the endpoints that write what they owe before a frame of their own: their
-  HEADERS and DATA wait while they owe anything. Every earlier configuration leaves it empty,
-  which keeps the order free, and explores the states it did before.
-- With every frame one of `ChannelMax` slots, the order changes nothing. Over channels of 2 to
-  6 frames and queues of 1 or 2, both orders stall or both finish. A reply then takes as much
-  room as a DATA frame, and with both endpoints writing what they owe first, their replies fill
-  a channel of two frames (`queue_stall_owed_first_slots`, violated).
+endpoint writes what it has pending first. `spec/tla/h2_flow_control` now checks that order.
+- `PendingFirst` names the endpoints that write what they have pending before a frame of their
+  own: their HEADERS and DATA wait while they have anything pending. Every earlier configuration
+  leaves it empty, which keeps the order free, and explores the states it did before.
+- With every frame one of `ChannelMax` slots, the order changes nothing. Over channels of 2 to 6
+  frames and queues of 1 or 2, both orders stall or both finish. A reply then takes as much room
+  as a DATA frame, and with both endpoints writing what they have pending first, their replies
+  fill a channel of two frames (`queue_stall_pending_first_slots`, violated).
 - `Weighted` makes the channel count DATA units. A reply takes one unit, a DATA frame its units
   and one for its header, and a DATA frame is cut to the room left, as `sendable` cuts it. Over
   2, 3 and 4 units the free order stalls (`queue_stall_weighted`, violated), and both endpoints
-  writing what they owe first finish (`queue_stall_owed_first`, 68,777 states). With the client
-  alone doing so, as colibri did before the server's change above, it stalls over 2 and 3 units
-  (`queue_stall_client_first`, violated) and finishes over 4. Over 5 units every order
-  finishes.
+  writing what they have pending first finish (`queue_stall_pending_first`, 68,777 states). With
+  the client alone doing so, as colibri did before the server's change above, it stalls over 2
+  and 3 units (`queue_stall_client_first`, violated) and finishes over 4. Over 5 units every
+  order finishes.
 - `ChannelBounded` says the frames in flight never take more room than the channel has.
 - `zig build tla -- spec/tla/h2_flow_control/*.cfg`: the 23 configurations give their verdicts,
   the earlier ones over the states they explored before.
-- 5 mutations of the model, 4 **CAUGHT** by `queue_stall_owed_first`: no order, an order that
+- 5 mutations of the model, 4 **CAUGHT** by `queue_stall_pending_first`: no order, an order that
   waits for no stream reply, every frame one unit, and a DATA frame not cut to the room. The
   fifth, an order that waits for no connection increment, is **NOT CAUGHT**, and no
   configuration can catch it: only the queue of stream replies stops the reading, so a
@@ -337,7 +339,7 @@ it could not see e3126a9's defect, which was in `server.Connection`.
   differs fails the run without TLC.
 - A cancel or a shutdown decides a RST_STREAM or a GOAWAY that h2 writes at the caller's next
   `send`. The model sends either in the step that decides it, so the run has the connection
-  write it at once with `write_owed`.
+  write it at once with `write_pending`.
 - The client sends its own GOAWAY when it closes after the server's (RFC 9113 §6.8). It names
   stream 0, because colibri's server opens no stream (decision 17), so the log leaves it out as
   it leaves out SETTINGS and PING.
@@ -364,12 +366,12 @@ Finished, and the server reads the request in the call that completes its handsh
   ClientHello one way, the server's flight the other. The first flight then goes out with the
   client's Finished, and the server reads both in one delivery.
 - A side's records carry the protocol's bytes sealed, so the run calls `send` twice. The first
-  call has no room, so it writes what the connection owes and seals nothing. The run copies the
-  plaintext the connection then holds, and the second call seals it.
+  call has no room, so it writes what the connection has to send and seals nothing. The run
+  copies the plaintext the connection then holds, and the second call seals it.
   `src/sim/tcp_trace_direction.zig` notes where each send ended, in bytes handed out and in
   plaintext. A reader that consumed the records of whole sends has read their plaintext, less
-  what it holds unread. A reader stopped inside one send's records fails the run, since the
-  run cannot place it.
+  what it holds unread. A reader stopped inside one send's records fails the run, since the run
+  cannot place it.
 - Until a side's handshake completes it has no h2 connection, and the model's state for it is
   the initial one.
 - `zig build sim -- --tcp-trace-check 64`: `seeds=64 tls=38 states=564 requests=129
@@ -382,9 +384,9 @@ Finished, and the server reads the request in the call that completes its handsh
   `ConnectionFailed` on seed 0x4; TLC with 24 of 64; `OpenedAfterGoaway` on seed 0x18; the
   client's assertion in `record_head`; and `Malformed` on seed 0.
 
-**The TCP trace without `write_owed`, 2026-10-04.** After a cancel or a shutdown the run called
-each connection's `write_owed`, the one caller that kept those two functions public. It now
-calls `send` with no room, which writes what the connection owes and hands out nothing.
+**The TCP trace without `write_pending`, 2026-10-04.** After a cancel or a shutdown the run called
+each connection's `write_pending`, the one caller that kept those two functions public. It now
+calls `send` with no room, which writes what the connection has to send and hands out nothing.
 - The client's `send` also writes the requests that wait, so a cancel's action can write them
   too, and the census has one state fewer: `seeds=64 tls=38 states=563 requests=129
   responses=83 refused=3 shut_down=25`.
@@ -468,7 +470,7 @@ An open into a full pool dropped the oldest closed record by sweeping all 128 fo
 it gone. A connection that has carried `concurrent_streams_max` streams has a full pool, so
 each new stream paid for the three. The table now keeps the slots of its closed records in a
 ring, in the order `sequence` gives their closes. `Streams.close` adds a record's slot after
-the rest, and `drop_oldest_closed` takes the first record that owes no RST_STREAM (decision
+the rest, and `drop_oldest_closed` takes the first record that has no RST_STREAM to send (decision
 113) and has the pool close it at its slot. The record it drops is the one the sweep chose.
 - `core.Pool` gains three calls for h2's table: `index_of`, the slot of an entry; `at`, the
   entry in a slot; and `close_at`, which closes the entry in a slot and asserts on that slot
@@ -481,14 +483,14 @@ the rest, and `drop_oldest_closed` takes the first record that owes no RST_STREA
 
 What each check printed:
 - The sweep stays in the tests as the reference. One test requires the ring to hold every
-  closed record of the pool in close order, and its first record that owes nothing to be the
+  closed record of the pool in close order, and its first record that has nothing to send to be the
   one the sweep would drop, through 320 closes: streams closed from the highest identifier
-  down, two that owe a RST_STREAM and are passed over, and more closes than the ring has
+  down, two that have a RST_STREAM to send and are passed over, and more closes than the ring has
   places.
 - `zig build sim -- --h2-trace-write`, `--tcp-trace-write`, `--deadline-trace-write` and
   `--h3-trace-write` wrote the same bytes before and after the change.
 - 12 mutations, each **CAUGHT**. Of the ring: a close not added; places that do not go around
-  its end; an open that drops the newest; a record that owes a RST_STREAM dropped; the oldest
+  its end; an open that drops the newest; a record that has a RST_STREAM to send dropped; the oldest
   forgotten in place of a later one; a dropped record left in the ring; a dropped reset not
   remembered; the first place not moved on; and a table that starts again with the closed
   records it had. Of the pool: `close_at` leaving the slot live, or not counting the entry

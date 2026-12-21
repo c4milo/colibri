@@ -32,14 +32,14 @@ name changes.
     - `still_owed` gives the streams of one kind that colibri may still open: the count's
       window, less colibri's streams of that kind that are open. A count gives a closed
       stream back in a MAX_STREAMS frame (decision 130). So the slot of a stream of colibri's
-      that closed stays owed from the close, before the frame goes.
+      that closed stays promised from the close, before the frame goes.
     - `promised` gives the streams colibri's h3 may still open: the unidirectional ones, and
       for a client's h3 the bidirectional ones too. A server's h3 opens no bidirectional
       stream (RFC 9114 §6.1).
     - `spare` takes one more stream of the peer only where the streams the table holds and the
       promised ones are fewer than the 128 slots.
   - The peer advertises 100 bidirectional streams and 8 unidirectional ones at most, so the
-    rule holds when a connection starts. A stream that colibri opens takes one owed slot, and
+    rule holds when a connection starts. A stream that colibri opens takes one promised slot, and
     a stream of either side that closes frees one. So the rule holds from then on.
 - **What the fix changes in the check.** Of seeds 0 to 511, three run differently: `0x8c`,
   `0xd1` and `0x1ff`. In each, colibri is the server and the shape is `deaf`. The census

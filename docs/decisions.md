@@ -146,7 +146,7 @@ Entry 36 was ruled after entries 1 to 35 were numbered, so it takes the next num
 | <a id="decision-63"></a>[63](decisions/0063-the-test-only-udp-endpoints-take.md) | The test-only UDP endpoints take the instant from Rotor's loop. |
 | <a id="decision-64"></a>[64](decisions/0064-a-pto-at-the-initial-or.md) | A PTO at the Initial or Handshake level declares that level's packets in flight lost, so its probe carries their CRYPTO bytes. |
 | <a id="decision-65"></a>[65](decisions/0065-a-server-whose-client-shows-it.md) | A server whose client shows it lacks the server's Initial CRYPTO bytes sends them again at once, at most twice per connection. |
-| <a id="decision-66"></a>[66](decisions/0066-a-pto-at-the-application-level.md) | A PTO at the application level declares the oldest ack-eliciting packets in flight lost, as many as the probes it owes, so the probes carry what those packets held. |
+| <a id="decision-66"></a>[66](decisions/0066-a-pto-at-the-application-level.md) | A PTO at the application level declares the oldest ack-eliciting packets in flight lost, as many as the probes it has to send, so the probes carry what those packets held. |
 | <a id="decision-67"></a>[67](decisions/0067-tla-specifications-checked-by-the-tlc.md) | TLA+ specifications, checked by the TLC model checker, check the designs colibri's protocol decisions rule. |
 | <a id="decision-68"></a>[68](decisions/0068-a-caller-says-with-two-flags.md) | A caller says, with two flags, whether it reads received ECN codepoints and whether it sets them on what it sends. |
 | <a id="decision-69"></a>[69](decisions/0069-an-endpoint-with-ecnmarks-tests-a.md) | An endpoint with `ecn_marks` tests a path with its first ten marked packets or three PTOs, whichever ends first, as RFC 9000 Appendix A.4 describes. |
@@ -154,7 +154,7 @@ Entry 36 was ruled after entries 1 to 35 were numbered, so it takes the next num
 | <a id="decision-71"></a>[71](decisions/0071-decision-65s-second-early-resend-waits.md) | Decision 65's second early resend waits until one PTO has passed since the first. |
 | <a id="decision-72"></a>[72](decisions/0072-the-caller-names-the-peer-address.md) | The caller names the peer address each datagram came from, and colibri decides when the path moves. |
 | <a id="decision-73"></a>[73](decisions/0073-an-endpoint-that-sends-only-ack.md) | An endpoint that sends only ACK frames adds a PING about once a round trip, as RFC 9000 §13.2.4 suggests. |
-| <a id="decision-74"></a>[74](decisions/0074-the-qpack-decoder-hands-a-blocked.md) | The QPACK decoder hands a blocked field section back to the caller unread, and holds the decoder instructions it owes until the caller asks for them. |
+| <a id="decision-74"></a>[74](decisions/0074-the-qpack-decoder-hands-a-blocked.md) | The QPACK decoder hands a blocked field section back to the caller unread, and holds the decoder instructions it has to send until the caller asks for them. |
 | <a id="decision-75"></a>[75](decisions/0075-the-qpack-vectors-are-a-lazy.md) | The QPACK vectors are a lazy Zig package, fetched once and pinned by hash, and a tool decodes them in `zig build test`. |
 | <a id="decision-76"></a>[76](decisions/0076-the-qpack-encoder-inserts-before-it.md) | The QPACK encoder inserts before it writes a section, and references only entries that are safe to reference. |
 | <a id="decision-77"></a>[77](decisions/0077-lean-4-proves-the-pure-arithmetic.md) | Lean 4 proves the pure arithmetic under colibri's codecs, and vector files tie each proved definition to the Zig function it mirrors. Amended on 2026-12-20 by decision 197: sapo proves the Zig code itself, for each input up to a bound. |
@@ -193,10 +193,10 @@ Entry 36 was ruled after entries 1 to 35 were numbered, so it takes the next num
 | <a id="decision-110"></a>[110](decisions/0110-the-servers-defences-against-denial-of.md) | The server's defences against denial of service: Rapid Reset first, then deadlines. |
 | <a id="decision-111"></a>[111](decisions/0111-a-server-switches-every-client-that.md) | A server switches every client that lists version 2, and a client resumes in its ticket's version. |
 | <a id="decision-112"></a>[112](decisions/0112-the-quic-interop-runner-reports-quinns.md) | The QUIC Interop Runner reports quinn's client in the `v2` case without failing the run. |
-| <a id="decision-113"></a>[113](decisions/0113-a-rststream-the-caller-asks-for.md) | A RST_STREAM the caller asks for is owed by the stream's record, not queued. |
+| <a id="decision-113"></a>[113](decisions/0113-a-rststream-the-caller-asks-for.md) | A RST_STREAM the caller asks for is marked in the stream's record, not queued. |
 | <a id="decision-114"></a>[114](decisions/0114-no-check-toolscish-runs-binds-a.md) | No check `tools/ci.sh` runs binds a fixed port: the kernel chooses each one. |
 | <a id="decision-115"></a>[115](decisions/0115-a-types-public-functions-are-the.md) | A type's public functions are the calls a program makes, and a module's root exports the types a program names. |
-| <a id="decision-116"></a>[116](decisions/0116-over-h3-the-server-owes-a.md) | Over h3 the server owes a 100 (Continue) on a request's head alone, and none to a request whose stream has ended. |
+| <a id="decision-116"></a>[116](decisions/0116-over-h3-the-server-owes-a.md) | Over h3 the server sends a 100 (Continue) on a request's head alone, and none to a request whose stream has ended. |
 | <a id="decision-117"></a>[117](decisions/0117-a-program-names-no-http-version.md) | A program names no HTTP version outside `versions`, and one endpoint serves every connection. |
 | <a id="decision-119"></a>[119](decisions/0119-how-one-endpoint-serves-tcp-and.md) | How one endpoint serves TCP and QUIC. |
 | <a id="decision-120"></a>[120](decisions/0120-a-clients-channel-builds-its-tls.md) | A client's channel builds its TLS configurations, draws what a QUIC connection starts from, and carries every exchange a program makes. |

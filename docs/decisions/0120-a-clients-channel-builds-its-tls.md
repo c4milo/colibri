@@ -44,7 +44,7 @@ The rulings:
    completes its handshake reports no `connected`, and its transport stays counted in the
    attempt. Before, a server that completed each handshake and then failed was reconnected
    to without bound. The model states the rule as `TakeAtHandshake`.
-9. A channel closes a transport once its connection wrote what it owes: the alert of a
+9. A channel closes a transport once its connection wrote what it has to send: the alert of a
    handshake it refused (RFC 9846 §6.2), its Finished, and in cleartext h2's GOAWAY (RFC
    9113 §6.8).
 10. One `Channel` type. A channel with TCP alone still holds a QUIC connection, which it
@@ -92,13 +92,13 @@ Amended on 2026-10-12 by design §8 step 21c, for what its sub-steps met that th
 left open:
 - A channel reports a transport's `close` before the `open` of its next connection. A
   connection that ended while an exchange waited was closed and its transport opened again
-  in one pass, and the `open` overwrote the `close` it owed, so the caller kept the old
+  in one pass, and the `open` overwrote the `close` it had not reported, so the caller kept the old
   socket. It was so from step 17d.
 - A caller reads nothing from a socket after the channel's `close`, and still calls
   `receive` for the channel's events. The TCP trace run does so.
 - The test-only client counts a connection a success only when its channel closed with
   every exchange answered and every socket it opened ended before the run did.
 - A shut-down channel that abandons a connection whose `open` no caller heard of drops the
-  `open`, and owes no `close` for it.
+  `open`, and reports no `close` for it.
 - A program drops the bytes it still holds from a socket when the channel says `close`:
   they are that connection's, and the next connection on the transport must not get them.

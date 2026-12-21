@@ -404,9 +404,9 @@ The route, against `zig build test-testing`:
 | A connection with no extension places no long message | CAUGHT |
 | A message past one frame of an echo is echoed in one frame | CAUGHT |
 | A message of exactly one frame of an echo is not placed | NOT CAUGHT |
-| `echo_whole` writes the echo before a frame the connection owes | CAUGHT |
+| `echo_whole` writes the echo before a frame the connection has to send | CAUGHT |
 | `echo_whole` places a message in room that does not hold it | CAUGHT, by a check that ends the test |
-| `start_placing` writes the echo before a frame the connection owes | CAUGHT, by a check that ends the test |
+| `start_placing` writes the echo before a frame the connection has to send | CAUGHT, by a check that ends the test |
 | `start_placing` places a message in room that does not hold it | CAUGHT, by a check that ends the test |
 | A failed tunnel still places a message | CAUGHT, by a check that ends the test |
 | A failed tunnel keeps the bytes a piece cut | NOT CAUGHT, and the line is gone |

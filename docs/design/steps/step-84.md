@@ -13,7 +13,8 @@ ruled that the windows grow from measured round trips, with no setting for a pro
   amendment below adds two public names.
 - **What colibri does.**
   - Each window starts at 65,535 bytes. SETTINGS_INITIAL_WINDOW_SIZE stays 65,535.
-  - A window owes a WINDOW_UPDATE once half of it is freed. Before, the half of 65,535 was fixed.
+  - A window makes a WINDOW_UPDATE due once half of it is freed. Before, the half of 65,535 was
+    fixed.
   - When colibri gives credit back less than two round trips after its last credit on the same
     window, the window doubles, up to 16 MiB, and 64 MiB since the amendment. The increment
     carries the growth (RFC 9113 §6.9.1). No rule shrinks a window.
@@ -31,11 +32,12 @@ ruled that the windows grow from measured round trips, with no setting for a pro
   window during a transfer. Read in their sources: grpc-go and .NET grow theirs from PING round
   trips up to 16 MiB, and hyper when a program asks. nginx and h2o open a stream's window once a
   handler reads the body. Netty, Tomcat and nghttpd keep 65,535.
-- **The models.** `spec/tla/h2_flow_control` lets a receiver that owes a WINDOW_UPDATE grow its
-  window, doubled up to `Cap`. `spec/tla/server_deadlines` gives each side's windows a size, owes
-  credit at half of it, and grows a window once its side knows the round trip. Time is out of
-  both, so a window may grow at any credit. With growth off, each model reaches the states it
-  reached before: `ServerDeadlines_colibri.cfg` 7,525,308, as the committed model does.
+- **The models.** `spec/tla/h2_flow_control` lets a receiver that has a WINDOW_UPDATE to send
+  grow its window, doubled up to `Cap`. `spec/tla/server_deadlines` gives each side's windows a
+  size, makes credit due at half of it, and grows a window once its side knows the round trip.
+  Time is out of both, so a window may grow at any credit. With growth off, each model reaches
+  the states it reached before: `ServerDeadlines_colibri.cfg` 7,525,308, as the committed model
+  does.
 - **A fault of the client trace run.** Its TCP server dropped the bytes that did not fit its
   input, and the world consumed them from the link. With a 64 KiB window they always fit. With a
   grown window seed 0x12 lost its END_STREAM and stopped. The server now takes what fits, and the
@@ -45,9 +47,10 @@ ruled that the windows grow from measured round trips, with no setting for a pro
     `connection_window_grow_test.zig`: a window doubles when credit is due again inside two round
     trips, and its increment carries the growth; it keeps its size at two round trips, with no
     round trip, on an earlier instant and at its first credit; it grows to 16 MiB and no further;
-    a grown window owes credit at half of its size; the first acknowledgment of colibri's SETTINGS
-    sets the round trip from the instant they were written, and later ones change nothing; a
-    client that holds a stream's credit grows it from the instant of its last `receive`.
+    a grown window makes credit due at half of its size; the first acknowledgment of colibri's
+    SETTINGS sets the round trip from the instant they were written, and later ones change
+    nothing; a client that holds a stream's credit grows it from the instant of its last
+    `receive`.
   - `zig build test` passed 4,449 of 4,451 tests and skipped 2. The censuses of the content
     coding, endpoint, deadline trace and client trace runs changed with the larger increments and
     were pinned again in Debug and ReleaseSafe.
@@ -101,7 +104,7 @@ The owner asked why the windows do not open at 10 MiB, and ruled for each role a
   - When the router accepts a request whose body follows, it calls `expect_body` with the least of
     the request's Content-Length, the route's `.request_body_max` and, for a function route,
     `request_body_bytes`. Over h2 the engine widens the stream's window to that, up to
-    `window_grown_max`, and owes the growth in a WINDOW_UPDATE, which it writes at once.
+    `window_grown_max`, and gives the growth in a WINDOW_UPDATE, which it writes at once.
   - `window_grown_max` is 64 MiB.
   - The judge's run [46513177374](https://github.com/c4milo/colibri/actions/runs/46513177374) of
     main against v0.23.0 found h2-routes-post-many 5.6% more instructions a request in both jobs.
@@ -141,16 +144,16 @@ The owner asked why the windows do not open at 10 MiB, and ruled for each role a
 - **Mutations**, each measured against the narrowest step that compiles its file, on 2026-11-29.
   Against `zig build test-h2`, each CAUGHT: a client that advertises the server's window, no
   WINDOW_UPDATE that opens the connection, a connection window not opened, a stream that starts
-  at `window_initial`, a widen that grows nothing, one past `window_grown_max`, one that leaves the
-  window as it was, one after the peer ended, and one that owes no WINDOW_UPDATE. A widen with no
-  check of the reply queue's room was NOT CAUGHT, and a test now fills the queue: CAUGHT. Against
-  `zig build test-server`, each CAUGHT: an `expect_body` of the engine that does nothing or reports
-  no send, a router that opens no window, and one that ignores the Content-Length, the
-  `request_body_bytes` or the `.request_body_max`. A connection that left the WINDOW_UPDATE owed
-  was NOT CAUGHT: the engine's send writes it anyway, so the call that wrote it at once is gone.
-  Against `zig build test-sim-run`, each CAUGHT: a client that starts at 65,535 bytes, a widen that
-  grows nothing, and windows that never grow. In `spec/tla/h2_flow_control` a widen that does not
-  count its growth breaks `NoFlowError`.
+  at `window_initial`, a widen that grows nothing, one past `window_grown_max`, one that leaves
+  the window as it was, one after the peer ended, and one that makes no WINDOW_UPDATE due. A
+  widen with no check of the reply queue's room was NOT CAUGHT, and a test now fills the queue:
+  CAUGHT. Against `zig build test-server`, each CAUGHT: an `expect_body` of the engine that does
+  nothing or reports no send, a router that opens no window, and one that ignores the
+  Content-Length, the `request_body_bytes` or the `.request_body_max`. A connection that left the
+  WINDOW_UPDATE unsent was NOT CAUGHT: the engine's send writes it anyway, so the call that wrote
+  it at once is gone. Against `zig build test-sim-run`, each CAUGHT: a client that starts at
+  65,535 bytes, a widen that grows nothing, and windows that never grow. In
+  `spec/tla/h2_flow_control` a widen that does not count its growth breaks `NoFlowError`.
 - **The other checks of the amendment**, on x86-64 Linux on 2026-11-29 and 2026-11-30.
   - `zig build test` passed on a clean cache.
   - `zig build tla`: every configuration of both models gives the verdict its header names.

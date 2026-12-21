@@ -23,10 +23,9 @@ Two alternatives were refused. Letting a probe repeat bytes still in flight brea
 rule, and the CRYPTO stream's accounting would have to take one byte in two packets. Leaving
 PING-only probes keeps every lossy handshake waiting on a round trip it need not.
 
-Amended by the owner on 2026-09-28: when a PTO at the Initial or Handshake level owes two
-probes and the first carries all of the level's CRYPTO bytes, the second carries them again
-in place of a PING. This reverses the first alternative refused above, for CRYPTO bytes
-alone.
+Amended by the owner on 2026-09-28: when a PTO at the Initial or Handshake level has two probes
+to send and the first carries all of the level's CRYPTO bytes, the second carries them again in
+place of a PING. This reverses the first alternative refused above, for CRYPTO bytes alone.
 - In the QUIC Interop Runner's `handshakeloss` case against quic-go, colibri's client lost 2
   of 8 runs to one pattern. Its Finished went in one probe datagram and a PING in the other,
   the network dropped the Finished's copy each time, and quic-go's server dropped the
@@ -41,6 +40,6 @@ alone.
   and nothing is tracked per packet. So a copy in flight changes no count. Stream bytes keep
   entry 57's rule and INV-29 unchanged.
 - `Connection.crypto_probe_from` notes where the PTO's rewind left each level. A packet
-  built while a probe is owed, with nothing left unsent at its level, rewinds there and
+  built while a probe is still to be sent, with nothing left unsent at its level, rewinds there and
   frames the bytes again. A single probe, such as decision 70's in another space, and a
   flight longer than one packet, whose second probe carries the next bytes, are as before.

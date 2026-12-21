@@ -76,19 +76,19 @@ the rule of the proposal in the issue, and chose the exact heap first.
     was before step 79. The engine then reports no `send` for a response that the step wrote,
     and the step reads the `close` that the send brought when it began. So a socket whose
     connection closes arms no receive.
-  - An entry's `send_owed` says that its connection may owe bytes: the engine took bytes of a
-    response, the router took the event that ends a request or a `writable`, or the engine
-    reported a `send`. An entry that owes nothing asks the engine for nothing. The send of a
-    route that answers before its request ends begins at the engine's `send`.
+  - An entry's `has_unsent` says that its connection may have bytes to send: the engine took
+    bytes of a response, the router took the event that ends a request or a `writable`, or the
+    engine reported a `send`. An entry with nothing to send asks the engine for nothing. The send
+    of a route that answers before its request ends begins at the engine's `send`.
   - Over TLS no step begins a send. The loop begins it when it arms the socket, once every
     entry of the turn was stepped, as step 79's fixes did (`begin_send_sealed`). The call seals
     records, so the responses to the requests of one read leave in one record. It also frees
     the output's room, and no step of the turn reads what the room brings. Its `close` is read
     in the entry's next step, as before this step. So this step changes no count over TLS but
     what the engine's own changes move.
-  - A socket has one send in flight at most. One that holds bytes in flight, in a send or
-    before it, keeps its entry owing, and the turn after the send's end begins the next. In
-    cleartext no loop begins a send when it arms a socket.
+  - A socket has one send in flight at most. One that holds bytes in flight, in a send or before
+    it, keeps `has_unsent` set on its entry, and the turn after the send's end begins the next.
+    In cleartext no loop begins a send when it arms a socket.
 - **The judge's first run stopped at h2-tls-large-many.**
   [Run 46184405519](https://github.com/c4milo/colibri/actions/runs/46184405519) measured
   41762a5, and the new server did not pass that input's warm-up, so the run wrote no report.
@@ -213,7 +213,7 @@ the rule of the proposal in the issue, and chose the exact heap first.
     every byte in flight reports nothing and asks for no poll. A send from the output in place
     moves no room, and a call that sealed the output or wrote a coded ring out does. The poll
     that ends a closed connection leaves the instant of its last deadline check as it was, and
-    no linger runs over bytes in flight. A coded h2 response past the output owes a `send` once
+    no linger runs over bytes in flight. A coded h2 response past the output gets a `send` once
     a send freed its room. Over TLS a pipelined request that a record held is read once no
     request is open. INV-31 holds straight after `output_stream`.
   - `engine_tcp_output_tls_test.zig`: over TLS a send that took every byte in flight drops its
@@ -244,12 +244,12 @@ the rule of the proposal in the issue, and chose the exact heap first.
     bytes in flight and a stopped socket begin none; and over a socket on 127.0.0.1, the turn
     that answers such an entry begins its send and arms its socket, and the client reads the
     response.
-  - `src/colibri/server_pump_test.zig` and `fake_host_send_test.zig`: the same order of calls
-    in `colibri.Server`'s loop; what the router wrote to an event of the engine's is in flight
-    in the same step, and the events are read again after it; an entry begins one send a turn
-    though the engine reports a `send` after each; over TLS a step begins no send, and the
-    driver's send follows it; the turn that answers an entry over TLS begins its send when it
-    arms its socket; a stopped socket begins no send, and its entry stays owing; and a closed
+  - `src/colibri/server_pump_test.zig` and `fake_host_send_test.zig`: the same order of calls in
+    `colibri.Server`'s loop; what the router wrote to an event of the engine's is in flight in
+    the same step, and the events are read again after it; an entry begins one send a turn though
+    the engine reports a `send` after each; over TLS a step begins no send, and the driver's send
+    follows it; the turn that answers an entry over TLS begins its send when it arms its socket;
+    a stopped socket begins no send, and its entry keeps `has_unsent` set; and a closed
     connection's socket arms no receive, sends the rest of its bytes in flight from where they
     are, closes only then, and frees when its send fails.
   - Mutations, each CAUGHT: 45 of the engine and the connection against `zig build
@@ -262,7 +262,7 @@ the rule of the proposal in the issue, and chose the exact heap first.
     bytes of a whole send not counted, and its meter left as it was; the idle deadline, a
     body's rate and the linger under step 79's rule; no poll of h2 after a whole send; an
     `output_stream` that leaves the heap as it was; no read of the events after a send began
-    in `colibri.Server`'s loop; and a routed `finished` that owes a send there. Two mutants
+    in `colibri.Server`'s loop; and a routed `finished` that marks a send there. Two mutants
     changed no result, each in a condition that the code then lost: the send that began after
     a step's passes read whether its entry runs TLS, and a socket's new send read whether its
     send was in flight beside whether it holds bytes.

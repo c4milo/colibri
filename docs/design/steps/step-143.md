@@ -71,16 +71,21 @@ the replies each side has not sent, as `acksOwed` becomes `acksUnsent`, and the 
 writer of `src/sim/` writes those names, which `ServerDeadlinesTrace` reads.
 
 About 2,150 lines of comments, doc comments, test names and documents are reworded. The renames and
-the prose together change 482 files. Each says what colibri has to send, has to report, or must do.
-Where a comment no longer matched the code, it now says what the code does:
-`connection_path_frames.Unreported` holds the token that `receive` gives the program, and a stale
-name in `src/sim/constants_h3_deadline.zig` became `Timeouts.validate_units`.
+the prose together change 482 files, and the decision and step records are 87 more. Each says what
+colibri has to send, has to report, or must do. Where a comment no longer matched the code, it now
+says what the code does: `connection_path_frames.Unreported` holds the token that `receive` gives
+the program, and a stale name in `src/sim/constants_h3_deadline.zig` became
+`Timeouts.validate_units`.
 
 These stay as written:
 
 - the RFCs in `docs/rfcs/`, and the "Joe owes €100." that `multipart_reader_test.zig` quotes from
   RFC 7578 §4.5;
-- the record of step 142 and its design §8 row, whose subject is a rename;
+- the records whose subject is a rename: the table of old names in step 45, the names of steps 51
+  and 139, and step 142 with its design §8 row;
+- four names in the records of steps 21, 98 and 118 that a later step removed, so they have no new
+  name: `owing`, `owes_handshake`, `key_update_may_be_owed` and `still_owed`;
+- a test's print that step 17 quotes, and the file name of decision 116, which links use;
 - the comments that record the old names of issue 134 (`qpack.zig`, `space.zig`) and of step 142
   (`websocket.zig`);
 - CLAUDE.md, whose two lines with "owes" and "owed" are the owner's rules.
@@ -123,10 +128,10 @@ the renames alone, before the comments changed and before the new tests.
 
 Run on the session's Linux container, on fa7a3d6c with the change:
 
-- `zig build test --summary line` on each commit by itself, from `quic` to `client`: 495 of 495
-  steps on each of the nine. At `client` 4,902 of 4,904 tests passed, 2 skipped.
-- `zig build test --summary line` on the whole change, before the two new tests: 495 of 495 steps,
-  4,898 of 4,900 tests passed, 2 skipped.
+- `zig build test --summary line` on each of the 16 commits before the records, by itself, from
+  `quic` to `sim`: 495 of 495 steps on each. At `sim` 4,902 of 4,904 tests passed, 2 skipped.
+- The same on the whole change over main's b68a30bc: 495 of 495 steps, 4,902 of 4,904 tests passed,
+  2 skipped.
 - `zig build lint`, which `zig build test` runs: it passes, with 15,532 functions scored and
   the highest at 15.
 - `zig build fmt` and `bash tools/doc_snippets.sh`: both pass on each commit.

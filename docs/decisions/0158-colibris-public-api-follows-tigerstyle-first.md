@@ -118,7 +118,7 @@ The rulings:
      (ruling 7).
    - The 41 calls that a program makes on a `quic.Connection` become declarations of
      `quic.Connection`. A name that two files share takes its concept: `idle_deadline_ns`,
-     `open_stream` and `owe_close`. `quic.connection_send.Ecn` becomes `quic.Ecn`.
+     `open_stream` and `initiate_close`. `quic.connection_send.Ecn` becomes `quic.Ecn`.
    - The names that only the simulator, the corpus and the test endpoints call stay in
      their file namespaces, under the comment that says so. A program never sees them on
      `quic.Connection`.

@@ -10,11 +10,11 @@
   alone, about 1.5 ms after a packet of responses, and the client acknowledged them in 260
   packets of their own.
 - **The change.**
-  - `flow.Receiver.count_credit_low` says when an owed MAX_STREAMS goes out at once: the peer
+  - `flow.Receiver.count_credit_low` says when a due MAX_STREAMS goes out at once: the peer
     holds half its stream count unused, or less.
-  - `write_limits` writes only those, and a lost frame owed again (RFC 9000 §13.3).
-    `count_credit_owed`, which says whether the connection must send, judges the same way.
-  - `write_count_credit` writes every owed MAX_STREAMS after the STREAM frames of a packet
+  - `write_limits` writes only those, and a lost frame that is due again (RFC 9000 §13.3).
+    `has_unsent_count_credit`, which says whether the connection must send, judges the same way.
+  - `write_count_credit` writes every due MAX_STREAMS after the STREAM frames of a packet
     that elicits an acknowledgment for another reason. Each STREAM frame carries its length
     (§19.8), so a frame can follow it.
 - **The simulator.** Every check passes, in Debug and ReleaseSafe. The census of the h3 check,
@@ -23,11 +23,11 @@
   by 1 ms to 4 ms in a finish or a close on a lossy link, with the same verdicts. 123 of the
   128 endpoint seeds changed, since TCP and QUIC peers share one endpoint there, and fewer QUIC
   packets move when each connection runs. Every property holds.
-- **Check:** `src/quic/connection/connection_flow_count_test.zig` and a test of `flow.zig`.
-  Seven mutations, each CAUGHT: `count_credit_owed` by the old rule; `write_limits` writing
-  every owed frame; no frame after the STREAM frames; a frame after them in a packet that
-  elicits nothing; half the count taken as above half; a lost frame left to wait; a lost frame
-  not owed.
+- **Check:** `src/quic/connection/connection_flow_count_test.zig` and a test of `flow.zig`. Seven
+  mutations, each CAUGHT: `has_unsent_count_credit` by the old rule; `write_limits` writing every
+  due frame; no frame after the STREAM frames; a frame after them in a packet that elicits
+  nothing; half the count taken as above half; a lost frame left to wait; a lost frame not made
+  due.
 - **Checked, 2026-11-19,** on `3c43557d`:
   - The judge measured it against `eb26cf67`, with the h11 and h3 inputs
     ([run 44643486991](https://github.com/c4milo/colibri/actions/runs/44643486991)).

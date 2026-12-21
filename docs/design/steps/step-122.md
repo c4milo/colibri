@@ -24,7 +24,7 @@ The list came before the code: the tests of `src/websocket/websocket.zig` hold i
 - **`Connection`**, one side of one WebSocket connection:
   - its types `Options`, `Error`, `Failure`, `Event`, `Received`, `SendError`, `Data`, `Sent` and
     `Closed`;
-  - `init`, `receive`, `write_data`, `write_ping`, `write_pong`, `write_close`, `owes`,
+  - `init`, `receive`, `write_data`, `write_ping`, `write_pong`, `write_close`, `has_unsent_frames`,
     `write_pending`, `closed` and `transport_closed`.
 - **`CloseCode`** has `is_sendable`.
 - **`frame`**, for a program that frames bytes itself: `Header`, `MaskKey`, `Opcode`, `Read`,
@@ -75,11 +75,11 @@ Connect carries streaming calls from a browser over WebSocket (decision 191).
     frames of a message (§5.4), UTF-8 in a text message and in a Close frame's reason (§5.6,
     §8.1), and the limit of a message's size (§10.4).
   - A rule that the peer breaks fails the connection (§7.1.7). `failure` names the rule, and the
-    connection owes the Close frame with its status code: 1002, 1007, 1009 or 1011.
+    connection has to send the Close frame with its status code: 1002, 1007, 1009 or 1011.
   - `write_data` writes one frame of a message into the caller's buffer, and fragments a
     payload that the buffer does not hold. A client passes a masking key for each frame. A
     compressed message whose payload already left ends with a frame of no payload.
-  - The connection owes the Pong of the last Ping (§5.5.3) and the Close that answers the
+  - The connection has to send the Pong of the last Ping (§5.5.3) and the Close that answers the
     peer's (§5.5.1). `write_pending` writes one of them a call.
   - After this side's Close frame it writes no frame. After the peer's, it reads none (§1.4).
 
@@ -194,8 +194,8 @@ Run on x86-64 Linux, Zig 0.16.0, on 2026-12-19.
 | `deflate_offer.zig` | 20 | each parameter's rule, the bounds of a window, the offer a server takes, the answer it writes, and each response a client fails |
 | `deflate.zig` | 11 | the agreed window, a block with BFINAL, the four bytes at each end, the empty window of a message, and the pool's free list |
 | `connection/connection_receive.zig` | 49 | each rule of a header, the closing handshake, the status code of each failure, the limit, UTF-8, the mask of a payload read in pieces, and the decoder's release |
-| `connection/connection_send.zig` | 35 | each refusal of a write, the opcode and RSV1 of each frame, a frame that fills its room, a message that ends with no payload left, the masks, and the frames the connection owes |
-| `connection/connection.zig` | 14 | the status codes a Close frame may carry, `closed`, `owes`, and the transport's close |
+| `connection/connection_send.zig` | 35 | each refusal of a write, the opcode and RSV1 of each frame, a frame that fills its room, a message that ends with no payload left, the masks, and the frames the connection has to send |
+| `connection/connection.zig` | 14 | the status codes a Close frame may carry, `closed`, `has_unsent_frames`, and the transport's close |
 
 12 of them were NOT CAUGHT at first, and each has its test now:
 
@@ -203,10 +203,10 @@ Run on x86-64 Linux, Zig 0.16.0, on 2026-12-19.
   payloads with a match at distance 256 and at distance 257;
 - a compressed message whose block stays open, so the four appended bytes decode to 2,079 bytes
   of matches: a room that does not hold them, and the limit that counts them;
-- a Ping after this side's Close frame, which owes no Pong;
+- a Ping after this side's Close frame, which gets no Pong;
 - a failed connection, and one that read the peer's Close frame, which write no data;
 - the peer's Close frame, which gives a message's decoder back;
-- the transport's close, which ends what the connection owes and writes;
+- the transport's close, which ends what the connection has to send and writes;
 - a frame that fills a room of 125, 129 and 200 bytes.
 
 ### Mutations against the hostile check
@@ -238,7 +238,7 @@ Seven mutations change the census alone, and no violation names them:
 - a message past the limit that is not refused at its header, and one whose bytes are not
   counted;
 - data that the program writes after the peer's Close frame;
-- a Pong that stays owed after it was written.
+- a Pong that stays unsent after it was written.
 
 The census counts each failure and each refusal, so the pinned CRC-32 holds them.
 

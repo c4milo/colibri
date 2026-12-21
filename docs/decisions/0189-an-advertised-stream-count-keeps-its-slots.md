@@ -20,7 +20,7 @@ cases broke that.
    counts, closed the connection with INTERNAL_ERROR.
 3. **A count of zero took one stream.** The table raised a count of 0 to 1, because the count's
    window refuses 0. RFC 9000 §4.6 requires STREAM_LIMIT_ERROR for a stream past the advertised
-   limit. After that stream closed, the count owed a MAX_STREAMS frame of 2.
+   limit. After that stream closed, a MAX_STREAMS frame of 2 was due.
 
 colibri's own endpoints did not reach cases 1 and 2. `src/h3/constants.zig` holds h3's request
 streams, the peer's unidirectional streams and h3's own three, 111 streams, to the 128 slots at
@@ -35,21 +35,21 @@ three points below are how step 120 does it. The owner ruled on them on 2026-12-
 all three.
 
 1. **The table keeps a slot for each stream the peer may still open.** `open_stream` returns
-   `error.Full` when the free slots are those slots alone. A count gives a closed stream back
-   in a MAX_STREAMS frame ([decision 130](0130-a-quic-connections-client-may-hold.md)), and the
-   table owes that slot from the close, before the frame goes. `error.Full` is no limit of the
-   peer's, so no STREAMS_BLOCKED frame reports it (§19.14). h3 writes a request's field
-   section before it opens the stream. So `h3.Connection.write_request` asks the table first,
-   and returns `error.StreamsExhausted` with nothing written.
+   `error.Full` when the free slots are those slots alone. A count gives a closed stream back in
+   a MAX_STREAMS frame ([decision 130](0130-a-quic-connections-client-may-hold.md)), and the
+   table keeps that slot from the close, before the frame goes. `error.Full` is no limit of the
+   peer's, so no STREAMS_BLOCKED frame reports it (§19.14). h3 writes a request's field section
+   before it opens the stream. So `h3.Connection.write_request` asks the table first, and returns
+   `error.StreamsExhausted` with nothing written.
 2. **The two advertised counts stay inside the table together.** The table takes the
    bidirectional count first, and the unidirectional count takes the slots left.
    `quic.Connection.init` writes the two counts that the table holds into
    `local_parameters`, which the caller encodes for the peer (RFC 9000 §18.2). So the peer
    reads the counts that the table holds.
-3. **A count of zero admits no stream.** The peer's first stream of that kind is past the
-   limit, so QUIC closes the connection with STREAM_LIMIT_ERROR (§4.6), and the count never
-   owes a MAX_STREAMS frame. h3's check of RFC 9114 §6.1 stays for a caller that grants a
-   server one bidirectional stream or more.
+3. **A count of zero admits no stream.** The peer's first stream of that kind is past the limit,
+   so QUIC closes the connection with STREAM_LIMIT_ERROR (§4.6), and a MAX_STREAMS frame is never
+   due. h3's check of RFC 9114 §6.1 stays for a caller that grants a server one bidirectional
+   stream or more.
 
 ## What it costs
 

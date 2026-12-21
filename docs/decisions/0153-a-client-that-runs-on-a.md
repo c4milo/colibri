@@ -89,7 +89,7 @@ and runs its client both over sockets and in memory.
     unidirectional stream (RFC 9000 §18.2). Amended by the owner on 2026-11-06, with
     decision 49: the window grows up to the pool's capacity less its reserve, one starting
     window (`stream_window_reserve_windows`), so a held stream keeps that reserve of the pool
-    free. Amended again on 2026-11-06, with decision 49: MAX_DATA is also owed when the
+    free. Amended again on 2026-11-06, with decision 49: MAX_DATA is also due when the
     credit left to the server is below that reserve and the client consumed one byte since
     the last MAX_DATA. The other streams thus keep getting credit while a piece is held.
 12. Ruled by the owner on 2026-11-06: over h3 a piece is copied once, as over h11 and h2. The

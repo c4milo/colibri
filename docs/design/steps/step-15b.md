@@ -10,7 +10,7 @@ Golden cases and mutations.
 
 **Check passed, 2026-09-25**, `60cd6f6` to `199a52d`, on macOS arm64 with Zig 0.16.0.
 - `60cd6f6`: the connection. A server reads one request at a time and writes the error response
-  a refused request owes. A client pipelines as decision 88 rules and gives each response to
+  a refused request requires. A client pipelines as decision 88 rules and gives each response to
   its oldest request.
 - `eda6c24`: the close option ends the connection after the response it names, at both ends
   (RFC 9112 §9.6). Writing the simulator check found the server's half.
@@ -19,7 +19,7 @@ Golden cases and mutations.
   requests depend on the responses it has read, so the check keeps one stream each way and cuts
   each into chunks of 1 to `chunk_len_max` bytes, as the pipe does.
 - `199a52d`: 14 golden cases of the `h11_server` format, request streams a server reads, each
-  with the error response it owes as its verdict. A 414 and a 431 need a head longer than
+  with the error response it has to send as its verdict. A 414 and a 431 need a head longer than
   `case_len_max`, so the connection's unit tests hold those two.
 
 What each check printed:
@@ -70,7 +70,7 @@ changed:
 
 What each check printed, on macOS arm64 with Zig 0.16.0:
 - `zig build test`: 128 of 128 steps and 2361 of 2361 tests passed. `golden-check` read the new
-  server case `h11_server_connect_content`, a CONNECT with content, which owes a 400.
+  server case `h11_server_connect_content`, a CONNECT with content, which requires a 400.
 - `tools/h11_server_interop.sh --tls curl go` printed "every request ended with 200 over h11,
   in cleartext and TLS, from: curl go", and `tools/h11_interop.sh --tls go h2o` printed "every
   exchange ended as planned over h11, in cleartext and TLS, against: go h2o". `tools/h2spec.sh

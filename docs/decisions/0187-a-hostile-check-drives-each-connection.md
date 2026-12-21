@@ -16,8 +16,9 @@ fuzzing of each parser, and a convention.
 
 - Three halts were an `assert`. Three were a `catch unreachable`, a `.?` and an access of a
   union's field, which halt as an assertion does and which no reader counts as one.
-- Five needed an order of calls that no check ran. The program wrote nothing that colibri owed,
-  or it called colibri between two frames of the peer, or it called colibri after a failure.
+- Five needed an order of calls that no check ran. The program wrote nothing that colibri had to
+  send, or it called colibri between two frames of the peer, or it called colibri after a
+  failure.
 - The sixth needed a value that is well-formed on the wire and false.
 
 ## The rulings
@@ -25,7 +26,7 @@ fuzzing of each parser, and a convention.
 1. **The hostile check runs one connection against a driver that is both its peer and its
    program** (design §8 step 105). A seed chooses each step: a call of the program, or a
    well-formed frame with values the seed draws, under a header that colibri's writer wrote. The
-   program of some seeds writes nothing that colibri owes. The check requires that each call
+   program of some seeds writes nothing that colibri has to send. The check requires that each call
    returns, and that a seed's second run does what its first did (invariant 6). A halt stops the
    run, and the command prints each seed before it runs it.
 2. **The check keeps calling a connection that failed.** A program learns of a failure from an

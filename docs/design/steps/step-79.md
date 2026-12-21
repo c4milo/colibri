@@ -17,7 +17,7 @@ The owner ruled "Build it now" on the draft of this entry.
   In cleartext, `send_stream` copied the slot's `output` into the socket's output, so the two
   held the same bytes. Over TLS the socket held the records that `send_stream` sealed.
 - **The names.** `server.Engine` gains two calls, beside `send_stream`:
-  - `output_stream(connection, now_ns) []const u8`: the bytes the TCP connection owes its
+  - `output_stream(connection, now_ns) []const u8`: the bytes the TCP connection has for its
     socket, sealed over TLS, where the engine holds them. Empty for a handle that names no
     connection, and for a connection whose socket closed.
   - `sent_stream(connection, sent, now_ns) void`: the send took the first `sent` of them.
@@ -149,7 +149,7 @@ The owner ruled "Build it now" on the draft of this entry.
     test identity. The 256 KiB load is `--body 262144`.
   - **What the counts showed.** Three costs, and 210c5e08 has the second one too:
     - The loops called `output_stream` for each socket that a turn touched. A call with nothing
-      owed fires the connection's deadlines, observes them and touches the slot. The next read
+      to send fires the connection's deadlines, observes them and touches the slot. The next read
       of the engine's events then polls the connection again.
     - Each pass of a step, and the step after each send, passed the engine a read of no bytes.
       The engine ran the connection's `receive` to learn that it read nothing.
@@ -160,10 +160,10 @@ The owner ruled "Build it now" on the draft of this entry.
   - `finished` returns at once for a connection that nothing stopped, that nothing asked to
     end, and whose protocol is open.
   - A step of both loops passes its socket's unread bytes alone, and its read of the engine's
-    events reports what the connection owes. Over TLS the engine may hold a request of a record
-    after it consumed the record's bytes, and reports it with its events. So a step of the
+    events reports what the connection has to send. Over TLS the engine may hold a request of a
+    record after it consumed the record's bytes, and reports it with its events. So a step of the
     test-only server takes one more pass after a read that reported an event, and answers it.
-  - An entry of both loops keeps `send_owed`, which the engine's `send` sets and a send that
+  - An entry of both loops keeps `has_unsent`, which the engine's `send` sets and a send that
     begins clears, as `send_stream` had before this step. A loop calls `output_stream` only
     then.
   - Two variants lost. A send that begins inside the step, where `send_stream` was, removes
@@ -199,12 +199,12 @@ The owner ruled "Build it now" on the draft of this entry.
   owner ruled on 2026-11-28 to keep this step with its fixes.
 - **The checks of the fixes.**
   - `server_session_meter_test.zig`: a step with no unread bytes and an `output_stream` with
-    nothing owed leave the instant of the connection's last deadline check as it was. A
+    nothing to send leave the instant of the connection's last deadline check as it was. A
     session over a stand-in engine that counts its calls passes its unread bytes once, and
     answers a request that its read of the engine's events reports.
   - `src/colibri/server_pump_test.zig` runs `colibri.Server`'s loop over a stand-in engine: no
     read with no unread bytes, one `output_stream` for one `send`, none with a send in flight,
-    and none for a new connection whose entry owed before.
+    and none for a new connection whose entry had bytes to send before.
   - `connection_close.zig`: an h2 connection whose protocol failed has finished once its GOAWAY
     is out, with nothing else that ended it.
   - Mutations, each CAUGHT: 9 of `finished` against `zig build test-server`; 4 of the read and
@@ -212,7 +212,7 @@ The owner ruled "Build it now" on the draft of this entry.
     the read and 5 of where a send begins in `colibri.Server`'s loop against `zig build
     test-colibri`. Three were NOT
     CAUGHT until a test was written: a failed h2 protocol that `finished` counted as open, and
-    in each loop a new connection that starts owing.
+    in each loop a new connection whose entry starts with `has_unsent` set.
 - **Run on 2026-11-28, on x86-64 Linux in a container with no IPv6:** `zig build test` on the
   last of the three commits, 4,309 of 4,311 tests, with 1 skipped and the IPv6 test failed;
   `zig build examples` but the IPv6 example; `zig build lint`; `zig build lint-commits`; and

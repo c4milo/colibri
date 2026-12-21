@@ -24,7 +24,7 @@ statistic that costs a branch on the per-frame path. Allocations are not counted
 
 Two of these are worth reading rather than filing. A request and its response cross colibri's
 boundary seven times at a server, which is the bulk-crossing rule of §11 holding: one call reads
-a frame, one call writes every frame owed. And TLS adds two crossings and no bytes, because the
+a frame, one call writes every frame to send. And TLS adds two crossings and no bytes, because the
 provider frames what colibri already produced whole.
 
 `tools/lint/magic_numbers.zig` excludes this file, as it excludes the corpus tables of

@@ -52,7 +52,7 @@ that adds the WebSocket example.
   A pool of one TCP connection has no other, so such a request waits for the tunnel's end.
 - **The tunnel ends with its connection** (RFC 9112 §9.6), in one of three ways.
   - The program's last piece went out. The exchange ends with the result `response`, the
-    connection reads no more, and it closes once `send_stream` took what it owes, after a
+    connection reads no more, and it closes once `send_stream` took what it has to send, after a
     close_notify over TLS. The pool does not read the bytes that the server wrote after that.
   - The transport closes. In cleartext the exchange ends with the result `response`. Over TLS
     it does so after the server's close_notify alone, and ends `closed` without one (RFC 9846

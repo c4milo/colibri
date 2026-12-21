@@ -32,7 +32,7 @@ colibri's encoder decides this way:
   is encoded against the peer's maximum, which is what the peer's decoder uses (§4.5.1.1).
 - When `outstanding_sections_max` sections are unacknowledged, the next section references no
   dynamic entry, so it needs no record.
-- The encoder stream bytes it wrote are owed even when the field section did not fit. The
+- The encoder stream bytes it wrote must be sent even when the field section did not fit. The
   inserts are in the encoder's table, so the decoder must receive them too.
 
 The alternatives refused:

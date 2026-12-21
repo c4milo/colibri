@@ -528,7 +528,7 @@ each for a name left with no use, and ran again in a form that compiles.
 | A connection that a deadline cut counts bytes placed | CAUGHT |
 | A request over QUIC gets a TCP slot's room | CAUGHT |
 | A request over QUIC counts bytes in a TCP slot | CAUGHT |
-| The slot owes no send after bytes placed | NOT CAUGHT, then CAUGHT by the test changed |
+| The slot has no send to begin after bytes placed | NOT CAUGHT, then CAUGHT by the test changed |
 
 `Response.place`, `Response.placed` and the sink, against `zig build test-server`:
 
@@ -572,8 +572,8 @@ The route, against `zig build test-testing`:
 - **A response over h2 gets room.** `place_body` checked the session first. h11 alone names a
   current request, so `body_room` refuses each request of an h2 connection by its first line.
   The check is gone, and an assertion in `body_room` states the session.
-- **The slot owes no send after bytes placed.** The test counted the bytes while the slot was
-  still in the ring of slots that the engine asks, so the engine found the bytes with no call
+- **The slot has no send to begin after bytes placed.** The test counted the bytes while the slot
+  was still in the ring of slots that the engine asks, so the engine found the bytes with no call
   of `touch`. The test now lets the engine find no event first.
 - **A piece's echoes are not counted at its end.** `read_frames` counts the room's echoes
   before each call of `receive_into`, and its last pass makes that call. The second count in
@@ -582,7 +582,7 @@ The route, against `zig build test-testing`:
   CAUGHT.
 - Ten of the mutations ended a test at an assertion, or at a null where the test names a value.
 
-The hold, in `engine_state_tcp.zig` and `connection_owed.zig`, against `zig build test-server`
+The hold, in `engine_state_tcp.zig` and `connection_queries.zig`, against `zig build test-server`
 and `zig build test-testing`:
 
 | Mutation | Result |

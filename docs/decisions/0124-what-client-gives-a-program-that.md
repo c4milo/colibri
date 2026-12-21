@@ -60,11 +60,11 @@ The rulings:
    init with no name from `h11` or `tls_provider`:
    - `stream_input_len_min`: the bytes a program holds so that `receive` on a TCP
      transport takes some, in cleartext and over TLS, while `send_stream` has written what
-     the connection owes;
-   - `stream_output_len_min`: the least `output` with which `send_stream` always writes a
-     record that it owes. It is the TLS provider's contract,
-     `tls_provider.constants.record_write_len_min`, though chapulin seals a shorter record
-     into a shorter output;
+     the connection has to send;
+   - `stream_output_len_min`: the least `output` with which `send_stream` always writes a record
+     that it has to send. It is the TLS provider's contract,
+     `tls_provider.constants.record_write_len_min`, though chapulin seals a shorter record into a
+     shorter output;
    - `receive_events_without_input_max`: the most `receive` calls in a row that report an
      event and take no byte.
 6. Doc comments state four rules that the code keeps: `Response.status` holds the final

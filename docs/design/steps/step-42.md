@@ -83,8 +83,8 @@ client runs on a loop the program may share, and owns the loop when its type nam
     sockets live.
   - New tests guard the close of a stale handle, the drop of an open that waits, the loop's time
     in `unix_seconds`, no wait while a socket is pending, and one pass of a shutdown.
-  - No test could see three checks, so they were removed: the generation in `owed`, the UDP
-    socket's `stop` at `closed`, and the `continue` after the pool took a datagram.
+  - No test could see three checks, so they were removed: the generation in `note_pending_send`,
+    the UDP socket's `stop` at `closed`, and the `continue` after the pool took a datagram.
   - No test reaches four paths: `start_tcp` refused by the TLS stack, `open_socket` refused by
     the system, and the bounds of 1,024 events and 1,024 passes, which 4 requests cannot fill.
     The second review below reaches `open_socket` refused.

@@ -21,22 +21,22 @@ public name changes.
   change did not land. The laptop probe ran Rotor on epoll, because the container blocks
   io_uring, and valgrind cannot run io_uring. It may explain a result of the judge, and it does
   not choose one.
-- **56b.** `connection_owed.reads_with_no_input` names each event that a call with no bytes
+- **56b.** `connection_queries.reads_with_no_input` names each event that a call with no bytes
   can bring. `Connection.receive` skips `receive_event` when the call brings no bytes and the
   check says no. The deadlines fire and are observed either way (INV-31).
   - h2, a connection with no protocol yet, and TLS read as before. The test comes first, so h2
     pays one compare.
-  - An h11 connection in cleartext reads for a 100 owed, a `done` owed, and a body's `end`
-    owed. While bytes wait unread, a call with none reads nothing. A head, a body, a
-    discarded body and a tunnel read nothing with no bytes: a body's decoder takes only the
-    bytes of the call and gives back what it could not decode, which then waits unread.
-  - Two assertions: only h2 owes a `cancelled` on a deadline, and an h11 connection is open
+  - An h11 connection in cleartext reads for an unsent 100, an unreported `done`, and an
+    unreported `end` of a body. While bytes wait unread, a call with none reads nothing. A head,
+    a body, a discarded body and a tunnel read nothing with no bytes: a body's decoder takes only
+    the bytes of the call and gives back what it could not decode, which then waits unread.
+  - Two assertions: only h2 has a `cancelled` to report on a deadline, and an h11 connection is open
     or closed.
-  - **Mutations, 7 of 8 CAUGHT,** against the tests of `server`, `sim`, `sim-run`,
-    `colibri` and `testing`: a 100 owed, a `done` owed, h2 and TLS, TLS alone, h2 alone, an
-    `end` owed, and a skip that ignores the bytes. NOT CAUGHT: no deadline observed on a
-    skipped read. Each change of an h11 connection is followed by a read that reports
-    `done`, or by a `send`, and both observe. INV-31 keeps the call.
+  - **Mutations, 7 of 8 CAUGHT,** against the tests of `server`, `sim`, `sim-run`, `colibri` and
+    `testing`: an unsent 100, an unreported `done`, h2 and TLS, TLS alone, h2 alone, an
+    unreported `end`, and a skip that ignores the bytes. NOT CAUGHT: no deadline observed on a
+    skipped read. Each change of an h11 connection is followed by a read that reports `done`, or
+    by a `send`, and both observe. INV-31 keeps the call.
 - **The cost to h2, and its fix.** The judge measured 56b at `b8f8be48` against `a4058b7b`
   ([run 44155107857](https://github.com/c4milo/colibri/actions/runs/44155107857)). In user
   instructions h11-many won in both jobs, 0.9418 and 0.9373, and h11-one 0.9670 and 0.9676.

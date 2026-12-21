@@ -31,7 +31,7 @@ never accepts one twice.
 `Space` writes the ACK frame from that record (§19.3), with the ACK Delay measured from the
 instant the largest number arrived and shifted by the endpoint's `ack_delay_exponent` (§19.3,
 §13.2.5, §18.2), and the three ECN counts when the endpoint reports them (§13.4.1, §19.3.2).
-It owes an ACK after two ack-eliciting packets (§13.2.2), and at once when one arrives out of
+An ACK is due after two ack-eliciting packets (§13.2.2), and at once when one arrives out of
 order or marked ECN-CE (§13.2.1). `on_ack` reads what a peer's frame said: §13.1 makes an
 acknowledgment for a packet never sent a connection error of PROTOCOL_VIOLATION, and §13.2
 makes acknowledgments irrevocable, so the largest never moves backward. What it does not do is
@@ -42,7 +42,7 @@ Every ACK frame the tests write is read back through the frame layer, so the wri
 reader agree about §19.3.1's arithmetic rather than each agreeing with itself.
 
 `zig build test` passes 750 of 750 and the lint is clean. Mutations: 32 applied, 31 **CAUGHT**.
-The one that was not removed a guard against a space that owes an acknowledgment while having
+The one that was not removed a guard against a space that has an acknowledgment due while having
 received nothing, which no reachable state produces: both counters move only on a packet the
 space processed. It is now an assertion stating that invariant rather than a branch defending
 against it, so a later change that empties a space without clearing them fails at the

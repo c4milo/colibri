@@ -129,10 +129,10 @@ a peer's KeyUpdate from `read` to `write`.
 - chapulin's `read` sends only the alert of a failure. It reads 16 KeyUpdates in a row,
   `CH_KEY_UPDATE_RUN_MAX`, and fails the read of the 17th with unexpected_message.
 - The adapter keeps only that alert, so `tls.constants.key_update_replies_max` is removed.
-  `State.owed` holds 24 bytes in place of 78.
-- colibri drops the rule of 5368f5b that a second request ends the connection while an
-  answer is owed. RFC 9846 §4.7.3 puts its rule on the sender of the request, and describes
-  "a single update" for several requests.
+  `State.unsent_alert` holds 24 bytes in place of 78.
+- colibri drops the rule of 5368f5b that a second request ends the connection while an answer is
+  unsent. RFC 9846 §4.7.3 puts its rule on the sender of the request, and describes "a single
+  update" for several requests.
 - `tls_provider.Content` merges `new_session_ticket` and `key_update` into `without_data`.
   h2 and h11 now do the same thing with each, and with an empty record of application data.
 - A run past chapulin's limit has a name, as `records_without_data` has: `OpenError.KeyUpdates`

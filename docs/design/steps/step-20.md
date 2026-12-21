@@ -152,7 +152,7 @@ What each check printed, on macOS arm64 with Zig 0.16.0:
   always ends first.
 
 **The body deadlines, 2026-09-29.** The second part of 20b, after the deadline check's new peers.
-- From the end of a request's head, or from the 100 (Continue) the request is owed, its body
+- From the end of a request's head, or from the 100 (Continue) the request waits for, its body
   must bring `body_rate_min` bytes a second over each window of `rate_window_ns`, the first
   window taking `rate_grace_ns` more, and must end within `body_timeout_ns`. `server.rate.Meter`
   keeps the windows: one that brings its quota ends where the next starts, so a peer cannot bank
@@ -191,7 +191,7 @@ What each check printed, on macOS arm64 with Zig 0.16.0:
     bytes; two ended windows not short; the meter starting without its grace period; the quota
     rounding down; and `validate` accepting a rate or a grace period of 0.
   - The actions: h2 writing no 408 before a response, or resetting with CANCEL after one; an h2
-    stream's deadline owing no `cancelled`, naming the cap for every body deadline, or ending
+    stream's deadline reporting no `cancelled`, naming the cap for every body deadline, or ending
     the connection; and an h11 body deadline writing no 408.
   - The reasons: an h2 or h3 peer's reset read as a refusal, a refusal read as the peer's
     reset, and a STOP_SENDING read as a refusal.
@@ -242,7 +242,7 @@ What each check printed, on macOS arm64 with Zig 0.16.0:
     call; `send`'s bytes not counted; the connection's meter never falling short; and
     `deadline_ns` leaving out either meter.
   - The actions: a stream the connection's window holds cancelled rather than ending the
-    connection; a held stream never cancelled; a cancelled one owing no `cancelled`, or reset
+    connection; a held stream never cancelled; a cancelled one reporting no `cancelled`, or reset
     with NO_ERROR; and h2 ending a send deadline with NO_ERROR.
   - The linger: never ending, ending a nanosecond late, never starting, ignored by
     `should_close`, or left out of `deadline_ns` once the connection has stopped.
@@ -377,17 +377,17 @@ and the floor applies only from then.
 
 **A body's rate and a held WINDOW_UPDATE, 2026-09-30**
 ([#89](https://github.com/c4milo/colibri/issues/89)). Decision 110's fourth amendment. h2 says
-whether it owes a WINDOW_UPDATE, and the server counts down the bytes its output holds ahead of
-the last one it wrote. While either holds one, every body's rate meter and the bodies' shared
-meter stop, and they start again with a grace period once the update is out. The cap on a body
-keeps running. The count makes a `server.Connection` 8 bytes larger, 306,280 in all, as
+whether it has a WINDOW_UPDATE to send, and the server counts down the bytes its output holds
+ahead of the last one it wrote. While either holds one, every body's rate meter and the bodies'
+shared meter stop, and they start again with a grace period once the update is out. The cap on a
+body keeps running. The count makes a `server.Connection` 8 bytes larger, 306,280 in all, as
 `docs/performance.md`'s table says, and the reply queue is read only while a body waits.
 - `zig build test`: 131 of 131 steps and 2499 of 2499 tests passed. The deadline check's census
   did not change: none of its runs holds a WINDOW_UPDATE while a body's rate matters.
 - `zig build tla -- spec/tla/server_deadlines/*.cfg`: colibri's rules now hold all four
   invariants, and `upload_update_held` holds. The rule before the amendment is violated, kept as
   `body_update_held`.
-- 8 mutations, each **CAUGHT** by `zig build test-h2` or `zig build test-server`: an owed
+- 8 mutations, each **CAUGHT** by `zig build test-h2` or `zig build test-server`: an unsent
   WINDOW_UPDATE on a stream, or on the connection, not counted; the rate ignoring h2's queue or
   the output; a written WINDOW_UPDATE not tracked, or never counted out; and the shared meter or
   a body's own meter not waiting. The first run found two NOT CAUGHT: the rate ignoring the
@@ -401,7 +401,7 @@ checked against the model only if the model sends what they send
   direction `ChannelLen`;
 - a DATA frame from colibri is as long as the windows, the floor, the frame size and the room
   allow, as `sendable` has it;
-- both endpoints owe their replies as `connection_reply.zig` queues them: SETTINGS
+- both endpoints hold their replies as `connection_reply.zig` queues them: SETTINGS
   acknowledgments, one increment for the connection, then the streams' in order;
 - the client's preface and both acknowledgments of SETTINGS are frames of their own, and the
   client sends DATA frames of any length its windows allow, or with `MaximalUploads` only the
@@ -425,7 +425,7 @@ endpoints and the bytes between them, and whether colibri's SETTINGS, body and s
 run. TLC checks that each seed's log is a behavior of the model, that each clock runs as the
 model's rules say, and that the model's colibri has no content left to take. A log that stops
 early is still a behavior, so the run also requires each seed to end with every exchange
-finished and nothing in flight or owed. No run lasts long enough for a deadline to pass, so the
+finished and nothing in flight or unsent. No run lasts long enough for a deadline to pass, so the
 check covers when each clock runs, not when one expires.
 - The first run found the model adding a WINDOW_UPDATE's increment on a stream colibri had
   closed. colibri's h2 discards it, which RFC 9113 §6.9 says is no error, and notes no small
@@ -445,8 +445,8 @@ check covers when each clock runs, not when one expires.
 - Four more stop or slow colibri:
   - `write_body` taking nothing while the output holds bytes: 1 of 32. Without the check that
     no content is left, **NOT CAUGHT**: 32 of 32.
-  - The server writing no reply it owes: the run fails on seed 0, unfinished. Without the check
-    that each seed finishes, **NOT CAUGHT**: 32 of 32.
+  - The server writing no reply it has queued: the run fails on seed 0, unfinished. Without the
+    check that each seed finishes, **NOT CAUGHT**: 32 of 32.
   - h2 writing no SETTINGS acknowledgment: the run fails, unfinished.
   - `sendable` writing nothing when the room is short of a whole frame: the run fails, with more
     frames in flight than `frames_max`.
@@ -464,8 +464,8 @@ steady rate, each unit arriving at the first nanosecond its last byte is sent. I
   the grace period ends, brings every window its quota exactly when twice the rate over one
   window is a whole unit or more;
 - `half_unit_quota_short` and `half_unit_and_one_enough`: the bound is on the rate times the
-  window before the quota rounds it up. At 8,192 bytes a second over windows of 999,999,999
-  ns, a window owes half of 16,384 bytes, and a peer at twice the rate can bring the first
+  window before the quota rounds it up. At 8,192 bytes a second over windows of 999,999,999 ns,
+  the quota of a window is half of 16,384 bytes, and a peer at twice the rate can bring the first
   window nothing. A quota of half a unit and one byte always suffices.
 
 The note on `Deadlines` said a quota of half a unit was enough, and now states the proved bound.
@@ -561,9 +561,9 @@ and nothing bounded how fast a client opens and cancels them.
   period its latest instant falls in. A client cancels with a RESET_STREAM, which h3 reports
   even before the request's head is whole, or with a STOP_SENDING that stops its response,
   which the connection sees when it settles each response.
-- A request cancelled with both frames counts once. One the server cancelled or refused does
-  not count: the RESET_STREAM a client owes a STOP_SENDING (RFC 9000 §3.5) is no cancel of
-  its own.
+- A request cancelled with both frames counts once. One the server cancelled or refused does not
+  count: the RESET_STREAM with which a client answers a STOP_SENDING (RFC 9000 §3.5) is no cancel
+  of its own.
 - Past `quic_peer_reset_rate_max` in one `quic_peer_reset_rate_period_ns`, which are h2's 100
   and one second, the connection closes with H3_EXCESSIVE_LOAD (RFC 9114 §10.5).
 - The connection grows by 16 bytes, to 717,536 (`docs/performance.md`).
@@ -592,18 +592,18 @@ and nothing bounded how fast a client opens and cancels them.
   close as RFC 9000 §10.2.3 has it.
 - A request is open from its whole head until its `done` or `cancelled` event. A request
   stream that waits for its head does not stop the idle deadline (decision 110 as amended).
-- h3 keeps the instant it first saw each request stream, and `oldest_head_wait` names the
-  stream that has waited longest for its head. A look that finds none is not repeated until
-  another request stream opens, so a connection whose heads arrive whole walks its request
-  streams once for each stream, and not at each call. Past the head deadline the server asks the
-  client to stop sending with H3_NO_ERROR, answers 408 (RFC 9110 §15.5.9, RFC 9114 §4.1), and
-  the connection goes on. The caller never hears of the request, and the RESET_STREAM the
-  client owes the STOP_SENDING (RFC 9000 §3.5) does not count toward the reset limit. With no
-  record free for a response, the server resets the stream with H3_REQUEST_REJECTED (RFC
-  9114 §4.1.1).
+- h3 keeps the instant it first saw each request stream, and `oldest_head_wait` names the stream
+  that has waited longest for its head. A look that finds none is not repeated until another
+  request stream opens, so a connection whose heads arrive whole walks its request streams once
+  for each stream, and not at each call. Past the head deadline the server asks the client to
+  stop sending with H3_NO_ERROR, answers 408 (RFC 9110 §15.5.9, RFC 9114 §4.1), and the
+  connection goes on. The caller never hears of the request, and the RESET_STREAM with which the
+  client answers the STOP_SENDING (RFC 9000 §3.5) does not count toward the reset limit. With no
+  record free for a response, the server resets the stream with H3_REQUEST_REJECTED (RFC 9114
+  §4.1.1).
 - **Not done: the GOAWAY.** Decision 110 has these deadlines close the connection after a
   GOAWAY, and RFC 9114 §5.2 says a server SHOULD send one when it knows of the close in
-  advance. `quic` writes a CONNECTION_CLOSE alone once it owes one (RFC 9000 §10.2.1), so a
+  advance. `quic` writes a CONNECTION_CLOSE alone once it has one to send (RFC 9000 §10.2.1), so a
   GOAWAY written at the deadline's instant is never sent. `shutdown` on a connection with no
   request open has the same fault. The last part of 20c owns both, with the drain deadline.
 - `h3.Connection` grows by 800 bytes, 8 for each of its 100 request streams, to 146,312, and
@@ -653,7 +653,7 @@ and nothing bounded how fast a client opens and cancels them.
 - A connection fires the deadlines that passed before it takes a datagram, as it does at
   `receive` and at `on_instant`, so bytes acknowledged after a window's end count in the
   next window.
-- Not done: the QUIC server owes no 100 (Continue) of its own (RFC 9110 §10.1.1), so a
+- Not done: the QUIC server sends no 100 (Continue) of its own (RFC 9110 §10.1.1), so a
   body's wait starts at its head. Over TCP it starts once the 100 is written.
 - `server.QuicConnection` grows by 2,632 bytes, to 721,128 (`docs/performance.md`).
 - `zig build test`, with the three parts replayed on ecd57e1: 131 of 131 steps and 2592 of
@@ -759,8 +759,8 @@ amended.
 **A body's wait and the 100 (Continue), 2026-10-04**
 ([#95](https://github.com/c4milo/colibri/issues/95)). The owner ruled on 2026-10-04 that h3
 adds no code for it.
-- Over TCP a body's wait starts once the 100 (Continue) its request is owed is written. Over
-  h3 it starts at the request's head, also when a 100 is owed (decision 116, step 17i).
+- Over TCP a body's wait starts once the 100 (Continue) its request waits for is written. Over
+  h3 it starts at the request's head, also when a 100 is unsent (decision 116, step 17i).
 - The connection writes the 100 at its next call after the head, before the next datagram it
   sends, so the two instants are most often one.
 - The wait starts before the 100 in two cases. The caller filled the response's 16 runs with
@@ -883,13 +883,13 @@ congestion window. Its header says what it leaves out.
   GOAWAY's acknowledgment, as before 76545f7 (GoawayBeforeClose); and a reset on a stream
   colibri abandoned counted toward the limit (OnlyChosenCounted).
 - Two findings, each kept as configurations TLC must find violated until it is ruled on:
-  - `rejection_lost`: colibri closes once the client acknowledged the GOAWAY, while the
-    rejection of a request whose head it had not read is still owed. Once a close is owed,
-    colibri's QUIC sends nothing else, so the client never learns that it may send that
-    request again. One datagram most often carries the GOAWAY and the rejections together,
-    and a datagram that fills, or a lost packet, splits them. With the close also waiting
-    for the client's acknowledgment of every RESET_STREAM colibri sent, NothingUnsaid holds
-    (`close_after_resets` over 3,125,954 states, and `close_after_resets_cancels`).
+  - `rejection_lost`: colibri closes once the client acknowledged the GOAWAY, while the rejection
+    of a request whose head it had not read is still unsent. Once a close waits to be sent,
+    colibri's QUIC sends nothing else, so the client never learns that it may send that request
+    again. One datagram most often carries the GOAWAY and the rejections together, and a datagram
+    that fills, or a lost packet, splits them. With the close also waiting for the client's
+    acknowledgment of every RESET_STREAM colibri sent, NothingUnsaid holds (`close_after_resets`
+    over 3,125,954 states, and `close_after_resets_cancels`).
   - `credit_held_body`, `credit_held_head` and `credit_held_idle`: a body's clock, a head's
     and the idle clock run while the credit the client needs waits in colibri behind its
     congestion window, which the client's next acknowledgment frees. It is the QUIC form of
@@ -936,9 +936,9 @@ ruling on `rejection_lost`.
 
 **The clocks wait for held credit, 2026-10-09.** Decision 110's seventh amendment, the owner's
 ruling on `credit_held_body`, `credit_held_head` and `credit_held_idle`.
-- colibri holds credit while QUIC owes a MAX_DATA, MAX_STREAMS or MAX_STREAM_DATA frame it has
-  not sent: a new limit worth a frame, or one lost and owed again.
-  `quic.connection_flow.credit_owed` answers it, and `flow.Receiver.owes_credit` is the test
+- colibri holds credit while QUIC has a MAX_DATA, MAX_STREAMS or MAX_STREAM_DATA frame that it
+  has not sent: a new limit worth a frame, or one lost and due again.
+  `quic.Connection.has_unsent_credit` answers it, and `flow.Receiver.credit_due` is the test
   `credit_frame_limit` already made. The server calls it at each `take`, `receive` and
   `on_instant`, and after a `send` while credit is held, so the hold ends at the send that
   carries the credit.
@@ -1038,7 +1038,7 @@ the same bytes. No run has checked that.
 **The deadline check past its pinned seeds, 2026-10-11.** The check pins seeds `[0, 256)`. Run
 over 8,192 seeds it failed at seed `0xffe`, and two more seeds failed after that one was
 answered. Each showed the check wrong and colibri right:
-- Seed `0xffe`: a slow h2 body brought the bytes that make colibri owe a WINDOW_UPDATE, and
+- Seed `0xffe`: a slow h2 body brought the bytes that make a WINDOW_UPDATE of colibri due, and
   colibri started the body's rate again with a grace period, as decision 110 says since its
   amendment for a held WINDOW_UPDATE. The check's oracle now does the same.
 - Seed `0x1f4c`: a slow reader left the server's output full when a second answer was due.
@@ -1271,8 +1271,8 @@ three pieces of code whose result one or two fields decide. Each piece did work 
 - `connection_deadline.fire` saved its registers and loaded the stack canary before it returned
   at an instant it had checked. Its test of `checked_ns` is now inline, and
   `fire_at_new_instant` keeps the rest.
-- `connection_continue.write` did the same before it returned with no 100 (Continue) owed. Its
-  test of `continue_owed` is now inline, and `write_owed_continue` keeps the rest.
+- `connection_continue.write` did the same before it returned with no 100 (Continue) unsent. Its
+  test of `continue_unsent` is now inline, and `write_unsent_continue` keeps the rest.
 
 `finished` and the functions it calls write nothing, so each linger starts at the same instant
 as before. The `unreachable` arms of `finished` run on fewer calls, and on no new one. No name,
@@ -1281,9 +1281,9 @@ branch, in three commits, and that the judge measures them together. Each alone 
 the noise.
 
 The estimate comes from a static count of the server's disassembly. `zig build install -Drelease
--Dtarget=aarch64-linux-gnu -Dcpu=neoverse_n2` built `http-server` on `9e9d70e` and on the
-change. The count follows one call of `receive` in h11 cleartext at an instant `fire` checked.
-The call owes no 100, reads the protocol, reports nothing and leaves the output empty. The count
+-Dtarget=aarch64-linux-gnu -Dcpu=neoverse_n2` built `http-server` on `9e9d70e` and on the change.
+The count follows one call of `receive` in h11 cleartext at an instant `fire` checked. The call
+has no 100 to write, reads the protocol, reports nothing and leaves the output empty. The count
 leaves out `read_protocol`, which differs between the builds only in the values of its errors.
 
 | Part of one call of `receive` | Before | After |
@@ -1300,7 +1300,7 @@ reads or answers a request, and 47 while it is idle. LLVM now inlines
 `receive` keeps more values on the stack, and that costs 13 instructions on this path.
 
 So a call of `receive` saves 92 to 100 instructions. In the test server's path of `send`, the
-code from the lookup of the slot to `connection_internal.write_owed` fell from 80 instructions
+code from the lookup of the slot to `connection_internal.write_pending` fell from 80 instructions
 to 25. With `observe`, a call of `send` saves 102 to 110. A call at a new instant saves 38
 fewer: the inline test of `fire` runs first, and the assertion of `fire_at_new_instant` tests
 the instant again.
@@ -1317,7 +1317,7 @@ of the 36,638 instructions a request that step 13d's run measured for h11-many. 
 and 0.6%.
 
 On the h2 inputs, `fire` and `continue.write` save the same in each call. The h2 paths of
-`finished` for an open connection that owes nothing are about 60 to 70 instructions, so
+`finished` for an open connection that has nothing to send are about 60 to 70 instructions, so
 `observe` saves more there. No count of the calls of an h2 request exists, so this record gives
 no estimate a request for h2.
 
@@ -1348,8 +1348,8 @@ What each check printed, on macOS arm64 unless a line names another machine:
     first, so no call can make the assertion fail.
   - `fire_at_new_instant` stores no `checked_ns`: **NOT CAUGHT**. It is equivalent, because
     each call then runs the whole check, which adds cost alone.
-  - `continue.write` returns false with no 100 owed: **CAUGHT** by 200 tests.
-  - `write_owed_continue` called with no 100 owed: **CAUGHT** by 17 tests.
+  - `continue.write` returns false with no 100 unsent: **CAUGHT** by 200 tests.
+  - `write_unsent_continue` called with no 100 unsent: **CAUGHT** by 17 tests.
 
 The judge, [run 39631973284](https://github.com/c4milo/colibri/actions/runs/39631973284),
 measured `cf421c6` against `9e9d70e` with `--h11`. No input loses past the noise by either count
@@ -1464,9 +1464,9 @@ each judged alone against `069366b` with `--h3`:
      at 0.9872 in both jobs, about 190 user instructions a request, and h2-tls-many at 0.9890 in
      one job.
 
-No input loses past the noise in either run. A third candidate, a count of the streams that owe
-flow-control credit in place of `credit_owed`'s walk, was dropped at the owner's ruling: about
-six sites change what the count reads.
+No input loses past the noise in either run. A third candidate, a count of the streams that have
+flow-control credit to send in place of `has_unsent_credit`'s walk, was dropped at the owner's
+ruling: about six sites change what the count reads.
 
 **chapulin bbfd316, 2026-10-27.** chapulin keeps each AES traffic key's schedule in its host
 objects ([chapulin#205](https://github.com/c4milo/chapulin/issues/205)), so a record does not expand its key again. Its daf336e stores a schedule

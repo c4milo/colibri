@@ -42,7 +42,7 @@ is written first").
     connection's handle and the request's number there, which is the h2 or QUIC stream ID, or
     for h11 its place on the connection. `QuicConfig` and `EndpointConfig` fold into `Config`.
   - Events: `Body`, `Trailers`, `Cancelled` and `Done` carry the request's `user_data`, and
-    `Event` gains `writable`, `send` (a TCP connection owes bytes), `close` (close its
+    `Event` gains `writable`, `send` (a TCP connection has bytes to send), `close` (close its
     socket), `ended` (with the close reason and whether colibri closed it for a protocol
     failure) and `closed` (after `shutdown`, every connection has ended). `CancelReason` gains
     `closed` (the connection stopped first) and `program` (the program's own `cancel`).
@@ -100,9 +100,9 @@ is written first").
   - `versions` names what a channel offers over TLS as in cleartext, and a client that speaks
     h3 alone opens no TCP connection. A handshake that selects no protocol runs h11 only
     while `versions` allows it.
-  - An attempt ends when a connection takes the waiting exchanges, so an exchange no
-    connection carried opens each transport once. A channel closes a transport once its
-    connection wrote what it owes.
+  - An attempt ends when a connection takes the waiting exchanges, so an exchange no connection
+    carried opens each transport once. A channel closes a transport once its connection wrote
+    what it has to send.
   - Every caller of `client.Connection` moves to a channel with TCP alone.
   - Eleven sub-steps, each leaving every check passing:
     - 21c.1: decision 120, this text, and INV-5 restated.
@@ -328,17 +328,18 @@ on an Apple M1 Pro, on 590d457.
 - Mutations, each **CAUGHT**:
   - 21b.1: no length check; an 8-byte ID refused; a 7-byte one taken, which the test first
     missed and now derives from the ID's length;
-  - 21b.2: a connection's id naming a generation; an owed cancellation losing its number;
+  - 21b.2: a connection's id naming a generation; an unreported cancellation losing its number;
   - 21b.3, the run's datagram CRC and the endpoint's tables: the server's datagrams not
     counted; a released slot keeping its generation; a wrapped generation naming a
     connection; a slot queued twice; a tie going to the higher slot; a removal never sifting
     down; a stale slot never read again; a removed request staying open;
-  - 21b.3, the calls by id: a body or a `done` carrying no word; `set_user_data` ignored; a `done` leaving its
-    entry; the program's cancel never reported, reported as `closed`, or leaving its id
-    usable; no `cancelled` at a stop, which the simulator's check also catches; `stop`
-    clearing its owed endings, which a test then had to be written for; `failed` never set,
-    or never reported; a slot never released; a poll or a send leaving its slot's deadline as
-    it was; a stopped connection's send not polled, which a test then had to be written for;
+  - 21b.3, the calls by id: a body or a `done` carrying no word; `set_user_data` ignored; a
+    `done` leaving its entry; the program's cancel never reported, reported as `closed`, or
+    leaving its id usable; no `cancelled` at a stop, which the simulator's check also catches;
+    `stop` clearing its unreported endings, which a test then had to be written for; `failed`
+    never set, or never reported; a slot never released; a poll or a send leaving its slot's
+    deadline as it was; a stopped connection's send not polled, which a test then had to be
+    written for;
   - 21b.3, the folded configuration: an endpoint with no identity, or with h3 turned off,
     starting; an identity never checked; `requests_max` not passed, not clamped, or not
     advertised; deadlines not validated; no h3 named in the handshake;
@@ -388,10 +389,10 @@ main cfd7e8a.
   - `sendable_len`: a closed stream, the stream's state, the final head, or the windows not
     asked;
   - a TLS record failure keeping the queued bytes;
-  - `owes_octets`: each of the flight's records, the output, the protocol's own bytes, a
+  - `should_send`: each of the flight's records, the output, the protocol's own bytes, a
     KeyUpdate's reply, a coded ring and the close_notify dropped, the last four after a test
     was written;
-  - `send` re-armed by every `send_stream`, or never; the `done` owed dropped at a close; a
+  - `send` re-armed by every `send_stream`, or never; the unreported `done` dropped at a close; a
     cleartext slot given TLS; no ALPN served h11 whatever `versions` says; the ALPN list not
     from `versions`; the TCP identity never checked; the TCP configurations missing h11's
     decoders and Alt-Svc; units judged for h11 in cleartext;
@@ -400,9 +401,9 @@ main cfd7e8a.
     the program's cancel reported after the input; `accept` after `shutdown`, with no TCP
     served, or asserting before it checks; requests open at a stop never ended; input kept
     after h11 closed, after a test was written.
-- Three mutants were equivalent: a 100 (Continue) term in `owes_octets`, now removed, because
+- Three mutants were equivalent: a 100 (Continue) term in `should_send`, now removed, because
   the poll's `receive` writes the 100 into the output first; `close` before `send`, because the
-  linger that lets `should_close` hold with bytes owed starts only while a `send` waits; and
+  linger that lets `should_close` hold with bytes unsent starts only while a `send` waits; and
   the alert alone after a record failure, kept as a guard, because every other term is false
   then.
 
@@ -458,10 +459,10 @@ main cfd7e8a.
     `transport_closed` without the generation; a stale handle's bytes read by the slot's
     holder.
   - P2: a body without its word; `set_user_data` writing nothing. P3: the program's cancel not
-    owed.
+    reported.
   - P5: `set_deadlines` without touching the slot; `on_instant` touching no QUIC slot. P6:
-    `write_body` without touching the slot; `owes_octets` without the output; `takes` always
-    false. P7: `send` with no bytes owed. P8: QUIC's `on_instant` dropped. P1: `accept` after
+    `write_body` without touching the slot; `should_send` without the output; `takes` always
+    false. P7: `send` with no bytes unsent. P8: QUIC's `on_instant` dropped. P1: `accept` after
     `shutdown`.
   - An honest peer failed when every input was consumed, and was cut when a blocked stream
     was never released.
@@ -469,7 +470,7 @@ main cfd7e8a.
   - The census alone: `on_instant` firing no TCP slot, because the poll its touch brings fires
     the deadline at the same instant.
 - The server fixes: the empty-call rule dropped, and its count never kept; the `send` asked
-  first dropped from `poll`, or from `take_stream`. Asking `owes_octets` there too was
+  first dropped from `poll`, or from `take_stream`. Asking `should_send` there too was
   equivalent, so the term is gone.
 
 **21b.6, 2026-10-11.** The TCP callers move to the endpoint. Run on macOS 26 on an Apple M1
@@ -492,7 +493,7 @@ Pro, on main 5954c39.
 - **The deadline trace run.** After each action it reads `receive(.none)` until the endpoint
   reports nothing, as a program does once it has answered, where it called `on_instant`: the
   endpoint has no call that hands one connection an instant when no deadline is due. That read
-  also writes what h2 owes, one action sooner than before, so the logs differ:
+  also writes what h2 has to send, one action sooner than before, so the logs differ:
   `deadline-trace: seeds=32 states=3837 requests=69 responses=69 bodies_timed=798
   sends_timed=21`, where the run before printed `states=3864` and `bodies_timed=731`.
   `tools/deadline_trace.sh`: 32 of 32 traces are behaviors of the model.
@@ -512,7 +513,7 @@ Pro, on main 5954c39.
 - **The test-only server.** `src/testing/server.zig` was at 500 lines, so it was split first,
   into `src/testing/server/`, with the same 26 and 29 tests. Each worker then serves its
   sockets through one endpoint of `connections_per_worker_max` TCP slots. A step for one
-  socket passes its input, writes its owed responses, calls `send_stream` once and reads the
+  socket passes its input, writes its unsent responses, calls `send_stream` once and reads the
   endpoint's events until it reports none, so the responses to one read leave in one send.
   `test-testing` has 44 tests and `test-testing-client` 37. `tools/h2spec.sh --tls` passes
   144, 143 and 144 cases in its three runs, as before, and `tools/h2_server_interop.sh --tls`,
@@ -538,7 +539,7 @@ Pro, on main 5954c39.
 - **Memory.** docs/performance.md lists the default endpoint, 40,625,232 bytes with its 16
   QUIC receive pools, an endpoint of one TCP slot, 323,136, and one of one QUIC slot,
   2,240,512. Each holds the endpoint's fixed part, about 12.7 KB.
-- **Owed, and left as it was.**
+- **Still to do, and left as it was.**
   - `bench/run.sh --base main` on the judge for the test-only server, which a person starts.
     The endpoint hands out the slot freed longest ago and the server before reused the lowest
     free one, so the judge is also where a cost of first touch would show.
@@ -586,7 +587,7 @@ Pro, on main 5954c39.
     by `tools/consumer_check.sh`: a `send` ignored; a response to a stale id.
   - The memory table: one endpoint row's size changed in docs/performance.md.
   - The endpoint, by the server's tests and not by the deadline check, which sends in every
-    pass: `close` reported before what the connection owes; `send` asked again after a
+    pass: `close` reported before what the connection has to send; `send` asked again after a
     `send_stream` that filled its room; `send` never asked again.
 - **NOT CAUGHT**, and why each has no test:
   - The deadline trace run reading nothing after an action, or reading before it offers
@@ -642,10 +643,10 @@ measures, onto the endpoint, so the judge then counted what the endpoint costs a
     [38192700910](https://github.com/c4milo/colibri/actions/runs/38192700910): h2-many 0.9729
     and 0.9728 (19,488 to 18,959), h2-tls-many 0.9805 and 0.9811. It adds 144 bytes to a TCP
     slot.
-  - A table counts the cancels it owes and its waiting requests, and a poll scans for either
-    only while it counts one. Run
-    [38192702985](https://github.com/c4milo/colibri/actions/runs/38192702985): h2-many 0.9894
-    in both jobs (18,940 to 18,740), h2-tls-many 0.9924 and 0.9929.
+  - A table counts the cancels it has to report and its waiting requests, and a poll scans for
+    either only while it counts one. Run
+    [38192702985](https://github.com/c4milo/colibri/actions/runs/38192702985): h2-many 0.9894 in
+    both jobs (18,940 to 18,740), h2-tls-many 0.9924 and 0.9929.
   - h2-one and h2-tls-one stayed within the noise in every job.
 - **The proof that nothing else moved.** With both changes, the census lines of the
   content-coding, deadline, endpoint and h3 deadline checks, and the 256 modules the deadline
@@ -680,15 +681,15 @@ connection starts from, and carries every exchange a program makes (decision 120
   reads nothing on a call with no bytes while bytes wait (21c.3); a transport closes once its
   connection wrote its alert, its Finished or h2's GOAWAY (21c.4); a connection that carried
   nothing stays counted in its attempt (21c.5); a handshake that selects no protocol runs h11
-  only while `versions` allows it (21c.6c). The endpoint check's move found one more, there
-  since step 17d: a connection that ended while an exchange waited was closed and its transport
-  opened again in one pass of the channel, and the `open` overwrote the `close` it owed, so the
-  caller kept the old socket. The channel now reports the `close` first. That left an `open`
-  owed across a call: a program that then cancelled the last exchange and shut the channel down
-  reached an assertion, and a shut-down channel now drops an `open` no caller heard of. A
-  program also drops the bytes it still holds from a socket when the channel says `close`:
-  passed on after the next `start_tcp`, a stale h2 GOAWAY failed the new connection (RFC 9113
-  §3.4). The guide and the TLS example say so, and the test-only client already did.
+  only while `versions` allows it (21c.6c). The endpoint check's move found one more, there since
+  step 17d: a connection that ended while an exchange waited was closed and its transport opened
+  again in one pass of the channel, and the `open` overwrote the `close` it had not reported, so
+  the caller kept the old socket. The channel now reports the `close` first. That left an `open`
+  unreported across a call: a program that then cancelled the last exchange and shut the channel
+  down reached an assertion, and a shut-down channel now drops an `open` no caller heard of. A
+  program also drops the bytes it still holds from a socket when the channel says `close`: passed
+  on after the next `start_tcp`, a stale h2 GOAWAY failed the new connection (RFC 9113 §3.4). The
+  guide and the TLS example say so, and the test-only client already did.
 - **The callers.** The endpoint check's peers, the test-only client's plain modes, the
   content-coding, deadline and TCP trace runs, the TLS example with the guide's client section,
   and `tools/consumer/` each hold a `client.Channel` with TCP alone.
@@ -750,14 +751,14 @@ connection starts from, and carries every exchange a program makes (decision 120
     `NoTcp`; the trace world speaking no h3. And 21c.6a's: `alpn`'s default naming "h2", or a
     protocol the test server does not select.
   - No ALPN selection: no selection always h11, always h2, or reading h2; `attach` passing
-    default versions, or keeping `connected` owed; the test-only client's versions wrong
+    default versions, or keeping `connected` unreported; the test-only client's versions wrong
     four ways, one caught by a new test.
   - The draws: the IDs drawn before the grease value; the two IDs swapped; one draw for both;
     a constant grease value; the draws after the session starts; the Initial keys derived
     from the source ID; the root exporting `QuicStart` again.
-  - The order of `close` and `open`: the `open` dropping the `close` owed; `open` reported
-    first. An `open` no caller heard of: the old assertion back; a `close` owed for it; the
-    link not closed; the `open` left owed.
+  - The order of `close` and `open`: the `open` dropping the unreported `close`; `open` reported
+    first. An `open` no caller heard of: the old assertion back; a `close` reported for it; the
+    link not closed; the `open` left unreported.
   - The endpoint check's peers: `start_tcp` never called; `.none` passed for `.stream`; a
     second `open` started; the `close` flag never set; no `receive` after `start_tcp`; both
     protocols offered over TLS, two ways; `closes` true before `close`.
@@ -782,7 +783,7 @@ connection starts from, and carries every exchange a program makes (decision 120
   - The TLS example keeping a closed socket's bytes: its socket holds none at its `close`,
     and no second connection opens.
   - 21c.4's `protocol_pending` removed, against the deadline check: its honest peer never
-    shuts down, so its h2 owes no GOAWAY when it closes. The client's own tests catch it.
+    shuts down, so its h2 has no GOAWAY to send when it closes. The client's own tests catch it.
   - The TCP trace run cancelling a moved exchange, or ending a delivery at its first quiet
     call: no state changes over 1,024 seeds. A moved exchange waits at the channel, and the
     connection reports `draining` in the call that reads the GOAWAY.
@@ -852,9 +853,9 @@ replayed over main 70f77c1, one more commit of that session.
   - The guide quoted a call to the example's `take_ticket` helper, but not the helper. It now
     quotes the helper.
   - This entry named commits from before the replay. It now names them by subject.
-- **Owed.** `tools/ci.sh`, on the exact tree before the push. It runs `zig build tla`, the six
-  trace scripts and the interop scripts. 21d.8 changed the names that the client trace run
-  uses, so `tools/client_trace.sh` runs there too.
+- **Still to run.** `tools/ci.sh`, on the exact tree before the push. It runs `zig build tla`,
+  the six trace scripts and the interop scripts. 21d.8 changed the names that the client trace
+  run uses, so `tools/client_trace.sh` runs there too.
 - Mutations, each **CAUGHT** unless it says otherwise:
   - 21d.3, by `zig build test-bench`: the server's TCP row read from `"quic"`; the client's
     QUIC row read from `"tcp"`.
@@ -1129,7 +1130,7 @@ are on the branch `router-21e` over main c6eeb9c, from 2026-10-13 to 2026-10-14.
   - After a change to `routes_hidden_test.zig`, `/usr/bin/time -p zig build
     routes-hidden-check` took 66.07 s and 66.30 s, at a load average of about 6. e6a5c77
     recorded 60 s and 61 s.
-  - These runs give the two items that the first record owed for after the push.
+  - These runs give the two items that the first record left for after the push.
 - **The second review.** Two reviewers read the whole of step 21e at 6d080ea. One of them
   built and ran the checks below:
   - x86_64 Debug: `zig build test-server -Dtarget=x86_64-linux-gnu --summary all` compiled
@@ -1167,8 +1168,8 @@ are on the branch `router-21e` over main c6eeb9c, from 2026-10-13 to 2026-10-14.
     becomes "Routes".
   - The body of 73fbf50 counts 2950 layouts and lists 14 of its 15 mutations. The record of
     73fbf50 above holds the true count and list, so no commit changes.
-- **Owed.** `tools/ci.sh` on the exact tree, before the push. 21e.8a changes what h11, h2 and
-  h3 write in a response to HEAD, so the interop scripts run too. The session that started
+- **Still to run.** `tools/ci.sh` on the exact tree, before the push. 21e.8a changes what h11, h2
+  and h3 write in a response to HEAD, so the interop scripts run too. The session that started
   this step runs it.
 - Mutations, each **CAUGHT** unless it says otherwise:
   - 21e.2, by `zig build test-http`: `Standard` left out of the namespace; `Standard`
@@ -1348,7 +1349,7 @@ branch `paths-tls-102-104` over main 3952bcc.
   to 995,400. Mutations, each **CAUGHT** by test-tls: the instant written as 0 in the record
   client, the record server, the QUIC client and the QUIC server.
 - `zig build test`: 183 steps and 2,983 tests, against 2,979 at 3952bcc.
-- **Owed before the push.** `tools/ci.sh` on the exact tree, which runs the interop and TLS
+- **To run before the push.** `tools/ci.sh` on the exact tree, which runs the interop and TLS
   checks against the new chapulin.
 
 **21f, the client's gaps, 2026-10-17.** What `client` lacked for a program that leaves the
@@ -1461,23 +1462,23 @@ protocol modules (decision 124). Run on macOS 26 on an Apple M1 Pro, with Zig 0.
   Each exit status was 0.
 - `zig build test` after the review's fixes: 183 steps and 3,109 tests over aea97ae, and 3,114
   over 28649a3.
-- **Owed before the push.** `tools/ci.sh` on the exact tree, which runs the TLA+ models, the six
+- **To run before the push.** `tools/ci.sh` on the exact tree, which runs the TLA+ models, the six
   trace checks (`tools/tcp_trace.sh` for the 38 changed logs) and the interop scripts.
 
 **After 21f, 2026-10-18.** The client and the server keep opening TLS records while a KeyUpdate's
-reply is owed. A dependent found the hold: after a peer's KeyUpdate that asked for a reply,
-colibri opened no record until its next `send`, so a program that writes only when its socket
-has room stopped. RFC 9846 §4.7.3 asks only that the reply go out "prior to sending its next
+reply is unsent. A dependent found the hold: after a peer's KeyUpdate that asked for a reply,
+colibri opened no record until its next `send`, so a program that writes only when its socket has
+room stopped. RFC 9846 §4.7.3 asks only that the reply go out "prior to sending its next
 Application Data record", which `send` already does. The owner ruled the fix on 2026-10-17.
 - **Why it is safe.** RFC 9846 §4.7.3 says a sender "MUST NOT send another KeyUpdate with
   request_update set to "update_requested"" until it receives the peer's KeyUpdate, so an honest
-  peer leaves one reply owed at most. chapulin's provider holds `key_update_replies_max` (2), and
-  a read that would owe more fails.
+  peer leaves one reply unsent at most. chapulin's provider holds `key_update_replies_max` (2), and
+  a read that would require more fails.
 - **Tests.** Over a provider that protects nothing:
   - the client opens a response behind the KeyUpdate in the same `receive`, and its next request
     goes out after the reply;
   - the server opens a request behind the KeyUpdate, and its response goes out after the reply;
-  - the server ends a connection whose peer asks again while a reply is owed.
+  - the server ends a connection whose peer asks again while a reply is unsent.
 - **Mutations.**
   - **CAUGHT**: the old rule restored, in the client and in the server (each new test fails);
     the plain provider that takes a second request; a read that stops after any record with no
@@ -1495,7 +1496,7 @@ request read since this side's last KeyUpdate. `read` sends only the alert of a 
 - **The owner's rulings, 2026-10-18 and 2026-10-19.**
   - The pin moves after the three performance changes of 2026-10-18, and the TCP TLS paths
     change with it.
-  - The rule of 5368f5b that a second request ends the connection while an answer is owed is
+  - The rule of 5368f5b that a second request ends the connection while an answer is unsent is
     dropped. One answer serves the run (RFC 9846 §4.7.3), and chapulin's limit of 16 bounds it.
   - `tls_provider.Content` merges `new_session_ticket` and `key_update` into `without_data`.
   - `tls.constants.key_update_replies_max` is removed.
@@ -1503,13 +1504,13 @@ request read since this side's last KeyUpdate. `read` sends only the alert of a 
     `tls_provider` names it `OpenError.KeyUpdates`, h2 names it `h2.Limit.key_updates`, and h11
     names it `error.KeyUpdates`. The server maps each by name to `server.Limit.key_updates`.
 - **What changed.**
-  - The adapter keeps only the alert of a failed read, so `State.owed` holds 24 bytes in place
-    of 78. It asserts that nothing is owed before a read, and that a read that succeeds sends
-    nothing.
-  - h2 and h11 lose `Decrypted.owes_handshake`. `handshake_owed` now means only the alert of a
-    failure, and `encrypt` asserts it. `encrypt` writes no owed bytes in front of data, so
+  - The adapter keeps only the alert of a failed read, so `State.unsent_alert` holds 24 bytes in
+    place of 78. It asserts that no alert is unsent before a read, and that a read that succeeds
+    sends nothing.
+  - h2 and h11 lose `Decrypted.owes_handshake`. `alert_unsent` now means only the alert of a
+    failure, and `encrypt` asserts it. `encrypt` writes no unsent bytes in front of data, so
     `seal_refused` loses its branch for them.
-  - The server's `owes_octets` no longer reports `send` for an answer alone. No chapulin call
+  - The server's `should_send` no longer reports `send` for an answer alone. No chapulin call
     sends the answer without data, and RFC 9846 §4.7.3 permits the wait.
   - Both plain providers model chapulin 50d7d17b in three rules:
     - A run count over both kinds of KeyUpdate. Only a record of one byte of data or more ends
@@ -1523,7 +1524,7 @@ request read since this side's last KeyUpdate. `read` sends only the alert of a 
   - The record of 2026-09-24 ([#62](https://github.com/c4milo/colibri/issues/62)) and step 16b
     say that `handshake_write` writes the answer to a KeyUpdate. They also say that the provider
     holds `key_update_replies_max` answers.
-  - The record "After 21f, 2026-10-18" says that an honest peer leaves one answer owed at most.
+  - The record "After 21f, 2026-10-18" says that an honest peer leaves one answer unsent at most.
     When requests cross, a second request can be legal (RFC 9846 §4.7.3).
 - **Tests.**
   - test-tls-keylog, over chapulin:
@@ -1533,7 +1534,7 @@ request read since this side's last KeyUpdate. `read` sends only the alert of a 
     - The 17th KeyUpdate in a row fails the read. The adapter sends only its alert, under the
       first keys.
   - test-server:
-    - The server reads a second KeyUpdate that asks while the answer is owed, and one answer
+    - The server reads a second KeyUpdate that asks while the answer is unsent, and one answer
       serves both.
     - A run past the provider's limit ends the connection over h11 and h2. The server sends only
       the alert, and `take_alert` names it.
@@ -1542,26 +1543,26 @@ request read since this side's last KeyUpdate. `read` sends only the alert of a 
   - test-client: a record of data ends a run, and one KeyUpdate past the second run ends the
     connection. The client sends only the alert, and `take_alert` names it.
   - test-sim: the null provider reports an empty record of application data as `without_data`.
-  - test-h2 and test-h11: a record without data leaves nothing owed, and after a failure
+  - test-h2 and test-h11: a record without data leaves nothing unsent, and after a failure
     colibri asks the provider once.
 - **Mutations.**
   - **CAUGHT**, each one:
     - The alert of a failed read not kept.
-    - `owed_len_max` one byte short.
+    - `unsent_alert_len_max` one byte short.
     - `seal` without `writableLen`, and `seal` that asks chapulin to seal empty plaintext.
     - A record without data reported as data, in the adapter and in the null provider.
     - The old `owing` restored, in h2 and in h11.
-    - `write_owed` that asks the provider again after the alert, in h2 and in h11.
+    - `write_unsent_alert` that asks the provider again after the alert, in h2 and in h11.
     - A plain provider that fails a second request, or writes the answer in front of every
       record.
     - A plain provider that never ends a run, in the server and in the client.
     - A plain provider whose `take_alert` stays null past the run, in the server and in the
       client.
-    - An adapter that writes the owed answer in front of the close_notify. chapulin's `close`
+    - An adapter that writes the unsent answer in front of the close_notify. chapulin's `close`
       sends no answer, so the mutant calls `write` with one byte when `writableLen` shows the
-      answer owed. It then copies the answer in front of the alert.
-  - **NOT CAUGHT**: the `owes_octets` branch for `handshake_owed` restored. It is equivalent:
-    only a failure sets `handshake_owed` now, and the line above it returns first for a failure.
+      answer unsent. It then copies the answer in front of the alert.
+  - **NOT CAUGHT**: the `should_send` branch for `alert_unsent` restored. It is equivalent:
+    only a failure sets `alert_unsent` now, and the line above it returns first for a failure.
 - The memory table: each `tls.record` session falls by 56 bytes, to 40,480 for the client and
   39,840 for the server. Each row that holds a TCP connection falls by 56 bytes, or by 48 for
   an endpoint of one TCP connection, after alignment. `server.Endpoint` falls by 896.
@@ -1597,5 +1598,5 @@ request read since this side's last KeyUpdate. `read` sends only the alert of a 
     tls-keylog ran as above. They passed 8, 386, 127, 492, 303, 79 and 68 tests, and each exit
     status was 0.
   - `zig build test`: 183 steps and 3,130 tests.
-- **Owed before the push.** `tools/ci.sh` on the exact tree. Its interop checks show whether Go,
+- **To run before the push.** `tools/ci.sh` on the exact tree. Its interop checks show whether Go,
   curl, nghttp, h2o or Caddy send a TLS KeyUpdate, and whether a peer waits for the answer.

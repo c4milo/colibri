@@ -14,8 +14,8 @@ part of it.
   reports `cancelled` with the reason `program`, and a connection that stops first reports
   `cancelled` with the reason `closed` for each request still open. So "free on `done` or
   `cancelled`" is the whole rule a program follows.
-- `send` says a TCP connection owes bytes, so a program calls `send_stream` for that
-  connection alone. It is reported once for each debt, and again only after a
+- `send` says a TCP connection has bytes to send, so a program calls `send_stream` for that
+  connection alone. It is reported once, and again only after a
   `send_stream` that wrote fewer bytes than its buffer held. QUIC needs none: one socket
   carries every QUIC connection.
 - `closed` says, after `shutdown`, that every connection has ended, as `client.Channel`'s
@@ -43,7 +43,7 @@ The alternatives refused:
 - `user_data` in a per-connection record. It changes the sizes `docs/performance.md` pins
   and touches one transport only.
 - A queue of events. Their slices would go stale.
-- Scanning every slot for events, owed bytes or deadlines on each call, as before.
+- Scanning every slot for events, unsent bytes or deadlines on each call, as before.
   Decision 117's cost refuses it.
 - A timer wheel for the deadlines. It needs a granularity, and the heap is exact.
 - Copying every TCP byte into the endpoint. It costs a copy per byte and 33 KB per slot.
@@ -78,7 +78,7 @@ Amended again on 2026-10-09 by design §8 step 21b.5, whose check found two defe
   reached an assertion when the endpoint polled it with no bytes: h11 needs the bytes it
   left unconsumed at the start of the next call's input. A call with no bytes now reads
   nothing from h11 while any remain, and waits for the program to pass them again.
-- The endpoint read a TCP connection between a write and the `send` it owed. Each read
+- The endpoint read a TCP connection between a write and the `send` that had to follow it. Each read
   observes the connection's deadlines, and an h2 stream's send meter waits while the output
   holds bytes (decision 110 as amended). So the meter waited after each write and started
   again with a grace period, and a peer that opened its window a byte at a time was never

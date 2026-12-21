@@ -66,21 +66,21 @@ after 17f. The order is 17a, 17c, 17d, 17b, 17g, 17e, 17h, 17f, 17i:
   as they arrive; a stream whose window passes the limit fails its response; a pool with no
   free decoder drops its coding from the offer; the client decodes `br` from h2o and `zstd`
   from Caddy, in cleartext and over TLS; and mutations.
-- **17i**, the server over QUIC owes the 100 (Continue) ([decision 116](../../decisions/0116-over-h3-the-server-owes-a.md)). A
-  request over h3 that expects one gets it at the connection's next `receive` or `send`,
-  unless the caller answered it first, as a request over TCP does (RFC 9110 §10.1.1). A
-  request whose stream ended gets none.
-  **Check:** server tests that read one event at a time: the 100 at the next `receive` and
-  before the next datagram; none after a final response, the caller's own 100, a cancel or
-  the stream's end; a 100 that waits for a run of its response; and mutations. aioquic's
-  client reads the 100 from §9's UDP server before it sends its content.
+- **17i**, the server over QUIC sends the 100 (Continue) ([decision
+  116](../../decisions/0116-over-h3-the-server-owes-a.md)). A request over h3 that expects one
+  gets it at the connection's next `receive` or `send`, unless the caller answered it first, as a
+  request over TCP does (RFC 9110 §10.1.1). A request whose stream ended gets none. **Check:**
+  server tests that read one event at a time: the 100 at the next `receive` and before the next
+  datagram; none after a final response, the caller's own 100, a cancel or the stream's end; a
+  100 that waits for a run of its response; and mutations. aioquic's client reads the 100 from
+  §9's UDP server before it sends its content.
 
 **17a, 2026-09-27.** `src/server/` is the `server` module, exported by name. It imports `core`,
 `http`, `h11`, `h2`, `tls` and `tls_provider`.
 - A `Connection` serves one TCP connection. `receive(input, now_ns)` takes the bytes the
   transport read and returns at most one event: a request's head, bytes of its content, its
-  trailer section, or its cancellation. `send(output, now_ns)` writes what the connection owes,
-  sealed over TLS. The caller answers a request by its id with `respond`, `write_body` and
+  trailer section, or its cancellation. `send(output, now_ns)` writes what the connection has to
+  send, sealed over TLS. The caller answers a request by its id with `respond`, `write_body` and
   `write_trailers`, ends one with `cancel`, and asks the connection to end with `shutdown`.
   `should_close` says when to close the transport, and `transport_closed`, which is idempotent,
   ends the connection and wipes the TLS session.
@@ -90,7 +90,7 @@ after 17f. The order is 17a, 17c, 17d, 17b, 17g, 17e, 17h, 17f, 17i:
   `Content-Length: 0`, and one whose content follows is chunked for an HTTP/1.1 request and runs
   until the close for an HTTP/1.0 one (RFC 9112 §6.3, §7.1). Field names are lowercase, as h2
   sends them (RFC 9113 §8.2).
-- It owes a 100 (Continue) to an HTTP/1.1 or later request that expects one and has content,
+- It sends a 100 (Continue) to an HTTP/1.1 or later request that expects one and has content,
   and writes it at the next `receive` or `send` unless the caller answered first (RFC 9110
   §10.1.1).
 - A connection is 284,360 bytes: h2's connection, the TLS session, 33,033 bytes of opened
@@ -292,9 +292,9 @@ connection stayed held until then.
 - `Endpoint` (`ba34897`) holds up to a build-time number of connections behind the caller's UDP
   socket. It routes each datagram by its first packet's Destination Connection ID (RFC 9000
   §5.2), starts a connection from a client's first Initial of at least 1,200 bytes, and answers
-  Version Negotiation and Retry itself. `send` writes what the endpoint owes, and `ended` hands
-  back each connection that is over. A connection issues spare connection IDs once its handshake
-  is confirmed, and validates a client's new path.
+  Version Negotiation and Retry itself. `send` writes what the endpoint has to send, and `ended`
+  hands back each connection that is over. A connection issues spare connection IDs once its
+  handshake is confirmed, and validates a client's new path.
 - A `QuicConnection` is 716,128 bytes. An `Endpoint` of the default 16 connections, each with a
   receive pool of 1 MiB, is 35,553,376.
 - §9's UDP endpoint takes `h3`, which serves h3 alone through `server.Endpoint`, over an instance
@@ -338,11 +338,11 @@ put them:
 
 **17g, the client and QUIC's idle timeout, 2026-09-28.**
 - `quic.connection_idle` gives a caller the idle deadline and the effective idle timeout (RFC
-  9000 §10.1), and `owe_keep_alive`, which has the next packet at the application level elicit
+  9000 §10.1), and `queue_keep_alive`, which has the next packet at the application level elicit
   an acknowledgment, with a PING when nothing else in it does (RFC 9000 §10.1.2). The packet
   waits for the congestion window as any other.
 - The client's `QuicConnection` acts once at each idle deadline less the margin. Holding an
-  exchange, it owes a keep-alive. Holding none, it retires: it takes no new exchange, closes with
+  exchange, it queues a keep-alive. Holding none, it retires: it takes no new exchange, closes with
   H3_NO_ERROR, and reports `draining` and `closed` (RFC 9114 §5.1). A channel's next exchange
   then opens another QUIC connection once the closing period ends. One that comes during the
   closing period opens TCP, as the model's CanOpenTcp has for any QUIC connection still ending.
@@ -510,13 +510,14 @@ are easy to use, and then why so much of them was public. The release is the own
 - docs/usage.md and README.md lead with the two modules. The guide's sections on the server,
   the client, the endpoint and the channel are excerpts of the two examples, and
   `tools/consumer/` builds `server`, `client` and `tls` as a dependent and runs an h2 exchange.
-- [Decision 115](../../decisions/0115-a-types-public-functions-are-the.md): a type's public functions are the calls a program makes. The
-  calls a type's other files make moved to free functions in files the roots do not export,
-  and each root exports `constants` and an alias for each type a program names. A program now
-  writes `client.ChannelValues`, `client.ChannelInput`, `client.ChannelEvent`, `client.Address`
-  and `server.Sent` where it wrote `client.channel.Values` and the like. This breaks a
-  dependent that named a file of either module. `write_owed` moved with the rest, since the
-  TCP trace calls `send` with no room in its place (step 4's record of 2026-10-04).
+- [Decision 115](../../decisions/0115-a-types-public-functions-are-the.md): a type's public
+  functions are the calls a program makes. The calls a type's other files make moved to free
+  functions in files the roots do not export, and each root exports `constants` and an alias for
+  each type a program names. A program now writes `client.ChannelValues`, `client.ChannelInput`,
+  `client.ChannelEvent`, `client.Address` and `server.Sent` where it wrote
+  `client.channel.Values` and the like. This breaks a dependent that named a file of either
+  module. `write_pending` moved with the rest, since the TCP trace calls `send` with no room in
+  its place (step 4's record of 2026-10-04).
 - `core.public_names`, test-only as `core.fuzz` is, compares a type's public declarations with
   the names its test lists, and prints each name one list has and the other lacks. A test
   beside each listed type and beside each root uses it, but qlog's root, which cannot import
@@ -579,31 +580,32 @@ are easy to use, and then why so much of them was public. The release is the own
   is an excerpt of code that runs.
 - `tools/consumer_check.sh`: the dependent project built and ran `server` and `client`.
 
-**17i, the 100 (Continue) over QUIC, 2026-10-04.** The server over TCP owed the 100 from 17a.
+**17i, the 100 (Continue) over QUIC, 2026-10-04.** The server over TCP sent the 100 from 17a.
 The server over QUIC wrote none, so a client that sent `expect: 100-continue` waited until the
 caller answered or its own timer ran out.
 - The code is in `src/server/quic/quic_continue.zig`. When the connection reports a request's
-  head, it sets `continue_owed` on the request's record and on itself if `expects_continue`
+  head, it sets `continue_unsent` on the request's record and on itself if `expects_continue`
   says so, the test the TCP server applies. `settle` then writes the 100 through `respond`, the
   call a program makes, as an interim response on the request's stream (RFC 9114 §4.1).
-  `receive` settles first, and `send` settles when the connection's `continue_owed` is set.
+  `receive` settles first, and `send` settles when the connection's `continue_unsent` is set.
 - `respond` refuses a 100 for a request the caller answered with a final response or cancelled,
-  and `settle` then clears the record's `continue_owed`. A 100 the caller writes itself clears
+  and `settle` then clears the record's `continue_unsent`. A 100 the caller writes itself clears
   it too.
-- [Decision 116](../../decisions/0116-over-h3-the-server-owes-a.md): the server owes the 100 on the head alone, and a request whose
-  stream h3 has read to its end gets none, whether the stream ended with the head or after it.
-  Content that arrived with the head leaves the 100 owed, as over h2.
-- A 100 that finds no free run among its response's runs stays owed until the peer acknowledges
+- [Decision 116](../../decisions/0116-over-h3-the-server-owes-a.md): the server sends the 100 on
+  the head alone, and a request whose stream h3 has read to its end gets none, whether the stream
+  ended with the head or after it. Content that arrived with the head leaves the 100 to be sent,
+  as over h2.
+- A 100 that finds no free run among its response's runs stays unsent until the peer acknowledges
   one, and delays no other request.
 - `server.QuicConnection` gains no call and the root no name, so the lists of step 17f are
   unchanged. A `QuicConnection` is 721,384 bytes, 256 more: each of its 32 request records
-  holds `continue_owed`.
+  holds `continue_unsent`.
 - docs/usage.md says when the server writes the 100, in every version, and how a program
   answers first.
 - Not done: a body's wait over h3 (step 20c,
   [#95](https://github.com/c4milo/colibri/issues/95)) still starts at its request's head, also
-  when the request is owed a 100. Over TCP it starts once the 100 is written, and over h3 it
-  is to start when the record's `continue_owed` clears.
+  when the request waits for a 100. Over TCP it starts once the 100 is written, and over h3 it
+  is to start when the record's `continue_unsent` clears.
 - 12 tests in `quic_continue_test.zig`. `pump` reads every event the server has, so each test
   moves the datagrams while the connection reads nothing, and then calls `receive` itself.
 - `tools/quic_aioquic.sh` gains a check against another implementation.
@@ -613,18 +615,18 @@ caller answered or its own timer ran out.
   second HEADERS frame of a response as a trailer section, so it reads no final response after
   an interim one.
 - Mutations: 30, each **CAUGHT** by `zig build test-server`.
-  - The head: owing nothing, owing every request, setting `continue_owed` on the record alone
-    or on the connection alone, and `on_request` noting nothing.
+  - The head: a 100 for no request, a 100 for every request, setting `continue_unsent` on the
+    record alone or on the connection alone, and `on_request` noting nothing.
   - The write: `settle` or `send` calling no write, and `send` never settling; `send`
-    settling with nothing owed, or keeping the last call's instant; a status of 103; and a 100
+    settling with nothing unsent, or keeping the last call's instant; a status of 103; and a 100
     for every request.
   - The caller's answer: `respond` clearing nothing, or told of no status; any interim status,
-    or any status, clearing `continue_owed`; and a refused 100 left owed.
+    or any status, clearing `continue_unsent`; and a refused 100 left unsent.
   - The stream's end: never read; read as its opposite; a known final size alone; "Data Read"
     alone; an unknown final size; and bytes still to read taken for the end.
-  - Room: a 100 with no room dropped, or left off the connection's `continue_owed`; and the
+  - Room: a 100 with no room dropped, or left off the connection's `continue_unsent`; and the
     test for no room inverted.
-  - `continue_owed` itself: the connection's never cleared, or cleared after the pass; `start`
+  - `continue_unsent` itself: the connection's never cleared, or cleared after the pass; `start`
     leaving it as it was; and a new record that starts with it set.
 - Two of them, `settle` writing no 100 and a status of 103, are each **CAUGHT** by
   `tools/quic_aioquic.sh` too. The script cannot tell which call wrote the 100: the `h3` mode
@@ -658,13 +660,13 @@ What each check printed:
   `write_trailers` must return what h2 returns for the copy and send the same bytes, at every
   count of lines from none to one past `field_count_max`. Two more tests hold the order of the
   checks: an id that names no stream is refused before its lines are counted, and a section
-  refused for its count leaves the reply h2 owes unwritten.
+  refused for its count leaves the reply h2 has queued unwritten.
 - `zig build sim -- --h2-trace-write`, `--tcp-trace-write`, `--deadline-trace-write` and
   `--h3-trace-write` wrote the same bytes before and after the change.
 - 9 mutations, each **CAUGHT**: the limit one line low, or one line high; the count left out of
   `respond`, or of `write_trailers`; a response without its last line, or a trailer section
-  without its first; the count taken before the id is judged, in each call; and what h2 owes
-  written before the count.
+  without its first; the count taken before the id is judged, in each call; and what h2 has
+  queued written before the count.
 
 The judge, [run 38201623243](https://github.com/c4milo/colibri/actions/runs/38201623243),
 measured it against `13558c2`, in instructions per request, or per connection for the two
@@ -749,11 +751,11 @@ the two `one` inputs. The base and the change are the first job's medians:
 No input loses. On h2-many the server's user instructions per request fell by 211 in both jobs,
 where the disassembly gave about 225.
 
-**The server skips the replies h2 owes when it owes none, 2026-10-13.** `respond` and
-`write_body` write what h2 owes ahead of their own frames (decision 39 as amended), and most
-calls find nothing pending: `write_replies` still walked its five queues. When `has_pending` is
-false, `write_replies` writes nothing and `take_owed` changes nothing, so `write_owed_first` now
-returns first.
+**The server skips the replies h2 has queued when it has none, 2026-10-13.** `respond` and
+`write_body` write what h2 has queued ahead of their own frames (decision 39 as amended), and
+most calls find nothing pending: `write_replies` still walked its five queues. When `has_pending`
+is false, `write_replies` writes nothing and `note_pending_write` changes nothing, so
+`write_pending_first` now returns first.
 
 What each check printed:
 - An h2 test requires a connection with nothing pending to write no reply, after each kind of

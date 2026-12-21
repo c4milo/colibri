@@ -546,8 +546,8 @@ ships whole in v0.16.0: the owner cut v0.15.0 from main without it on 2026-11-08
   commit.
   - The mutations of 44c to 44l are in each entry above. Each NOT CAUGHT has its reason:
     `undrained` in 44g, and a loop made twice in 44h.
-  - Not run: the bench on the judge, which owes `h2-many` and `h3-many` for 44c to 44h; the
-    checks of `tools/ci.sh` that need Linux, Docker or the judge; and the TLA+ models.
+  - Not run: the bench on the judge, which is still to run `h2-many` and `h3-many` for 44c to
+    44h; the checks of `tools/ci.sh` that need Linux, Docker or the judge; and the TLA+ models.
 - **The owner's rulings of 2026-11-10**, after the two reviews of step 44. Decision 159 as
   amended on that day lists them, with the session's decisions on the rest of the reviews'
   list. They replace these sentences of this entry:
@@ -613,7 +613,7 @@ ships whole in v0.16.0: the owner cut v0.15.0 from main without it on 2026-11-08
     `tools/doc_snippets.sh`, `tools/consumer_check.sh`, `zig build colibri-hosted-check`,
     `zig build colibri-loop-check` and `zig build bench-memory`, whose table did not change.
     `zig build lint-commits` returned 0 after each commit.
-  - Not run: the bench on the judge, which still owes `h2-many` and `h3-many` for 44c to 44h;
+  - Not run: the bench on the judge, which is still to run `h2-many` and `h3-many` for 44c to 44h;
     the checks of `tools/ci.sh` that need Linux or the judge; and the TLA+ models.
 - **The reviews of the rulings**: two reviews of `0a57459a`, on main's `666d26db`, on
   2026-11-10. Each finding was checked against the code. The commits, on macOS arm64 (kqueue)
@@ -624,7 +624,7 @@ ships whole in v0.16.0: the owner cut v0.15.0 from main without it on 2026-11-08
     the next turn, and the next connection of a socket, which takes no `half_closing` from the
     last one.
     - Mutations, against `zig build test-colibri`, each CAUGHT: the drain inside `complete`;
-      no drain owed; a failed shutdown not passed to the engine; a reused entry that keeps
+      no drain marked; a failed shutdown not passed to the engine; a reused entry that keeps
       `half_closing`.
   - `c30da7af` `fix(colibri)`: colibri halts with its message when the host's instant goes
     back: in `turn`, in `complete`, in a hosted `cancel`, and from the `now` of `init` (rule
@@ -641,7 +641,7 @@ ships whole in v0.16.0: the owner cut v0.15.0 from main without it on 2026-11-08
   - This commit, `docs`: decision 158's amendment 20, decision 159's amendment, decision 160's
     item 6, the module graph of design §3, INV-2, the two sentences above, and the sketches
     of a host in docs/usage.md, which now do `shutdown_send`.
-  - Not a gap: m11 of the first review, a half-close owed before the close_notify, is NOT
+  - Not a gap: m11 of the first review, a half-close due before the close_notify, is NOT
     CAUGHT by `zig build test-colibri`, because the driver steps the engine whole before it
     writes the shutdown. `zig build test-server` catches it in `engine_staged_close_test`.
   - For the owner: `client.ConnectionPool.init` takes its destination by value, which is over
@@ -652,5 +652,5 @@ ships whole in v0.16.0: the owner cut v0.15.0 from main without it on 2026-11-08
     `tools/doc_snippets.sh`, `tools/consumer_check.sh`, `zig build colibri-hosted-check`,
     `zig build colibri-loop-check` and `zig build bench-memory`, whose table did not change.
     `zig build lint-commits` returned 0 after each commit.
-  - Not run: the bench on the judge, which still owes `h2-many` and `h3-many` for 44c to 44h;
+  - Not run: the bench on the judge, which is still to run `h2-many` and `h3-many` for 44c to 44h;
     the checks of `tools/ci.sh` that need Linux or the judge; and the TLA+ models.

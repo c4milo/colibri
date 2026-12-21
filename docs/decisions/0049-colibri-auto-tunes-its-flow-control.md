@@ -53,21 +53,21 @@ stream leaves is by definition its own starting window, so the code reads the co
 multiplies. A program that sets a larger window thus keeps a larger reserve, and needs no
 second setting that could disagree with the window.
 
-Amended again by the owner on 2026-11-06: MAX_DATA is also owed on low credit. Before, it
-went out only after half the connection's window was consumed since the last one
-(`flow_credit_fraction`), so the other streams could get no credit at all while a stream was
-held at its cap. Now a connection with a receive pool also owes MAX_DATA when the credit left
-to the peer is below its floor, and the application consumed one byte or more since the
-last MAX_DATA (RFC 9000 §4.2 leaves the time to the receiver). The floor is the part of the
-pool that a stream of its largest starting window leaves free at its cap: one starting
-window in a pool of two windows or more. A stream that can fill the pool leaves none, so a
-floor there would cost a frame for each byte and keep nothing free. The new limit is still
-the bytes consumed plus the window, so it never passes the pool (RFC 9000 §4.1). The
-guarantee is this: while a piece is held, the other streams together can keep the floor's
-bytes in the pool, and each byte they consume gives one byte of credit back. A connection with no pool caps no window and keeps no reserve, so the rule does
-not apply to it. A survey of 19 implementations' published defaults supports the reserve:
-HAProxy, which sizes windows from fixed buffers, keeps 10% of the connection from one stream.
-Three alternatives lost:
+Amended again by the owner on 2026-11-06: MAX_DATA is also due on low credit. Before, it went out
+only after half the connection's window was consumed since the last one (`flow_credit_fraction`),
+so the other streams could get no credit at all while a stream was held at its cap. Now a
+connection with a receive pool also sends MAX_DATA when the credit left to the peer is below its
+floor, and the application consumed one byte or more since the last MAX_DATA (RFC 9000 §4.2
+leaves the time to the receiver). The floor is the part of the pool that a stream of its largest
+starting window leaves free at its cap: one starting window in a pool of two windows or more. A
+stream that can fill the pool leaves none, so a floor there would cost a frame for each byte and
+keep nothing free. The new limit is still the bytes consumed plus the window, so it never passes
+the pool (RFC 9000 §4.1). The guarantee is this: while a piece is held, the other streams
+together can keep the floor's bytes in the pool, and each byte they consume gives one byte of
+credit back. A connection with no pool caps no window and keeps no reserve, so the rule does not
+apply to it. A survey of 19 implementations' published defaults supports the reserve: HAProxy,
+which sizes windows from fixed buffers, keeps 10% of the connection from one stream. Three
+alternatives lost:
 - Growth up to the whole pool, as before. One held stream could then fill the pool and stop
   every other stream of the connection.
 - A fixed stream window of 64 KiB, with no growth. It holds one stream at `window / round

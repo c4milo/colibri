@@ -1,4 +1,4 @@
-# Decision 74: The QPACK decoder hands a blocked field section back to the caller unread, and holds the decoder instructions it owes until the caller asks for them
+# Decision 74: The QPACK decoder hands a blocked field section back to the caller unread, and holds the decoder instructions it has to send until the caller asks for them
 
 [All decisions](../decisions.md) · Section: [The h2 connection](../decisions.md#the-h2-connection)
 
@@ -18,12 +18,12 @@ none of the section's bytes:
 - `read_encoder_stream` applies every whole encoder instruction the caller has and leaves a
   partial one unread. An instruction longer than `encoder_instruction_len_max` is
   QPACK_ENCODER_STREAM_ERROR, which §7.4 permits, so the caller never holds more than that.
-- The decoder owes Section Acknowledgments (§4.4.1), Stream Cancellations (§4.4.2) and Insert
+- The decoder has to send Section Acknowledgments (§4.4.1), Stream Cancellations (§4.4.2) and Insert
   Count Increments (§4.4.3). It queues the first two, at most
-  `decoder_instructions_owed_max`, and works out the increment when it writes: the insert
+  `unsent_decoder_instructions_max`, and works out the increment when it writes: the insert
   count less the Known Received Count that the queued acknowledgments leave. So every insert
   is reported, once, in the next `write_decoder_stream`.
-- When the queue is full, `read_section` and `abandon_stream` return `owes_instructions` and
+- When the queue is full, `read_section` and `abandon_stream` return `write_instructions_first` and
   do nothing, so no instruction is ever dropped. Decision 39 has h2's replies work the same
   way.
 - A Required Insert Count larger than the largest reference needs is refused as

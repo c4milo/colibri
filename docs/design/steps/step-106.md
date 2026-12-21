@@ -17,7 +17,7 @@ seed draws, and requires each call to return.
 (invariant 6). A plan is a role, client or server, and one of three shapes:
 
 - **busy**: the program asks for datagrams at some of its steps.
-- **stalled**: the program asks for none, so each table and queue of what colibri owes fills.
+- **stalled**: the program asks for none, so each table and queue of what colibri has to send fills.
 - **honest**, one seed in 4: the peer sends no false value, and an error from `receive` is the
   violation `HonestPeerRefused`. This shape shows that the driver's honest values are honest.
 
@@ -80,7 +80,7 @@ Run on x86-64 Linux, Zig 0.16.0, on 2026-12-10.
   `0x3f1666ec`.
 - `zig build test-sim-run-quic` runs the same seeds and pins that CRC-32, in a module with no
   HTTP module in its graph (decision 5).
-- Later on 2026-12-10, `owe_keep_alive` stopped asserting an active connection whose handshake
+- Later on 2026-12-10, `queue_keep_alive` stopped asserting an active connection whose handshake
   completed: such a call now changes nothing, and its doc comment says so. The driver makes the
   call at any time since then, and the census CRC-32 over the same seeds is `0x574dc067`.
 - Before the two fixes, with neither case in the program: seeds 0 to 4,095 ran with no halt.

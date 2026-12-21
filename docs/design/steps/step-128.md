@@ -45,7 +45,7 @@ echoed.
 - It writes each frame with a mask (RFC 6455 §5.1), and refuses a frame of the server that
   holds one.
 - It keeps a fixed count of messages on their way on each connection: it writes a message
-  only when fewer echoes are owed than that count.
+  only when fewer echoes are still to come than that count.
 - It reads frames, continuations and Pings, answers each Ping, and compares each echo with
   the message that it sent, byte for byte. Under `-deflate` it requires the agreed extension
   and a compressed echo.
@@ -183,7 +183,7 @@ The load tool, against `go test ./...`:
 | An echo that is not compressed passes under `-deflate` | CAUGHT |
 | A connection that failed passes | CAUGHT |
 | A message with no echo passes | CAUGHT |
-| The count on their way ignores the echoes owed | CAUGHT |
+| The count on their way ignores the echoes still to come | CAUGHT |
 
 The report, the chart and the release, each against its `--test`:
 

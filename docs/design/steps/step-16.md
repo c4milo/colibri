@@ -224,8 +224,8 @@ chapulin's record-mode sessions, on chapulin's Zig API at `13f4692`.
   a session's `start` or the server's `check` reports it.
 - A caller places a `tls.record.Client` or `Server` beside each connection, and the h11 or h2
   connection holds the session's provider, which settles what 16c left to 16b. A client's
-  `handshake` writes what it owes before it reads, because chapulin reads no record while the
-  client owes the server bytes.
+  `handshake` writes what it has to send before it reads, because chapulin reads no record while
+  the client has bytes to send to the server.
 - The provider hands a KeyUpdate's reply over through `handshake_write`, under the keys it
   replaces, and holds at most `key_update_replies_max` replies.
 - The TCP object is decision 97's: `SUITE=aesgcm`, `AES=hw` with `CH_NATIVE_AES` where the
@@ -254,12 +254,12 @@ What each check printed, on macOS arm64:
 - `tools/h2spec.sh 18443 --tls`: 144 passed in cleartext and over TLS, the 2 skipped by name.
 - The h2 and h11 interop scripts with `--tls`: every exchange and request ended as planned,
   against Go, nghttpd and h2o, and from curl, nghttp and Go.
-- 41 mutations of `src/tls/`, each **CAUGHT** by `zig build test-tls test-tls-keylog`: the
-  owed ClientHello four ways, the clock, the ticket's fields, age and wipe, the server's clock
-  and short output, every provider check, every copy bound, the identity check, the build-record
-  assertion and `key_update_replies_max`. Two first attempts said otherwise: a completion test
-  on a state no failed call reaches was equivalent, and colibri's refusal of an empty exporter
-  label duplicated chapulin's, so it was removed.
+- 41 mutations of `src/tls/`, each **CAUGHT** by `zig build test-tls test-tls-keylog`: the unsent
+  ClientHello four ways, the clock, the ticket's fields, age and wipe, the server's clock and
+  short output, every provider check, every copy bound, the identity check, the build-record
+  assertion and `key_update_replies_max`. Two first attempts said otherwise: a completion test on
+  a state no failed call reaches was equivalent, and colibri's refusal of an empty exporter label
+  duplicated chapulin's, so it was removed.
 
 **16b, the QUIC side, 2026-09-27.** `tls.quic` holds chapulin's QUIC sessions: `Client` and
 `Server` behind `tls_provider.QuicProvider` and `crypto.Suite`, and `Retry`, the suite a server
@@ -495,9 +495,9 @@ https://github.com/c4milo/colibri/issues/68.
 - h2 and h11: a record the provider refused, or an error alert, left the connection running,
   though RFC 9846 §5.2 says the receiver MUST terminate it. Now the connection fails at the
   record layer. It reads no record and writes no frame, `encrypt` writes only the alert the
-  provider owes, and no close_notify follows (RFC 9846 §6). A seal the provider refuses ends it
-  the same way, and an h11 server that owed an error response owes none after it.
-- QUIC: `receive` and `send` owe the CONNECTION_CLOSE for the connection error they return (RFC
+  provider has to send, and no close_notify follows (RFC 9846 §6). A seal the provider refuses
+  ends it the same way, and an h11 server that had an error response to send has none after it.
+- QUIC: `receive` and `send` queue the CONNECTION_CLOSE for the connection error they return (RFC
   9000 §10.2), so a caller no longer asks for its code.
 - A TLS failure while `send` writes handshake bytes closed with no frame at all. It now closes
   with its alert's CRYPTO_ERROR code (RFC 9001 §4.8).
@@ -509,9 +509,9 @@ What each check printed, on macOS arm64:
 - `tools/h3spec.sh`: 49 examples, 0 failures. `tools/h2spec.sh 18443 --tls`: 144 passed in
   cleartext and over TLS. The QUIC, TLS and interop scripts of the 157d2ac record: ok.
 - 25 mutations, each **CAUGHT**: 10 in h2, 8 in h11 and 7 in QUIC. They include the failure
-  not recorded, no alert owed, a record read, a frame written, a record sealed or a close_notify
-  sent after the failure, each QUIC close not owed or carrying the wrong code, and packet-number
-  exhaustion left open or owing a close.
+  not recorded, no alert queued, a record read, a frame written, a record sealed or a close_notify
+  sent after the failure, each QUIC close not queued or carrying the wrong code, and packet-number
+  exhaustion left open or queueing a close.
 
 **h2's field sections in their order, 2026-09-27.** cocuyo asked for it in
 https://github.com/c4milo/colibri/issues/69.
@@ -548,7 +548,7 @@ and over TLS, the h2 and h11 interop scripts with `--tls`, `tools/consumer_check
 `tools/quic_udp.sh`: ok.
 
 **A record that fails, 2026-09-29.** https://github.com/c4milo/colibri/issues/74 asked the test
-endpoints to send the alert a record that does not authenticate owes (RFC 9846 §5.2). Since
+endpoints to send the alert that a record that does not authenticate requires (RFC 9846 §5.2). Since
 `ecffe73` and `16ddd3d` they run on the `server` and `client` modules, whose next `send` writes
 that alert, and each loop closes once the socket has taken it. Two things were missing:
 - A check. `tools/h2_interop/forged_record.go` completes a handshake and then writes a record no
@@ -565,7 +565,7 @@ What each check printed, on macOS arm64:
 - `zig build test`: 2331 of 2331 tests. The four scripts with `--tls go`: "a forged record ends
   with the server's alert: bad record MAC" from both server scripts and "the client's alert: bad
   record MAC" from both client scripts, with every exchange and request as planned.
-- 8 mutations, each **CAUGHT**. `failure_sent` ignoring the owed alert, in each of its four arms,
+- 8 mutations, each **CAUGHT**. `failure_sent` ignoring the unsent alert, in each of its four arms,
   by the module tests. The server sealing nothing once stopped, by the server test and both server
   scripts. A failed record closing the client before its alert, by the client test and both client
   scripts. Each loop closing before its output drained, by the h11 scripts' forged record; in the

@@ -17,8 +17,9 @@ the KeyUpdate record it writes share one buffer (chapulin's decision 253,
   its limit (RFC 9846 §5.5). It reads the rule that its seal reads, so the room and the record
   cannot disagree.
 - **What goes.** The provider's state loses `key_update_may_be_owed` and `records_sealed`, and
-  `record_provider.zig` loses `record_count`. A record that carries no data and owes no answer no
-  longer takes room from the next seal: a NewSessionTicket, or a KeyUpdate that asks for none.
+  `record_provider.zig` loses `record_count`. A record that carries no data and requires no
+  answer no longer takes room from the next seal: a NewSessionTicket, or a KeyUpdate that asks
+  for none.
 - **The examples.** Each project pins stdx `26bd6466` too, so that `--fork` builds one stdx
   (decision 181). A second commit moves each project's colibri pin to this step's commit, once
   that commit is on GitHub.

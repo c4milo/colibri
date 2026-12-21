@@ -60,7 +60,7 @@ are fixed in this step.
   seed `0x25`. A `respond` that writes nothing now leaves the session as it was.
 - **`send_stream` between `output_stream` and `sent_stream`.** The comment on `output_stream`
   says the engine takes no `send_stream` of the connection until `sent_stream`. The call halted
-  at `assert(connection.in_flight_len == 0)` in `send_owed`, seed `0x3`. It now returns 0.
+  at `assert(connection.in_flight_len == 0)` in `send_bytes`, seed `0x3`. It now returns 0.
 
 ## What it does not cover
 
@@ -89,6 +89,6 @@ Mutations, each against `zig build sim -- --engine-hostile-check`:
 | Delete the return for a cancelled entry in `State.open_slot` | CAUGHT, seed `0x0`: `StaleCallTaken` |
 | Delete the generation check in `Slots.resolve` | CAUGHT, seed `0x0`: `EndedWhileOpen` |
 | Delete the return for a closed socket in `take_stream` | CAUGHT, seed `0x4`: `DroppedNotConsumed` |
-| Delete the return for a closed socket in `send_stream` | NOT CAUGHT: a connection whose socket closed owed no byte in any seed |
+| Delete the return for a closed socket in `send_stream` | NOT CAUGHT: a connection whose socket closed had no byte to send in any seed |
 | Delete the line that restores the session in `write_head` | CAUGHT: the assertion in `start_discard` |
-| Delete the return for bytes in flight in `send_stream` | CAUGHT: the assertion in `send_owed` |
+| Delete the return for bytes in flight in `send_stream` | CAUGHT: the assertion in `send_bytes` |

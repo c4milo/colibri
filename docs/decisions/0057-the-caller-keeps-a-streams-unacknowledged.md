@@ -23,16 +23,15 @@ same bytes for an offset every time (RFC 9000 §2.2: "The data at a given offset
 change if it is sent multiple times"). colibri holds no copy to check this against, so it is
 the provider's promise, as protecting a packet correctly is the suite's.
 
-Loss resends exactly what was lost. Entry 56 rewound the stream to the lowest lost offset, as
-the CRYPTO rule does. That is cheap for a handshake flight of a few kilobytes. For a stream it
+Loss resends exactly what was lost. Entry 56 rewound the stream to the lowest lost offset, as the
+CRYPTO rule does. That is cheap for a handshake flight of a few kilobytes. For a stream it
 resends every byte from the lost one to the send offset, up to 256 packets of them at
-`sent_packets_max`, most of them already acknowledged. Instead, a lost packet's range goes
-into a table of lost ranges that the stream table keeps, and `send` frames those before any
-new bytes (§13.3: "Endpoints SHOULD prioritize retransmission of data over sending new
-data"). New bytes wait while a lost range is owed, so the table needs `sent_packets_max`
-ranges. A range split to fit a smaller packet (§13.3) is the exception, and the table joins
-adjacent ranges of one stream to absorb it; a table that fills anyway closes the connection
-with INTERNAL_ERROR.
+`sent_packets_max`, most of them already acknowledged. Instead, a lost packet's range goes into a
+table of lost ranges that the stream table keeps, and `send` frames those before any new bytes
+(§13.3: "Endpoints SHOULD prioritize retransmission of data over sending new data"). New bytes
+wait while a lost range waits to be sent again, so the table needs `sent_packets_max` ranges. A
+range split to fit a smaller packet (§13.3) is the exception, and the table joins adjacent ranges
+of one stream to absorb it; a table that fills anyway closes the connection with INTERNAL_ERROR.
 
 Each range of a stream is then in exactly one place: in one packet in flight, in the lost
 table, or acknowledged. So a count of acknowledged bytes per stream is exact in any order of

@@ -9,12 +9,12 @@ role is on its `main` and the server role has no driver yet. **Check:** step 9's
 
 **This step is about ten pieces, and only the last needs chapulin, 2026-09-20.** Steps 9a to 9d
 built ten leaves and nothing joining them: no `Connection` exists in `src/quic/`, nothing
-declares three `Space`s, and the simulator's QUIC checks drive modules one at a time. What 9e
-owes is the assembly — a receive path, a frame dispatch loop, a datagram send path with §12.2's
-coalescing and §14.1's padding, CRYPTO reassembly per level, the key-schedule timing calls of
-RFC 9001 §4.9 and §6, Retry and version negotiation — plus three things that do not exist at
-all: `tls.Provider`'s QUIC mode, the transport parameters, and a simulator connection check.
-The test-only endpoint and `tools/interop.sh` are the only part that waits on chapulin.
+declares three `Space`s, and the simulator's QUIC checks drive modules one at a time. What 9e has
+to add is the assembly — a receive path, a frame dispatch loop, a datagram send path with §12.2's
+coalescing and §14.1's padding, CRYPTO reassembly per level, the key-schedule timing calls of RFC
+9001 §4.9 and §6, Retry and version negotiation — plus three things that do not exist at all:
+`tls.Provider`'s QUIC mode, the transport parameters, and a simulator connection check. The
+test-only endpoint and `tools/interop.sh` are the only part that waits on chapulin.
 
 `src/tls/tls.zig` said QUIC mode "lands with design §8 step 7". It did not: step 7 shipped the
 packet formats and, after [decision 48](../../decisions/0048-the-suite-holds-every-key-and.md), a
@@ -68,10 +68,10 @@ the peer's parameters not raising it, an idle timeout of zero arming the timer i
 disabling it, every level answering one CRYPTO stream, and the idle timeout read as nanoseconds
 rather than milliseconds.
 
-**The handshake over CRYPTO frames runs, 2026-09-20.** `connection_crypto.zig` is the wiring
-step 9e is named for, and it owns none of the three things it joins: `crypto_stream` turns the
-peer's frames into an in-order run per level, the caller's `tls.QuicProvider` consumes it and
-produces what colibri owes back, and `quic.frame` writes that into CRYPTO frames. No key passes
+**The handshake over CRYPTO frames runs, 2026-09-20.** `connection_crypto.zig` is the wiring step
+9e is named for, and it owns none of the three things it joins: `crypto_stream` turns the peer's
+frames into an in-order run per level, the caller's `tls.QuicProvider` consumes it and produces
+what colibri has to send back, and `quic.frame` writes that into CRYPTO frames. No key passes
 through it — decision 48 sends the secrets from the provider to the suite inside the caller's
 code.
 
@@ -90,7 +90,7 @@ closing with the wrong code. Writing them found a weak test: the parameters it e
 nothing server-only, so reading them under the wrong role would have passed. It now carries a
 stateless reset token, which only a server may send.
 
-**What 9e still owes, 2026-09-20.** Five agents mapped the remaining work against the vendored
+**What 9e still has to do, 2026-09-20.** Five agents mapped the remaining work against the vendored
 RFCs and a sixth checked every claim they made against the tree. The list is longer than the six
 items this paragraph used to hold, and it is ordered: each piece needs the ones above it. The
 four prerequisites are done and struck through; the entries below say what each one printed.
@@ -154,13 +154,13 @@ exists, though not after it closes, because §4.5 says generating them "is not m
 when an endpoint would have to keep state for closed streams, and colibri keeps none.
 
 One check was left unmade there and is now made: §8.2.3's path MTU. `take_path_response` passed
-a hard-coded false, so the second validation was owed after every probe. `Path.Challenge`
+a hard-coded false, so the second validation was due after every probe. `Path.Challenge`
 remembers instead, and `on_challenge_sent` takes the datagram's length rather than a flag, so
 §8.2.1's 1,200 bytes are compared in one place. Recorded below, `4aafd03`.
 
 **Version negotiation is done, 2026-09-20.** RFC 8999 §6 defines the packet for every version
 of QUIC and `packet/invariant.zig` already read and wrote it. What `connection_version.zig`
-adds is RFC 9000 §6's two decisions: when a server owes one, and what a client does with one.
+adds is RFC 9000 §6's two decisions: when a server must send one, and what a client does with one.
 
 The server's half takes no `Connection` and takes a datagram rather than a packet. §6.1 says
 the scheme "allows a server to process packets with unsupported versions without retaining
@@ -198,16 +198,16 @@ process a Handshake packet, which is the trigger RFC 9001 §4.9.1 gives the othe
 
 `zig build test` passes and `zig build lint` and `zig fmt --check` are clean after each commit.
 
-**Seven more things 9e owes that no piece above claims.** ~~Sending a CONNECTION_CLOSE that
+**Seven more things 9e has to do that no piece above claims.** ~~Sending a CONNECTION_CLOSE that
 carries an error code~~ is done, `368344e`, and recorded below. ~~Driving the timers, which is
-one deadline out and one instant in (§4.2)~~ is done, `18e9949`, and recorded below.
-~~Generating a PATH_CHALLENGE and running §8.2's validation~~ is done, `10aabc5`, and recorded
-below. ~~Validating the ECN counts a peer reports (§13.4.2)~~ is done, `ab178c3`, and recorded
-below. ~~Sending a Stateless Reset (§10.3)~~ is done, `9d902e1`, and recorded below.
-~~Retransmitting a lost packet's frames under a new number~~ is done for every frame colibri
-sends, `79d5dd9` and `a15af0f`, and recorded below; §13.3's other rules land with the senders
-they belong to. Scheduling the application level's frames. And golden corpus cases for the receive path's
-new refusals, with their entries in `src/golden/mutations.zig`.
+one deadline out and one instant in (§4.2)~~ is done, `18e9949`, and recorded below. ~~Generating
+a PATH_CHALLENGE and running §8.2's validation~~ is done, `10aabc5`, and recorded below.
+~~Validating the ECN counts a peer reports (§13.4.2)~~ is done, `ab178c3`, and recorded below.
+~~Sending a Stateless Reset (§10.3)~~ is done, `9d902e1`, and recorded below. ~~Retransmitting a
+lost packet's frames under a new number~~ is done for every frame colibri sends, `79d5dd9` and
+`a15af0f`, and recorded below; §13.3's other rules land with the senders they belong to.
+Scheduling the application level's frames. And golden corpus cases for the receive path's new
+refusals, with their entries in `src/golden/mutations.zig`.
 
 **The CONNECTION_CLOSE writer is done, 2026-09-20**, `368344e`. Reading the peer's frame was
 already `connection_frames.zig`'s; `connection_close.zig` is the other half, and every piece
@@ -305,9 +305,9 @@ as it installed the first set — the shape decision 48 already had. A token lon
 54's `token_len_max` is discarded, because §8.1.2 has the client repeat the token in every later
 Initial and one it cannot hold is one it cannot answer.
 
-12 mutations, 11 CAUGHT. The survivor sized an Initial's header without its Token field, which
-no case separated because what bounded every payload was what the provider owed rather than the
-room the header left. A packet built into an output the payload fills is the case that does.
+12 mutations, 11 CAUGHT. The survivor sized an Initial's header without its Token field, which no
+case separated because what bounded every payload was what the provider had to send rather than
+the room the header left. A packet built into an output the payload fills is the case that does.
 
 `zig build test`: 1190 passed, 18 skipped.
 
@@ -372,7 +372,7 @@ had no way to answer RFC 9000 §8.2.3's question — "If an endpoint sends a PAT
 in a datagram that is not expanded to at least 1200 bytes and if the response to it validates
 the peer address, the path is validated but not the path MTU" — because the fact belongs to the
 datagram that went out and nothing kept it. So `take_path_response` passed false, which was safe
-and always wrong: every probe left a second validation owed.
+and always wrong: every probe left a second validation due.
 
 `Path.Challenge` keeps it now. `on_challenge_sent` takes the datagram's length rather than a
 flag, so §8.2.1's "at least the smallest allowed maximum datagram size of 1200 bytes" is
@@ -407,7 +407,7 @@ assertion says why one field answers.
 `zig build test`: 1214 passed, 18 skipped.
 
 **A lone ack-eliciting packet is acknowledged, 2026-09-21**, `53205ae`. Found while wiring the
-timers above, and a real defect rather than a missing piece. `Space.owes_ack` answered on
+timers above, and a real defect rather than a missing piece. `Space.ack_due` answered on
 RFC 9000 §13.2.2's two ack-eliciting packets or on §13.2.1's immediate cases, and nothing knew
 about the deadline under both: one in-order ack-eliciting 1-RTT packet set neither, so colibri
 waited for a second that might never arrive and the peer's Probe Timeout fired instead. §13.2.1
@@ -415,9 +415,9 @@ calls max_ack_delay "an explicit contract".
 
 The space records the instant the oldest packet it has not acknowledged arrived — the oldest,
 because the promise is about every packet and the oldest is nearest to breaking it — and
-`owes_ack` takes the instant. Only the application space arms a deadline: §13.2.1 has every
+`ack_due` takes the instant. Only the application space arms a deadline: §13.2.1 has every
 ack-eliciting Initial and Handshake packet acknowledged immediately, which `receive` already
-records as `ack_immediately`, so those two are owed at once and want no timer.
+records as `ack_immediately`, so those two are due at once and want no timer.
 
 The recovery check's census moved with it, which is recorded above rather than pinned over.
 
@@ -431,14 +431,14 @@ the delay rather than before it.
 
 **The path frames are sent, 2026-09-21**, `10aabc5`. `Path` had run RFC 9000 §8.2's validation
 since step 9c and nothing wrote a frame: `on_challenge_sent` had no caller, and the PATH_RESPONSE
-a peer's challenge earned was reported to the caller in `Report.owed` rather than sent. The
+a peer's challenge earned was reported to the caller in `Report.unreported` rather than sent. The
 connection remembers both now — sixteen bytes each — and the send path writes them into the
 next 1-RTT packet, which is where §12.5's Table 3 permits them.
 
 §8.2.1 and §8.2.2 both expand the datagram that carries one to §14.1's 1,200 bytes, and both
 except the anti-amplification limit. Neither needs a check for that exception: `datagram_ceiling`
 already bounds every datagram by §8's allowance, so a server that may not send 1,200 bytes sends
-fewer and §8.2.3's second validation is exactly what the short datagram leaves owed. The two
+fewer and §8.2.3's second validation is exactly what the short datagram leaves due. The two
 rules meet in one place rather than arguing at two.
 
 §8.2.4's timer is "three times the larger of the current PTO or the PTO for the new path (using
@@ -447,7 +447,7 @@ max_ack_delay, because RFC 9002 §5.3 resets the estimator on migration and leav
 is a property of the peer and not of the path.
 
 What stays the caller's is the unpredictable data §8.2.1 requires, because invariant 5 forbids
-colibri a random number, and the decision to probe at all. `Path.owe_challenge` is the whole of
+colibri a random number, and the decision to probe at all. `Path.queue_challenge` is the whole of
 the entry point.
 
 15 mutations, 13 CAUGHT. Both survivors were tests that could not tell two values apart: one
@@ -523,7 +523,7 @@ all data has been acknowledged." Nothing did, so a lost handshake packet ended t
 §13.3's shape is worth stating, because it is not the one the name suggests. "QUIC packets that
 are determined to be lost are not retransmitted whole. The same applies to the frames" — the
 *information* is sent again, by whoever holds it. So there is no queue of frames to replay:
-each piece keeps what it owes and writes it afresh. The send window `fd97a12` added for a
+each piece keeps what it has to send and writes it afresh. The send window `fd97a12` added for a
 Retry's repeat is the CRYPTO half of exactly that, and what was missing was the record of which
 bytes a packet carried.
 
@@ -554,7 +554,7 @@ until it is acknowledged".
 `zig build test`: 1245 passed, 18 skipped.
 
 **§13.3's table is in the frame it belongs to, 2026-09-22**, `a15af0f`. `Frame.repair` answers
-what a lost packet owes for each frame type, one arm per sentence of §13.3, beside
+what a lost packet requires for each frame type, one arm per sentence of §13.3, beside
 `permitted_at` and `is_ack_eliciting` because it is the same kind of fact about a frame. The
 switch has no `else`, so a frame type added to the union stops the build until its rule is
 written down.
@@ -616,7 +616,7 @@ how far the caller's bytes reach, how far colibri has framed them, how many the 
 acknowledged, and whether the caller ended the stream there. `Streams.on_range_acknowledged`
 adds an acknowledged range to its stream and moves the sending part to "Data Recvd" once every
 byte and the FIN are acknowledged (RFC 9000 §3.1). `Streams.on_range_lost` keeps a lost range
-in `stream_lost.LostRanges`, the ranges owed again across every stream, oldest first, unless the
+in `stream_lost.LostRanges`, the ranges to send again across every stream, oldest first, unless the
 stream has sent RESET_STREAM (§13.3).
 
 The count is exact because each framed byte is in one place: one packet in flight, the lost
@@ -624,10 +624,10 @@ table, or acknowledged. [Invariant 29](../../invariants.md#inv-29) states that, 
 `Outgoing.on_acknowledged` asserts that the count never passes the framed offset.
 
 The lost table holds `stream_lost_ranges_max` ranges, which is `sent_packets_max`: a lost range
-comes from one lost packet, and new bytes wait while any range is owed. A range split to fit
-a smaller packet (§13.3) lies next to its remainder, so the table joins adjacent ranges of one
-stream, and losing the piece again leaves one entry and not two. A table that fills anyway
-refuses the range with `Full`, which the connection turns into INTERNAL_ERROR.
+comes from one lost packet, and new bytes wait while any range waits to be sent again. A range
+split to fit a smaller packet (§13.3) lies next to its remainder, so the table joins adjacent
+ranges of one stream, and losing the piece again leaves one entry and not two. A table that fills
+anyway refuses the range with `Full`, which the connection turns into INTERNAL_ERROR.
 
 30 mutations, 30 CAUGHT. Two cases were written for one mutation each: a range whose bytes go
 out before its FIN, and a stream still in "Send" losing a range. One check in
@@ -693,14 +693,14 @@ count reaches its final size belongs to the QUIC connection check
 **The handshake completes, and a server sends HANDSHAKE_DONE, 2026-09-22**, `064022f`. Nothing
 set `handshake_complete` outside the tests, so a server never confirmed its handshake or sent
 HANDSHAKE_DONE, and a colibri client never confirmed either. `connection_handshake.complete`
-marks the handshake complete once the provider reports it (RFC 9001 §4.1.1), after requiring
-the peer's transport parameters (§8.2). A server confirms at the same moment (§4.1.2), owes a
+marks the handshake complete once the provider reports it (RFC 9001 §4.1.1), after requiring the
+peer's transport parameters (§8.2). A server confirms at the same moment (§4.1.2), queues a
 HANDSHAKE_DONE frame and discards its Handshake keys (§4.9.2).
 
 The frame goes in a 1-RTT packet (RFC 9000 §12.4, Table 3), after the path frames and before
 any bytes. RFC 9000 §13.3 retransmits it until it is acknowledged, and that needs only the
 number of the packet that last carried it. So the connection keeps that number and
-`recovery_sent.Record` stays at 40 bytes. Losing that packet owes the frame again. An
+`recovery_sent.Record` stays at 40 bytes. Losing that packet makes the frame due again. An
 acknowledgment of it, and of no other packet or space, ends the obligation.
 
 At a client, `connection_frames.Report.handshake_done` says a HANDSHAKE_DONE confirmed the
@@ -728,7 +728,7 @@ MAX_STREAMS then offers. MAX_STREAM_DATA stops once the stream's receiving part 
 §13.3 resends a lost limit frame at the current value, and only when the lost packet carried
 the most recent frame for its scope. `flow.Advertised` holds that packet's number for each
 scope: the connection, each stream, and each stream type. A loss is matched by number, so an
-acknowledgment needs nothing, and a frame with no room stays owed for the next packet.
+acknowledgment needs nothing, and a frame with no room stays queued for the next packet.
 
 Two defects came up on the way. With a window of 0 or 1, `window / flow_credit_fraction` is
 0, so `credit_frame_limit` offered a limit on every call, and MAX_STREAMS went out in every
@@ -757,7 +757,7 @@ and unsent on a stream still in "Ready" or "Send" (§4.1: a sender that "has dat
 is blocked"). For STREAMS_BLOCKED it means an open the peer's limit refused since the last
 stream this endpoint opened (§4.6: "unable to open a new stream"), which `Streams.open_local`
 now records. A lost one goes again at the current limit while the endpoint is still blocked,
-and the debt is dropped once it is not (§13.3). The same `on_packets_lost` covers all six flow
+and the frame is dropped once it is not (§13.3). The same `on_packets_lost` covers all six flow
 control frames.
 
 Not done: §4.1's SHOULD to send a BLOCKED frame "periodically" while blocked with nothing in
@@ -777,7 +777,7 @@ says MUST be answered with RESET_STREAM. `connection_stream_send.reset` abandons
 so nothing is framed after the decision. The frame's final size is every byte framed, which
 can no longer change, so each copy is the same (§13.3: its content "MUST NOT change when it is
 sent again"). `stop_sending` asks the peer to stop, while the receiving part is in "Recv" or
-"Size Known" (§19.5). A STOP_SENDING from the peer now owes a reset with the peer's error code
+"Size Known" (§19.5). A STOP_SENDING from the peer now requires a reset with the peer's error code
 (§3.5). colibri resets at once in "Data Sent" too, where §3.5 allows but does not require a
 wait.
 
@@ -799,12 +799,12 @@ acknowledgment walk that could never fail was removed rather than kept as an equ
 room, with the rule behind each place. Three rules were missing from it.
 
 RFC 9000 §13.2.1: "An endpoint SHOULD send an ACK frame with other frames when there are new
-ack-eliciting packets to acknowledge." An ACK went out only once it was owed. Now a pending one
+ack-eliciting packets to acknowledge." An ACK went out only once it was due. Now a pending one
 is written whenever the packet carries anything else. If nothing follows, the ACK is taken back
 and the space's count and instant are restored, so a lone ACK still waits for its deadline.
 
 RFC 9002 §6.2.4's probes. `Recovery.Action.probe` asked the caller for ack-eliciting packets
-that nothing could build when there was nothing to send. `connection_send.owe_probes` records
+that nothing could build when there was nothing to send. `connection_send.queue_probes` records
 the count per level. Each ack-eliciting packet at that level counts one off, and one that would
 elicit nothing carries a PING. A probe carries new frames or a PING and never repeats a range
 in flight, which invariant 29 needs.
@@ -828,7 +828,7 @@ must leave its count, and a first-ranked stream that frames nothing.
 `zig build test`: 1318 passed, 18 skipped.
 
 **NEW_CONNECTION_ID and RETIRE_CONNECTION_ID are sent, 2026-09-22**, `0e074ef` and `e07bad8`.
-Nothing gave a peer a second connection ID. The retirements a peer's Retire Prior To owed were
+Nothing gave a peer a second connection ID. The retirements a peer's Retire Prior To required were
 queued and never sent.
 
 `connection_id_frames.issue` takes a connection ID's bytes and its Stateless Reset Token from
@@ -846,7 +846,7 @@ one this connection answers to.
 
 Both frames travel in 1-RTT packets, after RESET_STREAM and STOP_SENDING. Each keeps a
 `frame.Latest`, so a lost one goes again with the same content (§13.3). A NEW_CONNECTION_ID
-stays owed-on-loss until the peer retires the ID. A retirement leaves once its frame is
+stays due again on a loss until the peer retires the ID. A retirement leaves once its frame is
 acknowledged, which `connection_id_frames.on_packets_acknowledged` does; before, the queue
 drained as the frame was read, whether or not it arrived. `0e074ef` split `connection_id.zig`'s
 tests out first, for length.
@@ -1371,12 +1371,12 @@ asks for one (RFC 9000 §13.2). An Initial probe does not.
   the client had stayed incomplete until the next datagram arrived (RFC 9001 §4.1.1). 3
   mutations, 3 CAUGHT.
 - `7d2c208`, [#43](https://github.com/c4milo/colibri/issues/43): a sender held back by flow
-  control with no ack-eliciting packet in flight owes its DATA_BLOCKED and STREAM_DATA_BLOCKED
-  frames again one PTO after its last ack-eliciting 1-RTT packet (RFC 9000 §4.1's
-  "periodically"). `connection_timer` reports it as `Kind.blocked`. The period is the named
-  limit `blocked_repeat_probe_timeouts`, one PTO. That is longer than a round trip, and a
-  comptime assert holds it below the three PTOs RFC 9000 §10.1 sets as the idle timeout's
-  floor. 10 mutations, 10 CAUGHT; a draining connection owing the frames first survived.
+  control with no ack-eliciting packet in flight has its DATA_BLOCKED and STREAM_DATA_BLOCKED
+  frames to send again one PTO after its last ack-eliciting 1-RTT packet (RFC 9000 §4.1's
+  "periodically"). `connection_timer` reports it as `Kind.blocked`. The period is the named limit
+  `blocked_repeat_probe_timeouts`, one PTO. That is longer than a round trip, and a comptime
+  assert holds it below the three PTOs RFC 9000 §10.1 sets as the idle timeout's floor. 10
+  mutations, 10 CAUGHT; a draining connection with the frames due first survived.
 - `5a64471`, [#33](https://github.com/c4milo/colibri/issues/33): the golden corpus gains
   `quic_receive`, 17 cases walked through `connection_receive` at a client in a state the
   manifest names. Each pins the first discard, or the connection error the walk returns.
@@ -1405,16 +1405,16 @@ The four pieces:
   recorded: Appendix A.1 tracks ack-eliciting packets, and a peer need not acknowledge one
   (RFC 9000 §13.2.1), so its record would hold a table slot until loss detection gave it up.
 - `connection_timer.on_instant` runs Appendix A.9's `OnLossDetectionTimeout`. The packets it
-  declares lost go through `connection_recovery`, and a Probe Timeout owes the probes `send`
+  declares lost go through `connection_recovery`, and a Probe Timeout queues the probes `send`
   builds. Discarding Initial or Handshake keys discards that space's records (RFC 9002 §6.4),
   and the peer's max_ack_delay now reaches the Probe Timeout.
 
 RFC 9002 §7 bounds what `send` puts in flight by the congestion window. A level sends
 ack-eliciting packets only while the window holds the rest of the datagram, so a packet is never
-cut short to fit and §14.1's padding fits too. Until then it sends only an ACK the space owes.
-A PTO probe and a CONNECTION_CLOSE go whatever the window says. A client the window holds back
-sends no Initial, because §14.1's padding would put it in flight. A space whose table is full
-sends nothing until an acknowledgment arrives.
+cut short to fit and §14.1's padding fits too. Until then it sends only an ACK that is due in the
+space. A PTO probe and a CONNECTION_CLOSE go whatever the window says. A client the window holds
+back sends no Initial, because §14.1's padding would put it in flight. A space whose table is
+full sends nothing until an acknowledgment arrives.
 
 Appendix A.8's timer reads four facts from the rest of the connection: whether the handshake is
 confirmed, whether this endpoint holds Handshake keys, whether the peer has validated its
@@ -1606,7 +1606,7 @@ probe at the Initial and Handshake levels now repeats the first one's CRYPTO byt
 - The QUIC check's census is now 13,719 datagrams, 13,790 packets, 684 dropped and 541 marked,
   crc32 `0xedec6668`, in Debug and in ReleaseSafe on macOS arm64. The other four QUIC censuses
   and both h3 digests moved with it.
-- 4 mutations, 4 CAUGHT: no repeat, a repeat with no probe owed, a repeat from offset 0, and a
+- 4 mutations, 4 CAUGHT: no repeat, a repeat with no probe unsent, a repeat from offset 0, and a
   PTO that notes no offset.
 - The runner at `740c05a` against quic-go on macOS arm64, with the change at `c881163`: every
   case of `handshake`, `transfer`, `retry`, `resumption` and `handshakeloss` passed in both

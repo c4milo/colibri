@@ -73,7 +73,7 @@ Mutations: 31 applied over the flow control, the table and the pool's new access
   is sent again only when it was the most recent of its kind, and step 9e's BLOCKED repeat
   ([#43](https://github.com/c4milo/colibri/issues/43)). The network loses, reorders and
   duplicates frames and acknowledgments, and the idle timeout of §10.1 closes a connection with
-  nothing in flight, nothing owed and no shorter timer armed. The properties: no limit is
+  nothing in flight, nothing to send and no shorter timer armed. The properties: no limit is
   passed, a final size never changes, "Data Recvd" comes only with every byte, a stream done
   at the receiver has given all its connection credit back, no frame goes out that §3.3
   forbids, and a blocked sender is released and the stream finishes.

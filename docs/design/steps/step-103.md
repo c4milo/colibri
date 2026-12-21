@@ -16,9 +16,9 @@ h11 head. Each such read cost about 1,000 instructions.
   `start_tcp`, `transport_closed`, and a `receive` with input. `send_stream` drops it when it
   writes. Past its handshake, a connection that may write no byte now writes none, and changes
   nothing the pool reports.
-- **Why the next read finds nothing.** Each step of `plan` shows in the rest of its pass, or owes
-  an event that `owed` reports at once. So a pass that reports nothing leaves a pool on which the
-  same steps report nothing again.
+- **Why the next read finds nothing.** Each step of `plan` shows in the rest of its pass, or has
+  an event that `next_unreported_event` reports at once. So a pass that reports nothing leaves a
+  pool on which the same steps report nothing again.
 - **The end of the record.** Each deadline of the pool fires in `on_instant`, which drops the
   record. An exchange that waits may open a connection once an Alt-Svc alternative goes stale
   (RFC 7838 §2.2), so with one the record ends at the next instant. The program's `now_ns`

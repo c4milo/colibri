@@ -171,6 +171,5 @@ On this step's tree, which is main's head bbfaa871 with this step's commits, on 
   were. colibri still refills L1d about 27 times per message against uWebSockets' 17. The owner
   chose those refills as the next cut, before v0.29.0.
 - **TLS.** No judge input runs WebSocket over TLS, and over TLS the change does nothing.
-- **The rest of the vocabulary.** docs/usage.md and many comments still say that a
-  connection "owes" bytes. h2, h3, QUIC and the websocket module name what they have yet to send
-  `..._owed`, as `reset_owed` and `pong_owed`.
+- **The rest of the vocabulary.** docs/usage.md, many comments, h2, h3, QUIC and the websocket
+  module still used the old word then. Steps 142 and 143 renamed and reworded them.

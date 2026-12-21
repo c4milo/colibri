@@ -25,7 +25,7 @@ None. The example calls what steps 121 to 125 named, and it needed no other name
     offer of permessage-deflate with `websocket.deflate.accept`, answers 101, and sets the
     request's timer. Its `on_data` passes
     the tunnel's bytes to a `websocket.Connection`, echoes each message, and writes the frames
-    that the connection owes. It compresses the echo of a message of 64 bytes or more. Its
+    that the connection has to send. It compresses the echo of a message of 64 bytes or more. Its
     `on_timer` writes a Ping and sets the timer again. Once both Close frames passed, it ends
     its response, which closes the connection (RFC 6455 §7.1.1).
   - `client.zig` is one `client.ConnectionPool` whose protocols are h11 alone. It sends a GET
@@ -99,7 +99,7 @@ Mutations, each measured against `zig build example-websocket`, and each CAUGHT:
 | The client counts each message as compressed | The check: the client's `compressed` |
 | The route echoes each message as text | The client: `ExchangeWrong` at the echo's kind |
 | The route drops the last byte of each echo | The client: `ExchangeWrong` at the echo's length |
-| The route writes no frame that the connection owes | The run does not end: no Close frame |
+| The route writes no frame that the connection has to send | The run does not end: no Close frame |
 | The route does not end its response at the close | The run does not end |
 | The client writes no Pong | The check: the route's `pongs` |
 | The client sends no Close frame | The run does not end |

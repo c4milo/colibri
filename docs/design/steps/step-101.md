@@ -2,12 +2,13 @@
 
 [Design §8, the build plan](../../design.md#8-build-plan)
 
-Each event that a client gives read each slot of its connection
-([issue 175](https://github.com/c4milo/colibri/issues/175)). `Owed.next` calls `Slots.owing` three
-times and `Slots.oldest_reportable` once, and `Connection.over` calls `Slots.idle` and
-`Slots.count`. So a connection of 100 slots read about 800 slots at each event, whatever it held.
-paila 0.2.0 held clients of 100 slots. At 80,000 req/s over h11, six functions of the client took
-about half of its samples, and the judge's latency run of step 13f.11 named paila the limit there.
+Each event that a client gives read each slot of its connection ([issue
+175](https://github.com/c4milo/colibri/issues/175)). `UnreportedEvents.next` calls
+`Slots.first_unreported` three times and `Slots.oldest_reportable` once, and `Connection.over`
+calls `Slots.idle` and `Slots.count`. So a connection of 100 slots read about 800 slots at each
+event, whatever it held. paila 0.2.0 held clients of 100 slots. At 80,000 req/s over h11, six
+functions of the client took about half of its samples, and the judge's latency run of step
+13f.11 named paila the limit there.
 
 - **The end of the slots held.** `Slots.used_end` is the index past the last slot that holds an
   exchange, and each slot from it on is free. `take` takes the first free slot, so the exchanges
@@ -26,12 +27,12 @@ about half of its samples, and the judge's latency run of step 13f.11 named pail
 - **Memory.** `@FieldType(client.ConnectionPool(.{}), "quic")` grows from 556,976 to 556,984
   bytes, and `client.ConnectionPool(.{})` from 575,448 to 575,456. A TCP connection and a pool
   with no QUIC state keep their sizes: the new `u32` takes bytes that were padding.
-- **Why not counts.** The issue proposed a count for each stage, and the slots that owe each
-  event. A count changes at each change of stage and of each flag, which the files of each
-  protocol make. The end changes at each take and each free, which `slots.zig` alone makes, and
-  the walks keep their code. The cost: an exchange in a high slot holds the end there, and each
-  walk reads up to it. A connection that holds its most requests reads them all at each event,
-  as before.
+- **Why not counts.** The issue proposed a count for each stage, and the slots that have each
+  event to report. A count changes at each change of stage and of each flag, which the files of
+  each protocol make. The end changes at each take and each free, which `slots.zig` alone makes,
+  and the walks keep their code. The cost: an exchange in a high slot holds the end there, and
+  each walk reads up to it. A connection that holds its most requests reads them all at each
+  event, as before.
 
 ## Instructions
 

@@ -28,10 +28,11 @@ each walk's calls on a real `h11.Connection` and compares each result and each s
 - `H11ServerCallsTrace.tla`: the walks. Each step prints its event, its result class and the
   state.
 
-The state holds the code's fields: `phase`, `end_owed`, `close_after`, `answered`, `responded`,
-`failure`, `reply_status`, `request_body`, `discard_len_max`, `discard_left`, the reader's kind,
-its bytes left, the chunked decoder's state and the bytes its search read, and the writer's
-kind, its bytes left and its owed CRLF. It also holds the peer's bytes that no `receive` took.
+The state holds the code's fields: `phase`, `end_unreported`, `close_after`, `answered`,
+`responded`, `failure`, `reply_status`, `request_body`, `discard_len_max`, `discard_left`, the
+reader's kind, its bytes left, the chunked decoder's state and the bytes its search read, and the
+writer's kind, its bytes left and its unsent CRLF. It also holds the peer's bytes that no
+`receive` took.
 
 A step is one unit of the peer's bytes or one call of the program. The peer sends a request
 head (GET, HEAD, CONNECT, a POST with a Content-Length, a chunked POST, each with or without the
@@ -44,7 +45,7 @@ The model is written from RFC 9112 and from the doc comments of the calls. Its i
 
 - `NoHalt`: no order of calls reaches a state where the code must halt.
 - `OneFinalResponse`: one final response answers each request (RFC 9112 §9.2).
-- `NothingAfterClose`: a closed connection writes nothing but the owed error response (RFC 9112
+- `NothingAfterClose`: a closed connection writes nothing but the unsent error response (RFC 9112
   §9.6).
 - `RefusalChangesNothing`: a call that returns an error leaves the state as it was.
 - `Typed` and `Shape`: each field holds a value of its type, and the fields agree with the
@@ -92,9 +93,9 @@ step's, and the model states the rule that the code now keeps.
   that rest, so the connection now closes after the response (RFC 9112 §9.3), and the field's
   doc comment says so. `H11ServerCalls_field_after_head.cfg` lets the program set the field at
   any time, and `NoHalt` holds there.
-- **`write_pending` after `transport_closed`.** The owed error response was still written once
+- **`write_pending` after `transport_closed`.** The unsent error response was still written once
   the program said that the transport ended. `transport_closed` now clears it. A program that
-  calls `fail` with a status after that owes a response again, by its own call.
+  calls `fail` with a status after that has a response to send again, by its own call.
 
 The first walks found one error of the model: it opened the tunnel for a 200 to CONNECT alone,
 and the code opens it for each 2xx, a 204 too (RFC 9112 §6.3 rule 2).

@@ -146,11 +146,12 @@ end of data, the bound removed, the reset removed, and the bound off by one.
 `zig build test` passes 976 of 976, `h2spec` still prints 144 passed, and both simulator
 checksums are where they were.
 
-**Still owed for the step.** `h2spec -t -k`; the same interop over TLS; and the server
-direction against curl, nghttp and Go's client, which cleartext could run today and nobody has
-yet. The provider itself is no longer owed: both roles are filled and both are proved live
-above. What stands between here and `h2spec -t -k` is [decision 46](../../decisions/0046-every-endpoint-in-srctesting-does-its.md) — chapulin's
-handshake blocks, and the h2 server's rule is that `poll` is the only call that waits.
+**Still to do for the step.** `h2spec -t -k`; the same interop over TLS; and the server direction
+against curl, nghttp and Go's client, which cleartext could run today and nobody has yet. The
+provider itself is no longer missing: both roles are filled and both are proved live above. What
+stands between here and `h2spec -t -k` is [decision
+46](../../decisions/0046-every-endpoint-in-srctesting-does-its.md) — chapulin's handshake blocks,
+and the h2 server's rule is that `poll` is the only call that waits.
 
 **Ruled by the owner on 2026-09-20: wait for chapulin.** A serial TLS endpoint and a thread for
 each handshake were both offered and both lost; decision 46 stands unamended. What colibri waits
@@ -200,10 +201,10 @@ replaces. chapulin sends that reply from inside `ch_read`. Before this fix, the 
 nowhere to go, so the session failed, and h2 never called the provider's `handshake_write`,
 which its contract says it calls for the life of the connection.
 - The adapter keeps what chapulin sends during a read, and reports that record as `.key_update`.
-- `connection_tls.encrypt` writes what the provider owes before any record it seals. It asks
+- `connection_tls.encrypt` writes what the provider has to send before any record it seals. It asks
   only after a KeyUpdate, so the common record still crosses the vtable once, and the cost check
   did not move.
-- The endpoint seals on every step, and opens no record while a reply is owed.
+- The endpoint seals on every step, and opens no record while a reply is unsent.
 - A zero-key test sends a KeyUpdate through chapulin and reads the reply, under the old keys,
   ahead of anything else. The same work found that the client's `TRANSPORT=tls` object cannot
   survive a record carrying no data: the read runs dry and chapulin fails the session. The
@@ -214,7 +215,7 @@ which its contract says it calls for the life of the connection.
 built `TRANSPORT=record`, like the server's ([decision 82](../../decisions/0082-the-test-only-tls-server-drives.md)). That fixes the
 failure above: a record that carries no data now leaves the session live.
 - `chapulin_client.zig` stages the ClientHello with `ch_record_init`, passes what the caller
-  read to `ch_record_in`, and collects what it owes from `ch_record_out`. No call touches a
+  read to `ch_record_in`, and collects what it has to send from `ch_record_out`. No call touches a
   descriptor.
 - A `TRANSPORT=tls` object does not link. Every TLS endpoint calls chapulin's
   `ch_build_matches` at start, so an object built with other defines than colibri reads the
@@ -295,7 +296,7 @@ What each check printed on macOS arm64, with chapulin `b32ad68` built as CLAUDE.
   `tools/interop.sh <checkout> quic-go,ngtcp2 handshake,transfer,retry,resumption,keyupdate,http3`
   passed every case in both roles against both peers.
 
-Every check step 5 names has passed, and the step owes nothing more.
+Every check step 5 names has passed, and the step has nothing left to do.
 
 **The KeyUpdate cap, 2026-09-26** ([#19](https://github.com/c4milo/colibri/issues/19)). RFC 9846
 §4.7.3 forbids a sender more than 2^48-1 key updates, which `tls_provider.constants` names
@@ -303,7 +304,7 @@ Every check step 5 names has passed, and the step owes nothing more.
 cap: `KeyUpdateError.EpochExhausted`. It means nothing was written and the keys did not change,
 so the connection goes on; `TlsFailed` would end the connection and `Unsupported` would be false.
 colibri itself never starts a key update, and at the cap a provider ignores a peer's
-`update_requested` and owes no reply, which `handshake_write` already reports by writing nothing.
+`update_requested` and sends no reply, which `handshake_write` already reports by writing nothing.
 chapulin does that at `handshake_post.c` and has no call that starts one, so its adapter answers
 `Unsupported` as before. The null provider now counts its key updates and refuses at the cap.
 Mutations of that count, each **CAUGHT** by a §4.7.3 test in `null_provider.zig`: a cap never

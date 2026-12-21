@@ -5,13 +5,13 @@
 Adopted on 2026-09-28 for [#76](https://github.com/c4milo/colibri/issues/76); the owner may overrule
 it.
 
-RFC 9000 §13.2: "When sending a packet for any reason, an endpoint SHOULD attempt to include
-an ACK frame if one has not been sent recently." colibri wrote an ACK frame only when its
-space owed one or had new ack-eliciting packets, so once its ACK frames were lost, a probe
-carried a PING alone. In the QUIC Interop Runner's `handshakeloss` case, quinn's client lost
-its request, and colibri's server acknowledged the client's later packets in five packets the
-network dropped. The server's probes then carried PINGs, the client never learned which of
-its packets arrived, and it never sent the request again.
+RFC 9000 §13.2: "When sending a packet for any reason, an endpoint SHOULD attempt to include an
+ACK frame if one has not been sent recently." colibri wrote an ACK frame only when one was due in
+its space or the space had new ack-eliciting packets, so once its ACK frames were lost, a probe
+carried a PING alone. In the QUIC Interop Runner's `handshakeloss` case, quinn's client lost its
+request, and colibri's server acknowledged the client's later packets in five packets the network
+dropped. The server's probes then carried PINGs, the client never learned which of its packets
+arrived, and it never sent the request again.
 - A PTO fires when none of an endpoint's recent packets was acknowledged, and the ACK frames it
   sent in them may be what the path lost. So each probe at the Handshake or application level
   carries its space's latest ACK frame, as a packet to a path awaiting validation does

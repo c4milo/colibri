@@ -1,4 +1,4 @@
-# Decision 66: A PTO at the application level declares the oldest ack-eliciting packets in flight lost, as many as the probes it owes, so the probes carry what those packets held
+# Decision 66: A PTO at the application level declares the oldest ack-eliciting packets in flight lost, as many as the probes it has to send, so the probes carry what those packets held
 
 [All decisions](../decisions.md) · Section: [The h2 connection](../decisions.md#the-h2-connection)
 

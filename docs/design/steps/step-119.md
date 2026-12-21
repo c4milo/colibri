@@ -48,7 +48,7 @@ library's, in the packet builder. No public name changes.
     - Between connection IDs of 4 bytes, a Handshake packet's Length takes one byte in a room
       of 79 bytes, the last whose packet it counts, and two bytes in a room of 80.
   - `connection_send_length_test.zig`, a new file, holds one test. A server gets one datagram
-    of 1,200 to 1,264 bytes and owes a flight of 6,000 bytes. It sends each datagram that its
+    of 1,200 to 1,264 bytes and has a flight of 6,000 bytes to send. It sends each datagram that its
     allowance holds, and a client reads each one. Before the fix, the server halted at its
     fourth datagram after a datagram of 1,227 bytes.
   - `pool_secure_hostile_check.zig` holds a test that runs the seed, which must end with no

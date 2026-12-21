@@ -77,8 +77,8 @@ needs 16 connections, because h11 carries one exchange at a time on a connection
   defects, and the commits after 1ef67695 fix them:
   - bbb175e8: with more exchanges than the 16 slots of a connection, an assertion in
     `on_connected` stopped the program. The hand-over now asks `takes`: room, and a free slot.
-  - 889dee28: an exchange that moved to a blocked connection gave it a debt and no `send`.
-  - b68081f2: two failures at one address skipped the next address, and an `open` owed across
+  - 889dee28: an exchange that moved to a blocked connection gave it bytes to send and no `send`.
+  - b68081f2: two failures at one address skipped the next address, and an `open` unreported across
     `set_values` kept the old address. `Link.replaced` goes.
   - d2fc5e86: `init` took memory longer than its options need, and the docs of the event bound
     and of a second `init` said too little.
@@ -90,8 +90,8 @@ needs 16 connections, because h11 carries one exchange at a time on a connection
     names. A `transport_closed` after a start is new I/O, and the doc now says so.
 - **The replay and the rename.**
   - The branch moved onto main's 5f4436a2, the chapulin 50d7d17b bump. 3ee2662b gives the new
-    sizes, since a TCP connection holds 56 bytes fewer. After a KeyUpdate alone, a connection
-    owes no bytes: the provider writes the answer in front of the next record of data.
+    sizes, since a TCP connection holds 56 bytes fewer. After a KeyUpdate alone, a connection has
+    no bytes to send: the provider writes the answer in front of the next record of data.
   - The branch then moved onto d0d4e4b5, which makes the aioquic environment whole again. The
     one conflict was in CLAUDE.md, and `tools/pool_interop.sh` now calls `tools/python_venv.sh`.
   - 5d574f93: counts and limits say requests, at the owner's ruling of 2026-10-20 (decision
@@ -99,7 +99,7 @@ needs 16 connections, because h11 carries one exchange at a time on a connection
     0x8742d7c9 and endpoint 0x29a4f339. Every count and every wire hash is unchanged.
 - **The memory table.** A pool at the default counts holds 705,952 bytes and its memory
   306,336: 1,012,288, 72 more than `client.Channel`. Each TCP connection more adds 305,696.
-- **Owed before the push.** `tools/ci.sh` on the exact tree, whose TLA+ section now runs the
+- **To run before the push.** `tools/ci.sh` on the exact tree, whose TLA+ section now runs the
   two pool configurations, the two mutants and `tools/pool_trace.sh`: about 4 minutes more on
   this laptop.
 

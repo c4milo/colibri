@@ -5,7 +5,7 @@
 Ruled by the owner on 2026-09-24, for https://github.com/c4milo/colibri/issues/59. It amends
 [invariant 21](../invariants.md#inv-21).
 
-RFC 9001 §4.8 owes the peer a CONNECTION_CLOSE when TLS fails. A TLS stack that failed keeps
+RFC 9001 §4.8 requires a CONNECTION_CLOSE to the peer when TLS fails. A TLS stack that failed keeps
 only the write keys the close needs, and wipes every read key. chapulin keeps one close per
 level, and drops that level's write keys once it has sealed it. colibri's own record still
 counted those levels as available, so the send failed with `NoSpaceLeft`, no close went out,

@@ -16,23 +16,23 @@ TLS session over TCP a buffer for its sealed records. The owner ruled three poin
    `h11.Connection.decrypt` take `[]u8` too. The engine's `receive` and the pool's already pass
    mutable bytes, so a program sees no change.
 2. **A record is sealed where the caller wrote its plaintext.** The caller writes the plaintext
-   at `output[record_header_len..]`, where `record_header_len` is RFC 9846 §5.1's five bytes,
-   and calls `encrypt_record(context, output, plaintext_len)`. The provider seals it there, in
-   the records `writable_len(output.len)` counts, all of them or none. It returns the bytes the
-   records take from `output[0]`. A KeyUpdate the provider owes goes in front of them (RFC 9846
-   §4.7.3), and the provider moves the records to make room. `writable_len` already keeps that
-   room. After a failure, h2's and h11's `encrypt` write only the alert the provider owes, as
-   before.
+   at `output[record_header_len..]`, where `record_header_len` is RFC 9846 §5.1's five bytes, and
+   calls `encrypt_record(context, output, plaintext_len)`. The provider seals it there, in the
+   records `writable_len(output.len)` counts, all of them or none. It returns the bytes the
+   records take from `output[0]`. A KeyUpdate the provider has to send goes in front of them (RFC
+   9846 §4.7.3), and the provider moves the records to make room. `writable_len` already keeps
+   that room. After a failure, h2's and h11's `encrypt` write only the alert the provider has to
+   send, as before.
    - `encrypt_parts` stays as decision 139 has it. The provider copies the head and the data to
      `output[record_header_len..]` and seals them there, as it does now. The data comes from the
-     program's memory, so one copy is owed either way.
+     program's memory, so one copy is needed either way.
    - The server's h2 and h11 write their frames and heads into `Connection.output`, after the
      records there and five bytes past them. `internal.room` gives them only the plaintext whose
      records still fit, with a KeyUpdate's record kept free: a record the peer sends before the
-     seal may make the provider owe one. `output_stream` seals that run where it lies and returns
-     the records from `Connection.output`, as it returns the bytes of a cleartext connection. So
-     a TLS session over TCP holds no `sealed` buffer, and decision 176's second buffer goes. A
-     send that takes the records frees their room, as a cleartext send does.
+     seal may give the provider one to send. `output_stream` seals that run where it lies and
+     returns the records from `Connection.output`, as it returns the bytes of a cleartext
+     connection. So a TLS session over TCP holds no `sealed` buffer, and decision 176's second
+     buffer goes. A send that takes the records frees their room, as a cleartext send does.
    - The client's `send` copies its plaintext into the socket's output at `record_header_len`
      and seals it there, and `seal_content` copies the program's content there. These are the
      copies the provider made before, so the client's count of copies does not change.

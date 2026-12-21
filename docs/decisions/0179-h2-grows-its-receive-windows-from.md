@@ -31,7 +31,7 @@ The rulings:
 2. **The growth goes out in the WINDOW_UPDATE.** Its increment is the credit given back and the
    growth (RFC 9113 §6.9.1). SETTINGS_INITIAL_WINDOW_SIZE stays 65,535. So the preface does not
    change, and each stream starts as the peer expects.
-3. **A WINDOW_UPDATE is owed once the credit reaches half the window,** `window_credit_fraction`,
+3. **A WINDOW_UPDATE is due once the credit reaches half the window,** `window_credit_fraction`,
    as QUIC's `flow_credit_fraction`. At 65,535 that is `window_update_threshold`, as before.
 4. **The acknowledgment of colibri's SETTINGS times the round trip.** colibri's preface carries a
    SETTINGS frame, which the peer MUST acknowledge (RFC 9113 §6.5.3), and `settings.Pending`
@@ -41,8 +41,8 @@ The rulings:
 5. **A program sets no window.** The windows are named constants. A later decision can add a field
    to `server.Config` and `client.Config` once a program needs one.
 
-The model `spec/tla/h2_flow_control` lets a receiver grow its window whenever it owes a
-WINDOW_UPDATE, since time is out of the model. Its configuration `grow` must hold. In
+The model `spec/tla/h2_flow_control` lets a receiver grow its window whenever it has a
+WINDOW_UPDATE to send, since time is out of the model. Its configuration `grow` must hold. In
 `grow_unrecorded`, a receiver sends the growth and does not count it in its own window. It then
 refuses DATA the sender may send, and the configuration must fail.
 

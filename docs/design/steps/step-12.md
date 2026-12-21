@@ -52,7 +52,7 @@ whole frame in one buffer would put the body's size in colibri's memory bound, w
 `Truncated` means the bytes have not all arrived, while every other error names the §8.1 code
 the connection closes with. Telling those two apart is why the header is read on its own.
 
-**Check so far:** 32 mutations over the three files, all caught. **Still owed:** the request
+**Check so far:** 32 mutations over the three files, all caught. **Still to do:** the request
 and response mapping of §4.1 to §4.3, which §12 question 6 must settle first; the connection
 itself, which needs QUIC streams and so waits on 9e; and h3spec, the interop runner's `http3`
 case and `h2load --h3`, which all need a connection.
@@ -80,7 +80,7 @@ holding a single setting.
   first survived and gained tests.
 - `1db9175`: `src/sim/h3_check.zig`. A colibri client and server exchange a seed's requests
   over step 8's network. Every field section and content byte must arrive as planned. The
-  connection must then settle: no slot, blocked section or owed instruction left, and every
+  connection must then settle: no slot, blocked section or unsent instruction left, and every
   insert acknowledged. The long mode's connections outgrow h3's own buffers, so decision 78's
   drop runs under loss.
 
@@ -93,7 +93,7 @@ crc32=0xc1c60f94`. 4 mutations, 4 CAUGHT. Three first survived: no buffer had fi
 nothing required every insert to be acknowledged. One of them, an acknowledged end that ignores
 the lost table, is caught only from 64 long seeds, which is why the long check runs 64.
 
-**Still owed:** design §9's h3 server and client on the UDP endpoint, and with them h3spec, the
+**Still to do:** design §9's h3 server and client on the UDP endpoint, and with them h3spec, the
 interop runner's `http3` case and `h2load --h3`. The h2 suite's semantics tests re-run against
 h3 are the message tests of `src/h3/message/`, recorded above. The TLA+ model of the connection,
 checked against the simulator's traces, is
@@ -157,8 +157,9 @@ CONNECTION_CLOSE, because chapulin no longer seals once its session fails:
   model shows that without it, blocked sections can hold the connection window.
 
 **The close after a failed handshake, 2026-09-24.** colibri's UDP server now sends the
-CONNECTION_CLOSE RFC 9001 §4.8 owes when its TLS stack refuses a handshake, and serves the next
-connection ([#59](https://github.com/c4milo/colibri/issues/59), [decision 84](../../decisions/0084-after-the-tls-provider-fails-the.md)).
+CONNECTION_CLOSE that RFC 9001 §4.8 requires when its TLS stack refuses a handshake, and serves
+the next connection ([#59](https://github.com/c4milo/colibri/issues/59), [decision
+84](../../decisions/0084-after-the-tls-provider-fails-the.md)).
 - After the provider fails, colibri asks the suite which levels can still seal. chapulin
   (`0e6fd15`, `6a4c5eb`) seals one close per level through `ch_quic_seal_close`.
 - Against chapulin `6a4c5eb`, an aioquic client offering an ALPN colibri does not serve read
@@ -241,8 +242,8 @@ What each check printed on macOS arm64:
 - 4 mutations of colibri, 4 CAUGHT:
   - the GOAWAY names the last stream taken: 54 of 64 traces pass;
   - the server takes a stream at or above its GOAWAY: 37 of 64 pass;
-  - a decoder with a table owes no Stream Cancellation: 60 of 64 pass;
+  - a decoder with a table sends no Stream Cancellation: 60 of 64 pass;
   - a later GOAWAY names a higher ID. colibri's own client catches this before TLC runs, and
     closes the connection with H3_ID_ERROR (RFC 9114 §5.2).
 
-Every check step 12 names has passed, and the step owes nothing more.
+Every check step 12 names has passed, and the step has nothing left to do.

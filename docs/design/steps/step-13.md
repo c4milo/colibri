@@ -80,9 +80,10 @@ The judge, the competitor matrix and the memory measurement, under §11's method
       server alone changed, and the library did not:
       - The socket asks the kernel to coalesce, into receive buffers of 66 KiB, and the server
         hands each segment of a coalesced delivery to the endpoint as a datagram.
-      - Each turn, `udp_batch.zig` adds each datagram the endpoint owes to a batch for its peer
-        and its codepoint, and each batch goes out as one send of segments (UDP_SEGMENT). The
-        endpoint takes its connections in turn, so two datagrams in a row seldom share a peer.
+      - Each turn, `udp_batch.zig` adds each datagram the endpoint has to send to a batch for its
+        peer and its codepoint, and each batch goes out as one send of segments (UDP_SEGMENT).
+        The endpoint takes its connections in turn, so two datagrams in a row seldom share a
+        peer.
       - On macOS, which has neither, each batch holds one datagram.
       - In an Ubuntu 24.04 container on a laptop, `h2load --h3` fetched a 30,000-byte file
         2,000 times, and every request succeeded. The server made 12,518 `sendmsg` calls for
@@ -768,7 +769,7 @@ The judge, the competitor matrix and the memory measurement, under §11's method
   Each connection granted 32 request streams and gave them back 16 at a time, which decision
   130 changes. Under loss, axum's h3 answered some requests with a status other than 200.
 
-  Decision 130 adds `quic.connection_flow.data_credit_owed`, which the server's body meters
+  Decision 130 adds `quic.Connection.has_unsent_data_credit`, which the server's body meters
   call. [Run 40913541815](https://github.com/c4milo/colibri/actions/runs/40913541815), on
   `90968a4e` with decision 130, took 5 rounds in each job, and the two jobs agree. colibri's
   p99 over h3 divided by its p99 over h2-tls, job 1 and then job 2:
@@ -809,7 +810,7 @@ The judge, the competitor matrix and the memory measurement, under §11's method
     VM counted 12,544 instructions a request in cleartext before and 12,215 after.
     Mutations, 9 of 9 CAUGHT once the equivalent one was removed: the abandoned block not seen,
     no update to 0, the mirror not emptied, an insert not noted, a commit that keeps the insert
-    or the owed update noted, response lines and `:status` not indexed, and the abandoned block
+    or the update to send noted, response lines and `:status` not indexed, and the abandoned block
     not seen by h2's refused response. A line in `begin_block` that cleared the insert was
     equivalent, and is gone.
   - Judge run [40968892441](https://github.com/c4milo/colibri/actions/runs/40968892441), on
@@ -1810,7 +1811,7 @@ resolve Ubuntu's package servers.
   instructions on v0.15.0 and 21,120 on main, at the same calls of each function:
   - About 320 are Rotor 0.10.0's, which step 44 pinned in place of 0.9.0. `Tables.submit`
     costs 19 more a call, the finish list 54 more a call, and the tick is split in two.
-  - About 220 are colibri's, from step 47: `connection_close.owes_half_close`, 103 in 3 calls,
+  - About 220 are colibri's, from step 47: `connection_close.should_half_close`, 103 in 3 calls,
     `connection_close.staged`, 36, and 60 more in `read_protocol` at the same 7 calls.
   - The HTTP API session's bisect, by the same probe at six commits, gives the same two parts.
     v0.15.2 costs nothing, so step 46 is clear. Step 47's three fixes, `0b6d8c32`, `ee382efa`

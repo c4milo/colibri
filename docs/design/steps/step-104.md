@@ -66,7 +66,7 @@ order the parts and no more.
   - It passes the bytes of each request to `receive`, one request at a time, as the judge's
     h11-many sends them.
   - A route answers each request with `header`, `body().writeAll` and `end`.
-  - `output_stream` gives the bytes that the connection owes its socket (decision 176). The probe
+  - `output_stream` gives the bytes that the connection has for its socket (decision 176). The probe
     copies them into a buffer and calls `sent_stream`, as a socket's send takes all of them.
   - Each request gets an instant 1 µs after the one before it, so each deadline moves as it does
     under a load.

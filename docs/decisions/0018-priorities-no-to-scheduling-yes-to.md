@@ -3,12 +3,12 @@
 [All decisions](../decisions.md) · Section: [What colibri does not build](../decisions.md#what-colibri-does-not-build)
 
 RFC 9113 §5.3.2 deprecates RFC 7540's priority signalling but deliberately keeps the frame syntax
-and some of its mandatory handling for interoperability, so colibri still owes all of: accept
-`PRIORITY` (0x02) in every stream state including idle and closed; a stream error of
+and some of its mandatory handling for interoperability, so colibri must still do all of this:
+accept `PRIORITY` (0x02) in every stream state including idle and closed; a stream error of
 `FRAME_SIZE_ERROR` when its length is not exactly 5 bytes; a connection error of `PROTOCOL_ERROR`
-when its stream identifier is 0x00; and skipping exactly 5 bytes when `HEADERS` carries the PRIORITY
-flag 0x20, or the HPACK block starts at the wrong offset. Skipping the wrong number of bytes is the
-bug this entry exists to prevent.
+when its stream identifier is 0x00; and skipping exactly 5 bytes when `HEADERS` carries the
+PRIORITY flag 0x20, or the HPACK block starts at the wrong offset. Skipping the wrong number of
+bytes is the bug this entry exists to prevent.
 
 RFC 9218 is optional: §1 says servers "can ignore client priority signals and still successfully
 serve HTTP responses", and §10 says expressing priority is only a suggestion. colibri ignores it

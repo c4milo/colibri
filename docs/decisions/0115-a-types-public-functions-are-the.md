@@ -24,8 +24,8 @@ program makes.
   11, `client.QuicConnection` 15 and 12, `client.Channel` 18 and 15.
 - One call stays public for the simulator alone, and says so: `Channel.phase`, with the
   `ChannelPhase` and `ChannelEntry` the client trace reads (decision 105). The TCP trace
-  called `write_owed` on the two TCP connections, and now calls `send` with no room, which
-  writes what a connection owes and hands out nothing.
+  called `write_pending` on the two TCP connections, and now calls `send` with no room, which
+  writes what a connection has to send and hands out nothing.
 
 - Amended on 2026-10-04, when the owner asked for `quic` too. Its calls are functions of its
   files and not methods, and h3, `server`, `client`, the simulator, the corpus and the test

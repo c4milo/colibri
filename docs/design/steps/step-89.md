@@ -69,7 +69,7 @@ Each commit records here what it ran, on what, and what it printed.
     header before a run; a run starting at the records' end; `room` giving the whole rest of
     the output; a failed seal that does not stop the connection; a sealed run leaving the held
     WINDOW_UPDATE where it was; no close_notify after the last record; a send with no room
-    sealing; a copy send sealing nothing; records in flight counted as owed; a whole send over TLS
+    sealing; a copy send sealing nothing; records in flight counted as unsent; a whole send over TLS
     freeing no room; the provider sealing past `writable_len`; the null provider moving its first
     record first; the client copying its plaintext over the record's header; h2 sealing no
     plaintext. Two were `NOT CAUGHT` at first, the held WINDOW_UPDATE and the null provider's

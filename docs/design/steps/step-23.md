@@ -42,4 +42,4 @@ Every rename breaks a dependent's build in 0.9.0.
   census keeps its counts and its pinned hashes, the endpoint check's event hash included, so the
   renames and the merge change no event and no byte on the wire. The memory table keeps its
   sizes under the new names. Mutations of 23.7: 2 of 2 **CAUGHT**.
-- **Owed before the push.** `tools/ci.sh` on the exact tree.
+- **To run before the push.** `tools/ci.sh` on the exact tree.

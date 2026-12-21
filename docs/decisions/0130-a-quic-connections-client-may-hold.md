@@ -20,7 +20,7 @@ The rulings:
 1. `quic_requests_max` is 100, h3's own count (`h3.constants.request_streams_max`). Each
    request's record holds an 8,192-byte buffer for its kept frames (decision 79), so each
    QUIC slot of an endpoint grows from 724,192 bytes to 1,328,032.
-2. A stream count owes a MAX_STREAMS frame as each stream the peer opened closes, which RFC
+2. A MAX_STREAMS frame is due for a stream count as each stream the peer opened closes, which RFC
    9000 §4.6 suggests. Data keeps decision 49's rule: credit once half the window is used.
 
 Alternatives that lost:
@@ -38,10 +38,10 @@ packet of its own, which the peer then acknowledged. In a qlog of 500 requests a
 1.5 times the datagrams it took with axum on quinn. RFC 9000 §4.6 leaves to the receiver
 "when and how many streams should be advertised". The ruling:
 
-- A stream count still owes a MAX_STREAMS frame as each stream the peer opened closes.
+- A MAX_STREAMS frame is still due for a stream count as each stream the peer opened closes.
 - The frame goes out at once, in a packet of its own when no other packet goes, while the
   peer holds `flow_credit_fraction`'s half of its count unused, or less, or when a lost frame
-  is owed again (§13.3).
+  is due again (§13.3).
 - Above that, the frame waits, and rides after the STREAM frames of the next packet that
   elicits an acknowledgment for another reason. The peer still holds half its count, so it
   waits for no stream.

@@ -17,7 +17,7 @@ it does for each deadline (design §4.2).
 
 ## The public names
 
-Each name serves a program that holds a request open past its body and owes its peer an act at
+Each name serves a program that holds a request open past its body and must act for its peer at
 an instant: a Ping at an interval, the end of a stream at a call's deadline, a bound on its wait
 for the peer's Close frame (RFC 6455 §5.5.2, §7.1.2).
 

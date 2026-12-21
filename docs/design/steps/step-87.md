@@ -24,7 +24,7 @@ name of colibri changes, and the bytes on the wire stay as they were.
 - **Room for a KeyUpdate.** chapulin's `seal` writes a KeyUpdate beside its records: the answer
   to a peer's request (RFC 9846 §4.7.3), or the change of an AES-GCM key whose records would
   pass `REC_AES_GCM_RECORDS_MAX` (RFC 9846 §5.5). The provider writes it in front of the
-  records. chapulin's `writable_len` now counts no KeyUpdate, and no call says that one is owed.
+  records. chapulin's `writable_len` now counts no KeyUpdate, and no call says that one is unsent.
   So the provider keeps `key_update_record_len` bytes free when a seal may write one:
   - after `open` reads a record that carries no data, as a KeyUpdate's is, until the next seal.
     Every record after the handshake reaches `open`, since chapulin's `record_in` takes no
@@ -45,8 +45,8 @@ name of colibri changes, and the bytes on the wire stay as they were.
   with no close_notify (chapulin's decision 252, RFC 9846 §6.1). The vtable has no call for it,
   and decision 8 makes a new member the owner's ruling.
 - **Mutations, 16, each `CAUGHT`** against `zig build test-tls test-tls-keylog`: the room kept
-  on no seal, and on every seal; `open` not noting that a KeyUpdate may be owed; a seal that
-  leaves it owed; a seal that counts no record; a KeyUpdate that does not restart the count;
+  on no seal, and on every seal; `open` not noting that a KeyUpdate may be unsent; a seal that
+  leaves it unsent; a seal that counts no record; a KeyUpdate that does not restart the count;
   ChaCha20 keeping room at half the limit; room only past half the limit; the count of the
   first record alone; the KeyUpdate dropped, and written after the records; the plaintext
   copied to the front of the output; `encrypt_parts` writing its data over the head's last

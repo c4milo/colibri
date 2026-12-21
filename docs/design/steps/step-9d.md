@@ -37,7 +37,7 @@ so the answer cannot amplify.
 
 Two defects surfaced while writing, both colibri's own. The repeat check for a
 NEW_CONNECTION_ID swallowed §19.15's rule that a connection ID arriving below the current
-Retire Prior To still owes a RETIRE_CONNECTION_ID; those are two questions and are now two
+Retire Prior To still requires a RETIRE_CONNECTION_ID; those are two questions and are now two
 checks, with a bounded record so "unless it has already done so" survives the queue draining.
 And path validation was modelled as one state, so challenging a path forced it out of
 validated — which §8.2.1 permits at any time and §8.2.3 *requires* when the first datagram
@@ -49,7 +49,7 @@ exactly at the amplification limit, and a sequence number at the top of what was
 two more dead assignments, a cleared "already reported" mark and a cleared abandonment that
 nothing reads while a probe is outstanding.
 
-`zig build test` passes 809 of 809 and the lint is clean. What 9d still owes is its check,
+`zig build test` passes 809 of 809 and the lint is clean. What 9d still has to do is its check,
 which is the step 8 simulator asserting invariants 18 to 20 after every step; that needs a
 connection to drive, so it lands with 9e.
 

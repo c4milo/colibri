@@ -91,7 +91,7 @@
       add a header, such as Content-Encoding. A wrapper writes nothing before the route starts
       the body, because the headers are still open. `write_kept` then copies its bytes through
       the writer, because a wrapper must see each byte.
-    - `finish_response(*Context, *State) !void` writes what a wrapper owes at the end, such as a
+    - `finish_response(*Context, *State) !void` writes what a wrapper has left at the end, such as a
       gzip trailer, as `std.compress.flate.Compress.finish` does. With a wrapper, the route's
       `end` and `trailers` only record that the response ends. When the route's call returns,
       the router calls each `finish_response` from the route's side outward, or flushes a writer

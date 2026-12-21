@@ -14,7 +14,7 @@ No public name changes.
   - With 128 streams of each kind advertised and no stream of its own, an endpoint closed the
     connection with INTERNAL_ERROR at the peer's 129th stream, the first of the other kind.
   - A table with a count of 0 took one stream of that kind, and refused the second with
-    `StreamLimitReached`. After the first one closed, the count owed a MAX_STREAMS frame of 2.
+    `StreamLimitReached`. After the first one closed, a MAX_STREAMS frame of 2 was due.
   - colibri's h3 client advertises no bidirectional stream. A server that opened one read the
     client's H3_STREAM_CREATION_ERROR, 0x0103, from h3 (RFC 9114 §6.1). RFC 9000 §4.6 requires
     STREAM_LIMIT_ERROR from QUIC.
@@ -24,13 +24,13 @@ No public name changes.
   - `Streams.open_local` in `src/quic/stream/stream_table.zig` returns `error.Full` when the
     free slots are the ones the peer may still take. `Streams.promised` counts them: for each
     kind, the count's window, less the peer's streams of that kind that are open. The slot of
-    a peer's stream that closed stays owed, before its MAX_STREAMS frame goes (decision 130).
+    a peer's stream that closed stays promised, before its MAX_STREAMS frame goes (decision 130).
   - `Streams.init` holds the two advertised counts to the table together. The bidirectional
     count comes first, and the unidirectional count takes the slots left.
   - `Connection.init` writes the counts that the table holds into `local_parameters`, which
     the caller encodes for the peer (RFC 9000 §18.2).
   - `Streams.init` gives a count of zero `flow.Receiver.none()`. The peer's first stream of
-    that kind is past the limit, and the count never owes a MAX_STREAMS frame.
+    that kind is past the limit, and a MAX_STREAMS frame is never due.
   - `quic.Connection.open_stream` returned `error.Full` before, for a full table. Each caller
     in the library and in `src/testing/` reads it as a refusal.
   - `write_request` in `src/h3/connection/connection_send.zig` wrote a request's field section
@@ -65,7 +65,7 @@ No public name changes.
       MAX_STREAMS frame;
     - a stream of this endpoint's own that closed gives its slot to the next;
     - the two counts stay inside the table together;
-    - a count of zero admits no stream and owes no frame.
+    - a count of zero admits no stream and makes no frame due.
   - `connection_test.zig` holds a test of the counts that `local_parameters` name.
   - `src/client/quic/quic_connection_test.zig` holds a test of a server's bidirectional stream
     to colibri's client, which must close with STREAM_LIMIT_ERROR from the transport, with no
@@ -88,7 +88,7 @@ No public name changes.
     | --- | --- |
     | `open_local` does not ask `local_slot_free`, so it takes a promised slot | **CAUGHT**: three tests of `stream_table_test.zig` fail. In `zig build test-sim-run`, the test of seed `0x6b1f1ba6` fails, and so does the census |
     | `local_slot_free` refuses one slot early, with `+ 1` in its sum | **CAUGHT**: the same three tests fail |
-    | `promised` adds `limit - used`, so the slot of a closed stream is not owed before its frame | **CAUGHT**: the test of the slot of a peer's stream that closed fails |
+    | `promised` adds `limit - used`, so the slot of a closed stream is not promised before its frame | **CAUGHT**: the test of the slot of a peer's stream that closed fails |
     | `promised` reads the bidirectional count alone | **CAUGHT**: the same three tests fail |
     | `init` holds each count to the table alone, and does not reduce `slots_left` | **CAUGHT**: the test of the two counts fails, and so does the test of `local_parameters` |
     | `init` gives a count of zero one stream | **CAUGHT**: the tests of the two counts, of a count of zero and of `local_parameters` fail. In `zig build test-client`, 114 tests halt at an assertion of `init_streams` |

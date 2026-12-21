@@ -82,13 +82,13 @@ documenting the clients it stalls, and removing the floor, which leaves the send
 alone against many tiny frames.
 
 Amended a fourth time by the owner on 2026-09-30: a request body's rate waits while colibri
-holds a WINDOW_UPDATE its peer has not been handed, owed or in the output, and starts again
+holds a WINDOW_UPDATE its peer has not been handed, queued or in the output, and starts again
 with a grace period once the update is out. `spec/tla/server_deadlines` found the overlap the
 first amendment removed for SETTINGS: a client whose window is spent waits for that
 WINDOW_UPDATE behind whatever the output holds, so its upload waits on its reading, which the
 send deadline already judges. A client that uploads while it reads a large response at the
 minimum rate could have its body cut ([#89](https://github.com/c4milo/colibri/issues/89)).
-The cap on a body does not wait. Refused: writing owed WINDOW_UPDATE frames ahead of the DATA
+The cap on a body does not wait. Refused: writing queued WINDOW_UPDATE frames ahead of the DATA
 the output holds, which shortens the wait but leaves the kernel's buffers ahead of the update,
 and keeping the rule with a note that a client must read to go on uploading.
 
@@ -131,7 +131,7 @@ the same limits whichever protocol carries a request.
   sends a GOAWAY first, and closes with H3_NO_ERROR once the client acknowledged it or the
   drain deadline passed, as the owner ruled on 2026-10-04. RFC 9114 §5.2 says a server
   SHOULD send one when it knows of the close in advance, so that a client learns which
-  requests the server did not take. `quic` writes a CONNECTION_CLOSE alone once it owes one
+  requests the server did not take. `quic` writes a CONNECTION_CLOSE alone once it has one to send
   (RFC 9000 §10.2.1), so a GOAWAY written with the close would never be sent. `shutdown`
   with no request open sends its GOAWAY the same way. A close before the handshake
   completes sends none, because h3 has not started. A program that sets `drain_ns` to
@@ -157,7 +157,7 @@ the same limits whichever protocol carries a request.
   may then send the request again. §5.2 allows it below the GOAWAY's identifier. A head
   whose own deadline passes at that instant gets its 408 first.
 - **A request body over h3.** Its wait starts at the call that reads its request's head,
-  also when the request is owed a 100 (Continue) (decision 116), and ends with its content
+  also when the request waits for a 100 (Continue) (decision 116), and ends with its content
   or its stream. Only the data of its DATA frames counts (RFC 9114 §7.2.1), and only while
   the caller still hears of the request. A body under the rate or past the cap ends its
   request alone:
@@ -251,7 +251,7 @@ Amended a seventh time by the owner on 2026-10-08, after `spec/tla/h3_deadlines`
 step 20d) found two faults in the sixth amendment:
 - **The close waits for every reset's acknowledgment.** A shutdown rejects each request
   whose head h3 has not read, and the close waited for the GOAWAY's acknowledgment alone.
-  Once QUIC owes a close it sends nothing else. So a rejection still owed, or lost in a
+  Once QUIC has a close to send, it sends nothing else. So a rejection still unsent, or lost in a
   packet of its own, never reached the client, which could not tell that it may send the
   request again (RFC 9114 §4.1.1). colibri writes resets ahead of stream data, so a
   datagram that fills, or one that is lost, parts a rejection from the GOAWAY. The close
@@ -259,13 +259,13 @@ step 20d) found two faults in the sixth amendment:
   the drain deadline bounds the wait. It does not wait for h3 to read a request stream the
   closing datagram opened: that stream is at or above the GOAWAY's identifier, which
   already tells the client the server did not take it (RFC 9114 §5.2).
-- **The head, body and idle clocks wait while colibri holds credit.** RFC 9002 §7 bounds
-  every ack-eliciting packet by the congestion window, MAX_DATA and MAX_STREAM_DATA among
-  them. While the window is full of packets the client has not acknowledged, the credit
-  the client needs waits in colibri, and these clocks judged the client for it, as h2's
-  body rate did before the fourth amendment. The body meters stop while colibri owes
-  credit it has not sent, and start again with a grace period once it is out, as h2's do.
-  The head and idle deadlines move by the time the credit was held.
+- **The head, body and idle clocks wait while colibri holds credit.** RFC 9002 §7 bounds every
+  ack-eliciting packet by the congestion window, MAX_DATA and MAX_STREAM_DATA among them. While
+  the window is full of packets the client has not acknowledged, the credit the client needs
+  waits in colibri, and these clocks judged the client for it, as h2's body rate did before the
+  fourth amendment. The body meters stop while colibri has credit it has not sent, and start
+  again with a grace period once it is out, as h2's do. The head and idle deadlines move by the
+  time the credit was held.
 
 The alternatives refused:
 - Recording both and changing no code. A rejection lost to the close leaves a client

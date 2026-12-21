@@ -4,8 +4,8 @@
 
 Ruled by the owner on 2026-09-28, for [#70](https://github.com/c4milo/colibri/issues/70), after
 design §8 step 17d's tests found two faults in the client over QUIC. A shut-down connection never
-closed, because it owed a GOAWAY it never sent. A failed connection left each stream holding its
-exchange's bytes, so no `finished` event came. No model covered the client.
+closed, because it had a GOAWAY to send and never sent it. A failed connection left each stream
+holding its exchange's bytes, so no `finished` event came. No model covered the client.
 - `spec/tla/client_exchanges` models the exchanges the client carries to one origin over QUIC
   and TCP. Each exchange runs from `request` to its one `finished` event, or to its cancel.
   The model holds the connection that carries it, whether a QUIC stream may still read its

@@ -155,7 +155,7 @@
     under the judge's routed load, on main and on `dec2df9a`. The reads of a header's lines cost
     less than on main. The files that pass an event along cost about 50 instructions a request
     more: `engine_state_tcp.zig`, `engine_state.zig`, `engine_state_events.zig`, `engine.zig`,
-    `connection.zig` and `connection_owed.zig`. Each copies the event by value, and
+    `connection.zig` and `connection_queries.zig`. Each copies the event by value, and
     `server.Headers` had grown from 16 bytes to 40.
   - **The fix.** `server.Headers` holds a pointer to a `Slice` that the connection keeps beside
     its section, and is 16 bytes again, which a comptime assertion pins. Each TCP and QUIC

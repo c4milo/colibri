@@ -90,8 +90,8 @@ v0.15.0 with steps 38b, 42 and 43. Step 44 moves to v0.16.0 (the owner's ruling 
   gRPC-shaped call both ways over h2 in cleartext, and docs/usage.md describes streamed bodies.
   - 4 breaks of the example **CAUGHT**, and 1 **NOT CAUGHT**, which examples/README.md lists.
 - **39j, the review,** `b1b7dd8f` to `14379e94`. Two reviewers checked the step.
-  - An h11 response that h11 read whole ended `closed` when the transport closed while the
-    caller held its last piece, in cleartext and over TLS. `b1b7dd8f` reads the owed end at the
+  - An h11 response that h11 read whole ended `closed` when the transport closed while the caller
+    held its last piece, in cleartext and over TLS. `b1b7dd8f` reads the unreported end at the
     close. 2 mutations **CAUGHT**.
   - A piece held when a GOAWAY ended its h3 exchange never went back to QUIC, so the stream
     never closed and `finished` never came. `ecedbd07` always releases the piece. 2 mutations
@@ -99,15 +99,15 @@ v0.15.0 with steps 38b, 42 and 43. Step 44 moves to v0.16.0 (the owner's ruling 
     **NOT CAUGHT** in the review.
   - The review found 8 more mutations **NOT CAUGHT**. A test for each makes it **CAUGHT**:
     - in `test-h2`: an `.open` stream read as ended, padding held, credit queued after a
-      failure, and the `stream_credit_waiting` term of `owes_window_update` removed;
+      failure, and the `stream_credit_waiting` term of `window_update_due` removed;
     - in `test-client`: no `BodyStopped` on an exchange the pool ended, no unblock in
       `write_body` or in `release_body`, and no h3 reset when a response ends before the
       request body.
   - 4 mutations stay **NOT CAUGHT**. Three are equivalent:
     - the `stream_credit_waiting` term of `has_pending`: the flag is set only on a full reply
-      queue, and a reset that empties the queue owes its RST_STREAM;
+      queue, and a reset that empties the queue has its RST_STREAM to send;
     - `release_data` that drops the FIN: the next frame read sees it;
-    - `finished` before `headers`: `Owed.next` reports `headers` first.
+    - `finished` before `headers`: `UnreportedEvents.next` reports `headers` first.
   - The fourth, a drop that keeps `body_len`, has no test. A cancelled exchange's `body_len`
     is read by no one. 39k restores the bytes that fit at an h11 `too_large`.
   - A `release_body` starts a new run of the calls `receive_events_without_input_max` counts.
@@ -179,10 +179,10 @@ v0.15.0 with steps 38b, 42 and 43. Step 44 moves to v0.16.0 (the owner's ruling 
       `src/quic/constants_limits.zig`, 1, which the test of decision 137 pins. The unit is the
       stream's own starting window, because that window is the reserve by definition. The cap
       is the pool's capacity less that count of windows.
-    - MAX_DATA is also owed on low credit (RFC 9000 §4.1, §4.2). A connection with a receive
-      pool owes it when the credit left to the peer is below its floor, and one byte or more
+    - MAX_DATA is also due on low credit (RFC 9000 §4.1, §4.2). A connection with a receive
+      pool sends it when the credit left to the peer is below its floor, and one byte or more
       was consumed since the last MAX_DATA (`receive_credit_floor` in
-      `src/quic/connection/connection.zig`, `flow.Receiver.owes_credit_below`). The limit is
+      `src/quic/connection/connection.zig`, `flow.Receiver.credit_due_below`). The limit is
       still the bytes consumed plus the window. The rule of the fraction stays beside it.
       The floor is the part of the pool that a stream of the largest starting window leaves
       free at its cap: one starting window in a pool of two windows or more, and 0 when a
@@ -199,7 +199,7 @@ v0.15.0 with steps 38b, 42 and 43. Step 44 moves to v0.16.0 (the owner's ruling 
       before the hold, and the held stream filled to its cap. The other streams get credit
       four times. The client test now finishes a second response of 65,536 bytes, one
       reserve and its frames, while the first stream's piece is held.
-    - `spec/tla/h3_deadlines` takes the low-credit rule into `ConnectionCreditOwed`, with
+    - `spec/tla/h3_deadlines` takes the low-credit rule into `ConnectionCreditDue`, with
       `Reserve` for `stream_window_reserve_windows` and `CreditFloor` for the floor of a pool
       of `ConnectionWindow` units. Its trace writer sizes `ConnectionWindow` so that the
       model's credit never falls below one `StreamWindow`, as the run's large pool never does.

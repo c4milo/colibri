@@ -89,12 +89,13 @@ connection. For a handle that named the QUIC connection it halted, at the assert
 program may keep one loop for each handle that an `open` named. So `send_stream` now returns 0
 for that handle and writes no byte. Its doc comment says so.
 
-A `close` for a connection that the program reported closed. The pool owed `close` for two TCP
-connections, and `receive` reported the first. The program closed the socket of the second
-itself and called `transport_closed`, which changed nothing, since the link was closed. A later
-`receive` reported `close` for that handle. No call halted. Seed `0xc92` gave it, and no seed
-under 4,096 before it. `transport_closed` now clears the `close` that the pool owes for the
-handle it names (`pool_handle.owed_close`), and its doc comment says so.
+A `close` for a connection that the program reported closed. The pool had a `close` to report for
+two TCP connections, and `receive` reported the first. The program closed the socket of the
+second itself and called `transport_closed`, which changed nothing, since the link was closed. A
+later `receive` reported `close` for that handle. No call halted. Seed `0xc92` gave it, and no
+seed under 4,096 before it. `transport_closed` now clears the `close` that the pool has not
+reported for the handle it names (`pool_handle.unreported_close_link`), and its doc comment says
+so.
 
 While it was built, the driver left the first call out and took the second event, each behind
 a switch. Both switches are removed.
@@ -152,5 +153,5 @@ Mutations of the two fixes, each against `zig build test-client`
 | Mutation | Result |
 | --- | --- |
 | `send_stream` asserts a TCP slot again | CAUGHT: a halt |
-| `transport_closed` clears no owed `close` | CAUGHT |
-| `owed_close` compares no generation | CAUGHT |
+| `transport_closed` clears no unreported `close` | CAUGHT |
+| `unreported_close_link` compares no generation | CAUGHT |

@@ -437,7 +437,7 @@ and its TLA+ model, and the owner rules each part before it starts.
       the change's instructions over the base's: h3-many 0.8455 and 0.8888, h3-bbr-many 0.8859
       and 0.8691, each a win. h3-one, h3-bbr-one and every h2 input stayed within the noise.
       h3-many fell from 60,560 to 51,200 instructions a request in job 1.
-    - A cache of `quic.connection_flow.data_credit_owed`'s answer, forgotten at each call that
+    - A cache of `quic.Connection.has_unsent_data_credit`'s answer, forgotten at each call that
       can change credit, was tried next and dropped: 12 of its 13 places that forget the answer
       survived their mutation, so no test held them. Step 29d.6 removes the repeated walks
       another way.
@@ -451,17 +451,17 @@ and its TLA+ model, and the owner rules each part before it starts.
          that saw every change. `after_change` sets it, and so does `receive` when it runs the
          two.
       2. `receive` runs `fire` and `settle` only when `settled_ns` is not `now_ns`. Otherwise
-         it runs `settle` only while `continue_owed` is set, because a head that `read_event`
-         read can owe a 100 (Continue) (RFC 9110 §10.1.1).
+         it runs `settle` only while `continue_unsent` is set, because a head that `read_event`
+         read can require a 100 (Continue) (RFC 9110 §10.1.1).
       3. Each call that changes what the two read sets `settled_ns` to null: `respond`,
          `write_body`, `write_trailers`, `cancel` and `set_timeouts`. `shutdown` and `send`
          were in the plan too, and each one's mutation survived, so neither clears it:
          - `shutdown` ends the requests itself (`finish_if_drained`), and the drain that it
            starts starts at `now_ns`.
          - `send` moves a stream only to `send` or `data_sent`, which `settle` ignores, and
-           it settles first while a 100 (Continue) is owed (`write_before_send`).
-      4. `observe` still runs after each event, because each event can open a request or owe
-         credit. It is the next cost, and this step does not change it.
+           it settles first while a 100 (Continue) is unsent (`write_before_send`).
+      4. `observe` still runs after each event, because each event can open a request or make
+         credit due. It is the next cost, and this step does not change it.
     - Why a `receive` at the same instant can skip `fire`. Between two calls to `receive`, only
       `read_event` and `observe` ran. Each deadline that they start starts at `now_ns`, and
       `deadline.Timeouts.validate` refuses a limit of 0, so none passes at `now_ns`. A wait
@@ -477,12 +477,12 @@ and its TLA+ model, and the owner rules each part before it starts.
         call that no test can show in this way needs no clear: its entry here says why, and
         the clear goes.
       - Mutations, by `zig build test-server`: each clear of item 3, the instant compared in
-        item 2, and the `continue_owed` test of item 2.
+        item 2, and the `continue_unsent` test of item 2.
     - **29d.6, the tests, 2026-11-02.** `quic_settle_test.zig` holds one test for each clear.
       Mutations, by `zig build test-server`: the clears of `respond`, `write_body`,
       `write_trailers`, `cancel` and `set_timeouts`, each CAUGHT. The clears of `shutdown` and
       `send`, each NOT CAUGHT, and removed for the reasons of item 3. `receive` that settles
-      only when the instant differs, with no `continue_owed` test: CAUGHT. `settled_at` that is
+      only when the instant differs, with no `continue_unsent` test: CAUGHT. `settled_at` that is
       always true: CAUGHT. `settled_at` that is always false is the code before this step, so
       only the judge can show it.
     - The judge's `--h3 --base 07b742ee` on fe2da81b, the change's instructions over the
@@ -497,17 +497,17 @@ and its TLA+ model, and the owner rules each part before it starts.
   - **29d.7, one credit walk and the requests the caller changed, proposed 2026-11-02.** The
     judge's `profile` on 3e815faa (run 41458676089) gave two costs on h3-many, in both jobs:
     - `quic_deadline.observe` took 6.8% of the samples, and
-      `quic.connection_flow.data_credit_owed` 5.4% of them. `observe_credit` calls
-      `data_credit_owed`, and then `credit_owed`, which calls it again. Each call walks every
-      stream of the connection.
+      `quic.Connection.has_unsent_data_credit` 5.4% of them. `observe_credit` calls
+      `has_unsent_data_credit`, and then `has_unsent_credit`, which calls it again. Each call
+      walks every stream of the connection.
     - `settle` took 5.4%: 2.5% from `after_change`, once for each datagram, and 3.0% from
       `receive`. A call of the caller's clears `settled_ns`, so the next `receive` settles every
       request again, though the call changed one.
     - The change:
-      1. A new name in `quic`, `connection_flow.count_credit_owed`, says whether a MAX_STREAMS
-         frame is owed, and `credit_owed` calls it. `observe_credit` calls `data_credit_owed`
-         once and `count_credit_owed`, so it walks the streams once. The server's `observe`
-         needs the name, which goes on `quic`'s list.
+      1. A new name in `quic`, `connection_flow.has_unsent_count_credit`, says whether a
+         MAX_STREAMS frame is due, and `has_unsent_credit` calls it. `observe_credit` calls
+         `has_unsent_data_credit` once and `has_unsent_count_credit`, so it walks the streams
+         once. The server's `observe` needs the name, which goes on `quic`'s list.
       2. A bit set beside `Requests.held`, `changed`, holds a bit for each record. `respond`,
          `write_body`, `write_trailers` and `cancel` set the bit of the request they name, in
          place of a clear of `settled_ns`. A `receive` at the instant the connection settled at
@@ -522,14 +522,14 @@ and its TLA+ model, and the owner rules each part before it starts.
       - `quic_settle_test.zig` keeps its five tests, with item 2's flags in place of the clears.
         One more test changes two requests' responses and requires each to settle.
       - Mutations, by `zig build test-server`: each flag that a call sets, the clear of the flag,
-        and `observe_credit` with `count_credit_owed` left out.
+        and `observe_credit` with `has_unsent_count_credit` left out.
       - `tools/h3_deadline_trace.sh` and the QUIC simulator give what they gave before.
       - The judge's `--h3 --base 3e815faa`, at 10 rounds. The step lands when h3-many and
         h3-bbr-many win and no input loses.
-  - **29d.7, the tests, 2026-11-02.** `quic_settle_test.zig` holds a test of two requests
-    changed at one instant, and `quic_deadline_credit_test.zig` a MAX_STREAMS frame owed that
-    holds the idle deadline. `settle` moved to `quic_connection_h3_settle.zig`, for the file
-    length. Mutations, by `zig build test-server` and, for `count_credit_owed`, `zig build
+  - **29d.7, the tests, 2026-11-02.** `quic_settle_test.zig` holds a test of two requests changed
+    at one instant, and `quic_deadline_credit_test.zig` an unsent MAX_STREAMS frame that holds
+    the idle deadline. `settle` moved to `quic_connection_h3_settle.zig`, for the file length.
+    Mutations, by `zig build test-server` and, for `has_unsent_count_credit`, `zig build
     test-quic`:
     - The bit that `respond`, `write_body`, `write_trailers` and `cancel` each set: each CAUGHT.
     - `settle_changed` that settles the first record alone: CAUGHT.
@@ -538,9 +538,9 @@ and its TLA+ model, and the owner rules each part before it starts.
       record in use. Each is now CAUGHT.
     - `free` that also cleared the bit of the record: NOT CAUGHT, because `settle` clears every
       bit before it frees a record. The clear was removed.
-    - `observe_credit` with no `count_credit_owed`: NOT CAUGHT at first, and CAUGHT by the test of
-      the MAX_STREAMS frame.
-    - `count_credit_owed` that is always false: CAUGHT.
+    - `observe_credit` with no `has_unsent_count_credit`: NOT CAUGHT at first, and CAUGHT by the
+      test of the MAX_STREAMS frame.
+    - `has_unsent_count_credit` that is always false: CAUGHT.
   - **29d.7, the judge, 2026-11-02.** The judge's `--h3 --base 3e815faa` at 10 rounds, the
     change's instructions over the base's:
     - Run 41469433388 on d146989b: every h3 input won in both jobs, and h3-many fell from
@@ -633,17 +633,17 @@ and its TLA+ model, and the owner rules each part before it starts.
       again together with the next h3 change.
   - **29d.10, a credit walk over the streams that receive, 2026-11-03.** The same profile gave
     `quic_deadline.observe_credit` 4.9% and 4.3% of h3-many's samples, in the function itself,
-    where `quic.connection_flow.data_credit_owed` is inlined. It walks every live stream of
+    where `quic.Connection.has_unsent_data_credit` is inlined. It walks every live stream of
     the connection, about twice a datagram, and reads each stream's receiving state. In
     h3-many each GET carries its FIN, so nearly every stream it reads has left "Recv".
     - The change, the owner's choice of three on 2026-11-03: `quic`'s `Streams` keeps
-      `may_owe_credit`, a bit for each slot. `open_local` and `open_peer` set the bit of each
-      stream this endpoint receives on, and `close` clears it. `data_credit_owed` walks the set
-      bits alone, and clears the bit of a stream it finds out of "Recv" (RFC 9000 §13.3). No
-      answer is kept from one call to the next, so no answer goes stale. No public name
-      changes.
-    - The two alternatives it beat: one walk a datagram, which halves the walks and keeps
-      their length, and a count of the streams that owe credit, which is the cache that 29d.5
+      `may_have_unsent_credit`, a bit for each slot. `open_local` and `open_peer` set the bit of
+      each stream this endpoint receives on, and `close` clears it. `has_unsent_data_credit`
+      walks the set bits alone, and clears the bit of a stream it finds out of "Recv" (RFC 9000
+      §13.3). No answer is kept from one call to the next, so no answer goes stale. No public
+      name changes.
+    - The two alternatives it beat: one walk a datagram, which halves the walks and keeps their
+      length, and a count of the streams that have credit to send, which is the cache that 29d.5
       dropped.
     - The checks:
       - A test in `stream_table.zig` opens streams of each type and closes one, and counts the
@@ -797,7 +797,7 @@ and its TLA+ model, and the owner rules each part before it starts.
     - `write_new` copies the bits and clears each stream it tries in the copy, in place of
       an array of 128 flags it filled for each frame.
     - The order of the frames does not change, because the walk skips only streams that
-      `owed_new` refuses. So each pinned census stays as it is.
+      `sendable_new_range` refuses. So each pinned census stays as it is.
     - The tests of `stream_table.zig` move to `stream_table_test.zig` for the file's length.
     - The checks: a test in `stream_table_test.zig` counts the bits as streams of each type
       open and close. A send test requires `choose` to clear the bit of a stream that sent
