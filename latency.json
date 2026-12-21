@@ -1,0 +1,331 @@
+{
+ "version": 1,
+ "chart": "latency",
+ "machine": "Neoverse-N2",
+ "models": [
+  "Neoverse-N2",
+  "0xd84"
+ ],
+ "run": "50697685835",
+ "commit": "46e0565d",
+ "release": "v0.29.0",
+ "values": {
+  "h11": {
+   "label": "h11",
+   "value": 80000,
+   "higher_is_better": true,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000
+    ],
+    "jobs": 2,
+    "load": "paila, each server's rates as one ladder on the connections paila opened once, h11 128 connections, h2, h2-tls and h3 32 connections of 16 streams, a worker on each of cores 2,3"
+   },
+   "limited": [
+    320000
+   ],
+   "unmarked": true
+  },
+  "h11 busy": {
+   "label": "h11 busy share",
+   "value": 0.97,
+   "higher_is_better": false,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000
+    ],
+    "jobs": 2,
+    "load": "paila, each server's rates as one ladder on the connections paila opened once, h11 128 connections, h2, h2-tls and h3 32 connections of 16 streams, a worker on each of cores 2,3"
+   },
+   "busy": {
+    "2000": [
+     0.04,
+     0.02
+    ],
+    "5000": [
+     0.1,
+     0.05
+    ],
+    "10000": [
+     0.15,
+     0.08
+    ],
+    "20000": [
+     0.28,
+     0.15
+    ],
+    "40000": [
+     0.55,
+     0.3
+    ],
+    "60000": [
+     0.67,
+     0.44
+    ],
+    "80000": [
+     0.81,
+     0.59
+    ],
+    "160000": [
+     null,
+     0.97
+    ]
+   }
+  },
+  "h2": {
+   "label": "h2",
+   "value": 320000,
+   "higher_is_better": true,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000
+    ],
+    "jobs": 2,
+    "load": "paila, each server's rates as one ladder on the connections paila opened once, h11 128 connections, h2, h2-tls and h3 32 connections of 16 streams, a worker on each of cores 2,3"
+   },
+   "limited": [
+    320000
+   ],
+   "unmarked": true
+  },
+  "h2 busy": {
+   "label": "h2 busy share",
+   "value": 1.0,
+   "higher_is_better": false,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000
+    ],
+    "jobs": 2,
+    "load": "paila, each server's rates as one ladder on the connections paila opened once, h11 128 connections, h2, h2-tls and h3 32 connections of 16 streams, a worker on each of cores 2,3"
+   },
+   "busy": {
+    "2000": [
+     0.04,
+     0.02
+    ],
+    "5000": [
+     0.1,
+     0.05
+    ],
+    "10000": [
+     0.16,
+     0.08
+    ],
+    "20000": [
+     0.31,
+     0.16
+    ],
+    "40000": [
+     0.56,
+     0.31
+    ],
+    "60000": [
+     0.72,
+     0.47
+    ],
+    "80000": [
+     0.85,
+     0.59
+    ],
+    "160000": [
+     1.0,
+     1.0
+    ],
+    "320000": [
+     null,
+     1.0
+    ]
+   }
+  },
+  "h2-tls": {
+   "label": "h2 over TLS",
+   "value": 320000,
+   "higher_is_better": true,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000
+    ],
+    "jobs": 2,
+    "load": "paila, each server's rates as one ladder on the connections paila opened once, h11 128 connections, h2, h2-tls and h3 32 connections of 16 streams, a worker on each of cores 2,3"
+   },
+   "limited": [
+    320000
+   ],
+   "unmarked": true
+  },
+  "h2-tls busy": {
+   "label": "h2 over TLS busy share",
+   "value": 1.0,
+   "higher_is_better": false,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000
+    ],
+    "jobs": 2,
+    "load": "paila, each server's rates as one ladder on the connections paila opened once, h11 128 connections, h2, h2-tls and h3 32 connections of 16 streams, a worker on each of cores 2,3"
+   },
+   "busy": {
+    "2000": [
+     0.05,
+     0.02
+    ],
+    "5000": [
+     0.11,
+     0.05
+    ],
+    "10000": [
+     0.16,
+     0.09
+    ],
+    "20000": [
+     0.3,
+     0.17
+    ],
+    "40000": [
+     0.57,
+     0.34
+    ],
+    "60000": [
+     0.76,
+     0.5
+    ],
+    "80000": [
+     0.89,
+     0.62
+    ],
+    "160000": [
+     1.0,
+     1.0
+    ],
+    "320000": [
+     null,
+     1.0
+    ]
+   }
+  },
+  "h3": {
+   "label": "h3",
+   "value": 40000,
+   "higher_is_better": true,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000
+    ],
+    "jobs": 2,
+    "load": "paila, each server's rates as one ladder on the connections paila opened once, h11 128 connections, h2, h2-tls and h3 32 connections of 16 streams, a worker on each of cores 2,3"
+   },
+   "limited": [
+    160000,
+    320000
+   ],
+   "unmarked": true
+  },
+  "h3 busy": {
+   "label": "h3 busy share",
+   "value": 0.84,
+   "higher_is_better": false,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000
+    ],
+    "jobs": 2,
+    "load": "paila, each server's rates as one ladder on the connections paila opened once, h11 128 connections, h2, h2-tls and h3 32 connections of 16 streams, a worker on each of cores 2,3"
+   },
+   "busy": {
+    "2000": [
+     0.08,
+     0.03
+    ],
+    "5000": [
+     0.16,
+     0.07
+    ],
+    "10000": [
+     0.28,
+     0.11
+    ],
+    "20000": [
+     0.55,
+     0.22
+    ],
+    "40000": [
+     0.83,
+     0.46
+    ],
+    "60000": [
+     null,
+     0.69
+    ],
+    "80000": [
+     null,
+     0.84
+    ]
+   }
+  }
+ }
+}
