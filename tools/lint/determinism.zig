@@ -4,11 +4,14 @@
 //! configuration, the bytes it was fed, and the instants it was given.
 //!
 //! Over every `.zig` file under `src/` but `src/testing/`, the rule flags a chain that starts with
-//! `std.time`, `std.Random` or `std.crypto.random` at a dot boundary. `src/testing/` holds real
-//! network endpoints, whose connection IDs, keys and PATH_CHALLENGE data must be unpredictable,
-//! so they may draw randomness; `testing_clock.zig` holds them to decision 63's clock rule alone. RFC 9002's pseudocode reads `now()` at
-//! nine sites and all nine become parameters on five entry points (design §8 step 10), so a file
-//! that names a clock has taken one of them back.
+//! `std.time`, `std.Random` or `std.crypto.random` at a dot boundary. It flags a call of
+//! `clock_gettime` too, as `std.c.clock_gettime` or `std.os.linux.clock_gettime`, and of Darwin's
+//! `clock_gettime_nsec_np`: each reads the clock with no `std.time` in its chain.
+//! `src/testing/` holds real network endpoints, whose connection IDs, keys and PATH_CHALLENGE data
+//! must be unpredictable, so they may draw randomness; `testing_clock.zig` holds them to decision
+//! 63's clock rule alone. RFC 9002's pseudocode reads `now()` at nine sites and all nine become
+//! parameters on five entry points (design §8 step 10), so a file that names a clock has taken one
+//! of them back.
 //!
 //! `std.time` is flagged whole, its unit constants included: `std.time.ns_per_ms` reads no clock,
 //! but a duration colibri uses is a named limit in a module's `constants.zig` and never an
@@ -41,10 +44,12 @@ const forbidden_prefixes = [_][]const u8{
 /// A call whose callee ends with one of these is a finding: the `std.Io` timestamp and timeout
 /// methods that read the clock, and the secure entropy source
 /// (https://github.com/c4milo/colibri/pull/17). Zig's names are camelCase and colibri's are
-/// snake_case, so none collides.
+/// snake_case, so none collides. The last two read the clock through libc, Linux or Darwin, which
+/// no prefix above names.
 const forbidden_callee_names = [_][]const u8{
-    "fromNow",    "untilNow",    "durationFromNow",   "toClock",
-    "toDeadline", "toTimestamp", "toDurationFromNow", "randomSecure",
+    "fromNow",       "untilNow",              "durationFromNow",   "toClock",
+    "toDeadline",    "toTimestamp",           "toDurationFromNow", "randomSecure",
+    "clock_gettime", "clock_gettime_nsec_np",
 };
 
 /// The configuration. It reads `src/` but `src/testing/`. No file of it names `std.Random`: a
@@ -173,6 +178,24 @@ test "determinism flags the std.Io clock, its timestamp reads and the host gener
         "reference to timeout.toDurationFromNow: " ++ reason,
         "reference to io.randomSecure: " ++ reason,
         "reference to random: " ++ reason,
+    });
+}
+
+test "determinism flags a clock read through libc, Linux or Darwin" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const findings = try findings_of(arena_state.allocator(), "src/quic/recovery.zig",
+        \\const a = std.c.clock_gettime(.MONOTONIC, &now);
+        \\const b = std.os.linux.clock_gettime(.MONOTONIC, &now);
+        \\const c = linux.clock_gettime(.MONOTONIC, &now);
+        \\const d = clock_gettime_nsec_np(.MONOTONIC_RAW);
+        \\const e = self.clock_gettime_calls;
+    );
+    try harness.expect_messages(findings, &.{
+        "reference to std.c.clock_gettime: " ++ reason,
+        "reference to std.os.linux.clock_gettime: " ++ reason,
+        "reference to linux.clock_gettime: " ++ reason,
+        "reference to clock_gettime_nsec_np: " ++ reason,
     });
 }
 

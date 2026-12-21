@@ -2179,8 +2179,10 @@ state.connection.init(.{
 - A function route ends its response when it returns, so its 101 opens the tunnel and closes it.
   Use a stream route.
 - The route's `State` holds the connection for as long as the tunnel.
-- `message_len_max` bounds one message after decompression. A longer one fails the connection
-  with the status code 1009.
+- `message_len_max` bounds one message after decompression. The payload of a compressed
+  message's frames holds that many bytes and zlib's margin for bytes that do not compress, about
+  14% more. A longer one fails the connection with the status code 1009. The payload's bound
+  holds at each frame's header, before a byte of the payload is read.
 
 ### Read the frames
 

@@ -77,10 +77,12 @@ pub const Connection = struct {
     frame_offset: u64,
     frame_key: ?frame.MaskKey,
     frame_fin: bool,
-    /// The message being read, with the bytes of it that were given.
+    /// The message being read, with the bytes of it that were given and, for a compressed one,
+    /// the payload bytes that its frames' headers stated.
     reading: ?Kind,
     reading_compressed: bool,
     reading_len: u64,
+    reading_compressed_len: u64,
     text: utf8.Validator,
     inflating: deflate.Inflating,
 
@@ -110,7 +112,9 @@ pub const Connection = struct {
     pub const Options = struct {
         role: Role,
         /// The most bytes of one message `receive` gives, after decompression (RFC 6455 §10.4).
-        /// A longer message fails the connection with `MessageTooBig`.
+        /// A compressed message's frames hold this many payload bytes and zlib's margin for
+        /// bytes that do not compress, at most. A longer message fails the connection with
+        /// `MessageTooBig`.
         message_len_max: u64 = constants.limits.message_len_default,
         /// permessage-deflate as the handshake agreed it: `deflate.accept`'s answer at a
         /// server, and `deflate.read_response`'s at a client. With null, the connection reads
@@ -147,7 +151,8 @@ pub const Connection = struct {
         CloseCodeInvalid,
         /// A text message, or a Close frame's reason, that is not UTF-8 (RFC 6455 §8.1).
         TextInvalid,
-        /// A message of more than `message_len_max` bytes (RFC 6455 §10.4).
+        /// A message of more than `message_len_max` bytes, or a compressed message whose frames
+        /// hold more payload bytes than `message_len_max` and zlib's margin (RFC 6455 §10.4).
         MessageTooBig,
     };
 
@@ -229,6 +234,7 @@ pub const Connection = struct {
         connection.reading = null;
         connection.reading_compressed = false;
         connection.reading_len = 0;
+        connection.reading_compressed_len = 0;
         connection.text = .{};
         connection.inflating = .{};
         connection.close_received = false;

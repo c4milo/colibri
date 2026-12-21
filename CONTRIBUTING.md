@@ -27,13 +27,15 @@ zig build test
 
 `zig build hooks` points git at `.githooks`, which checks commit messages. `zig build test` runs
 the lint first, then every module's tests and the golden corpus. The first build fetches the
-packages `build.zig.zon` pins: stdx, which the library links, and pepegrillo, Rotor and the QPACK
-vectors, which the tooling and the tests use. stdx brings chapulin, the TLS stack, as
+packages `build.zig.zon` pins: stdx, which the library links, and pepegrillo, sapo, Rotor and the
+QPACK vectors, which the tooling and the tests use. stdx brings chapulin, the TLS stack, as
 `stdx.crypto`, so colibri pins no chapulin of its own.
 
 Some checks need more:
 - the TLS checks need a Go toolchain, which mints the test identity and runs the Go peers;
 - `zig build tla` needs Java, and `zig build lean` needs a Lean toolchain;
+- `zig build verify` needs CBMC on the path, except on x86-64 and arm64 Linux and arm64 macOS,
+  where sapo's build fetches it;
 - the conformance and interop scripts in `tools/` need the tools each one names.
 
 `tools/ci.sh` runs every check whose tools it finds, and says which it skipped.

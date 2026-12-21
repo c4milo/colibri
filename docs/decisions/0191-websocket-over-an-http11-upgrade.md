@@ -164,3 +164,77 @@ Design §8 step 124 chose each value below for `client`, and the owner may chang
 - A program that writes a 101 by hand holds a tunnel, and RFC 6455's rules are then its own. The
   `server` module refuses the status until its upgrade call exists.
 - One more module, with its edges, in the graph of design §3.
+
+## Amended on 2026-12-20: a compressed message's payload is held to the limit
+
+The owner ruled it on 2026-12-20. Before, `message_len_max` bounded only the bytes that a
+compressed message decompresses to. A peer could send a compressed message whose payload was far
+past the limit, and the connection read each byte of it while the payload decompressed to few
+bytes. A dependent's specification, Connect's "Compression and Size Limits", asks a receiver that
+enforces a limit to bound the size before decompression and after it.
+
+- **The payload of a compressed message holds `message_len_max` bytes at most.** It is the limit
+  that the bytes after decompression keep. The connection adds each data frame's payload length
+  to the message's count at the frame's header. A frame that takes the count past the limit fails
+  the connection before a byte of its payload is read, with `MessageTooBig` and the status code
+  1009, as a message past the limit after decompression does. RFC 6455 §10.4 asks for a limit on
+  frame sizes and on the total size of a message after reassembly.
+- **Both bounds hold.** The bytes after decompression keep their bound as before.
+- **A control frame between two fragments does not count.** It is no part of the message (RFC
+  6455 §5.4).
+- **No public name changes.** The count is the field `reading_compressed_len`, which a program
+  does not read. `message_len_default` keeps its value, and the doc comment of
+  `Options.message_len_max` names both bounds.
+
+Design §8 step 137 builds it.
+
+### What the amendment beat
+
+- **A limit of its own for the payload.** A program would set two values for one connection.
+  The owner chose the one limit.
+- **A count of the payload bytes as the connection reads them.** That count would refuse a frame
+  after its first bytes. The header states the frame's length, so the count at the header refuses
+  it before a byte is read, as the check of a message that is not compressed does.
+
+### What the amendment costs
+
+- A compressed message that DEFLATE makes longer than its bytes fails where the same message
+  sent uncompressed is read. A block with no compression adds about five bytes for each 65,535
+  bytes (RFC 1951 §3.2.4). Such a sender gains nothing from the compression, and RFC 7692 §6 lets
+  it send the message uncompressed.
+- One comparison and one addition at the header of each frame of a compressed message, and a
+  field of 8 bytes in `Connection`.
+
+## Amended again on 2026-12-20: the payload's bound adds zlib's margin
+
+The owner ruled it on 2026-12-20, after CI failed on the amendment above. Python's websockets
+library compresses each message. It sent 64 KiB of random bytes, a message at the limit, and
+DEFLATE made the payload 161 bytes longer than the limit, so the connection failed it with 1009.
+A browser compresses each message the same way. Under zlib's settings that RFC 7692 allows, a
+memory level of 1 to 9 and a window of 9 to 15 bits, 64 KiB of random bytes grew by up to 3,739
+bytes, 5.71%.
+
+- **The payload of a compressed message holds `compressed_len_max(message_len_max)` bytes at
+  most.** That is zlib's bound on the bytes that DEFLATE writes under any settings, its
+  `deflateBound` for a raw stream: the limit, plus `(limit + 7) >> 3`, plus `(limit + 63) >> 6`,
+  plus 5 bytes. It is about 14% past the limit: 74,757 bytes for a limit of 65,536. A sum past
+  the range of `u64` holds every length. `constants.policy.compressed_margin_terms` and
+  `compressed_margin_len` name the terms.
+- **The bytes after decompression keep `message_len_max` as their bound.**
+- **No public name changes.** The connection computes the bound at each frame's header.
+
+### What this amendment beat
+
+- **zlib's `compressBound`**, the limit plus 33 bytes at 64 KiB, which the owner ruled first. It
+  holds for zlib's default settings alone, and Python's websockets passed it by 161 bytes.
+- **A margin of 1/8 of the limit**, which is tied to no encoder's bound.
+- **No bound on the payload**, as before step 137. A peer could then send a message of empty
+  blocks with no end, which the call's deadline and idle timeout alone would stop.
+
+### What this amendment costs
+
+- A peer may send a compressed message about 14% past the limit, which the connection reads
+  and decompresses. An encoder that writes more than zlib's bound under any settings, such as
+  one that writes a block of no bytes between each byte, still fails near the limit.
+- Two additions and two shifts more at the header of each frame of a compressed message.
+
