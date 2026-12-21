@@ -324,8 +324,8 @@ fn drain(now_ns: u64) !void {
 fn report(event: client.Event, now_ns: u64) !void {
     switch (event) {
         .open => |open| try open_transport(open, now_ns),
-        // The TCP connection owes bytes, which the program writes into its socket.
-        .send => |connection| try send_owed(connection, now_ns),
+        // The TCP connection has bytes to send, which the program writes into its socket.
+        .send => |connection| try send_bytes(connection, now_ns),
         // The connection is over, and the pool reads and writes nothing more on it: the
         // program closes the socket. Over TCP `send_stream` wrote everything first, the TLS
         // close_notify too. The pool has wiped the session's secrets.
@@ -371,10 +371,10 @@ fn open_transport(open: client.Open, now_ns: u64) !void {
     }
 }
 
-/// Writes what the TCP connection owes into the socket, until a call leaves room in `output`:
-/// that call wrote all the connection owed (decision 125).
-fn send_owed(connection: client.ConnectionHandle, now_ns: u64) !void {
-    for (0..sends_per_debt_max) |_| {
+/// Writes the TCP connection's bytes into the socket, until a call leaves room in `output`: that
+/// call wrote all the bytes the connection had (decision 125).
+fn send_bytes(connection: client.ConnectionHandle, now_ns: u64) !void {
+    for (0..send_stream_calls_max) |_| {
         const written = pool.send_stream(connection, &output, now_ns);
         try link.send(.client, output[0..written]);
         if (written < output.len) return;
@@ -384,7 +384,7 @@ fn send_owed(connection: client.ConnectionHandle, now_ns: u64) !void {
 
 /// Calls of `send_stream` for one `send`, at most: the requests of this run fit in a few
 /// outputs.
-const sends_per_debt_max = 16;
+const send_stream_calls_max = 16;
 
 /// The transport whose last `open` named `connection`: a slot holds one transport's connections.
 fn transport_of(connection: client.ConnectionHandle) client.Transport {

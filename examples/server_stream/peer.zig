@@ -67,7 +67,7 @@ const piece_len = 16;
 const section_len = 256;
 
 /// Calls of `send_stream` for one `send`, at most: one turn's frames fit in one output.
-const sends_per_debt_max = 4;
+const send_stream_calls_max = 4;
 
 pub const Error = error{
     /// What arrived is not what the server owes.
@@ -167,7 +167,7 @@ pub fn turn() !void {
 fn report(event: client.Event, now_ns: u64) !void {
     switch (event) {
         .open => |open| try open_socket(open),
-        .send => |connection| try send_owed(connection, now_ns),
+        .send => |connection| try send_bytes(connection, now_ns),
         .close => |connection| close_socket(connection),
         .connected => |connected| if (connected.protocol != .h2) return error.ExchangeWrong,
         .headers => |id| try on_headers(id),
@@ -221,8 +221,8 @@ fn open_socket(open: client.Open) !void {
     pool.start_tcp(open.connection, 0, null) catch return error.ExchangeWrong;
 }
 
-fn send_owed(connection: client.ConnectionHandle, now_ns: u64) !void {
-    for (0..sends_per_debt_max) |_| {
+fn send_bytes(connection: client.ConnectionHandle, now_ns: u64) !void {
+    for (0..send_stream_calls_max) |_| {
         const written = pool.send_stream(connection, &output, now_ns);
         try link.send(.client, output[0..written]);
         if (written < output.len) return;
