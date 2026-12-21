@@ -175,7 +175,7 @@ const Run = struct {
         // Bounded by the two sides.
         for (std.enums.values(Side)) |side| try run.deliver(side);
         for (std.enums.values(Side)) |side| try run.fire(side);
-        for (std.enums.values(Side)) |side| try run.send_owed(side);
+        for (std.enums.values(Side)) |side| try run.send_datagrams(side);
         for (std.enums.values(Side)) |side| try run.storage.histories[@intFromEnum(side)].check(&run.storage.endpoints[@intFromEnum(side)]);
         for (std.enums.values(Side)) |side| try run.take_log(side);
         run.result.steps += 1;
@@ -214,8 +214,8 @@ const Run = struct {
         endpoint.on_instant(run.now_ns) catch |failure| return run.fail(failure);
     }
 
-    /// Has `side` send until colibri owes nothing more now, and puts each datagram on the path.
-    fn send_owed(run: *Run, side: Side) Violation!void {
+    /// Has `side` send until colibri has no datagram left to send, and puts each on the path.
+    fn send_datagrams(run: *Run, side: Side) Violation!void {
         const at = @intFromEnum(side);
         const endpoint = &run.storage.endpoints[at];
         // Bounded by a named limit: the congestion window stops a sender long before it.
