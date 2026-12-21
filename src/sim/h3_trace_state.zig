@@ -180,8 +180,8 @@ fn server_state(state: *State, tracker: *Tracker, scope: Scope, client: *const E
 fn decoder_known(server: *const Endpoint) u64 {
     const decoder = &server.h3.decoder;
     var known = decoder.known_received;
-    for (decoder.owed[0..decoder.owed_len]) |owed| {
-        switch (owed) {
+    for (decoder.unsent_instructions[0..decoder.unsent_instruction_count]) |unsent| {
+        switch (unsent) {
             .section_acknowledgment => |section| known = @max(known, section.required_insert_count),
             .stream_cancellation => {},
         }
@@ -218,8 +218,8 @@ fn write_decoder_stream(state: *State, tracker: *const Tracker, client: *const E
         append_instruction(state, .{ .kind = @enumFromInt(@intFromEnum(held.kind)), .stream = held.stream, .count = held.count });
     }
     const decoder = &server.h3.decoder;
-    for (decoder.owed[0..decoder.owed_len]) |owed| {
-        append_instruction(state, switch (owed) {
+    for (decoder.unsent_instructions[0..decoder.unsent_instruction_count]) |unsent| {
+        append_instruction(state, switch (unsent) {
             .section_acknowledgment => |section| .{ .kind = .acknowledgment, .stream = section.stream_id / request_stream_step },
             .stream_cancellation => |id| .{ .kind = .cancellation, .stream = id / request_stream_step },
         });

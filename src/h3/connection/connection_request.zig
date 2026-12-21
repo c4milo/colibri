@@ -295,7 +295,7 @@ fn read_headers(connection: *Connection, transport: *QuicConnection, request: *R
         // Decision 74: the owed instructions go out first, and the section is read again.
         .write_instructions_first => {
             try connection_local.flush_decoder(connection, transport);
-            return if (connection.decoder.owed_len < connection.decoder.owed.len) .again else .wait;
+            return if (connection.decoder.unsent_instruction_count < connection.decoder.unsent_instructions.len) .again else .wait;
         },
         // Decision 74: `step` reads the streams that are ready first.
         .read_ready_first => return .wait,

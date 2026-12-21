@@ -1,5 +1,5 @@
-//! The decoder stream (RFC 9204 §4.4): the instructions the decoder owes the encoder, written
-//! when the caller asks for them (decision 74). Part of design §8 step 11.
+//! The decoder stream (RFC 9204 §4.4): the instructions the decoder has to send the encoder,
+//! written when the caller asks for them (decision 74). Part of design §8 step 11.
 //!
 //! The decoder queues Section Acknowledgments and Stream Cancellations as they arise, oldest
 //! first. The third instruction, Insert Count Increment, is worked out here: RFC 9204 §4.4.3 has
@@ -14,19 +14,19 @@ const decoder_module = @import("decoder.zig");
 
 const Writer = core.Writer;
 const Decoder = decoder_module.Decoder;
-const Owed = decoder_module.Owed;
+const UnsentInstruction = decoder_module.UnsentInstruction;
 
-/// Writes every owed instruction that fits into `writer`, oldest first, and forgets what it
+/// Writes every unsent instruction that fits into `writer`, oldest first, and forgets what it
 /// wrote.
 pub fn write(decoder: *Decoder, writer: *Writer) void {
     var written: usize = 0;
-    for (decoder.owed[0..decoder.owed_len]) |owed| {
-        write_one(decoder, writer, owed) catch break;
+    for (decoder.unsent_instructions[0..decoder.unsent_instruction_count]) |unsent| {
+        write_one(decoder, writer, unsent) catch break;
         written += 1;
     }
-    const kept = decoder.owed_len - written;
-    @memmove(decoder.owed[0..kept], decoder.owed[written..decoder.owed_len]);
-    decoder.owed_len = kept;
+    const kept = decoder.unsent_instruction_count - written;
+    @memmove(decoder.unsent_instructions[0..kept], decoder.unsent_instructions[written..decoder.unsent_instruction_count]);
+    decoder.unsent_instruction_count = kept;
     // The increment waits for every queued acknowledgment, since each may raise the count.
     if (kept > 0) return;
     const increment = decoder.table.insert_count() - decoder.known_received;
@@ -37,13 +37,13 @@ pub fn write(decoder: *Decoder, writer: *Writer) void {
     assert(decoder.known_received == decoder.table.insert_count());
 }
 
-/// Whether the decoder owes the encoder any instruction.
+/// Whether the decoder has any instruction to send the encoder.
 pub fn instructions_due(decoder: *const Decoder) bool {
-    return decoder.owed_len > 0 or decoder.known_received < decoder.table.insert_count();
+    return decoder.unsent_instruction_count > 0 or decoder.known_received < decoder.table.insert_count();
 }
 
-fn write_one(decoder: *Decoder, writer: *Writer, owed: Owed) core.Writer.Error!void {
-    switch (owed) {
+fn write_one(decoder: *Decoder, writer: *Writer, unsent: UnsentInstruction) core.Writer.Error!void {
+    switch (unsent) {
         .section_acknowledgment => |section| {
             try instruction.write_decoder(writer, .{ .section_acknowledgment = section.stream_id });
             // RFC 9204 §2.1.4: an acknowledged section whose Required Insert Count is above the
@@ -106,8 +106,8 @@ test "§4.4.3: new entries are reported once, by one increment" {
 test "§2.1.4: an acknowledgment that raises the count leaves only the rest to increment" {
     try start();
     try insert(3);
-    test_decoder.owed[0] = .{ .section_acknowledgment = .{ .stream_id = 4, .required_insert_count = 2 } };
-    test_decoder.owed_len = 1;
+    test_decoder.unsent_instructions[0] = .{ .section_acknowledgment = .{ .stream_id = 4, .required_insert_count = 2 } };
+    test_decoder.unsent_instruction_count = 1;
     // 0x84 acknowledges stream 4, which raises the count to 2, and 0x01 reports the third entry.
     try expect_written(&.{ 0x84, 0x01 });
     try testing.expectEqual(3, test_decoder.known_received);
@@ -116,8 +116,8 @@ test "§2.1.4: an acknowledgment that raises the count leaves only the rest to i
 test "§2.2.2.2: a cancellation leaves the count where it was" {
     try start();
     try insert(1);
-    test_decoder.owed[0] = .{ .stream_cancellation = 8 };
-    test_decoder.owed_len = 1;
+    test_decoder.unsent_instructions[0] = .{ .stream_cancellation = 8 };
+    test_decoder.unsent_instruction_count = 1;
     // 0x48 cancels stream 8, and 0x01 still reports the entry.
     try expect_written(&.{ 0x48, 0x01 });
 }
@@ -127,8 +127,8 @@ test "the increment waits behind an acknowledgment that did not fit" {
     try insert(3);
     // Stream 200 takes two bytes, so a one-byte buffer holds the increment but not the
     // acknowledgment ahead of it.
-    test_decoder.owed[0] = .{ .section_acknowledgment = .{ .stream_id = 200, .required_insert_count = 2 } };
-    test_decoder.owed_len = 1;
+    test_decoder.unsent_instructions[0] = .{ .section_acknowledgment = .{ .stream_id = 200, .required_insert_count = 2 } };
+    test_decoder.unsent_instruction_count = 1;
     var octets: [1]u8 = undefined;
     var one = Writer.init(&octets);
     write(&test_decoder, &one);
@@ -141,18 +141,18 @@ test "the increment waits behind an acknowledgment that did not fit" {
 test "an instruction that does not fit waits whole, and the increment waits behind it" {
     try start();
     try insert(1);
-    test_decoder.owed[0] = .{ .stream_cancellation = 8 };
-    test_decoder.owed_len = 1;
+    test_decoder.unsent_instructions[0] = .{ .stream_cancellation = 8 };
+    test_decoder.unsent_instruction_count = 1;
     var octets: [1]u8 = undefined;
     var empty = Writer.init(octets[0..0]);
     write(&test_decoder, &empty);
-    try testing.expectEqual(1, test_decoder.owed_len);
+    try testing.expectEqual(1, test_decoder.unsent_instruction_count);
     try testing.expectEqual(0, test_decoder.known_received);
     // One byte is room for the cancellation but not the increment behind it.
     var one = Writer.init(&octets);
     write(&test_decoder, &one);
     try testing.expectEqualSlices(u8, &.{0x48}, one.written());
-    try testing.expectEqual(0, test_decoder.owed_len);
+    try testing.expectEqual(0, test_decoder.unsent_instruction_count);
     try testing.expect(instructions_due(&test_decoder));
     try expect_written(&.{0x01});
 }

@@ -206,22 +206,22 @@ test "§4.4.1: only a section with a non-zero Required Insert Count is acknowled
     try expect_decoder_stream(&.{});
 }
 
-test "decision 74: a full queue of owed instructions stops the reading until it is written" {
+test "decision 74: a full queue of unsent instructions stops the reading until it is written" {
     test_decoder.init(example_settings);
     try encoder_stream(&.{ 0x3f, 0xbd, 0x01, 0xc0, 0x01, 'a' });
     const section = [_]u8{ 0x02, 0x00, 0x80 };
-    for (0..constants.limits.decoder_instructions_owed_max) |_| {
+    for (0..constants.limits.unsent_decoder_instructions_max) |_| {
         try testing.expectEqual(Outcome.decoded, try decode_on(stream_four, &section));
     }
     try testing.expectEqual(Outcome.write_instructions_first, try decode_on(stream_four, &section));
     try testing.expectEqual(Decoder.Abandoned.write_instructions_first, test_decoder.abandon_stream(stream_eight));
     var writer = Writer.init(&test_octets);
     test_decoder.write_decoder_stream(&writer);
-    try testing.expectEqual(constants.limits.decoder_instructions_owed_max, writer.written().len);
+    try testing.expectEqual(constants.limits.unsent_decoder_instructions_max, writer.written().len);
     try testing.expectEqual(Outcome.decoded, try decode_on(stream_four, &section));
 }
 
-test "§2.2.2.2: a decoder that permits no dynamic table owes no cancellation" {
+test "§2.2.2.2: a decoder that permits no dynamic table queues no cancellation" {
     test_decoder.init(.{});
     try testing.expectEqual(Decoder.Abandoned.cancelled, test_decoder.abandon_stream(stream_four));
     try expect_decoder_stream(&.{});

@@ -1,6 +1,7 @@
 //! The bounds colibri chose for qpack, which size memory or bound a loop or a queue. Ask the
-//! owner before changing one (CLAUDE.md): the test at the end pins each value.
-//! Decision 137 groups them, and `constants.zig` exports this file as `limits`.
+//! owner before changing one (CLAUDE.md): a test at the end pins each value, and the last test
+//! lists each name. Decision 137 groups them, and `constants.zig` exports this file as `limits`.
+const core = @import("core");
 const protocol = @import("constants_protocol.zig");
 
 /// The largest dynamic table colibri will hold, which is what it advertises as
@@ -23,10 +24,10 @@ pub const outstanding_sections_max: usize = 64;
 /// stream ID and Required Insert Count, and the caller keeps its bytes.
 pub const blocked_streams_max: u64 = 100;
 
-/// Section Acknowledgments and Stream Cancellations the decoder may owe before the caller writes
-/// its decoder stream (decision 74). A decoder whose queue is full decodes nothing more until the
-/// caller writes, so no instruction is dropped.
-pub const decoder_instructions_owed_max: usize = 64;
+/// Section Acknowledgments and Stream Cancellations the decoder may hold unsent before the caller
+/// writes its decoder stream (decision 74). A decoder whose queue is full decodes nothing more
+/// until the caller writes, so no instruction is dropped.
+pub const unsent_decoder_instructions_max: usize = 64;
 
 /// The longest encoder instruction the decoder waits for (decision 74), which is also the most
 /// encoder stream bytes a caller must hold. An instruction whose entry fits the largest table
@@ -44,7 +45,20 @@ test "decision 137: each limit holds the value the owner ruled" {
     try expectEqual(512, dynamic_table_entries_max);
     try expectEqual(64, outstanding_sections_max);
     try expectEqual(100, blocked_streams_max);
-    try expectEqual(64, decoder_instructions_owed_max);
+    try expectEqual(64, unsent_decoder_instructions_max);
     try expectEqual(16384, encoder_instruction_len_max);
     try expectEqual(64, fuzz_input_len_max);
+}
+
+test "decision 115: a program reads these limits by name, and no other" {
+    // A name added or renamed fails here, as a root's list does.
+    try core.public_names.expect(@This(), &.{
+        "dynamic_table_capacity_max",
+        "dynamic_table_entries_max",
+        "outstanding_sections_max",
+        "blocked_streams_max",
+        "unsent_decoder_instructions_max",
+        "encoder_instruction_len_max",
+        "fuzz_input_len_max",
+    });
 }

@@ -104,8 +104,8 @@ pub const Encoder = struct {
     /// or is empty to let every line be inserted. `encoder_stream`'s room is the flow-control
     /// credit the caller has for it (§2.1.3).
     ///
-    /// The section is written whole or not at all. What `encoder_stream` gained is owed either
-    /// way: those entries are in the encoder's table, and the decoder must receive them too.
+    /// The section is written whole or not at all. What `encoder_stream` gained must be sent
+    /// either way: those entries are in the encoder's table, and the decoder must receive them too.
     pub fn write_section(
         encoder: *Encoder,
         stream_id: u64,

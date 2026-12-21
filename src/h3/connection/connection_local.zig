@@ -160,7 +160,7 @@ pub fn flush_decoder(connection: *Connection, transport: *QuicConnection) Error!
     const local = &connection.local;
     const id = local.decoder_id orelse return;
     if (!connection.decoder.instructions_due()) return;
-    const wanted = (connection.decoder.owed_len + 1) * constants.protocol.decoder_instruction_len_max;
+    const wanted = (connection.decoder.unsent_instruction_count + 1) * constants.protocol.decoder_instruction_len_max;
     try make_room(connection, transport, &local.decoder, id, wanted);
     var writer = local.decoder.free();
     connection.decoder.write_decoder_stream(&writer);

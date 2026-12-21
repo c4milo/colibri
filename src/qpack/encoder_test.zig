@@ -84,7 +84,7 @@ fn deliver(stream_id: u64) !void {
     }
 }
 
-/// Carries what the decoder owes back to the encoder. Test-only.
+/// Carries the decoder's unsent instructions back to the encoder. Test-only.
 fn acknowledge() !void {
     var writer = Writer.init(&decoder_octets);
     test_decoder.write_decoder_stream(&writer);
@@ -267,7 +267,7 @@ test "§4.4: the decoder stream is checked, and a partial instruction waits" {
     try testing.expectEqual(1, partial.remaining_len());
 }
 
-test "a section that does not fit writes nothing, and its inserts are still owed" {
+test "a section that does not fit writes nothing, and its inserts still go on the encoder stream" {
     start_pair(.{ .max_table_capacity = example_capacity, .blocked_streams = 1 });
     test_section.init();
     try test_section.append("x-a", "1");

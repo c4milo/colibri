@@ -3,17 +3,17 @@
 //! It reads §4.5.1's field section prefix and then one representation per field line, resolves
 //! each against the static table (Appendix A) or the dynamic table (§3.2), and appends the result
 //! to a field section the caller owns. `decoder_table.zig` applies the encoder stream to the
-//! dynamic table, and `decoder_stream.zig` writes the instructions the decoder owes.
+//! dynamic table, and `decoder_stream.zig` writes the instructions the decoder has to send.
 //!
-//! **Decision 74 shapes the rest.** A section that needs entries not yet received blocks its
-//! stream (§2.2.1). The decoder records the stream and returns `blocked`, the caller keeps the
-//! bytes, and `ready_stream` names the stream once the entries have arrived. The decoder queues
-//! the Section Acknowledgments and Stream Cancellations it owes, and a full queue stops the
-//! reading rather than drop one.
+//! **Decision 74 shapes the rest.** A section that needs entries not yet received blocks its stream
+//! (§2.2.1). The decoder records the stream and returns `blocked`, the caller keeps the bytes, and
+//! `ready_stream` names the stream once the entries have arrived. The decoder queues the Section
+//! Acknowledgments and Stream Cancellations it has to send, and a full queue stops the reading
+//! rather than drop one.
 //!
 //! A decoder that advertises a `SETTINGS_QPACK_MAX_TABLE_CAPACITY` of zero, §5's default, permits
 //! no dynamic table. Every Required Insert Count but zero is then refused, nothing blocks, and
-//! nothing is owed.
+//! nothing waits to be sent.
 //!
 //! A literal's decoded bytes are written into a buffer the caller owns (decision 35), and the
 //! field section copies each line into its own storage as it is appended. The dynamic table does
@@ -41,9 +41,9 @@ pub const Section = struct {
     required_insert_count: u64,
 };
 
-/// One instruction the decoder owes the encoder (RFC 9204 §4.4) and has not written yet. The
+/// One instruction for the encoder (RFC 9204 §4.4) that the decoder has not written yet. The
 /// third, §4.4.3's Insert Count Increment, is worked out when the decoder writes.
-pub const Owed = union(enum) {
+pub const UnsentInstruction = union(enum) {
     section_acknowledgment: Section,
     stream_cancellation: u64,
 };
@@ -54,9 +54,9 @@ pub const Decoder = struct {
     /// The streams whose section waits for entries (RFC 9204 §2.2.1), in the order they blocked.
     blocked: [constants.limits.blocked_streams_max]Section,
     blocked_len: usize,
-    /// The instructions owed, oldest first.
-    owed: [constants.limits.decoder_instructions_owed_max]Owed,
-    owed_len: usize,
+    /// The unsent instructions, oldest first.
+    unsent_instructions: [constants.limits.unsent_decoder_instructions_max]UnsentInstruction,
+    unsent_instruction_count: usize,
     /// RFC 9204 §2.1.4's Known Received Count, as the encoder holds it once every instruction
     /// written so far has arrived.
     known_received: u64,
@@ -83,7 +83,7 @@ pub const Decoder = struct {
         /// RFC 9204 §2.2.1: the section needs entries not yet received. Nothing is consumed, and the
         /// caller asks again once `ready_stream` names the stream.
         blocked,
-        /// The queue of owed instructions is full. Nothing is consumed, and the caller writes the
+        /// The queue of unsent instructions is full. Nothing is consumed, and the caller writes the
         /// decoder stream before it asks again (decision 74).
         write_instructions_first,
         /// The list of blocked streams is full, and some of them can now be decoded. Nothing is
@@ -117,7 +117,7 @@ pub const Decoder = struct {
         decoder.settings = settings;
         decoder.table.init(settings.max_table_capacity);
         decoder.blocked_len = 0;
-        decoder.owed_len = 0;
+        decoder.unsent_instruction_count = 0;
         decoder.known_received = 0;
     }
 
@@ -130,7 +130,7 @@ pub const Decoder = struct {
         strings: *Writer,
         section: *FieldSection,
     ) Error!Outcome {
-        if (decoder.owed_len == decoder.owed.len) return .write_instructions_first;
+        if (decoder.unsent_instruction_count == decoder.unsent_instructions.len) return .write_instructions_first;
         var cursor = reader.*;
         const prefix = try representation.read_prefix(&cursor);
         const inserted = decoder.table.insert_count();
@@ -149,7 +149,7 @@ pub const Decoder = struct {
         decoder.unblock(stream_id);
         reader.* = cursor;
         // RFC 9204 §4.4.1: a section whose Required Insert Count is not zero is acknowledged.
-        if (required != 0) decoder.owe(.{ .section_acknowledgment = .{ .stream_id = stream_id, .required_insert_count = required } });
+        if (required != 0) decoder.queue_instruction(.{ .section_acknowledgment = .{ .stream_id = stream_id, .required_insert_count = required } });
         return .decoded;
     }
 
@@ -159,7 +159,7 @@ pub const Decoder = struct {
         return decoder_table.read(decoder, reader);
     }
 
-    /// Writes every owed instruction that fits (RFC 9204 §4.4), oldest first.
+    /// Writes every unsent instruction that fits (RFC 9204 §4.4), oldest first.
     pub fn write_decoder_stream(decoder: *Decoder, writer: *Writer) void {
         decoder_stream.write(decoder, writer);
     }
@@ -189,9 +189,9 @@ pub const Decoder = struct {
             assert(decoder.blocked_len == 0);
             return .cancelled;
         }
-        if (decoder.owed_len == decoder.owed.len) return .write_instructions_first;
+        if (decoder.unsent_instruction_count == decoder.unsent_instructions.len) return .write_instructions_first;
         decoder.unblock(stream_id);
-        decoder.owe(.{ .stream_cancellation = stream_id });
+        decoder.queue_instruction(.{ .stream_cancellation = stream_id });
         return .cancelled;
     }
 
@@ -235,11 +235,11 @@ pub const Decoder = struct {
         }
     }
 
-    fn owe(decoder: *Decoder, instruction: Owed) void {
-        assert(decoder.owed_len < decoder.owed.len);
+    fn queue_instruction(decoder: *Decoder, instruction: UnsentInstruction) void {
+        assert(decoder.unsent_instruction_count < decoder.unsent_instructions.len);
         assert(decoder.settings.max_table_capacity > 0);
-        decoder.owed[decoder.owed_len] = instruction;
-        decoder.owed_len += 1;
+        decoder.unsent_instructions[decoder.unsent_instruction_count] = instruction;
+        decoder.unsent_instruction_count += 1;
     }
 
     /// Reads every field line, and returns one past the largest absolute index referenced, or

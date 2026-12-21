@@ -45,7 +45,7 @@ pub const push_ids_max: u32 = 0;
 /// `decoder_instruction_len_max`.
 pub const control_buffer_len: usize = 256;
 pub const encoder_buffer_len: usize = qpack.constants.limits.dynamic_table_capacity_max;
-pub const decoder_buffer_len: usize = qpack.constants.limits.decoder_instructions_owed_max * protocol.decoder_instruction_len_max;
+pub const decoder_buffer_len: usize = qpack.constants.limits.unsent_decoder_instructions_max * protocol.decoder_instruction_len_max;
 
 comptime {
     // One insert the QPACK encoder may make, at its largest, fits the encoder stream's buffer.
