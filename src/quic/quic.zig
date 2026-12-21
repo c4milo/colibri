@@ -122,7 +122,7 @@ pub const Recovery = files.recovery.Recovery;
 /// The ECN codepoint of a datagram's IP header (RFC 9000 §13.4), which `Connection.Sent.ecn`
 /// names and the caller writes (decision 68).
 pub const Ecn = files.connection_send.Ecn;
-/// The CONNECTION_CLOSE frame (RFC 9000 §19.19), which `Connection.owe_close` takes and
+/// The CONNECTION_CLOSE frame (RFC 9000 §19.19), which `Connection.initiate_close` takes and
 /// `ConnectionClose.transport` makes (decision 158 ruling 8).
 pub const ConnectionClose = files.frame.frame_control.ConnectionClose;
 /// The stream a connection holds, its ID, and the provider a caller supplies its bytes through

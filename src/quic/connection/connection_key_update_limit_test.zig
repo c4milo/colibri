@@ -13,7 +13,7 @@ const testing = std.testing;
 
 test "RFC 9001 §6.6: the confidentiality limit is met with a key update, not a close" {
     fixture.open_connection();
-    fixture.owe_ack(0, 1);
+    fixture.make_ack_due(0, 1);
     // §6.1 permits an update: the handshake is confirmed and the peer acknowledged this phase.
     // §6.5's wait has not passed, and §6.6's update is a MUST that does not wait on a SHOULD.
     fixture.send_and_acknowledge();
@@ -29,7 +29,7 @@ test "RFC 9001 §6.6: the confidentiality limit is met with a key update, not a 
 
 test "RFC 9001 §6.6: a limit no key update can free ends the connection" {
     fixture.open_connection();
-    fixture.owe_ack(0, 1);
+    fixture.make_ack_due(0, 1);
     // §6.1 refuses: no packet of this phase has been acknowledged, so no update is possible.
     fixture.suite_holder.seals_left = 0;
     try testing.expectError(error.AeadLimitReached, fixture.build_1rtt());
@@ -46,7 +46,7 @@ test "RFC 9001 §6.6: a limit no key update can free ends the connection" {
 
 test "RFC 9001 §6.6: keys that refuse again after an update end the connection" {
     fixture.open_connection();
-    fixture.owe_ack(0, 1);
+    fixture.make_ack_due(0, 1);
     fixture.send_and_acknowledge();
     // The update installs a set that is already at its own limit.
     fixture.suite_holder.seals_left = 0;
@@ -58,7 +58,7 @@ test "RFC 9001 §6.6: keys that refuse again after an update end the connection"
 test "RFC 9001 §6.6: below the application level no key update can free the keys" {
     fixture.open_connection();
     keys.on_keys_installed(&fixture.test_connection, .initial, .write);
-    fixture.provider_holder = .{ .owed = &fixture.crypto_octets, .owed_level = .initial };
+    fixture.provider_holder = .{ .unsent_handshake = &fixture.crypto_octets, .unsent_handshake_level = .initial };
     // §6.1 would permit an update, so what stops one here is the level and nothing else.
     fixture.send_and_acknowledge();
     fixture.suite_holder.seals_left = 0;

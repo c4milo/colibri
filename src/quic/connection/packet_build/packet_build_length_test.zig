@@ -53,12 +53,12 @@ fn build_into(level: Level, room_len: usize) packet_build.Error!?packet_build.Bu
     );
 }
 
-/// Builds one packet of `owed` at `level` into each room, and has the peer read it back.
-fn build_in_each_room(level: Level, owed: []const u8, fills: bool) !usize {
+/// Builds one packet of `flight` at `level` into each room, and has the peer read it back.
+fn build_in_each_room(level: Level, flight: []const u8, fills: bool) !usize {
     var built_count: usize = 0;
     for (room_first..room_last + 1) |room_len| {
         fixture.open_connection();
-        fixture.fake = .{ .owed = owed, .owed_level = level };
+        fixture.fake = .{ .unsent_handshake = flight, .unsent_handshake_level = level };
         const built = build_into(level, room_len) catch |failure| {
             // A room that holds no packet is a refusal, and never a halt.
             try testing.expectEqual(error.NoSpaceLeft, failure);
@@ -97,7 +97,7 @@ test "RFC 9000 §16, §17.2: the Length takes one byte up to the last room whose
     const widest = handshake_fixed_len + 1 + one_byte_max;
     for ([_]usize{ widest, widest + 1 }) |room_len| {
         fixture.open_connection();
-        fixture.fake = .{ .owed = &fixture.long_flight, .owed_level = .handshake };
+        fixture.fake = .{ .unsent_handshake = &fixture.long_flight, .unsent_handshake_level = .handshake };
         const built = (try build_into(.handshake, room_len)).?;
         try testing.expectEqual(room_len, built.len);
         // RFC 9000 §16: the two high bits of a varint's first byte give its width.

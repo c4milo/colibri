@@ -115,7 +115,7 @@ test "RFC 9000 §8.1: every datagram counts toward the limit, even one nothing i
 
 test "RFC 9000 §13.1, §10.1: a processed packet is recorded and restarts the idle timer" {
     open_pair(&.{.handshake});
-    send.owe_probes(&client, .handshake, 1);
+    send.queue_probes(&client, .handshake, 1);
     const sent = try send_from(&client);
     const received = try receive_at(&server, provider_holder.provider(), sent.len, later_ns);
     try testing.expectEqual(1, received.processed);
@@ -125,14 +125,14 @@ test "RFC 9000 §13.1, §10.1: a processed packet is recorded and restarts the i
 
 test "RFC 9000 §8.1: a processed Handshake packet validates the client's address" {
     open_pair(&.{ .initial, .handshake });
-    provider_holder = .{ .owed = &flight, .owed_level = .initial };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .initial };
     const initial = try send_from(&client);
     try testing.expectEqual(1, (try receive(&server, initial.len)).processed);
     // A server that has read only Initial packets is held to three times what arrived: anyone
     // can send one from an address it does not hold.
     try testing.expect(server.path.send_allowance() < std.math.maxInt(u64));
     provider_holder = .{};
-    send.owe_probes(&client, .handshake, 1);
+    send.queue_probes(&client, .handshake, 1);
     const sent = try send_from(&client);
     _ = try receive(&server, sent.len);
     // "Once an endpoint has successfully processed a Handshake packet from the peer, it can
@@ -143,12 +143,12 @@ test "RFC 9000 §8.1: a processed Handshake packet validates the client's addres
 test "decision 65: a client's padded Initial PING has the server send its CRYPTO octets again" {
     open_pair(&.{.initial});
     // The server's first flight, which the path loses.
-    provider_holder = .{ .owed = &flight, .owed_level = .initial };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .initial };
     _ = try send_from(&server);
     try testing.expectEqual(0, connection_module.crypto_at(&server, .initial).unsent().len);
     // RFC 9002 §6.2.2.1: a client whose PTO fires with no Handshake keys sends an Initial.
     provider_holder = .{};
-    send.owe_probes(&client, .initial, 1);
+    send.queue_probes(&client, .initial, 1);
     const probe = try send_from(&client);
     _ = try receive(&server, probe.len);
     try testing.expectEqual(flight_len, connection_module.crypto_at(&server, .initial).unsent().len);
@@ -169,7 +169,7 @@ test "RFC 9001 §4.9.2: HANDSHAKE_DONE confirms a client and discards its Handsh
     open_pair(&.{ .handshake, .application });
     for ([_]*Connection{ &client, &server }) |connection| connection.handshake_complete = true;
     connection_module.confirm_handshake(&server);
-    server.handshake_done.owed = true;
+    server.handshake_done.queued = true;
     const sent = try send_from(&server);
     _ = try receive(&client, sent.len);
     try testing.expect(client.handshake_confirmed);
@@ -181,7 +181,7 @@ test "RFC 9000 §10.2.2: a CONNECTION_CLOSE ends the walk, and the rest of the d
     open_pair(&.{ .handshake, .application });
     server.handshake_complete = true;
     // RFC 9000 §10.2.3: before the handshake is confirmed the close goes at both levels.
-    close_module.owe(&client, close_module.Close.transport(error_code.internal_error, null));
+    close_module.initiate(&client, close_module.Close.transport(error_code.internal_error, null));
     const sent = try send_from(&client);
     try testing.expectEqual(2, sent.count);
     const received = try receive(&server, sent.len);
@@ -192,7 +192,7 @@ test "RFC 9000 §10.2.2: a CONNECTION_CLOSE ends the walk, and the rest of the d
 
 test "RFC 9000 §10.2: a closing endpoint counts a datagram, and a draining one ignores it" {
     open_pair(&.{.handshake});
-    send.owe_probes(&client, .handshake, 1);
+    send.queue_probes(&client, .handshake, 1);
     const sent = try send_from(&client);
     const received_before = server.path.received;
     server.termination.on_close_sent(test_now_ns, later_ns);
@@ -215,7 +215,7 @@ var client_body: [constants.protocol.datagram_len_min]u8 = undefined;
 
 test "RFC 9001 §4.1.3, §8.2, §4.1.1: the provider takes what arrived and the handshake completes" {
     open_pair(&.{.initial});
-    provider_holder = .{ .owed = &flight, .owed_level = .initial };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .initial };
     const sent = try send_from(&client);
     var writer = Writer.init(&client_body);
     try transport_parameters.write(&writer, &client.local_parameters, .client);
@@ -223,18 +223,19 @@ test "RFC 9001 §4.1.3, §8.2, §4.1.1: the provider takes what arrived and the 
     const received = try receive_at(&server, recorder.provider(), sent.len, test_now_ns);
     try testing.expectEqualSlices(u8, &flight, recorder.taken[0..recorder.taken_len]);
     try testing.expect(server.peer_parameters != null);
-    // RFC 9001 §4.1.2: a server confirms when it completes, and owes the client HANDSHAKE_DONE.
+    // RFC 9001 §4.1.2: a server confirms when it completes, and has a HANDSHAKE_DONE frame to
+    // send the client.
     try testing.expect(received.handshake_completed);
     try testing.expect(server.handshake_confirmed);
-    try testing.expect(server.handshake_done.owed);
+    try testing.expect(server.handshake_done.queued);
 }
 
 test "decision 62: a Handshake packet behind the Initial that made its keys opens in one call" {
     open_pair(&.{.initial});
     keys.on_keys_installed(&client, .handshake, .read);
     keys.on_keys_installed(&client, .handshake, .write);
-    provider_holder = .{ .owed = &flight, .owed_level = .initial };
-    send.owe_probes(&client, .handshake, 1);
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .initial };
+    send.queue_probes(&client, .handshake, 1);
     const sent = try send_from(&client);
     try testing.expectEqual(2, sent.count);
     // RFC 9001 §4.1.4: the server has no Handshake keys until TLS has read the Initial's bytes.
@@ -247,8 +248,8 @@ test "decision 62: a Handshake packet behind the Initial that made its keys open
 test "decision 62: a 1-RTT packet behind the packet that completes the handshake opens" {
     open_pair(&.{ .initial, .handshake, .application });
     client.handshake_complete = true;
-    send.owe_probes(&client, .handshake, 1);
-    send.owe_probes(&client, .application, 1);
+    send.queue_probes(&client, .handshake, 1);
+    send.queue_probes(&client, .application, 1);
     const sent = try send_from(&client);
     try testing.expectEqual(2, sent.count);
     var writer = Writer.init(&client_body);
@@ -265,7 +266,7 @@ test "decision 62: a 1-RTT packet behind the packet that completes the handshake
 test "decision 62: receive marks the Initial keys the caller gave the suite before it" {
     open_pair(&.{});
     keys.on_keys_installed(&client, .initial, .write);
-    provider_holder = .{ .owed = &flight, .owed_level = .initial };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .initial };
     const sent = try send_from(&client);
     // RFC 9001 §5.2: the server's caller derived the Initial keys from the client's connection
     // ID before it handed colibri the datagram.
@@ -282,7 +283,7 @@ test "decision 62: send marks the keys the suite holds, and never a level colibr
     // RFC 9001 §4.1.4: "TLS indicates to QUIC that reading or writing keys at that encryption
     // level are available", one direction at a time.
     suite_holder.available[@intFromEnum(Level.handshake)][@intFromEnum(crypto.Direction.read)] = false;
-    provider_holder = .{ .owed = &flight, .owed_level = .initial };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .initial };
     _ = try send_from(&client);
     try testing.expectEqual(keys.State.none, client.keys.at(.handshake, .read));
     try testing.expectEqual(keys.State.available, client.keys.at(.handshake, .write));
@@ -292,7 +293,7 @@ test "decision 62: send marks the keys the suite holds, and never a level colibr
 
 test "decision 84: after the TLS provider fails, a packet at a level the suite dropped is not opened" {
     open_pair(&.{.handshake});
-    send.owe_probes(&client, .handshake, 1);
+    send.queue_probes(&client, .handshake, 1);
     const sent = try send_from(&client);
     // RFC 9001 §4.8: the server's stack failed and wiped every read key, which its suite reports.
     server.tls_failed = true;

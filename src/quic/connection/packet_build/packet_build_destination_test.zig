@@ -37,7 +37,7 @@ test "RFC 9000 §17.3: a 1-RTT packet is laid out for the length of the ID it go
     // A short header carries no length for its Destination Connection ID (§17.3), so a builder
     // that sized the header by another ID would lay the packet out past the datagram, which only
     // a payload that fills the room shows.
-    fixture.fake = .{ .owed = &fixture.long_flight, .owed_level = .application };
+    fixture.fake = .{ .unsent_handshake = &fixture.long_flight, .unsent_handshake_level = .application };
     const built = (try fixture.build_at(.application)).?;
     try testing.expectEqual(fixture.datagram.len, built.len);
     try testing.expectEqualSlices(u8, &next_id, fixture.datagram[1 .. 1 + next_len]);

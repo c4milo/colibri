@@ -62,7 +62,7 @@ fn send(kind: Kind, first: u64, count: u64, from_ns: u64, interval_ns: u64) !voi
 }
 
 /// A packet carrying only PADDING: RFC 9002 §2 counts it toward the bytes in flight but the
-/// peer owes no acknowledgment for it. Test-only.
+/// peer has no acknowledgment to send for it. Test-only.
 fn padding_only(number: u64, sent_at_ns: u64) Record {
     var held = eliciting(number, sent_at_ns);
     held.ack_eliciting = false;
@@ -331,14 +331,14 @@ test "§7.7: what may go out is the smaller of the window and what the pacer has
     try testing.expect(test_recovery.congestion.available_len(test_recovery.in_flight_len()) > test_recovery.available_len());
 }
 
-test "A.8: a space holding only PADDING owes no acknowledgment and arms no probe" {
+test "A.8: a space holding only PADDING expects no acknowledgment and arms no probe" {
     test_recovery.init(test_datagram_len);
     test_recovery.timer.handshake_confirmed = true;
     test_recovery.timer.peer_completed_address_validation = true;
     try test_recovery.on_packet_sent(.application, padding_only(0, test_start_ns), test_start_ns);
     // RFC 9002 §2: it counts toward the bytes in flight, so the congestion window feels it.
     try testing.expectEqual(test_datagram_len, test_recovery.in_flight_len());
-    // But the peer owes nothing for it, so RFC 9002 Appendix A.8 arms no Probe Timeout.
+    // But the peer need not acknowledge it, so RFC 9002 Appendix A.8 arms no Probe Timeout.
     try testing.expect(!test_recovery.timer.spaces[@intFromEnum(Kind.application)].ack_eliciting_in_flight);
     try testing.expectEqual(null, test_recovery.next_timer());
     // One ack-eliciting packet beside it does arm one.

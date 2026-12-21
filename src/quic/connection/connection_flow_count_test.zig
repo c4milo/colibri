@@ -1,8 +1,8 @@
-//! The tests of decision 130 as amended on 2026-11-19: a MAX_STREAMS frame owed as each stream the
-//! peer opened closes goes out at once only while the peer holds half its stream count or less.
-//! Above that, it waits for a packet that goes out for another reason, so it costs no packet of
-//! its own and no acknowledgment of one (https://github.com/c4milo/colibri/issues/139). RFC 9000
-//! §4.6 leaves the timing to the receiver.
+//! The tests of decision 130 as amended on 2026-11-19: the MAX_STREAMS frame that waits to be sent
+//! as each stream the peer opened closes goes out at once only while the peer holds half its
+//! stream count or less. Above that, it waits for a packet that goes out for another reason, so it
+//! costs no packet of its own and no acknowledgment of one
+//! (https://github.com/c4milo/colibri/issues/139). RFC 9000 §4.6 leaves the timing to the receiver.
 const std = @import("std");
 const constants = @import("../constants.zig");
 const transport_parameters = @import("../transport_parameters.zig");
@@ -90,8 +90,8 @@ fn send_from_server() !?send.Sent {
 }
 
 /// The server opens the client's first `count` bidirectional streams, each with the limits RFC
-/// 9000 §18.2 gives it, then closes the first, whose both halves end, so its count is owed back
-/// (§4.6).
+/// 9000 §18.2 gives it, then closes the first, whose both halves end, so a MAX_STREAMS frame for
+/// its count waits to be sent (§4.6).
 fn open_and_close_first(count: u64) !void {
     for (0..count) |index| {
         const id = StreamId.init(.client, .bidirectional, index);
@@ -132,12 +132,12 @@ fn holds(held: []const frame_module.Frame, kind: std.meta.Tag(frame_module.Frame
     return false;
 }
 
-test "decision 130 as amended: a stream count owed above half waits, and rides with a response" {
+test "decision 130 as amended: an unsent stream count above half waits, and rides with a response" {
     open_pair();
     // The client opened 2 of 8 streams, so it holds 6 unused after one closes.
     try open_and_close_first(2);
     try testing.expect(!server.streams.peer_limit[0].count_credit_low());
-    try testing.expect(!server.count_credit_owed());
+    try testing.expect(!server.has_unsent_count_credit());
     // No packet goes for the frame alone.
     try testing.expectEqual(null, try send_from_server());
     // The response on the second stream carries it.
@@ -166,19 +166,19 @@ test "RFC 9000 §13.3: a lost MAX_STREAMS goes out again at once, above half too
         .in_flight = packet.in_flight,
     }});
     try testing.expect(!server.streams.peer_limit[0].count_credit_low());
-    try testing.expect(server.count_credit_owed());
+    try testing.expect(server.has_unsent_count_credit());
     const again = (try send_from_server()).?;
     var held: [frames_max]frame_module.Frame = undefined;
     try testing.expect(holds(try kinds_of(again, &held), .max_streams));
     try testing.expectEqual(again.packets[0].packet_number, server.streams.max_streams[0].sent_in);
 }
 
-test "decision 130 as amended: a stream count owed at half or below goes out at once, alone" {
+test "decision 130 as amended: an unsent stream count at half or below goes out at once, alone" {
     open_pair();
     // The client opened 5 of 8 streams, so it holds 3 unused, below half, after one closes.
     try open_and_close_first(5);
     try testing.expect(server.streams.peer_limit[0].count_credit_low());
-    try testing.expect(server.count_credit_owed());
+    try testing.expect(server.has_unsent_count_credit());
     const sent = (try send_from_server()).?;
     var held: [frames_max]frame_module.Frame = undefined;
     const frames = try kinds_of(sent, &held);

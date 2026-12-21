@@ -310,7 +310,7 @@ pub const Recovery = struct {
         recovery.timer.spaces[@intFromEnum(kind)] = .{};
         recovery.largest_acknowledged[@intFromEnum(kind)] = null;
         // RFC 9002 Appendix A.11: the handshake is over for that space, so a probe waiting on it
-        // is no longer owed and the backoff starts again.
+        // is no longer due and the backoff starts again.
         recovery.timer.pto_count = 0;
     }
 };

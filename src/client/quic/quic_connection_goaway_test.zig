@@ -65,7 +65,7 @@ test "RFC 9114 §5.2: a GET a GOAWAY refuses has its stream stopped, and finishe
     try goaway_at(stream_id);
     // RFC 9114 §4.1.1: the request's part ended with its FIN, so the client stops the server's.
     const stream = try client_stream(stream_id);
-    try testing.expect(stream.stop_sending.owed);
+    try testing.expect(stream.stop_sending.queued);
     try testing.expectEqual(cancelled, stream.stop_error_code);
     try expect_finished_soon(id);
     try testing.expectEqual(.refused, exchange.response.result);
@@ -87,7 +87,7 @@ test "RFC 9114 §5.2: a streamed PUT a GOAWAY refuses has both parts of its stre
     const stream_id = support.answers[0].id;
     try goaway_at(stream_id);
     const stream = try client_stream(stream_id);
-    try testing.expect(stream.stop_sending.owed);
+    try testing.expect(stream.stop_sending.queued);
     try testing.expectEqual(cancelled, stream.stop_error_code);
     try testing.expectEqual(cancelled, stream.reset_error_code);
     try expect_finished_soon(id);
@@ -108,7 +108,7 @@ test "RFC 9114 §5.2: a stream below the GOAWAY's identifier stays open and gets
     try goaway_at(support.answers[1].id);
     // The server may still process the first request, so the client cancels nothing of it.
     const kept = try client_stream(support.answers[0].id);
-    try testing.expect(!kept.stop_sending.owed and !kept.stop_sending.sent);
+    try testing.expect(!kept.stop_sending.queued and !kept.stop_sending.sent);
     try expect_finished_soon(second_id);
     try testing.expectEqual(.refused, second.response.result);
     try support.server_answer(&support.answers[0], 200, "hello");

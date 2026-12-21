@@ -29,7 +29,7 @@ pub fn fail(connection: *QuicConnection) void {
     // QUIC already owes one. The loss timer's refusals owe none, and RFC 9000 §20.1 closes
     // them with INTERNAL_ERROR.
     if (transport.termination.state == .active and !quic.Connection.close_due(transport)) {
-        quic.Connection.owe_close(transport, quic.ConnectionClose.transport(quic.error_code.internal_error, null));
+        quic.Connection.initiate_close(transport, quic.ConnectionClose.transport(quic.error_code.internal_error, null));
     }
     // RFC 9000 §10.2.1: a connection that closes sends only its CONNECTION_CLOSE from here on,
     // so no stream reads an exchange's bytes again.
@@ -41,7 +41,7 @@ pub fn fail(connection: *QuicConnection) void {
 
 /// Owes the server a CONNECTION_CLOSE carrying h3's `code` (RFC 9000 §10.2, RFC 9114 §8).
 pub fn close_quic(connection: *QuicConnection, code: u64) void {
-    quic.Connection.owe_close(&connection.transport, .{
+    quic.Connection.initiate_close(&connection.transport, .{
         .layer = .application,
         .error_code = code,
         // RFC 9000 §19.19: only a transport close carries the Frame Type field.

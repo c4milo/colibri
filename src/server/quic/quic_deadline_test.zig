@@ -195,7 +195,7 @@ test "RFC 9110 §15.5.9: a request whose head is late gets a 408, the server sto
     try testing.expect(connection.requests.of(late.id).?.over);
     // RFC 9114 §4.1: the server asks the client to stop sending with H3_NO_ERROR.
     const stream = connection.transport.streams.lookup(.{ .value = late.id }).live;
-    try testing.expect(stream.stop_sending.owed and is_no_error(stream.stop_error_code));
+    try testing.expect(stream.stop_sending.queued and is_no_error(stream.stop_error_code));
     try support.pump(support.rounds_default);
     try testing.expectEqual(request_timeout, late.status);
     try testing.expect(late.ended and late.reset == null);

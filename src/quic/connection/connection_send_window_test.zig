@@ -38,7 +38,8 @@ const local_octet: u8 = 0xc1;
 const peer_octet: u8 = 0x51;
 const local_id: [id_len]u8 = @splat(local_octet);
 const peer_id: [id_len]u8 = @splat(peer_octet);
-/// Handshake bytes the provider owes: a few, and more than any datagram here holds. Test-only.
+/// Handshake bytes the provider has to write: a few, and more than any datagram here holds.
+/// Test-only.
 const flight_octet: u8 = 0x6d;
 const flight_len: usize = 40;
 const flight: [flight_len]u8 = @splat(flight_octet);
@@ -109,7 +110,7 @@ fn receive_eliciting(level: Level) void {
 
 test "RFC 9002 A.5, decision 59: a packet in flight is recorded with what it carried" {
     open(.server);
-    provider_holder = .{ .owed = &flight, .owed_level = .handshake };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .handshake };
     const sent = try send_now() orelse return error.NothingSent;
     const table = endpoint.recovery.table_of(.handshake);
     try testing.expectEqual(1, table.count());
@@ -135,18 +136,18 @@ test "RFC 9002 A.1: a packet of ACK frames alone is not recorded" {
 
 test "RFC 9002 §7: a window that cannot hold the datagram holds back what is in flight, not an ACK" {
     open(.server);
-    provider_holder = .{ .owed = &flight, .owed_level = .handshake };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .handshake };
     receive_eliciting(.handshake);
     leave_window(constants.protocol.datagram_len_min - 1);
     const held_back = try send_now() orelse return error.NothingSent;
     try testing.expect(!held_back.packets[0].ack_eliciting);
-    try testing.expectEqual(flight_len, provider_holder.owed.len);
+    try testing.expectEqual(flight_len, provider_holder.unsent_handshake.len);
     try testing.expect(endpoint.window_limited);
     // A whole datagram's worth of window lets the bytes go.
     leave_window(constants.protocol.datagram_len_min);
     const sent = try send_now() orelse return error.NothingSent;
     try testing.expect(sent.packets[0].ack_eliciting);
-    try testing.expectEqual(0, provider_holder.owed.len);
+    try testing.expectEqual(0, provider_holder.unsent_handshake.len);
     try testing.expect(!endpoint.window_limited);
 }
 
@@ -156,14 +157,14 @@ test "RFC 9002 §7: no packet takes more than the window leaves, nor does the ne
     peer.max_udp_payload_size = datagram_buffer_len;
     connection_module.apply_peer_parameters(&endpoint, peer);
     // Handshake bytes to fill the window, and a 1-RTT frame to go after them.
-    provider_holder = .{ .owed = &long_flight, .owed_level = .handshake };
+    provider_holder = .{ .unsent_handshake = &long_flight, .unsent_handshake_level = .handshake };
     _ = try id_frames.issue(&endpoint, &issued_id, &token);
     leave_window(partial_window_len);
     const sent = try send_now() orelse return error.NothingSent;
     try testing.expect(sent.len <= partial_window_len);
     try testing.expectEqual(sent.len, endpoint.recovery.in_flight_len());
     // The Handshake packet took the window, so the NEW_CONNECTION_ID waits.
-    try testing.expect(endpoint.local_ids.active_ids()[1].new_frame.owed);
+    try testing.expect(endpoint.local_ids.active_ids()[1].new_frame.queued);
 }
 
 test "RFC 9000 §13.2.1: a window that holds everything back sends no ACK that could wait" {
@@ -171,7 +172,7 @@ test "RFC 9000 §13.2.1: a window that holds everything back sends no ACK that c
     receive_eliciting(.application);
     _ = try id_frames.issue(&endpoint, &issued_id, &token);
     leave_window(0);
-    // A lone ACK is not owed yet, and nothing it could go out with may.
+    // A lone ACK is not due yet, and nothing it could go out with may.
     try testing.expectEqual(null, try send_now());
     try testing.expect(connection_module.space_at(&endpoint, .application).has_new_ack_eliciting());
 }
@@ -179,7 +180,7 @@ test "RFC 9000 §13.2.1: a window that holds everything back sends no ACK that c
 test "RFC 9002 §7: a probe goes whatever the window says" {
     open(.server);
     leave_window(0);
-    send.owe_probes(&endpoint, .handshake, 1);
+    send.queue_probes(&endpoint, .handshake, 1);
     const sent = try send_now() orelse return error.NothingSent;
     try testing.expect(sent.packets[0].ack_eliciting);
     try testing.expectEqual(1, endpoint.recovery.table_of(.handshake).count());
@@ -202,7 +203,7 @@ test "RFC 9000 §10.2.1: a CONNECTION_CLOSE goes whatever the window says, and i
     // RFC 9000 §10.2.3: a client closes in an Initial while that is all it can send.
     open_at(.client, &.{.initial});
     leave_window(0);
-    close_module.owe(&endpoint, close_module.Close.transport(error_code.internal_error, null));
+    close_module.initiate(&endpoint, close_module.Close.transport(error_code.internal_error, null));
     const sent = try send_now() orelse return error.NothingSent;
     try testing.expectEqual(Level.initial, sent.packets[0].level);
     // RFC 9000 §14.1 pads a client's Initial, so the datagram is in flight, and still nothing is recorded.
@@ -221,7 +222,7 @@ test "constants.limits.sent_packets_max: a space whose table is full sends nothi
             .in_flight = false,
         }, test_now_ns);
     }
-    provider_holder = .{ .owed = &flight, .owed_level = .handshake };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .handshake };
     receive_eliciting(.handshake);
     try testing.expectEqual(null, try send_now());
     // Another space's table is its own (RFC 9000 §12.3).
@@ -233,9 +234,9 @@ test "constants.limits.sent_packets_max: a space whose table is full sends nothi
 
 test "RFC 9001 §4.9.1: a client's first Handshake packet discards the Initial keys and records" {
     open(.client);
-    // A probe owed at Initial puts an Initial packet in flight ahead of the Handshake one.
-    send.owe_probes(&endpoint, .initial, 1);
-    provider_holder = .{ .owed = &flight, .owed_level = .handshake };
+    // A probe queued at Initial puts an Initial packet in flight ahead of the Handshake one.
+    send.queue_probes(&endpoint, .initial, 1);
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .handshake };
     const sent = try send_now() orelse return error.NothingSent;
     try testing.expectEqual(2, sent.count);
     try testing.expectEqual(Level.initial, sent.packets[0].level);
@@ -254,7 +255,7 @@ test "RFC 9000 §10.1: the first ack-eliciting packet since a receive restarts t
     receive_eliciting(.handshake);
     _ = try send_at(first_ns) orelse return error.NothingSent;
     try testing.expectEqual(test_now_ns, endpoint.termination.idle_since_ns);
-    provider_holder = .{ .owed = &long_flight, .owed_level = .handshake };
+    provider_holder = .{ .unsent_handshake = &long_flight, .unsent_handshake_level = .handshake };
     _ = try send_at(first_ns) orelse return error.NothingSent;
     try testing.expectEqual(first_ns, endpoint.termination.idle_since_ns);
     // "if no other ack-eliciting packets have been sent since last receiving and processing a
@@ -266,13 +267,13 @@ test "RFC 9000 §10.1: the first ack-eliciting packet since a receive restarts t
 test "RFC 9002 §7.3.2: entering recovery lets one datagram past the window, and only one" {
     // A window with room leaves the allowance for when it has none.
     open(.server);
-    provider_holder = .{ .owed = &flight, .owed_level = .handshake };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .handshake };
     endpoint.recovery.congestion.past_window_allowed = true;
     _ = try send_now() orelse return error.NothingSent;
     try testing.expect(endpoint.recovery.congestion.past_window_allowed);
 
     open(.server);
-    provider_holder = .{ .owed = &long_flight, .owed_level = .handshake };
+    provider_holder = .{ .unsent_handshake = &long_flight, .unsent_handshake_level = .handshake };
     leave_window(0);
     endpoint.recovery.congestion.past_window_allowed = true;
     // "If the congestion window is reduced immediately, a single packet can be sent prior to
@@ -285,11 +286,11 @@ test "RFC 9002 §7.3.2: entering recovery lets one datagram past the window, and
     try testing.expectEqual(null, try send_now());
 }
 
-/// The server of the next test: a Handshake flight owed, and a 1-RTT PING owed behind it.
-fn owe_flight_and_ping() void {
+/// The server of the next test: a Handshake flight to send, and a 1-RTT PING queued behind it.
+fn queue_flight_and_ping() void {
     open_at(.server, &.{ .handshake, .application });
-    provider_holder = .{ .owed = long_flight[0..leading_flight_len], .owed_level = .handshake };
-    send.owe_probes(&endpoint, .application, 1);
+    provider_holder = .{ .unsent_handshake = long_flight[0..leading_flight_len], .unsent_handshake_level = .handshake };
+    send.queue_probes(&endpoint, .application, 1);
 }
 
 /// Bytes of the Handshake flight ahead of the PING, enough that the datagram passes the header
@@ -301,10 +302,10 @@ const leading_flight_len: usize = 1000;
 const unwidened_ping_room: u64 = 24;
 
 test "RFC 9001 §5.4.2: no packet is planned in room its widened number would overrun" {
-    owe_flight_and_ping();
+    queue_flight_and_ping();
     const leading_len = (try send_now() orelse return error.NothingSent).packets[0].len;
     // The same datagram again, with an allowance that leaves the PING 24 bytes (RFC 9000 §8.1).
-    owe_flight_and_ping();
+    queue_flight_and_ping();
     const allowance = leading_len + unwidened_ping_room;
     const received = allowance / constants.protocol.anti_amplification_factor + 1;
     endpoint.path.received = received;
@@ -322,8 +323,8 @@ test "RFC 9000 §8.1: a widened packet's octets count against what the rest of t
     open(.server);
     endpoint.path.received = coalesced_allowance_received;
     // A lone PING at the Handshake level, widened, then 1-RTT bytes that fill whatever is left.
-    send.owe_probes(&endpoint, .handshake, 1);
-    provider_holder = .{ .owed = &long_flight, .owed_level = .application };
+    send.queue_probes(&endpoint, .handshake, 1);
+    provider_holder = .{ .unsent_handshake = &long_flight, .unsent_handshake_level = .application };
     const sent = try send_now() orelse return error.NothingSent;
     try testing.expectEqual(2, sent.count);
     try testing.expectEqual(coalesced_allowance_received * constants.protocol.anti_amplification_factor, sent.len);
@@ -347,7 +348,7 @@ fn open_paced() void {
 
 test "RFC 9002 §7.7: the pacer holds back what the window allows, and names when to send" {
     open_paced();
-    provider_holder = .{ .owed = &flight, .owed_level = .handshake };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .handshake };
     try testing.expectEqual(null, try send_now());
     try testing.expect(endpoint.pacing_limited);
     // RFC 9002 §7.8: a sender the pacer holds is using its window, so growth is not held back.
@@ -380,14 +381,14 @@ test "draft-ietf-ccwg-bbr-06 §4.1.2.4: a sender that ran out of data is marked 
     open(.server);
     // The peer's credit, which would otherwise hold the sender (§4.1.1.3.1).
     _ = endpoint.send_flow.raise(test_max_data);
-    provider_holder = .{ .owed = &flight, .owed_level = .handshake };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .handshake };
     const sent = try send_now() orelse return error.NothingSent;
     // Nothing is left to send and the window has room: the sender ran out of data.
     try testing.expectEqual(null, try send_now());
     try testing.expect(endpoint.ran_out_of_data);
     // The next call is the application asking to send more, which marks the limit at the bytes
     // delivered and in flight (§4.1.2.4's `MarkConnectionAppLimited`).
-    provider_holder = .{ .owed = &flight, .owed_level = .handshake };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .handshake };
     _ = try send_now() orelse return error.NothingSent;
     try testing.expectEqual(sent.len, endpoint.recovery.delivery.application_limited_until);
     try testing.expect(!endpoint.ran_out_of_data);
@@ -401,7 +402,7 @@ test "draft-ietf-ccwg-bbr-06 §4.1.2.4: a sender the window holds back is not ma
     open(.server);
     // The peer's credit, which would otherwise hold the sender (§4.1.1.3.1).
     _ = endpoint.send_flow.raise(test_max_data);
-    provider_holder = .{ .owed = &flight, .owed_level = .handshake };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .handshake };
     leave_window(partial_window_len / 2);
     try testing.expectEqual(null, try send_now());
     try testing.expect(endpoint.window_limited);
@@ -412,7 +413,7 @@ test "draft-ietf-ccwg-bbr-06 §4.1.2.4: a sender the window holds back is not ma
 
 test "draft-ietf-ccwg-bbr-06 §4.1.1.3.1: a sender the peer's credit holds back is not marked" {
     open(.server);
-    provider_holder = .{ .owed = &flight, .owed_level = .handshake };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .handshake };
     _ = try send_now() orelse return error.NothingSent;
     // RFC 9000 §4.1: no MAX_DATA has arrived, so the connection's credit is 0.
     try testing.expect(endpoint.send_flow.is_blocked());

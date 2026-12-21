@@ -59,7 +59,7 @@ var datagram: [datagram_len]u8 = undefined;
 /// Where a built packet goes, apart from the Retry `datagram` holds.
 pub var output: [datagram_len]u8 = undefined;
 /// More handshake bytes than a packet can hold, so what bounds a payload is the room the header
-/// left rather than what the provider owes.
+/// left rather than what the provider has to write.
 const filler_octet: u8 = 0x6d;
 const filler: [datagram_len]u8 = @splat(filler_octet);
 
@@ -384,7 +384,7 @@ test "RFC 9000 §8.1.2: every Initial after a Retry carries the token" {
 
     var suite_holder: build_test.RoundTrip = undefined;
     suite_holder.init();
-    var provider_holder: build_test.Fake = .{ .owed = &test_token, .owed_level = .initial };
+    var provider_holder: build_test.Fake = .{ .unsent_handshake = &test_token, .unsent_handshake_level = .initial };
     var scratch: packet_build.DefaultScratch = .{};
     const built = (try packet_build.build(
         &test_connection,
@@ -411,7 +411,7 @@ test "RFC 9000 §17.2.2: the Token Length and Token are counted when the header 
 
     var suite_holder: build_test.RoundTrip = undefined;
     suite_holder.init();
-    var provider_holder: build_test.Fake = .{ .owed = &filler, .owed_level = .initial };
+    var provider_holder: build_test.Fake = .{ .unsent_handshake = &filler, .unsent_handshake_level = .initial };
     var scratch: packet_build.DefaultScratch = .{};
     // A header sized without its Token leaves room for bytes the packet cannot hold, so the
     // payload overruns the output and the suite refuses to seal. Building at all is the check.
@@ -460,15 +460,15 @@ test "RFC 9000 §17.2.5.3: the Initial after a Retry repeats the handshake messa
     keys.on_keys_installed(&test_connection, .initial, .write);
     var suite_holder: build_test.RoundTrip = undefined;
     suite_holder.init();
-    var provider_holder: build_test.Fake = .{ .owed = &test_token, .owed_level = .initial };
+    var provider_holder: build_test.Fake = .{ .unsent_handshake = &test_token, .unsent_handshake_level = .initial };
 
     const first = try build_initial(&suite_holder, &provider_holder);
     const before = (try crypto_frame_of(first)).crypto;
     try testing.expectEqual(0, before.offset);
     var sent: [token_len]u8 = undefined;
     @memcpy(&sent, before.data);
-    // The provider gave its bytes up and owes nothing more, which is why colibri keeps them.
-    try testing.expectEqual(0, provider_holder.owed.len);
+    // The provider gave its bytes up and has none left to write, which is why colibri keeps them.
+    try testing.expectEqual(0, provider_holder.unsent_handshake.len);
 
     _ = receive(try retry_packet(&s2, &test_token));
     const second = try build_initial(&suite_holder, &provider_holder);

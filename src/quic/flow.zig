@@ -69,7 +69,7 @@ pub const Sender = struct {
     }
 
     /// The limit to name in a STREAM_DATA_BLOCKED, DATA_BLOCKED or STREAMS_BLOCKED frame, or
-    /// null when none is owed. RFC 9000 §4.1: a sender SHOULD send one to say it has data to
+    /// null when none is due. RFC 9000 §4.1: a sender SHOULD send one to say it has data to
     /// write and is blocked; §4.6 asks the same of stream counts. One per limit is enough,
     /// because a peer that raises the limit learns nothing from a second.
     pub fn blocked_frame_limit(sender: *Sender) ?u64 {
@@ -182,11 +182,11 @@ pub const Receiver = struct {
         return receiver.advance(now_ns);
     }
 
-    /// The limit to advertise in a MAX_STREAMS frame, or null when no stream closed since the
-    /// last one. A stream count never grows, and it owes credit as each stream the peer opened
+    /// The limit to advertise in a MAX_STREAMS frame, or null when no stream closed since the last
+    /// one. A stream count never grows, and it has credit to send as each stream the peer opened
     /// closes. §4.6: "Implementations might choose to increase limits as streams are closed, to
-    /// keep the number of streams available to peers roughly consistent." A peer whose streams
-    /// all wait for credit then waits one round trip, not for half the count (decision 130).
+    /// keep the number of streams available to peers roughly consistent." A peer whose streams all
+    /// wait for credit then waits one round trip, not for half the count (decision 130).
     pub fn count_frame_limit(receiver: *Receiver, now_ns: u64) ?u64 {
         if (!receiver.count_credit_due()) return null;
         return receiver.advance(now_ns);
@@ -197,9 +197,9 @@ pub const Receiver = struct {
         return receiver.consumed + receiver.window > receiver.limit;
     }
 
-    /// Whether a MAX_STREAMS frame is owed and the peer holds `window / flow_credit_fraction` of
+    /// Whether a MAX_STREAMS frame is due and the peer holds `window / flow_credit_fraction` of
     /// its stream count unused, or less. Such a frame goes out at once, in a packet of its own when
-    /// no other packet goes. One owed while the peer holds more waits for a packet that goes out
+    /// no other packet goes. One due while the peer holds more waits for a packet that goes out
     /// for another reason, since a packet of it alone costs that packet and the peer's
     /// acknowledgment of it (decision 130 as amended, https://github.com/c4milo/colibri/issues/139).
     /// RFC 9000 §4.6 leaves to the receiver "when and how many streams should be advertised".
@@ -289,7 +289,7 @@ test "§4.1, §4.6: a larger limit takes effect and a smaller one is ignored" {
 
 test "§4.1: a blocked sender says so once per limit" {
     var sender = Sender.init(test_window);
-    // RFC 9000 §4.1: the frame says the sender has data to write and is blocked, so it is owed
+    // RFC 9000 §4.1: the frame says the sender has data to write and is blocked, so it is due
     // only once it actually is.
     try testing.expectEqual(null, sender.blocked_frame_limit());
     sender.spend(test_window);
@@ -357,7 +357,7 @@ test "§4.1, §4.2: credit follows what the application took, not what arrived" 
     try testing.expectEqual(half_window, receiver.available());
 }
 
-test "§4.6, decision 130: a stream count owes credit as each stream closes" {
+test "§4.6, decision 130: a stream count has credit to send as each stream closes" {
     const count = 32;
     var streams = Receiver.init(count, count);
     try streams.use(count, error.StreamLimitExceeded);
@@ -373,7 +373,7 @@ test "§4.6, decision 130: a stream count owes credit as each stream closes" {
     try testing.expect(!streams.credit_due());
 }
 
-test "decision 130 as amended: a stream count owed is low once the peer holds half its count or less" {
+test "decision 130 as amended: a due stream count is low once the peer holds half its count or less" {
     const count = 32;
     var streams = Receiver.init(count, count);
     // The peer opened 16 of 32 streams and holds 16 unused, half the count.
@@ -382,7 +382,7 @@ test "decision 130 as amended: a stream count owed is low once the peer holds ha
     streams.consume(1);
     try testing.expect(streams.count_credit_due());
     try testing.expect(streams.count_credit_low());
-    // One more unused stream: the frame is owed, and waits for a packet that goes anyway.
+    // One more unused stream: the frame is due, and waits for a packet that goes anyway.
     var more = Receiver.init(count, count);
     try more.use(count / 2 - 1, error.StreamLimitExceeded);
     more.consume(1);

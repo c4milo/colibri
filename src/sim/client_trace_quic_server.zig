@@ -124,7 +124,7 @@ pub const QuicServer = struct {
     /// Closes the connection with an error, as a server that failed does (RFC 9000 §10.2).
     pub fn close_with_error(server: *QuicServer) void {
         if (server.connection.termination.state != .active) return;
-        quic.Connection.owe_close(&server.connection, .{ .layer = .application, .error_code = h3.constants.protocol.error_internal, .frame_type = null, .reason = "" });
+        quic.Connection.initiate_close(&server.connection, .{ .layer = .application, .error_code = h3.constants.protocol.error_internal, .frame_type = null, .reason = "" });
     }
 
     /// Writes the next datagram the server owes into `output`, and returns its length, or null.

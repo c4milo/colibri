@@ -1,7 +1,8 @@
 //! The tests of the credit floor of `connection_flow.zig` (decision 49 as amended on 2026-11-06):
-//! a connection with a receive pool owes MAX_DATA once the credit left to its peer is below one
-//! stream's reserve and the application consumed one byte since the last MAX_DATA. A held stream
-//! whose window grew to its cap thus leaves the other streams credit (RFC 9000 §4.1, §4.2).
+//! a connection with a receive pool has a MAX_DATA frame to send once the credit left to its peer
+//! is below one stream's reserve and the application consumed one byte since the last MAX_DATA. A
+//! held stream whose window grew to its cap thus leaves the other streams credit (RFC 9000 §4.1,
+//! §4.2).
 const std = @import("std");
 const core = @import("core");
 const constants = @import("../constants.zig");
@@ -100,11 +101,11 @@ test "decision 49 as amended: a held stream at its cap leaves the other streams 
     // The other streams take a window and a half, and the held stream fills the rest of the
     // connection's credit. Nothing of it is consumed.
     try arrive(consumed_before_hold, consumed_before_hold);
-    try testing.expect(!flow_frames.data_credit_owed(&server));
+    try testing.expect(!flow_frames.has_unsent_data_credit(&server));
     try arrive(pool_capacity, 0);
     try testing.expectEqual(0, server.receive_flow.available());
     // RFC 9000 §4.2: credit below the floor with bytes consumed is worth a MAX_DATA frame.
-    try testing.expect(flow_frames.data_credit_owed(&server));
+    try testing.expect(flow_frames.has_unsent_data_credit(&server));
     try testing.expectEqual(consumed_before_hold + pool_capacity, (try max_data_written()).?);
     // The held stream reaches its cap. What is left is one reserve, which the other streams get.
     const held_end = pool_capacity + (held_window_max - (pool_capacity - consumed_before_hold));

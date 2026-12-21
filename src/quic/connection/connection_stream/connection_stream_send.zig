@@ -4,7 +4,7 @@
 //! The caller opens a stream and says how far its bytes reach with `supply`. It passes no
 //! bytes: `send` reads them through the provider when a packet has room, and reads a lost range
 //! again the same way. Lost ranges go first (RFC 9000 §13.3), and new bytes wait while any is
-//! owed, which is what bounds the lost table (decision 57).
+//! unsent, which is what bounds the lost table (decision 57).
 //!
 //! Which stream's new bytes go next is RFC 9000 §2.3's: the caller sets a priority per stream,
 //! a lower value goes first, and streams of one value take turns (`set_priority`).
@@ -68,8 +68,8 @@ pub fn supply(connection: *Connection, id: StreamId, end: u64, fin: bool) Error!
 }
 
 /// Abandons sending on `id` with the application's `error_code` (RFC 9000 §3.1, §19.4). colibri
-/// owes a RESET_STREAM from here on and reads none of the stream's bytes again, so the caller may
-/// drop them (decision 57).
+/// has a RESET_STREAM to send from here on and reads none of the stream's bytes again, so the
+/// caller may drop them (decision 57).
 pub fn reset(connection: *Connection, id: StreamId, error_code: u64) Error!void {
     if (!id.is_sendable_by(connection.streams.role)) return Error.NotWritable;
     const stream = switch (connection.streams.lookup(id)) {
@@ -91,12 +91,12 @@ pub fn stop_sending(connection: *Connection, id: StreamId, error_code: u64) Erro
     // RFC 9000 §19.5: "A STOP_SENDING frame can be sent for streams in the 'Recv' or 'Size Known'
     // states".
     if (!wants_stop_sending(stream)) return Error.NotReadable;
-    if (stream.stop_sending.owed or stream.stop_sending.sent) return;
+    if (stream.stop_sending.queued or stream.stop_sending.sent) return;
     stream.stop_error_code = error_code;
-    stream.stop_sending.owed = true;
+    stream.stop_sending.queued = true;
 }
 
-/// Writes the RESET_STREAM and STOP_SENDING frames owed now (RFC 9000 §19.4, §19.5) and records
+/// Writes the queued RESET_STREAM and STOP_SENDING frames (RFC 9000 §19.4, §19.5) and records
 /// packet `number` as the one carrying them. True when any went in.
 pub fn write_endings(connection: *Connection, level: Level, writer: *Writer, number: u64) bool {
     // RFC 9000 §12.4, Table 3 marks both "__01", and decision 20 refuses 0-RTT.
@@ -115,8 +115,8 @@ pub fn write_endings(connection: *Connection, level: Level, writer: *Writer, num
 /// it is the same in every copy (§13.3: "The content of a RESET_STREAM frame MUST NOT change when
 /// it is sent again") and it is what both flow control limits counted (§4.5).
 fn write_reset(stream: *Stream, writer: *Writer, number: u64) bool {
-    if (!stream.reset_stream.owed) return false;
-    // A RESET_STREAM is owed only from "Reset Sent", which only its acknowledgment leaves.
+    if (!stream.reset_stream.queued) return false;
+    // A RESET_STREAM is queued only in "Reset Sent", which only its acknowledgment leaves.
     assert(stream.sending.state == .reset_sent);
     const reset_frame: frame_module.Frame = .{ .reset_stream = .{
         .stream_id = stream.id,
@@ -129,9 +129,9 @@ fn write_reset(stream: *Stream, writer: *Writer, number: u64) bool {
 /// RFC 9000 §19.5, sent until the receiving part leaves "Recv" and "Size Known" (§3.5: then
 /// "sending a STOP_SENDING frame is unnecessary").
 fn write_stop_sending(stream: *Stream, writer: *Writer, number: u64) bool {
-    if (!stream.stop_sending.owed) return false;
+    if (!stream.stop_sending.queued) return false;
     if (!wants_stop_sending(stream)) {
-        stream.stop_sending.owed = false;
+        stream.stop_sending.queued = false;
         return false;
     }
     const stop_frame: frame_module.Frame = .{ .stop_sending = .{ .stream_id = stream.id, .error_code = stream.stop_error_code } };
@@ -155,7 +155,7 @@ pub const Written = struct {
 };
 
 /// Writes one STREAM frame into `output` (RFC 9000 §19.8): the oldest lost range when one is
-/// owed, and a stream's new bytes when none is.
+/// unsent, and a stream's new bytes when none is.
 pub fn write(connection: *Connection, stream_provider: StreamProvider, output: []u8) Written {
     drop_unneeded(&connection.streams);
     // RFC 9000 §13.3: "Endpoints SHOULD prioritize retransmission of data over sending new data".
@@ -190,14 +190,14 @@ fn drop_unneeded(streams: *Streams) void {
 /// turns. A stream that frames nothing, for want of room or of bytes from the provider, gives way
 /// to the next.
 fn write_new(connection: *Connection, stream_provider: StreamProvider, output: []u8) Written {
-    // Design §8 step 29d.16: only a marked slot may owe new bytes, and a slot this call tried
-    // leaves the copy.
+    // Design §8 step 29d.16: only a marked slot may have new bytes to send, and a slot this call
+    // tried leaves the copy.
     var untried = connection.streams.may_send_new;
     // Bounded by the table's capacity: each pass tries one stream it has not tried, or ends.
     for (0..constants.limits.streams_per_connection_max) |_| {
         const chosen = choose(connection, &untried) orelse return .{};
         untried.unset(chosen.slot);
-        const written = frame(stream_provider, chosen.owed, output);
+        const written = frame(stream_provider, chosen.range, output);
         if (written.len == 0) continue;
         on_new_framed(connection, chosen.stream, written);
         connection.streams.send_turn = chosen.slot;
@@ -206,11 +206,12 @@ fn write_new(connection: *Connection, stream_provider: StreamProvider, output: [
     return .{};
 }
 
-/// A stream with new bytes to send, where it sits in the table, and what it owes.
+/// A stream with new bytes to send, where it sits in the table, and the range of its new bytes
+/// that may go out now.
 const Choice = struct {
     stream: *Stream,
     slot: u32,
-    owed: Range,
+    range: Range,
 };
 
 /// The slots `choose` reads.
@@ -236,10 +237,10 @@ fn choose(connection: *Connection, untried: *Slots) ?Choice {
             streams.may_send_new.unset(slot);
             continue;
         }
-        const owed = owed_new(connection, stream) orelse continue;
+        const range = sendable_new_range(connection, stream) orelse continue;
         const rank = rank_of(stream.priority, slot, streams.send_turn);
         if (best != null and rank >= best_rank) continue;
-        best = .{ .stream = stream, .slot = slot, .owed = owed };
+        best = .{ .stream = stream, .slot = slot, .range = range };
         best_rank = rank;
     }
     return best;
@@ -267,7 +268,7 @@ pub fn set_priority(connection: *Connection, id: StreamId, priority: u8) Error!v
 }
 
 /// The new bytes of `stream` that may go out now, or null when there are none.
-fn owed_new(connection: *const Connection, stream: *const Stream) ?Range {
+fn sendable_new_range(connection: *const Connection, stream: *const Stream) ?Range {
     // `choose` passed over each stream out of "Ready" and "Send".
     assert(stream.sending.may_send_data());
     const outgoing = &stream.outgoing;
@@ -291,27 +292,27 @@ fn on_new_framed(connection: *Connection, stream: *Stream, written: Written) voi
     _ = stream.sending.on(if (written.fin) .sent_fin else .sent_data);
 }
 
-/// Frames as much of `owed` as `output` and the provider allow, with the FIN when the frame
+/// Frames as much of `range` as `output` and the provider allow, with the FIN when the frame
 /// carries the range's last byte. Nothing is written when `output` cannot hold the header and
 /// something after it, or when the provider has no bytes for a range that has some.
-fn frame(stream_provider: StreamProvider, owed: Range, output: []u8) Written {
+fn frame(stream_provider: StreamProvider, range: Range, output: []u8) Written {
     // `Record.data_len` is 16 bits, and a packet never exceeds the largest UDP payload
     // (RFC 9000 §18.2), which `datagram_ceiling` bounds every datagram by.
     assert(output.len <= constants.protocol.datagram_len_max);
-    const cap = @min(owed.len, output.len);
+    const cap = @min(range.len, output.len);
     const length_len = wire.varint.encoded_len_minimal(cap);
-    const header_len = frame_stream.stream_header_len(owed.stream_id, owed.offset, length_len);
+    const header_len = frame_stream.stream_header_len(range.stream_id, range.offset, length_len);
     if (output.len < header_len) return .{};
     const data_max = @min(cap, output.len - header_len);
-    const data_len = if (data_max == 0) 0 else stream_provider.read(owed.stream_id, owed.offset, output[header_len..][0..data_max]);
+    const data_len = if (data_max == 0) 0 else stream_provider.read(range.stream_id, range.offset, output[header_len..][0..data_max]);
     // A range with bytes needs at least one of them in the frame; a FIN alone needs none.
-    if (owed.len > 0 and data_len == 0) return .{};
-    const fin = owed.fin and data_len == owed.len;
+    if (range.len > 0 and data_len == 0) return .{};
+    const fin = range.fin and data_len == range.len;
     var writer = Writer.init(output[0..header_len]);
     // The header was measured for exactly this room, so it cannot fall short.
     frame_stream.write_stream_header(&writer, .{
-        .stream_id = owed.stream_id,
-        .offset = owed.offset,
+        .stream_id = range.stream_id,
+        .offset = range.offset,
         .data_len = data_len,
         .length_len = length_len,
         .fin = fin,
@@ -319,8 +320,8 @@ fn frame(stream_provider: StreamProvider, owed: Range, output: []u8) Written {
     assert(writer.written().len == header_len);
     return .{
         .len = header_len + data_len,
-        .stream_id = owed.stream_id,
-        .offset = owed.offset,
+        .stream_id = range.stream_id,
+        .offset = range.offset,
         .data_len = @intCast(data_len),
         .fin = fin,
     };

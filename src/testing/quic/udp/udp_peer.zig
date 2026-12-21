@@ -269,7 +269,7 @@ pub const Peer = struct {
     /// Ends the connection with the application's `code` (RFC 9000 §10.2): 0 for hq-interop once
     /// every file has arrived, and h3's H3_NO_ERROR, which RFC 9114 §5.2 has a graceful close use.
     pub fn close(peer: *Peer, code: u64) void {
-        quic.Connection.owe_close(&peer.connection, .{
+        quic.Connection.initiate_close(&peer.connection, .{
             .layer = .application,
             .error_code = code,
             // RFC 9000 §19.19: only a transport close (type 0x1c) carries the Frame Type field.

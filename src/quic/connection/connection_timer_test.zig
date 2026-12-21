@@ -211,8 +211,8 @@ test "RFC 9002 Appendix A.9, decision 59: a packet in flight arms the loss timer
     const fired = try fire(deadline.at_ns);
     try testing.expect(fired.loss);
     // Decision 59: Appendix A.9's `OnLossDetectionTimeout` ran. Nothing was old enough to be lost,
-    // so it was the Probe Timeout, and §6.2.4 owes two probes while a packet is in flight.
-    try testing.expectEqual(constants.recovery.probe_packets, test_connection.probes_owed[@intFromEnum(core.Level.initial)]);
+    // so it was the Probe Timeout, and §6.2.4 asks for two probes while a packet is in flight.
+    try testing.expectEqual(constants.recovery.probe_packets, test_connection.unsent_probe_count[@intFromEnum(core.Level.initial)]);
 }
 
 test "design §4.2: more than one deadline can come due at one instant" {
@@ -232,7 +232,7 @@ test "design §4.2: more than one deadline can come due at one instant" {
 test "RFC 9000 §13.2.1: an unacknowledged ack-eliciting packet is a deadline of its own" {
     open_connection(idle_timeout_ms);
     // One in-order ack-eliciting 1-RTT packet: §13.2.2's count of two is not met, so what makes
-    // the acknowledgment owed is §13.2.1's "explicit contract" and nothing else.
+    // the acknowledgment due is §13.2.1's "explicit contract" and nothing else.
     _ = connection_module.space_at(&test_connection, .application).receive(0, test_now_ns, true, .not_ect);
 
     const deadline = next().?;
@@ -244,13 +244,13 @@ test "RFC 9000 §13.2.1: an unacknowledged ack-eliciting packet is a deadline of
         deadline.at_ns,
     );
 
-    // A second ack-eliciting packet meets §13.2.2's count, so one is owed now and wants no
+    // A second ack-eliciting packet meets §13.2.2's count, so one is due now and wants no
     // timer: the caller writes it on its next pass and the idle timeout is nearest again.
     _ = connection_module.space_at(&test_connection, .application).receive(1, test_now_ns, true, .not_ect);
     try testing.expectEqual(timer.Kind.idle, next().?.kind);
 }
 
-test "RFC 9000 §10.2.1: a closing connection owes no ACK and no PATH_CHALLENGE, so its period is next" {
+test "RFC 9000 §10.2.1: a closing connection has no ACK and no PATH_CHALLENGE due, so its period is next" {
     open_connection(idle_timeout_ms);
     _ = connection_module.space_at(&test_connection, .application).receive(0, test_now_ns, true, .not_ect);
     test_connection.path.on_challenge_sent(challenge_data, constants.protocol.datagram_len_min, test_now_ns, challenge_timeout_ns);

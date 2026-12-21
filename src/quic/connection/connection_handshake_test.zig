@@ -103,7 +103,7 @@ fn client_reads(sent: send.Sent) !frames.Report {
     return frames.process(&client, opened, test_now_ns, &recovery_scratch, 0);
 }
 
-test "RFC 9001 §4.1.2: a server's handshake is confirmed when it completes, and owes HANDSHAKE_DONE" {
+test "RFC 9001 §4.1.2: a server's handshake is confirmed when it completes, and queues HANDSHAKE_DONE" {
     open_pair();
     // §4.1.1: complete means the provider said so, and it has not.
     try testing.expect(!try complete(&server));
@@ -112,7 +112,7 @@ test "RFC 9001 §4.1.2: a server's handshake is confirmed when it completes, and
     try testing.expect(try complete(&server));
     try testing.expect(server.handshake_complete);
     try testing.expect(server.handshake_confirmed);
-    try testing.expect(server.handshake_done.owed);
+    try testing.expect(server.handshake_done.queued);
     // §4.9.2: "An endpoint MUST discard its Handshake keys when the TLS handshake is confirmed".
     try testing.expectEqual(keys.State.discarded, server.keys.at(.handshake, .write));
     try testing.expectEqual(1, suite_holder.discards[@intFromEnum(Level.handshake)]);
@@ -128,7 +128,7 @@ test "RFC 9001 §4.1.2: a client's handshake completes without being confirmed" 
     // "At the client, the handshake is considered confirmed when a HANDSHAKE_DONE frame is
     // received", and RFC 9000 §19.20 lets only a server send one.
     try testing.expect(!client.handshake_confirmed);
-    try testing.expect(!client.handshake_done.owed);
+    try testing.expect(!client.handshake_done.queued);
     try testing.expectEqual(keys.State.available, client.keys.at(.handshake, .write));
     try testing.expectEqual(0, suite_holder.discards[@intFromEnum(Level.handshake)]);
 }
@@ -141,13 +141,13 @@ const finished: [finished_len]u8 = @splat(finished_octet);
 
 test "RFC 9001 §4.1.1: a client whose stack completes as it sends completes then" {
     open_pair();
-    provider_holder = .{ .owed = &finished, .owed_level = .handshake, .done = true };
+    provider_holder = .{ .unsent_handshake = &finished, .unsent_handshake_level = .handshake, .done = true };
     _ = (try send_from(&client)).?;
     try testing.expect(client.handshake_complete);
     // The same handshake without the server's parameters is refused where it completes (§8.2).
     suite_holder.init();
     open_one(&client, .client);
-    provider_holder = .{ .owed = &finished, .owed_level = .handshake, .done = true };
+    provider_holder = .{ .unsent_handshake = &finished, .unsent_handshake_level = .handshake, .done = true };
     try testing.expectError(error.ParametersMissing, send_from(&client));
     try testing.expectEqual(error_code.transport_parameter_error, send.connection_error_code(&client, error.ParametersMissing).?);
 }
@@ -158,7 +158,7 @@ test "RFC 9001 §8.2: a handshake that completes without the peer's parameters i
     open_one(&server, .server);
     try testing.expectError(error.ParametersMissing, complete(&server));
     try testing.expect(!server.handshake_complete);
-    try testing.expect(!server.handshake_done.owed);
+    try testing.expect(!server.handshake_done.queued);
 }
 
 test "RFC 9000 §19.20: the server sends HANDSHAKE_DONE in a 1-RTT packet, and the client confirms" {
@@ -172,9 +172,9 @@ test "RFC 9000 §19.20: the server sends HANDSHAKE_DONE in a 1-RTT packet, and t
     // RFC 9000 §12.4, Table 3: HANDSHAKE_DONE travels in 1-RTT packets alone.
     try testing.expectEqual(Level.application, sent.packets[0].level);
     try testing.expect(sent.packets[0].ack_eliciting);
-    try testing.expect(!server.handshake_done.owed);
+    try testing.expect(!server.handshake_done.queued);
     try testing.expectEqual(sent.packets[0].packet_number, server.handshake_done.sent_in.?);
-    // Nothing else is owed, so nothing more goes out.
+    // Nothing else waits to be sent, so nothing more goes out.
     try testing.expectEqual(null, try send_from(&server));
 
     const report = try client_reads(sent);
@@ -193,11 +193,11 @@ test "RFC 9000 §13.3: HANDSHAKE_DONE is sent again when lost, until a packet ca
     const first = (try send_from(&server)).?;
     // A record of another space with the same number is another packet (RFC 9000 §12.3).
     handshake.on_packets_lost(&server, .handshake, &.{record_of(first)});
-    try testing.expect(!server.handshake_done.owed);
+    try testing.expect(!server.handshake_done.queued);
 
     // "The HANDSHAKE_DONE frame MUST be retransmitted until it is acknowledged."
     handshake.on_packets_lost(&server, .application, &.{record_of(first)});
-    try testing.expect(server.handshake_done.owed);
+    try testing.expect(server.handshake_done.queued);
     try testing.expectEqual(null, server.handshake_done.sent_in);
     const again = (try send_from(&server)).?;
     try testing.expect(again.packets[0].packet_number > first.packets[0].packet_number);
@@ -216,8 +216,8 @@ test "RFC 9000 §13.3: HANDSHAKE_DONE is sent again when lost, until a packet ca
     try testing.expectEqual(again.packets[0].packet_number, server.handshake_done.sent_in.?);
     handshake.on_packets_acknowledged(&server, .application, &.{record_of(again)});
     try testing.expectEqual(null, server.handshake_done.sent_in);
-    // Acknowledged, so a later loss report of it owes nothing.
+    // Acknowledged, so a later loss report of it queues nothing.
     handshake.on_packets_lost(&server, .application, &.{record_of(again)});
-    try testing.expect(!server.handshake_done.owed);
+    try testing.expect(!server.handshake_done.queued);
     try testing.expectEqual(null, try send_from(&server));
 }

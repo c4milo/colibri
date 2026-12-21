@@ -179,8 +179,8 @@ test "RFC 9001 §4.9.1: a client processing a Handshake packet discards nothing"
     open_as(.client);
     keys.on_keys_installed(&test_connection, .handshake, .read);
     // §4.9.1 gives each role one trigger and they are not the same one. A client that has read a
-    // Handshake packet still owes its own, and §4.9 says keys for a lower level "are needed for a
-    // short time after keys for a newer encryption level are available".
+    // Handshake packet still has its own to send, and §4.9 says keys for a lower level "are needed
+    // for a short time after keys for a newer encryption level are available".
     keys.on_handshake_packet_processed(&test_connection, recorder.suite());
     try testing.expectEqual(0, recorder.count(.initial));
     try testing.expect(keys.can_seal(&test_connection, .initial));

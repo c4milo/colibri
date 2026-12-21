@@ -328,7 +328,7 @@ pub const Connection = struct {
     /// CONNECTION_CLOSE, and every later `receive` fails.
     pub fn fail(connection: *Connection, transport: *QuicConnection, code: u64) Error {
         if (connection.failure == null) connection.failure = code;
-        quic.Connection.owe_close(transport, .{ .layer = .application, .error_code = code, .frame_type = null, .reason = "" });
+        quic.Connection.initiate_close(transport, .{ .layer = .application, .error_code = code, .frame_type = null, .reason = "" });
         // RFC 9114 §8: a connection error closes the connection, with `code` as its reason.
         return error.ConnectionFailed;
     }

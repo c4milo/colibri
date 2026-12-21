@@ -1,14 +1,14 @@
 //! The QUIC provider the connection tests share (`packet_build_test.zig` re-exports it): a
-//! provider that owes `owed` bytes at `owed_level` and nothing anywhere else, and that fails its
-//! handshake when a test asks it to. It performs no cryptography.
+//! provider that has the `unsent_handshake` bytes to write at `unsent_handshake_level` and none
+//! anywhere else, and that fails its handshake when a test asks it to. It performs no cryptography.
 const core = @import("core");
 const tls_provider = @import("tls_provider");
 
 const Level = core.Level;
 
 pub const Fake = struct {
-    owed: []const u8 = "",
-    owed_level: Level = .initial,
+    unsent_handshake: []const u8 = "",
+    unsent_handshake_level: Level = .initial,
     /// What `handshake_complete` answers (RFC 9001 §4.1.1).
     done: bool = false,
     /// Whether `write_handshake` fails as a TLS stack whose handshake failed does, and the alert
@@ -28,12 +28,12 @@ pub const Fake = struct {
         const self: *Fake = @ptrCast(@alignCast(context));
         // RFC 9001 §4.8: a TLS stack whose handshake failed raises an alert and writes nothing.
         if (self.refuse_write) return error.TlsFailed;
-        if (level != self.owed_level or self.owed.len == 0) return 0;
+        if (level != self.unsent_handshake_level or self.unsent_handshake.len == 0) return 0;
         // RFC 9001 §4.1.3 lets a provider hand over what fits and keep the rest for the next
         // call, which is what makes a long flight fill a packet exactly.
-        const written = @min(self.owed.len, output.len);
-        @memcpy(output[0..written], self.owed[0..written]);
-        self.owed = self.owed[written..];
+        const written = @min(self.unsent_handshake.len, output.len);
+        @memcpy(output[0..written], self.unsent_handshake[0..written]);
+        self.unsent_handshake = self.unsent_handshake[written..];
         return written;
     }
     fn alpn(_: *const anyopaque) ?[]const u8 {

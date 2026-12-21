@@ -79,7 +79,7 @@ pub const LostRanges = struct {
     }
 
     /// The range lost longest ago, which RFC 9000 §13.3 puts first: "Endpoints SHOULD prioritize
-    /// retransmission of data over sending new data". Null when nothing is owed.
+    /// retransmission of data over sending new data". Null when it holds no range.
     pub fn oldest(lost: *const LostRanges) ?Range {
         if (lost.count == 0) return null;
         return lost.entries[lost.head];
@@ -99,8 +99,8 @@ pub const LostRanges = struct {
         if (held.len == 0 and !held.fin) lost.drop_oldest();
     }
 
-    /// The lowest offset a range of `stream_id` holds, or null when none is owed on it. Bytes
-    /// there are not acknowledged, which decision 78's acknowledged end reads.
+    /// The lowest offset a range of `stream_id` holds, or null when the table holds no range of
+    /// it. Bytes there are not acknowledged, which decision 78's acknowledged end reads.
     pub fn lowest_offset(lost: *const LostRanges, stream_id: u64) ?u64 {
         var lowest: ?u64 = null;
         // Bounded by the entries, whose number is a named limit.

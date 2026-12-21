@@ -360,7 +360,7 @@ pub const QuicConnection = struct {
         const at_ns = connection.idle_action_at_ns() orelse return;
         if (now_ns < at_ns) return;
         connection.idle_acted_ns = quic.Connection.idle_deadline_ns(&connection.transport);
-        if (!connection.slots.idle()) return quic.Connection.owe_keep_alive(&connection.transport);
+        if (!connection.slots.idle()) return quic.Connection.queue_keep_alive(&connection.transport);
         // A connection already draining closes after its last exchange anyway.
         if (connection.draining) return;
         connection.retired = true;

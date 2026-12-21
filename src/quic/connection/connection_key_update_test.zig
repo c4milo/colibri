@@ -46,8 +46,8 @@ const peer_octet: u8 = 0x51;
 const local_id: [id_len]u8 = @splat(local_octet);
 const peer_id: [id_len]u8 = @splat(peer_octet);
 
-/// Handshake bytes a provider owes, which is what gives a packet below the application level
-/// something to carry.
+/// Handshake bytes a provider has to write, which is what gives a packet below the application
+/// level something to carry.
 const crypto_octet: u8 = 0x6d;
 pub const crypto_octets: [payload_len]u8 = @splat(crypto_octet);
 
@@ -404,14 +404,14 @@ test "RFC 9001 §6.5: the wait runs from the first acknowledgment of the phase, 
 
 test "RFC 9001 §6: a 1-RTT packet carries the Key Phase bit the suite answers" {
     open_connection();
-    owe_ack(0, 1);
+    make_ack_due(0, 1);
     const first = (try build_1rtt()).?;
     try testing.expect(!key_phase_of(datagram[0..first.len]));
 
     // RFC 9001 §6.1: "The endpoint toggles the value of the Key Phase bit and uses the updated
     // key and IV to protect all subsequent packets."
     try suite_holder.suite().vtable.update_keys(&suite_holder);
-    owe_ack(2, 3);
+    make_ack_due(2, 3);
     const second = (try build_1rtt()).?;
     try testing.expect(key_phase_of(datagram[0..second.len]));
 }
@@ -419,7 +419,7 @@ test "RFC 9001 §6: a 1-RTT packet carries the Key Phase bit the suite answers" 
 test "RFC 9001 §6.1, §6.2: the send path reports what it sealed" {
     open_connection();
     test_connection.key_phase.pending_ack = true;
-    owe_ack(0, 1);
+    make_ack_due(0, 1);
 
     const built = (try build_1rtt()).?;
     // The packet carried an ACK, so §6.2's answer is complete and §6.1 has a lowest number.
@@ -427,9 +427,9 @@ test "RFC 9001 §6.1, §6.2: the send path reports what it sealed" {
     try testing.expectEqual(built.packet_number, test_connection.key_phase.lowest_sent.?);
 }
 
-/// RFC 9000 §13.2.2: a receiver owes an ACK after two ack-eliciting packets, which is what makes
-/// the next 1-RTT packet this endpoint builds carry one.
-pub fn owe_ack(first: u64, second: u64) void {
+/// RFC 9000 §13.2.2: an ACK is due after a receiver gets two ack-eliciting packets, which is what
+/// makes the next 1-RTT packet this endpoint builds carry one.
+pub fn make_ack_due(first: u64, second: u64) void {
     const space = connection_module.space_at(&test_connection, .application);
     _ = space.receive(first, test_now_ns, true, .not_ect);
     _ = space.receive(second, test_now_ns, true, .not_ect);

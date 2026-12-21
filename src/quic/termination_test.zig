@@ -128,7 +128,7 @@ test "§10.2.2: a draining endpoint is silent even when it was answering before"
     test_termination.on_close_sent(0, test_pto_ns);
     // A packet arrives while closing, which is enough for an answer, and none is taken.
     test_termination.on_packet_received(millisecond_ns);
-    // The peer's close arrives first, and draining owes nothing however many were counted.
+    // The peer's close arrives first, and draining sends nothing however many were counted.
     test_termination.on_close_received(2 * millisecond_ns, test_pto_ns);
     try testing.expectEqual(State.draining, test_termination.state);
     try testing.expectEqual(Permission.send_nothing, test_termination.permission());

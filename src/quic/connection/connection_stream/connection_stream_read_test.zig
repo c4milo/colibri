@@ -46,7 +46,7 @@ var output: [pool_capacity]u8 = undefined;
 const test_now_ns: u64 = 1_000_000;
 /// The instant the helpers send and receive at, which `exchange` moves on. Test-only.
 var clock_ns: u64 = test_now_ns;
-/// Longer than RFC 9000 §18.2's default max_ack_delay of 25 ms, so each round owes its ACKs.
+/// Longer than RFC 9000 §18.2's default max_ack_delay of 25 ms, so each round makes its ACKs due.
 const round_ns: u64 = 30_000_000;
 const id_len: usize = 4;
 const local_octet: u8 = 0xc1;
@@ -108,7 +108,7 @@ fn open_one(connection: *Connection, role: connection_module.Role, receive: ?str
     if (role == .server) connection.path.on_datagram_received(constants.protocol.datagram_len_min);
 }
 
-/// Sends every datagram `from` owes now into `held`, and returns how many.
+/// Sends every datagram `from` has to send now into `held`, and returns how many.
 fn send_all(from: *Connection) !usize {
     var count: usize = 0;
     // Bounded by `held_max`.
@@ -324,10 +324,10 @@ test "RFC 9000 §2.1: a stream this endpoint only sends on is not one to read" {
     try testing.expectError(error.NotReadable, stream_read.read(&server, unopened, &output));
 }
 
-/// Rounds of sending each way until neither endpoint owes anything. Test-only.
+/// Rounds of sending each way until neither endpoint has anything to send. Test-only.
 const exchange_rounds_max: usize = 8;
 
-/// Each endpoint sends what it owes and the other takes it, until both are quiet.
+/// Each endpoint sends its unsent datagrams and the other takes them, until both are quiet.
 fn exchange() !void {
     // Bounded by `exchange_rounds_max`.
     for (0..exchange_rounds_max) |_| {

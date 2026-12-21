@@ -192,12 +192,12 @@ test "decision 70: a PTO probes every other space with ack-eliciting packets in 
     endpoint.path.on_datagram_received(constants.protocol.datagram_len_min);
     const at_ns = recovery.loss_deadline_ns(&endpoint) orelse return error.NoTimer;
     try testing.expect(try recovery.on_loss_timer(&endpoint, at_ns, &scratch));
-    try testing.expectEqual(constants.recovery.probe_packets, endpoint.probes_owed[@intFromEnum(Level.initial)]);
+    try testing.expectEqual(constants.recovery.probe_packets, endpoint.unsent_probe_count[@intFromEnum(Level.initial)]);
     // RFC 9002 §6.2.4: the Handshake space has data in flight, so it sends a probe too, and
     // decision 64 has that probe carry its CRYPTO bytes.
-    try testing.expectEqual(1, endpoint.probes_owed[@intFromEnum(Level.handshake)]);
+    try testing.expectEqual(1, endpoint.unsent_probe_count[@intFromEnum(Level.handshake)]);
     try testing.expectEqual(flight_len, connection_module.crypto_at(&endpoint, .handshake).unsent().len);
     try testing.expectEqual(flight_len, connection_module.crypto_at(&endpoint, .initial).unsent().len);
-    // The application space has nothing in flight, so it owes nothing.
-    try testing.expectEqual(0, endpoint.probes_owed[@intFromEnum(Level.application)]);
+    // The application space has nothing in flight, so it has no probe to send.
+    try testing.expectEqual(0, endpoint.unsent_probe_count[@intFromEnum(Level.application)]);
 }

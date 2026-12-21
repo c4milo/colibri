@@ -57,9 +57,9 @@ const Fake = struct {
     taken: [fake_taken_len]u8 = @splat(0),
     taken_len: usize = 0,
     taken_level: ?Level = null,
-    /// What the next `write_handshake` produces at `owed_level`. Test-only.
-    owed: []const u8 = "",
-    owed_level: Level = .initial,
+    /// What the next `write_handshake` produces at `unsent_handshake_level`. Test-only.
+    unsent_handshake: []const u8 = "",
+    unsent_handshake_level: Level = .initial,
     /// The peer's transport parameters body, or null before they arrive. Test-only.
     peer_body: ?[]const u8 = null,
     /// What the next call fails with, or null. Test-only.
@@ -88,10 +88,10 @@ const Fake = struct {
     fn write(context: *anyopaque, level: Level, output: []u8) tls_provider.quic_provider.WriteError!usize {
         const self: *Fake = @ptrCast(@alignCast(context));
         if (self.failure) |held| return @errorCast(held);
-        if (level != self.owed_level or self.owed.len == 0) return 0;
-        if (self.owed.len > output.len) return error.NoSpaceLeft;
-        @memcpy(output[0..self.owed.len], self.owed);
-        return self.owed.len;
+        if (level != self.unsent_handshake_level or self.unsent_handshake.len == 0) return 0;
+        if (self.unsent_handshake.len > output.len) return error.NoSpaceLeft;
+        @memcpy(output[0..self.unsent_handshake.len], self.unsent_handshake);
+        return self.unsent_handshake.len;
     }
     fn alpn(context: *const anyopaque) ?[]const u8 {
         _ = context;
@@ -156,9 +156,9 @@ test "RFC 9000 §19.6: frames out of order reach the provider once the gap fills
     try testing.expectEqualStrings("helloworld", state.taken[0..state.taken_len]);
 }
 
-test "RFC 9000 §19.6: what the provider owes becomes a frame at the level's own offset" {
+test "RFC 9000 §19.6: what the provider has to send becomes a frame at the level's own offset" {
     fresh(.client);
-    var state: Fake = .{ .owed = "CH", .owed_level = .initial };
+    var state: Fake = .{ .unsent_handshake = "CH", .unsent_handshake_level = .initial };
     const first = try connection_crypto.write_crypto(&test_connection, state.provider(), .initial, &test_output);
     try testing.expect(first.len > 0);
     // RFC 9000 §13.3: the payload's place in the flow, which a lost packet sends again from.
@@ -170,14 +170,14 @@ test "RFC 9000 §19.6: what the provider owes becomes a frame at the level's own
     try testing.expectEqual(0, read.crypto.offset);
     try testing.expectEqualStrings("CH", read.crypto.data);
     // The next frame continues where that one ended, which is what §19.6's Offset means.
-    state.owed = "FIN";
+    state.unsent_handshake = "FIN";
     const second = try connection_crypto.write_crypto(&test_connection, state.provider(), .initial, &test_output);
     try testing.expectEqual(2, second.offset);
     var next = core.Reader.init(test_output[0..second.len]);
     const after = try @import("../frame/frame.zig").read(&next);
     try testing.expectEqual(2, after.crypto.offset);
     try testing.expectEqualStrings("FIN", after.crypto.data);
-    // A level the provider owes nothing at writes no frame.
+    // A level where the provider has nothing to send writes no frame.
     const none = try connection_crypto.write_crypto(&test_connection, state.provider(), .handshake, &test_output);
     try testing.expectEqual(0, none.len);
     try testing.expectEqual(0, none.payload_len);
@@ -363,10 +363,10 @@ const wide_offset_len: usize = 4096;
 const narrow_output_len: usize = 100;
 /// 100 bytes less a CRYPTO frame's type, its Offset of 0 and a two-byte Length.
 const exact_payload_len: usize = 96;
-const owed_octet: u8 = 0x7a;
+const sent_octet: u8 = 0x7a;
 const received_octet: u8 = 0x2b;
 const wide_received: [wide_offset_len]u8 = @splat(received_octet);
-const exact_payload: [exact_payload_len]u8 = @splat(owed_octet);
+const exact_payload: [exact_payload_len]u8 = @splat(sent_octet);
 
 test "RFC 9000 §19.6: the room a frame leaves is measured from the offset it will write" {
     // The asymmetric case: colibri has read a long flight from the peer at this level and sent
@@ -379,9 +379,10 @@ test "RFC 9000 §19.6: the room a frame leaves is measured from the offset it wi
     try testing.expectEqual(wide_offset_len, stream.consumed_len());
     try testing.expectEqual(0, stream.sent_len);
 
-    // The provider owes exactly what fits once the type, an Offset of 0 and the Length are paid
-    // for. Reserving room for the receiving mark instead would cost one byte more and refuse it.
-    var fake: Fake = .{ .owed = &exact_payload, .owed_level = .handshake };
+    // The provider has to send exactly what fits once the type, an Offset of 0 and the Length are
+    // paid for. Reserving room for the receiving mark instead would cost one byte more and refuse
+    // it.
+    var fake: Fake = .{ .unsent_handshake = &exact_payload, .unsent_handshake_level = .handshake };
     var output: [narrow_output_len]u8 = undefined;
     const written = try connection_crypto.write_crypto(
         &test_connection,

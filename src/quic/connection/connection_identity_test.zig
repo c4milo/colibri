@@ -204,7 +204,7 @@ test "RFC 9000 §7.3: a client requires the server to echo the connection ID it 
     );
 }
 
-test "RFC 9000 §7.3: retry_source_connection_id is owed after a Retry and refused before one" {
+test "RFC 9000 §7.3: retry_source_connection_id is required after a Retry and refused before one" {
     client();
     test_identity.on_peer_initial(s3);
     // "presence of the retry_source_connection_id transport parameter when no Retry packet was
@@ -216,7 +216,7 @@ test "RFC 9000 §7.3: retry_source_connection_id is owed after a Retry and refus
         identity_module.authenticate(&test_identity, &unasked, .client),
     );
 
-    // §7.3 Figure 8: the Retry carried S2, so from here the server owes it as a parameter.
+    // §7.3 Figure 8: the Retry carried S2, so from here the server must send it as a parameter.
     test_identity.on_retry(s2);
     // "absence of the retry_source_connection_id transport parameter from the server after
     // receiving a Retry packet".

@@ -76,7 +76,7 @@ fn open_one(connection: *Connection, role: connection_module.Role) void {
 
 /// The datagram that `connection` sends next, holding one probe at `level`.
 fn probe_from(connection: *Connection, level: Level) !send.Sent {
-    send.owe_probes(connection, level, 1);
+    send.queue_probes(connection, level, 1);
     return try send.send(connection, suite_holder.suite(), provider_holder.provider(), StreamProvider.none(), .{}, &send_scratch, &datagram, arrived_ns) orelse error.NothingSent;
 }
 

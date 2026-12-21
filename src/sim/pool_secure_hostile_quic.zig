@@ -450,9 +450,9 @@ fn close(world: *World, transport: bool) void {
     const server = &world.quic;
     if (!server.active()) return;
     if (transport) {
-        quic.Connection.owe_close(&server.connection, .{ .layer = .transport, .error_code = error_protocol_violation, .frame_type = 0, .reason = "" });
+        quic.Connection.initiate_close(&server.connection, .{ .layer = .transport, .error_code = error_protocol_violation, .frame_type = 0, .reason = "" });
     } else {
-        quic.Connection.owe_close(&server.connection, .{ .layer = .application, .error_code = h3.constants.protocol.error_internal, .frame_type = null, .reason = "" });
+        quic.Connection.initiate_close(&server.connection, .{ .layer = .application, .error_code = h3.constants.protocol.error_internal, .frame_type = null, .reason = "" });
     }
     world.counts.quic_closes += 1;
 }

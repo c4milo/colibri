@@ -191,8 +191,8 @@ test "decision 110 as amended: a MAX_STREAMS frame the server owes holds the idl
     _ = try fill_window();
     // RFC 9000 §13.3: a MAX_STREAMS frame that was lost is owed again, and the full window holds
     // it back.
-    connection.transport.streams.max_streams[0].owed = true;
-    try testing.expect(!quic.Connection.data_credit_owed(&connection.transport));
+    connection.transport.streams.max_streams[0].queued = true;
+    try testing.expect(!quic.Connection.has_unsent_data_credit(&connection.transport));
     support.now_ns += support.round_ns;
     _ = try connection.receive(support.now_ns);
     try testing.expectEqual(support.now_ns, connection.clock.credit_held_since_ns.?);

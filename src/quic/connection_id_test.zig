@@ -33,7 +33,7 @@ const test_limit = constants.protocol.active_connection_id_limit_min;
 /// Bytes of the connection IDs the tests use. Test-only.
 const test_connection_id_len = 4;
 
-/// The sequence numbers retirements are owed or outstanding for, in order. Test-only.
+/// The sequence numbers retirements are queued or outstanding for, in order. Test-only.
 fn retiring_numbers(out: *[constants.limits.connection_ids_max]u64) []u64 {
     const held = test_remote.retirements();
     for (held, 0..) |retirement, index| out[index] = retirement.sequence_number;
@@ -86,16 +86,16 @@ test "§5.1.2: the ones below Retire Prior To go before the new one arrives" {
     try test_remote.offer(entry_of(3, 0xa3), 3, test_limit);
     try testing.expectEqual(1, test_remote.active_len());
     try testing.expectEqual(3, test_remote.active().?.sequence_number);
-    // RFC 9000 §5.1.2: the retired ones are named in RETIRE_CONNECTION_ID frames, owed now.
+    // RFC 9000 §5.1.2: the retired ones are named in RETIRE_CONNECTION_ID frames, queued now.
     var numbers: [constants.limits.connection_ids_max]u64 = undefined;
     try testing.expectEqualSlices(u64, &.{ 1, 2 }, retiring_numbers(&numbers));
-    for (test_remote.retirements()) |retirement| try testing.expect(retirement.frame.owed);
+    for (test_remote.retirements()) |retirement| try testing.expect(retirement.frame.queued);
     // RFC 9000 §19.15: one below the mark arriving late is retired rather than added back, and
-    // a RETIRE_CONNECTION_ID frame is owed for it.
+    // a RETIRE_CONNECTION_ID frame is queued for it.
     try test_remote.offer(entry_of(0, 0xa0), 0, test_limit);
     try testing.expectEqual(1, test_remote.active_len());
     try testing.expectEqualSlices(u64, &.{ 1, 2, 0 }, retiring_numbers(&numbers));
-    // §19.15: unless it has already done so — the same late frame owes no second frame.
+    // §19.15: unless it has already done so — the same late frame queues no second frame.
     try test_remote.offer(entry_of(0, 0xa0), 0, test_limit);
     // And neither does one this endpoint already retired when the mark rose.
     try test_remote.offer(entry_of(1, 0xa1), 0, test_limit);

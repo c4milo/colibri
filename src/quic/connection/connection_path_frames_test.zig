@@ -82,7 +82,7 @@ test "RFC 9000 §19.7: only a client may receive a NEW_TOKEN frame" {
     const report = try run(&.{.{ .new_token = .{ .token = &server_token } }});
     // The bytes point into the packet, which the caller owns: colibri keeps no state outside
     // one connection, so a client that wants the token for a later one copies it.
-    try testing.expectEqualSlices(u8, &server_token, report.owed.new_token.?);
+    try testing.expectEqualSlices(u8, &server_token, report.unreported.new_token.?);
 
     // §19.7: "Clients MUST NOT send NEW_TOKEN frames. A server MUST treat receipt of a NEW_TOKEN
     // frame as a connection error of type PROTOCOL_VIOLATION."
@@ -94,21 +94,21 @@ test "RFC 9000 §19.7: only a client may receive a NEW_TOKEN frame" {
     );
 }
 
-test "RFC 9000 §8.2.2: a PATH_CHALLENGE leaves a response owed" {
+test "RFC 9000 §8.2.2: a PATH_CHALLENGE leaves a response to send" {
     open_as(.client);
     _ = try run(&.{.{ .path_challenge = .{ .data = &challenge_data } }});
     // "An endpoint MUST respond by echoing the data contained in the PATH_CHALLENGE frame in a
     // PATH_RESPONSE frame", so the exact bytes are what the connection remembers.
-    try testing.expectEqualSlices(u8, &challenge_data, &test_connection.path.response_owed.?);
+    try testing.expectEqualSlices(u8, &challenge_data, &test_connection.path.response_unsent.?);
 
     // "An endpoint MUST NOT send more than one PATH_RESPONSE frame in response to one
     // PATH_CHALLENGE frame", so taking it leaves none.
-    try testing.expectEqualSlices(u8, &challenge_data, &test_connection.path.take_response_owed().?);
-    try testing.expectEqual(null, test_connection.path.take_response_owed());
+    try testing.expectEqualSlices(u8, &challenge_data, &test_connection.path.take_unsent_response().?);
+    try testing.expectEqual(null, test_connection.path.take_unsent_response());
 
-    // A packet with no challenge in it leaves nothing owed either.
+    // A packet with no challenge in it leaves nothing to send either.
     _ = try run(&.{.ping});
-    try testing.expectEqual(null, test_connection.path.response_owed);
+    try testing.expectEqual(null, test_connection.path.response_unsent);
 }
 
 test "RFC 9000 §8.2.3: a PATH_RESPONSE validates the path its challenge went out on" {
@@ -120,7 +120,7 @@ test "RFC 9000 §8.2.3: a PATH_RESPONSE validates the path its challenge went ou
     _ = try run(&.{.{ .path_response = .{ .data = &challenge_data } }});
     try testing.expectEqual(.validated, test_connection.path.state());
     // §8.2.3: an expanded datagram validates the path MTU along with the address, so no second
-    // validation is owed.
+    // validation is due.
     try testing.expect(test_connection.path.mtu_validated);
     try testing.expect(!test_connection.path.mtu_validation_due());
 }

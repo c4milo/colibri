@@ -11,13 +11,13 @@ const Connection = connection_module.Connection;
 
 /// RFC 9000 §14.1's expansion, put on the datagram's last packet by decision 54.
 pub fn expand_last(connection: *Connection, plans: []packet_build.Planned, planned_len: usize, ceiling: usize) void {
-    const owed = expansion_due(connection, plans);
-    if (owed == .none) return;
+    const expansion = expansion_due(connection, plans);
+    if (expansion == .none) return;
     if (planned_len >= constants.protocol.datagram_len_min) return;
     // RFC 9000 §8.2.1 and §8.2.2 except a datagram §8's limit keeps below 1,200 bytes, and one
     // padded part of the way validates no path MTU (§8.2.1). The bytes are kept instead for the
     // PATH_CHALLENGE frames §13.3 sends after it, which the same limit bounds (decision 72).
-    if (owed == .path_frames and ceiling < constants.protocol.datagram_len_min) return;
+    if (expansion == .path_frames and ceiling < constants.protocol.datagram_len_min) return;
     const last = &plans[plans.len - 1];
     // RFC 9001 §5.4.2's widening of a tiny packet's number is what PADDING replaces once there is
     // any: padding the widened bytes back in lands the datagram on 1,200 exactly, and when the

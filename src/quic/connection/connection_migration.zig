@@ -49,7 +49,7 @@ pub const State = struct {
     }
 };
 
-/// The data a move owes: one PATH_CHALLENGE for each PTO of the new path's attempt, and one for
+/// The data a move needs: one PATH_CHALLENGE for each PTO of the new path's attempt, and one for
 /// the previously active path.
 pub const ChallengeData = struct {
     new_path: [constants.policy.path_challenge_attempts][constants.protocol.path_challenge_len]u8,
@@ -93,7 +93,7 @@ pub fn on_datagram_received(connection: *Connection, arrived: Arrival, len: usiz
 
 /// RFC 9000 §9.3: "An endpoint only changes the address to which it sends packets in response to
 /// the highest-numbered non-probing packet." `moves` says whether the datagram carried one.
-/// Returns whether the path moved, which is when the caller owes `challenge` its data.
+/// Returns whether the path moved, which is when the caller must call `challenge` with its data.
 pub fn after_datagram(connection: *Connection, from: PeerAddress, arrived: Arrival, len: usize, moves: bool) bool {
     assert(arrived != .unknown_server or connection.role == .client);
     if (!moves) return false;
@@ -121,12 +121,12 @@ fn move(connection: *Connection, from: PeerAddress, arrived: Arrival, len: usize
     }
     // RFC 9000 §8.2.2: a PATH_CHALLENGE the datagram carried is answered on the path it came
     // from, which is now the active one.
-    connection.path.response_owed = left.response_owed;
+    connection.path.response_unsent = left.response_unsent;
     // RFC 9000 §9.3.2: "an endpoint MUST revert to using the last validated peer address when
     // validation of a new peer address fails", so the path left is kept when it was validated.
     if (left.validated) {
         state.previous = left;
-        state.previous.?.response_owed = null;
+        state.previous.?.response_unsent = null;
     } else if (arrived == .previous) {
         state.previous = null;
     }
@@ -134,38 +134,38 @@ fn move(connection: *Connection, from: PeerAddress, arrived: Arrival, len: usize
     state.resends_len = 0;
 }
 
-/// The data of the PATH_CHALLENGE frames a move owes, which the caller draws because RFC 9000
-/// §8.2.1 wants it unpredictable and invariant 5 forbids colibri a random number.
+/// The data of the PATH_CHALLENGE frames a move has to send, which the caller draws because RFC
+/// 9000 §8.2.1 wants it unpredictable and invariant 5 forbids colibri a random number.
 pub fn challenge(connection: *Connection, data: ChallengeData) void {
     const state = &connection.migration;
     // RFC 9000 §9.3: the endpoint "MUST initiate path validation (Section 8.2) to verify the
     // peer's ownership of the address if validation is not already underway."
     if (!connection.path.validated and connection.path.challenge == null) {
-        connection.path.owe_challenge(data.new_path[0]);
+        connection.path.queue_challenge(data.new_path[0]);
         state.resends = data.new_path[1..].*;
         state.resends_len = constants.policy.path_challenge_resends;
     }
     // RFC 9000 §9.3.3: "In response to an apparent migration, endpoints MUST validate the
     // previously active path using a PATH_CHALLENGE frame."
-    if (state.previous) |*previous| previous.owe_challenge(data.previous_path);
+    if (state.previous) |*previous| previous.queue_challenge(data.previous_path);
 }
 
 /// The instant the new path's next PATH_CHALLENGE is due: a PTO after the last one went out
 /// unanswered. RFC 9000 §8.2.1: an endpoint "SHOULD NOT probe a new path with packets containing
 /// a PATH_CHALLENGE frame more frequently than it would send an Initial packet".
 fn resend_due_ns(connection: *const Connection) ?u64 {
-    if (connection.migration.resends_len == 0 or connection.path.challenge_owed != null) return null;
+    if (connection.migration.resends_len == 0 or connection.path.challenge_unsent != null) return null;
     const last_ns = connection.path.last_challenge_sent_ns() orelse return null;
     return last_ns +| connection.recovery.rtt.probe_timeout_ns(true);
 }
 
 /// RFC 9000 §13.3: the next PATH_CHALLENGE of the attempt, with data of its own, when its time
-/// has come. Returns whether one is owed now.
+/// has come. Returns whether one is due now.
 fn resend_if_due(connection: *Connection, now_ns: u64) bool {
     const due_ns = resend_due_ns(connection) orelse return false;
     if (now_ns < due_ns) return false;
     const state = &connection.migration;
-    connection.path.owe_challenge(state.resends[0]);
+    connection.path.queue_challenge(state.resends[0]);
     @memmove(state.resends[0 .. state.resends_len - 1], state.resends[1..state.resends_len]);
     state.resends_len -= 1;
     return true;
@@ -211,7 +211,7 @@ fn earlier(held: ?u64, other: ?u64) ?u64 {
 pub const Fired = struct {
     /// A challenge ran out on either path (RFC 9000 §8.2.4).
     abandoned: bool = false,
-    /// The new path's next PATH_CHALLENGE is owed (RFC 9000 §13.3).
+    /// The new path's next PATH_CHALLENGE is due (RFC 9000 §13.3).
     resent: bool = false,
     /// The active path failed validation and the connection moved back (RFC 9000 §9.3.2).
     reverted: bool = false,
@@ -262,7 +262,7 @@ fn revert(connection: *Connection, fired: *Fired) void {
 /// sends in a datagram of its own.
 pub fn previous_probe_due(connection: *const Connection) bool {
     const previous = connection.migration.previous orelse return false;
-    return previous.challenge_owed != null;
+    return previous.challenge_unsent != null;
 }
 
 test {

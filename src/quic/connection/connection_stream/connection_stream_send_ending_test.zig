@@ -143,10 +143,10 @@ test "RFC 9000 §13.3: a lost RESET_STREAM goes again unchanged until one is ack
     const first = (try send_as(&send_test.client, &body)).?;
     // A loss in another space is another packet (RFC 9000 §12.3).
     try stream_recovery.on_packets_lost(&send_test.client, .handshake, &.{record_of(first)});
-    try testing.expect(!client_stream(id).reset_stream.owed);
+    try testing.expect(!client_stream(id).reset_stream.queued);
     // "The content of a RESET_STREAM frame MUST NOT change when it is sent again."
     try stream_recovery.on_packets_lost(&send_test.client, .application, &.{record_of(first)});
-    try testing.expect(client_stream(id).reset_stream.owed);
+    try testing.expect(client_stream(id).reset_stream.queued);
     const again = (try send_as(&send_test.client, &body)).?;
     var read: [frames_max]Frame = undefined;
     const held = (try find(try deliver(again, &send_test.server, &read), .reset_stream)).reset_stream;
@@ -162,12 +162,12 @@ test "RFC 9000 §13.3: a lost RESET_STREAM goes again unchanged until one is ack
     other.number += 1;
     _ = stream_recovery.on_packets_acknowledged(&send_test.client, .application, &.{other}, &completed);
     try testing.expectEqual(.reset_sent, client_stream(id).sending.state);
-    // RFC 9000 §3.1: its acknowledgment enters "Reset Recvd", and nothing more is owed.
+    // RFC 9000 §3.1: its acknowledgment enters "Reset Recvd", and nothing more waits to be sent.
     _ = stream_recovery.on_packets_acknowledged(&send_test.client, .application, &.{record_of(again)}, &completed);
     try testing.expectEqual(.reset_recvd, client_stream(id).sending.state);
     try testing.expectEqual(0, send_test.client.streams.resets_unacknowledged);
     try testing.expectEqual(null, try send_as(&send_test.client, &body));
-    // Loss recovery never reports an acknowledged packet lost, but if it did, nothing is owed.
+    // Loss recovery never reports an acknowledged packet lost, but if it did, nothing is queued.
     try stream_recovery.on_packets_lost(&send_test.client, .application, &.{record_of(again)});
     try testing.expectEqual(null, try send_as(&send_test.client, &body));
 }
@@ -193,7 +193,7 @@ test "RFC 9000 §3.5: a peer's STOP_SENDING is answered with RESET_STREAM carryi
     // With the reset in, STOP_SENDING is "unnecessary" (§3.5), even when its packet is lost.
     try stream_recovery.on_packets_lost(&send_test.server, .application, &.{record_of(stop)});
     try testing.expectEqual(null, try send_as(&send_test.server, &body));
-    try testing.expect(!server_stream(sent.id).stop_sending.owed);
+    try testing.expect(!server_stream(sent.id).stop_sending.queued);
 }
 
 test "RFC 9000 §3.5: STOP_SENDING goes again when lost while the peer may still send" {
@@ -205,7 +205,7 @@ test "RFC 9000 §3.5: STOP_SENDING goes again when lost while the peer may still
     try stream_send.stop_sending(&send_test.server, sent.id, reset_code);
     const first = (try send_as(&send_test.server, &body)).?;
     try stream_recovery.on_packets_lost(&send_test.server, .application, &.{record_of(first)});
-    try testing.expect(server_stream(sent.id).stop_sending.owed);
+    try testing.expect(server_stream(sent.id).stop_sending.queued);
     const again = (try send_as(&send_test.server, &body)).?;
     var read: [frames_max]Frame = undefined;
     const asked = (try find(try deliver(again, &send_test.client, &read), .stop_sending)).stop_sending;

@@ -126,7 +126,7 @@ test "§13.4.1: the counts rise per codepoint, once per packet, and never for a 
     try testing.expectEqual(constants.protocol.frame_ack_ecn, writer.written()[0]);
 }
 
-test "§13.2.1, §13.2.2: an ACK is owed after two, at once when out of order or marked" {
+test "§13.2.1, §13.2.2: an ACK is due after two, at once when out of order or marked" {
     test_space.init(.application);
     try testing.expect(!test_space.ack_due(before_delay_ns, test_max_ack_delay_ns));
     _ = test_space.receive(0, 0, true, .not_ect);
@@ -146,7 +146,7 @@ test "§13.2.1, §13.2.2: an ACK is owed after two, at once when out of order or
     test_space.init(.application);
     _ = test_space.receive(0, 0, true, .ecn_ce);
     try testing.expect(test_space.ack_due(before_delay_ns, test_max_ack_delay_ns));
-    // A packet that elicits nothing owes nothing, however many arrive.
+    // A packet that elicits nothing makes nothing due, however many arrive.
     test_space.init(.application);
     _ = test_space.receive(0, 0, false, .not_ect);
     _ = test_space.receive(1, millisecond_ns, false, .not_ect);
@@ -203,7 +203,7 @@ test "§12.3: the three spaces share nothing" {
     try testing.expectEqual(1, initial.ecn.ecn_ce);
 }
 
-test "RFC 9000 §13.2.1: an Initial or Handshake packet owes an acknowledgment at once" {
+test "RFC 9000 §13.2.1: an Initial or Handshake packet makes an acknowledgment due at once" {
     // "An endpoint MUST acknowledge all ack-eliciting Initial and Handshake packets
     // immediately." One in-order packet is enough, where §13.2.2's count would wait for a
     // second and hold the handshake up.
@@ -214,7 +214,7 @@ test "RFC 9000 §13.2.1: an Initial or Handshake packet owes an acknowledgment a
     }
 
     // The application space is the one §13.2.1 gives max_ack_delay to spend, so §13.2.2's two
-    // ack-eliciting packets are what make an acknowledgment owed there.
+    // ack-eliciting packets are what make an acknowledgment due there.
     test_space.init(.application);
     _ = test_space.receive(0, millisecond_ns, true, .not_ect);
     try testing.expect(!test_space.ack_due(before_delay_ns, test_max_ack_delay_ns));
@@ -222,9 +222,9 @@ test "RFC 9000 §13.2.1: an Initial or Handshake packet owes an acknowledgment a
     try testing.expect(test_space.ack_due(before_delay_ns, test_max_ack_delay_ns));
 }
 
-test "RFC 9000 §13.2.1: a packet that elicits nothing owes nothing, in any space" {
+test "RFC 9000 §13.2.1: a packet that elicits nothing makes nothing due, in any space" {
     // "An endpoint MUST NOT send a non-ack-eliciting packet in response to a non-ack-eliciting
-    // packet", so an Initial carrying only ACK and PADDING makes no acknowledgment owed either.
+    // packet", so an Initial carrying only ACK and PADDING makes no acknowledgment due either.
     for ([_]space_module.Kind{ .initial, .handshake, .application }) |kind| {
         test_space.init(kind);
         _ = test_space.receive(0, millisecond_ns, false, .not_ect);
@@ -235,7 +235,7 @@ test "RFC 9000 §13.2.1: a packet that elicits nothing owes nothing, in any spac
 test "RFC 9000 §13.2.1: one ack-eliciting packet is acknowledged within max_ack_delay" {
     test_space.init(.application);
     _ = test_space.receive(0, millisecond_ns, true, .not_ect);
-    // §13.2.2's count of two has not been met, so §13.2.1's deadline is what makes one owed:
+    // §13.2.2's count of two has not been met, so §13.2.1's deadline is what makes one due:
     // "ack-eliciting packets MUST be acknowledged at least once within the maximum delay an
     // endpoint communicated using the max_ack_delay transport parameter".
     const deadline_ns = test_space.ack_deadline_ns(test_max_ack_delay_ns).?;
@@ -243,7 +243,7 @@ test "RFC 9000 §13.2.1: one ack-eliciting packet is acknowledged within max_ack
     try testing.expect(!test_space.ack_due(deadline_ns - 1, test_max_ack_delay_ns));
     try testing.expect(test_space.ack_due(deadline_ns, test_max_ack_delay_ns));
 
-    // Writing the frame clears it, so nothing is owed by any instant afterwards.
+    // Writing the frame clears it, so nothing is due by any instant afterwards.
     var writer = Writer.init(&buffer);
     _ = try test_space.write_ack(&writer, deadline_ns, no_exponent, false);
     try testing.expectEqual(null, test_space.ack_deadline_ns(test_max_ack_delay_ns));
@@ -259,8 +259,8 @@ test "RFC 9000 §13.2.1: the delay runs from the oldest packet not yet acknowled
     try testing.expectEqual(millisecond_ns, test_space.ack_eliciting_since_at_ns.?);
 }
 
-test "RFC 9000 §13.2.1: a space with an acknowledgment owed already needs no deadline" {
-    // An Initial owes one at once, so a deadline would say "now" less clearly than `ack_due`.
+test "RFC 9000 §13.2.1: a space with an acknowledgment due already needs no deadline" {
+    // An Initial makes one due at once, so a deadline would say "now" less clearly than `ack_due`.
     test_space.init(.initial);
     _ = test_space.receive(0, millisecond_ns, true, .not_ect);
     try testing.expectEqual(null, test_space.ack_deadline_ns(test_max_ack_delay_ns));

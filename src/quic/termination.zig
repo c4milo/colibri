@@ -245,7 +245,7 @@ pub const Termination = struct {
         }
     }
 
-    /// What may be sent now. In `closing` a CONNECTION_CLOSE frame is owed only in answer to an
+    /// What may be sent now. In `closing` a CONNECTION_CLOSE frame is sent only in answer to an
     /// incoming packet, and RFC 9000 §10.2.1 asks that those answers be rate limited, so one
     /// goes out on a progressively rarer count of packets received.
     pub fn permission(termination: *Termination) Permission {

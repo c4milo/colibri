@@ -113,7 +113,7 @@ fn send_burst(world: *World) Violation!void {
     const long = world.one_in(limits.burst_long_one_in);
     const count = if (long) quic.constants.limits.sent_packets_max + world.random.below(limits.burst_long_more) else 1 + world.random.below(limits.burst_short_max);
     for (0..count) |_| {
-        if (long) Connection.owe_keep_alive(&world.subject.connection);
+        if (long) Connection.queue_keep_alive(&world.subject.connection);
         if (try send_one(world, limits.datagram_len)) continue;
         if (!long) break;
         // RFC 9002 §7.7: the pacer holds a datagram back until an instant, which a program
@@ -147,7 +147,7 @@ fn instant(world: *World) void {
     world.counts.calls += 1;
     const fired = Connection.on_instant(&subject.connection, subject.suite.suite(), &subject.scratch.recovery, world.now_ns) catch |failure| {
         // `on_instant`'s doc comment: the caller closes the connection on its error.
-        Connection.owe_close(&subject.connection, quic.ConnectionClose.transport(quic.error_code.internal_error, null));
+        Connection.initiate_close(&subject.connection, quic.ConnectionClose.transport(quic.error_code.internal_error, null));
         world.counts.calls_refused += 1;
         world.fold_error(tag_instant_failed, failure);
         return;
@@ -203,7 +203,7 @@ fn key_update(world: *World) void {
 }
 
 fn keep_alive(world: *World) void {
-    Connection.owe_keep_alive(&world.subject.connection);
+    Connection.queue_keep_alive(&world.subject.connection);
     world.fold(tag_keep_alive, 0);
 }
 
@@ -216,7 +216,7 @@ fn close(world: *World) void {
         quic.ConnectionClose.transport(code, null)
     else
         .{ .layer = .application, .error_code = code, .frame_type = null, .reason = "done" };
-    Connection.owe_close(&world.subject.connection, what);
+    Connection.initiate_close(&world.subject.connection, what);
     world.fold(tag_close, code);
 }
 
@@ -226,11 +226,11 @@ fn query(world: *World) void {
     world.fold(tag_query, Connection.idle_deadline_ns(connection) orelse 0);
     world.fold(tag_query, Connection.idle_timeout_ns(connection) orelse 0);
     world.fold(tag_query, Connection.probe_timeout_ns(connection));
-    world.fold(tag_query, @intFromBool(Connection.keep_alive_owed(connection)));
+    world.fold(tag_query, @intFromBool(Connection.has_unsent_keep_alive(connection)));
     world.fold(tag_query, @intFromBool(Connection.close_due(connection)));
-    world.fold(tag_query, @intFromBool(Connection.credit_owed(connection)));
-    world.fold(tag_query, @intFromBool(Connection.count_credit_owed(connection)));
-    world.fold(tag_query, @intFromBool(Connection.data_credit_owed(connection)));
+    world.fold(tag_query, @intFromBool(Connection.has_unsent_credit(connection)));
+    world.fold(tag_query, @intFromBool(Connection.has_unsent_count_credit(connection)));
+    world.fold(tag_query, @intFromBool(Connection.has_unsent_data_credit(connection)));
     world.fold(tag_query, @intFromEnum(connection.termination.state));
     const id: quic.StreamId = .{ .value = world.stream_id() orelse 0 };
     world.fold(tag_query, Connection.reset_code(connection, id) orelse 0);

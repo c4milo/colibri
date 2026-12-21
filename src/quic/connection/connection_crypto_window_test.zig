@@ -47,8 +47,8 @@ const pattern_period: usize = 251;
 
 var output: [frame_room_len]u8 = undefined;
 
-/// A provider that owes `len` bytes at the Handshake level and gives them up once, as RFC 9001
-/// §4.1.3's `write_handshake` does. Test-only.
+/// A provider that has `len` bytes to send at the Handshake level and gives them up once, as RFC
+/// 9001 §4.1.3's `write_handshake` does. Test-only.
 const Flight = struct {
     len: usize = flight_len,
     written: usize = 0,

@@ -6,10 +6,10 @@
 //! `connection_stream_frames.zig` is only that `connection_frames.zig` would not stay inside 500
 //! lines holding all three.
 //!
-//! **Two of these frames owe an answer and this file writes neither.** §8.2.2 has a
+//! **Two of these frames need an answer and this file writes neither.** §8.2.2 has a
 //! PATH_CHALLENGE answered with a PATH_RESPONSE and §19.16 has a retired connection ID replaced,
 //! and both answers are frames the send path writes. What happens here is that the connection
-//! records what it owes; design §8 step 9e's send path is what pays it.
+//! records the answer it has to send; design §8 step 9e's send path is what sends it.
 const std = @import("std");
 const core = @import("core");
 const constants = @import("../constants.zig");
@@ -44,8 +44,8 @@ pub fn connection_error_code(failure: Error) u64 {
     };
 }
 
-/// What one of these frames left for the send path to answer.
-pub const Owed = struct {
+/// What these frames gave the caller, which `receive` reports to it in `Received`.
+pub const Unreported = struct {
     /// RFC 9000 §19.7: the token a server gave, which a client MAY use on a future connection.
     /// It points into the packet, so a caller that wants it copies it before reading on; colibri
     /// has no state outside one connection and so cannot hold it (decision 35).
@@ -53,9 +53,9 @@ pub const Owed = struct {
 };
 
 /// Acts on one frame about the connection's identity or its path.
-pub fn apply(connection: *Connection, frame: frame_module.Frame, addressed_to: ?u64, owed: *Owed) Error!void {
+pub fn apply(connection: *Connection, frame: frame_module.Frame, addressed_to: ?u64, unreported: *Unreported) Error!void {
     switch (frame) {
-        .new_token => |held| try take_new_token(connection, held.token, owed),
+        .new_token => |held| try take_new_token(connection, held.token, unreported),
         .new_connection_id => |held| try take_new_connection_id(connection, held),
         .retire_connection_id => |held| try take_retire(connection, held.sequence_number, addressed_to),
         // RFC 9000 §8.2.2: the response is the send path's to write, and it must carry these
@@ -67,12 +67,12 @@ pub fn apply(connection: *Connection, frame: frame_module.Frame, addressed_to: ?
 }
 
 /// RFC 9000 §19.7: a server issues a token and a client uses it on a later connection.
-fn take_new_token(connection: *Connection, token: []const u8, owed: *Owed) Error!void {
+fn take_new_token(connection: *Connection, token: []const u8, unreported: *Unreported) Error!void {
     // §19.7: "A server MUST treat receipt of a NEW_TOKEN frame as a connection error of type
     // PROTOCOL_VIOLATION", because only a server sends one. An empty token is refused by the
     // frame layer already (§19.7 makes it a FRAME_ENCODING_ERROR).
     if (connection.role == .server) return Error.NewTokenFromClient;
-    owed.new_token = token;
+    unreported.new_token = token;
 }
 
 /// RFC 9000 §19.15: the peer offered another connection ID for colibri to address it by.

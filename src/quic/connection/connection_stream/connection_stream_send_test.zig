@@ -195,7 +195,8 @@ test "§19.8: a stream's octets go out in a STREAM frame, read from the provider
     const held = try stream_frame_of(sent);
     try testing.expectEqual(short_body_len, held.data.len);
     try testing.expect(held.fin);
-    // RFC 9000 §3.1: the FIN went out, so the sending part is in "Data Sent" and owes nothing.
+    // RFC 9000 §3.1: the FIN went out, so the sending part is in "Data Sent" and has nothing left
+    // to send.
     try testing.expectEqual(.data_sent, stream_of(id).sending.state);
     try testing.expectEqual(null, try send_from(&body, datagram.len));
 }
@@ -406,7 +407,7 @@ test "decision 57: a packet that carries CRYPTO carries no STREAM frame" {
     var body: Body = .{ .len = short_body_len };
     _ = try open_supplied(short_body_len, true);
     // A handshake message after the handshake, such as a NewSessionTicket, goes in 1-RTT CRYPTO.
-    provider_holder = .{ .owed = "ticket", .owed_level = .application };
+    provider_holder = .{ .unsent_handshake = "ticket", .unsent_handshake_level = .application };
     const crypto = (try send_from(&body, datagram.len)).?;
     try testing.expectEqual(Carries.crypto, crypto.packets[0].carries);
     const streamed = (try send_from(&body, datagram.len)).?;
@@ -432,7 +433,7 @@ test "§2.1, §3.1: octets are supplied only on a stream this endpoint may still
     try testing.expectError(stream_send.Error.NotWritable, stream_send.supply(&client, other, 1, false));
 }
 
-test "§19.8: a packet with no room for a STREAM frame's header leaves the octets owed" {
+test "§19.8: a packet with no room for a STREAM frame's header leaves the bytes unsent" {
     open_pair(.{});
     var body: Body = .{ .len = short_body_len };
     const id = try open_supplied(short_body_len, true);

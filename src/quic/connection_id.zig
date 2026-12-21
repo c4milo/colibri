@@ -66,11 +66,11 @@ pub const Remote = struct {
     len: usize,
     /// The largest Retire Prior To the peer has sent, below which nothing is active (§5.1.2).
     retire_prior_to: u64,
-    /// Connection IDs retired and owed a RETIRE_CONNECTION_ID frame, until the peer acknowledges
-    /// one (§5.1.2, §13.3).
+    /// Connection IDs retired with a RETIRE_CONNECTION_ID frame to send, until the peer
+    /// acknowledges one (§5.1.2, §13.3).
     retiring: [constants.limits.connection_ids_max]Retirement,
     retiring_len: usize,
-    /// Sequence numbers a RETIRE_CONNECTION_ID frame was already owed for, so §19.15's "unless
+    /// Sequence numbers a RETIRE_CONNECTION_ID frame was already queued for, so §19.15's "unless
     /// it has already done so" holds after the queue above has drained.
     reported: [constants.limits.connection_ids_max]u64,
     reported_len: usize,
@@ -177,7 +177,7 @@ pub const Remote = struct {
         }
     }
 
-    /// Owes a RETIRE_CONNECTION_ID frame for `sequence_number`, unless one is already owed or
+    /// Queues a RETIRE_CONNECTION_ID frame for `sequence_number`, unless one is already queued or
     /// was already sent (RFC 9000 §19.15). `reported` remembers the recent ones, because the
     /// queue itself drains; past what it holds a duplicate frame can go out, which the peer
     /// takes as a retransmission the way §19.15 describes.
@@ -195,7 +195,7 @@ pub const Remote = struct {
         if (remote.retiring_len == remote.retiring.len) return error.ConnectionIdLimitExceeded;
         remote.reported[remote.reported_len] = sequence_number;
         remote.reported_len += 1;
-        remote.retiring[remote.retiring_len] = .{ .sequence_number = sequence_number, .frame = .{ .owed = true } };
+        remote.retiring[remote.retiring_len] = .{ .sequence_number = sequence_number, .frame = .{ .queued = true } };
         remote.retiring_len += 1;
     }
 
@@ -212,7 +212,7 @@ pub const Remote = struct {
     }
 
     /// Drops every retirement whose most recent RETIRE_CONNECTION_ID packet `number` carried: the
-    /// peer has it, and nothing more is owed.
+    /// peer has it, and nothing more waits to be sent.
     pub fn on_packet_acknowledged(remote: *Remote, number: u64) void {
         var index: usize = 0;
         // Each turn either drops an entry or steps past one, so the array bounds the walk.
@@ -227,7 +227,7 @@ pub const Remote = struct {
         }
     }
 
-    /// Owes again each RETIRE_CONNECTION_ID frame whose most recent copy packet `number` carried
+    /// Queues again each RETIRE_CONNECTION_ID frame whose most recent copy packet `number` carried
     /// (RFC 9000 §13.3: "retired connection IDs are sent in RETIRE_CONNECTION_ID frames and
     /// retransmitted if the packet containing them is lost").
     pub fn on_packet_lost(remote: *Remote, number: u64) void {
@@ -295,7 +295,7 @@ pub const Local = struct {
 
     /// Records one this endpoint issued, and returns its sequence number (RFC 9000 §5.1.1). The
     /// bytes are the caller's: §5.1 wants a connection ID unpredictable and invariant 5 forbids
-    /// colibri a random number. Every one after the first owes a NEW_CONNECTION_ID frame carrying
+    /// colibri a random number. Every one after the first queues a NEW_CONNECTION_ID frame carrying
     /// `token`; the first went out in the handshake's Source Connection ID field (§5.1.1).
     pub fn issue(local: *Local, octets: []const u8, token: ?*const [constants.protocol.stateless_reset_token_len]u8) ?u64 {
         assert(octets.len <= constants.protocol.connection_id_len_max);
@@ -310,7 +310,7 @@ pub const Local = struct {
             .len = @intCast(octets.len),
             .octets = @splat(0),
             .stateless_reset_token = if (token) |held| held.* else @splat(0),
-            .new_frame = .{ .owed = token != null },
+            .new_frame = .{ .queued = token != null },
         };
         @memcpy(issued.octets[0..octets.len], octets);
         local.active[local.len] = issued;
@@ -364,7 +364,7 @@ pub const Local = struct {
         return local.active[0..local.len];
     }
 
-    /// Owes again each NEW_CONNECTION_ID frame whose most recent copy packet `number` carried
+    /// Queues again each NEW_CONNECTION_ID frame whose most recent copy packet `number` carried
     /// (RFC 9000 §13.3). "Retransmissions of this frame carry the same sequence number value",
     /// which the entry keeps.
     pub fn on_packet_lost(local: *Local, number: u64) void {

@@ -168,7 +168,7 @@ test "decision 130, decision 189: the slot of a peer's stream that closed stays 
     _ = try test_streams.open_peer(first);
     close_peer_unidirectional(first);
     // No MAX_STREAMS frame has gone, and the count will give the stream back. So the slot is
-    // owed already.
+    // promised already.
     try testing.expectError(error.Full, test_streams.open_local(.bidirectional));
     try testing.expectEqual(test_limit + 1, test_streams.peer_limit_frame(.unidirectional, 0).?);
     try testing.expectError(error.Full, test_streams.open_local(.bidirectional));
@@ -209,7 +209,7 @@ test "§4.6, decision 189: the two advertised counts stay inside the table toget
     try testing.expectError(error.StreamLimitReached, test_streams.open_peer(peer_id(.server, .unidirectional, 0)));
 }
 
-test "§4.6: a count of zero admits no stream, and owes no MAX_STREAMS frame" {
+test "§4.6: a count of zero admits no stream, and has no MAX_STREAMS frame to send" {
     test_streams.init(.client, both_limits, .{ 0, test_limit });
     try testing.expectEqual(0, test_streams.peer_limit[@intFromEnum(Directionality.bidirectional)].limit);
     // RFC 9000 §4.6: the peer's first stream of the kind is past the limit.
@@ -242,7 +242,7 @@ test "§4.6: more room for the peer is offered as its streams close" {
 
 test "design §8 step 29d.10: a stream this endpoint receives on is marked from open to close" {
     test_streams.init(.server, both_limits, both_limits);
-    const marks = &test_streams.may_owe_credit;
+    const marks = &test_streams.may_have_unsent_credit;
     const id = peer_id(.server, .unidirectional, 1);
     // §3.2: the frame opens index 0 too, and the endpoint receives on both.
     _ = try test_streams.open_peer(id);

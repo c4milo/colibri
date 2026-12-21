@@ -379,12 +379,12 @@ fn drain(world: *World, id: StreamId) void {
 
 fn close(world: *World) void {
     const code = protocol.error_no_error + world.random.below(error_codes);
-    quic.Connection.owe_close(&world.peer.connection, .{ .layer = .application, .error_code = code, .frame_type = null, .reason = "" });
+    quic.Connection.initiate_close(&world.peer.connection, .{ .layer = .application, .error_code = code, .frame_type = null, .reason = "" });
 }
 
 /// Closes a connection that took `life_steps_max` steps, with H3_NO_ERROR (RFC 9114 §5.2).
 pub fn close_honest(world: *World) void {
-    quic.Connection.owe_close(&world.peer.connection, .{ .layer = .application, .error_code = protocol.error_no_error, .frame_type = null, .reason = "" });
+    quic.Connection.initiate_close(&world.peer.connection, .{ .layer = .application, .error_code = protocol.error_no_error, .frame_type = null, .reason = "" });
 }
 
 /// Opens a request stream with a whole request, ends it, and resets it (RFC 9114 §4.1.1).

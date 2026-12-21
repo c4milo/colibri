@@ -27,7 +27,7 @@ const unused_max: u64 = 48;
 /// and returns the bytes it left unused. The client reads each datagram.
 fn send_flight(received_len: u64) !u64 {
     fixture.open_pair();
-    fixture.provider_holder = .{ .owed = &flight, .owed_level = .handshake };
+    fixture.provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .handshake };
     fixture.server.path.init(.unvalidated);
     fixture.server.path.on_datagram_received(received_len);
     for (0..datagrams_max) |_| {

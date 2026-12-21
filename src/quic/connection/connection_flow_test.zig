@@ -198,30 +198,30 @@ test "RFC 9000 §4.1: reading half the window sends MAX_DATA and MAX_STREAM_DATA
 test "decision 110: credit waits to be sent from the read that earns it to the packet that carries it" {
     open_pair();
     const id = try fill_window(body_len, false);
-    try testing.expect(!flow_frames.credit_owed(&server));
+    try testing.expect(!flow_frames.has_unsent_credit(&server));
     try flow_frames.consume(&server, id, half_window);
-    try testing.expect(flow_frames.credit_owed(&server));
+    try testing.expect(flow_frames.has_unsent_credit(&server));
     _ = (try send_from(&server)).?;
-    try testing.expect(!flow_frames.credit_owed(&server));
-    // Each limit counts alone, fresh or lost and owed again (RFC 9000 §13.3): the connection's, a
+    try testing.expect(!flow_frames.has_unsent_credit(&server));
+    // Each limit counts alone, fresh or lost and queued again (RFC 9000 §13.3): the connection's, a
     // stream count's and a stream's.
     const stream = server_stream(id);
     const fresh = [_]*flow.Receiver{ &server.receive_flow, &server.streams.peer_limit[0], &stream.receive_flow };
-    const lost = [_]*bool{ &server.max_data.owed, &server.streams.max_streams[0].owed, &stream.max_stream_data.owed };
-    for (fresh, lost) |receiver, owed| {
+    const lost = [_]*bool{ &server.max_data.queued, &server.streams.max_streams[0].queued, &stream.max_stream_data.queued };
+    for (fresh, lost) |receiver, queued| {
         const gain = receiver.window / constants.policy.flow_credit_fraction;
         receiver.limit -= gain;
-        try testing.expect(flow_frames.credit_owed(&server));
+        try testing.expect(flow_frames.has_unsent_credit(&server));
         receiver.limit += gain;
-        owed.* = true;
-        try testing.expect(flow_frames.credit_owed(&server));
-        owed.* = false;
+        queued.* = true;
+        try testing.expect(flow_frames.has_unsent_credit(&server));
+        queued.* = false;
     }
     // RFC 9000 §13.3: a stream whose size is known gets no more credit.
-    stream.max_stream_data.owed = true;
+    stream.max_stream_data.queued = true;
     _ = stream.receiving.on(.received_fin);
-    try testing.expect(!flow_frames.credit_owed(&server));
-    try testing.expect(!server.streams.may_owe_credit.isSet(server.streams.pool.index_of(stream)));
+    try testing.expect(!flow_frames.has_unsent_credit(&server));
+    try testing.expect(!server.streams.may_have_unsent_credit.isSet(server.streams.pool.index_of(stream)));
 }
 
 test "RFC 9000 §13.3: a lost limit frame is sent again at the current value, for the most recent only" {
@@ -233,21 +233,21 @@ test "RFC 9000 §13.3: a lost limit frame is sent again at the current value, fo
     const second = (try send_from(&server)).?;
     try testing.expectEqual(second.packets[0].packet_number, server.max_data.sent_in);
 
-    // The first packet no longer carries the most recent frame, so its loss owes nothing.
+    // The first packet no longer carries the most recent frame, so its loss queues nothing.
     flow_frames.on_packets_lost(&server, .application, &.{record_of(first)});
-    try testing.expect(!server.max_data.owed);
+    try testing.expect(!server.max_data.queued);
     try testing.expectEqual(null, try send_from(&server));
     // Nor does a record of another space with the same number (RFC 9000 §12.3).
     flow_frames.on_packets_lost(&server, .handshake, &.{record_of(second)});
-    try testing.expect(!server.max_data.owed);
+    try testing.expect(!server.max_data.queued);
 
     // "An updated value is sent in a MAX_DATA frame if the packet containing the most recently
     // sent MAX_DATA frame is declared lost", and the same for MAX_STREAM_DATA.
     flow_frames.on_packets_lost(&server, .application, &.{record_of(second)});
-    try testing.expect(server.max_data.owed);
-    try testing.expect(server_stream(id).max_stream_data.owed);
+    try testing.expect(server.max_data.queued);
+    try testing.expect(server_stream(id).max_stream_data.queued);
     const again = (try send_from(&server)).?;
-    try testing.expect(!server.max_data.owed);
+    try testing.expect(!server.max_data.queued);
     try deliver(again, &client);
     try testing.expectEqual(window + window, client.send_flow.limit);
     try testing.expectEqual(window + window, client_stream(id).send_flow.limit);
@@ -267,14 +267,14 @@ test "RFC 9000 §4.6, §19.11: a stream the peer opened gives its count back whe
     try testing.expectEqual(credit.packets[0].packet_number, server.streams.max_streams[0].sent_in);
     try deliver(credit, &client);
     try testing.expectEqual(max_streams + 1, client.streams.local_limit[0].limit);
-    // Given once: nothing more is owed.
+    // Given once: nothing more waits to be sent.
     try testing.expectEqual(null, try send_from(&server));
-    // A lost MAX_STREAMS is owed again, and the next packet carries it.
+    // A lost MAX_STREAMS is queued again, and the next packet carries it.
     flow_frames.on_packets_lost(&server, .application, &.{record_of(credit)});
-    try testing.expect(server.streams.max_streams[0].owed);
+    try testing.expect(server.streams.max_streams[0].queued);
     const again = (try send_from(&server)).?;
     try testing.expectEqual(again.packets[0].packet_number, server.streams.max_streams[0].sent_in);
-    try testing.expect(!server.streams.max_streams[0].owed);
+    try testing.expect(!server.streams.max_streams[0].queued);
 }
 
 /// A cap above the window, so decision 49's growth has room. Test-only: the connection's own
@@ -315,15 +315,15 @@ test "RFC 9000 §13.3: MAX_STREAM_DATA stops once the stream's final size is kno
     try testing.expect(!server_stream(id).max_stream_data.sent);
 }
 
-test "RFC 9000 §13.3: a limit frame with no room stays owed for the next packet" {
+test "RFC 9000 §13.3: a limit frame with no room waits for the next packet" {
     open_pair();
     const id = try fill_window(body_len, false);
     try flow_frames.consume(&server, id, half_window);
     var tiny: [1]u8 = undefined;
     var writer = Writer.init(&tiny);
     try testing.expect(!flow_frames.write_limits(&server, .application, &writer, 0, test_now_ns));
-    try testing.expect(server.max_data.owed);
-    try testing.expect(server_stream(id).max_stream_data.owed);
+    try testing.expect(server.max_data.queued);
+    try testing.expect(server_stream(id).max_stream_data.queued);
     // Below 1-RTT nothing is written at all (RFC 9000 §12.4, Table 3).
     var room: [constants.protocol.datagram_len_min]u8 = undefined;
     var handshake_writer = Writer.init(&room);
@@ -391,8 +391,8 @@ test "RFC 9000 §13.3: a lost BLOCKED frame is sent again only while still block
     const id = try fill_window(body_len, false);
     const first = (try send_from(&client)).?;
     flow_frames.on_packets_lost(&client, .application, &.{record_of(first)});
-    try testing.expect(client.data_blocked.owed);
-    try testing.expect(client_stream(id).stream_data_blocked.owed);
+    try testing.expect(client.data_blocked.queued);
+    try testing.expect(client_stream(id).stream_data_blocked.queued);
     // Still blocked, so the next packet carries both again, naming the same limits.
     const again = (try send_from(&client)).?;
     try testing.expectEqual(again.packets[0].packet_number, client.data_blocked.sent_in);
@@ -405,8 +405,8 @@ test "RFC 9000 §13.3: a lost BLOCKED frame is sent again only while still block
     try deliver((try send_from(&server)).?, &client);
     const unblocked = (try send_from(&client)).?;
     try testing.expectEqual(recovery_sent.Carries.stream, unblocked.packets[0].carries);
-    try testing.expect(!client.data_blocked.owed);
-    try testing.expect(!client_stream(id).stream_data_blocked.owed);
+    try testing.expect(!client.data_blocked.queued);
+    try testing.expect(!client_stream(id).stream_data_blocked.queued);
 }
 
 test "RFC 9000 §4.6, §19.14: a stream the peer's limit refused is what STREAMS_BLOCKED reports" {
@@ -429,11 +429,11 @@ test "RFC 9000 §4.6, §19.14: a stream the peer's limit refused is what STREAMS
     const again = (try send_from(&client)).?;
     try testing.expectEqual(again.packets[0].packet_number, client.streams.streams_blocked[0].sent_in);
 
-    // Lost again, but the peer raises the limit first, so nothing is owed any more.
+    // Lost again, but the peer raises the limit first, so nothing waits to be sent any more.
     flow_frames.on_packets_lost(&client, .application, &.{record_of(again)});
     try testing.expect(client.streams.raise_local_limit(.bidirectional, max_streams + 1));
     try testing.expectEqual(null, try send_from(&client));
-    try testing.expect(!client.streams.streams_blocked[0].owed);
+    try testing.expect(!client.streams.streams_blocked[0].queued);
     // A stream opened since clears the refusal, so reaching the new limit says nothing.
     _ = try stream_send.open(&client, .bidirectional);
     try testing.expectEqual(null, try send_from(&client));
@@ -443,7 +443,7 @@ test "RFC 9000 §4.6, §19.14: a stream the peer's limit refused is what STREAMS
 var datagram_scratch: datagram_module.Scratch align(@alignOf(datagram_module.Scratch)) = undefined;
 
 /// Takes `sent` at `reader` the way a caller does, so each packet is recorded in its space and
-/// an acknowledgment is owed (RFC 9000 §13.1).
+/// an acknowledgment is due (RFC 9000 §13.1).
 fn receive_whole(sent: send.Sent, reader: *Connection) !void {
     const datagram_in: receive.Datagram = .{ .octets = datagram[0..sent.len], .now_ns = test_now_ns, .ecn = .not_ect };
     _ = try datagram_module.receive(reader, suite_holder.suite(), provider_holder.provider(), datagram_in, &datagram_scratch);
@@ -460,7 +460,7 @@ fn fill_window_recorded(end: u64, fin: bool) !StreamId {
 /// The client sends a lone PING, which the server takes: the second of two ack-eliciting packets
 /// is what has the server acknowledge at once (RFC 9000 §13.2.2).
 fn ping_server() !void {
-    send.owe_probes(&client, .application, 1);
+    send.queue_probes(&client, .application, 1);
     try receive_whole((try send_from(&client)).?, &server);
 }
 
@@ -469,7 +469,7 @@ test "RFC 9000 §4.1: a sender still blocked with nothing in flight says so agai
     connection_module.confirm_handshake(&client);
     const id = try fill_window_recorded(body_len, false);
     const blocked = (try send_from(&client)).?;
-    // The BLOCKED frames are in flight, so nothing is owed yet.
+    // The BLOCKED frames are in flight, so nothing is due yet.
     try testing.expectEqual(null, flow_frames.blocked_deadline_ns(&client));
     // The server acknowledges both packets, which leaves nothing in flight.
     try receive_whole(blocked, &server);
@@ -489,7 +489,7 @@ test "RFC 9000 §4.1: a sender still blocked with nothing in flight says so agai
     try testing.expectEqual(again.packets[0].packet_number, client_stream(id).stream_data_blocked.sent_in);
 }
 
-test "RFC 9000 §4.1: a sender the limits hold nothing back for owes nothing periodically" {
+test "RFC 9000 §4.1: a sender the limits hold nothing back for sends nothing periodically" {
     open_pair();
     connection_module.confirm_handshake(&client);
     // The whole body and its FIN fit in the window, so the limit holds nothing back.

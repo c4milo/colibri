@@ -284,8 +284,8 @@ fn close(secure: *Secure, endpoint: *Endpoint) void {
     const world = &secure.world;
     const code = world.pick(u64, &close_codes);
     const transport = world.coin();
-    if (!transport) return quic.Connection.owe_close(&endpoint.connection, .{ .layer = .application, .error_code = code, .frame_type = null, .reason = "" });
-    quic.Connection.owe_close(&endpoint.connection, quic.ConnectionClose.transport(quic.error_code.internal_error, null));
+    if (!transport) return quic.Connection.initiate_close(&endpoint.connection, .{ .layer = .application, .error_code = code, .frame_type = null, .reason = "" });
+    quic.Connection.initiate_close(&endpoint.connection, quic.ConnectionClose.transport(quic.error_code.internal_error, null));
 }
 
 /// Passes the engine a datagram that no QUIC wrote, from the address of no peer.

@@ -58,11 +58,11 @@ pub const Stream = struct {
     /// (RFC 9000 §13.3).
     max_stream_data: frame_latest.Latest = .{},
     stream_data_blocked: frame_latest.Latest = .{},
-    /// The RESET_STREAM this endpoint owes or sent (RFC 9000 §19.4), and its error code, which
+    /// The RESET_STREAM this endpoint queued or sent (RFC 9000 §19.4), and its error code, which
     /// §13.3 says "MUST NOT change when it is sent again".
     reset_stream: frame_latest.Latest = .{},
     reset_error_code: u64 = 0,
-    /// The STOP_SENDING this endpoint owes or sent (RFC 9000 §19.5), and its error code.
+    /// The STOP_SENDING this endpoint queued or sent (RFC 9000 §19.5), and its error code.
     stop_sending: frame_latest.Latest = .{},
     stop_error_code: u64 = 0,
     /// The error code of the peer's RESET_STREAM (RFC 9000 §19.4), which the application reads:
@@ -126,7 +126,7 @@ pub const Streams = struct {
     peer_limit: [constants.protocol.stream_directionalities]flow.Receiver,
     /// The next index this endpoint opens, by directionality (§2.1).
     next_index: [constants.protocol.stream_directionalities]u64,
-    /// The stream bytes lost in transit and owed again (§13.3), across every stream.
+    /// The stream bytes lost in transit and queued again (§13.3), across every stream.
     lost: stream_lost.LostRanges,
     /// The MAX_STREAMS and STREAMS_BLOCKED frames most recently sent for each stream type (§13.3).
     max_streams: [constants.protocol.stream_directionalities]frame_latest.Latest,
@@ -140,14 +140,15 @@ pub const Streams = struct {
     /// The table slot of the stream that last sent new bytes, so streams of one priority take
     /// turns: the slot after it goes next.
     send_turn: u32,
-    /// The slots whose stream may owe a MAX_STREAM_DATA frame: each stream this endpoint receives
-    /// on, set when it opens and cleared when it closes, or when `data_credit_owed` finds its
-    /// receiving part out of "Recv" (§13.3). The walk then passes over the rest (design §8 step
-    /// 29d.10).
-    may_owe_credit: std.StaticBitSet(constants.limits.streams_per_connection_max),
-    /// The slots whose stream may owe new STREAM bytes: each stream this endpoint sends on, set
-    /// when it opens and cleared when it closes, or when the send walk finds its sending part out
-    /// of "Ready" and "Send" (§3.1). The walk then passes over the rest (design §8 step 29d.16).
+    /// The slots whose stream may have a MAX_STREAM_DATA frame to send: each stream this endpoint
+    /// receives on, set when it opens and cleared when it closes, or when `has_unsent_data_credit`
+    /// finds its receiving part out of "Recv" (§13.3). The walk then passes over the rest (design
+    /// §8 step 29d.10).
+    may_have_unsent_credit: std.StaticBitSet(constants.limits.streams_per_connection_max),
+    /// The slots whose stream may have new STREAM bytes to send: each stream this endpoint sends
+    /// on, set when it opens and cleared when it closes, or when the send walk finds its sending
+    /// part out of "Ready" and "Send" (§3.1). The walk then passes over the rest (design §8 step
+    /// 29d.16).
     may_send_new: std.StaticBitSet(constants.limits.streams_per_connection_max),
 
     /// `peer_limits` are the counts this endpoint asks to advertise. §3.2's implicit creation
@@ -169,7 +170,7 @@ pub const Streams = struct {
         streams.streams_blocked = @splat(.{});
         streams.open_refused = @splat(false);
         streams.resets_unacknowledged = 0;
-        streams.may_owe_credit = .initEmpty();
+        streams.may_have_unsent_credit = .initEmpty();
         streams.may_send_new = .initEmpty();
         // No stream has sent, so the turn starts at the first slot.
         streams.send_turn = constants.limits.streams_per_connection_max - 1;
@@ -182,14 +183,14 @@ pub const Streams = struct {
             // A stream count is not data, so it never grows: decision 49 tunes a data window
             // against a round trip, and §4.6's limit is bounded by the table instead. Each
             // closed stream is worth a MAX_STREAMS frame (`count_frame_limit`, decision 130).
-            // RFC 9000 §4.6: a count of zero admits no stream, and never owes such a frame.
+            // RFC 9000 §4.6: a count of zero admits no stream, and never has such a frame to send.
             streams.peer_limit[index] = if (count == 0) flow.Receiver.none() else flow.Receiver.init(count, count);
         }
     }
 
-    /// The streams the peer may still open, of both kinds. A count gives a closed stream back in
-    /// a MAX_STREAMS frame (decision 130), and the table owes the slot from the close, before the
-    /// frame goes. So each kind owes its window, less the peer's streams of that kind that are
+    /// The streams the peer may still open, of both kinds. A count gives a closed stream back in a
+    /// MAX_STREAMS frame (decision 130), and the table promises the slot from the close, before the
+    /// frame goes. So each kind promises its window, less the peer's streams of that kind that are
     /// open.
     fn promised(streams: *const Streams) u64 {
         var total: u64 = 0;
@@ -275,14 +276,14 @@ pub const Streams = struct {
         unreachable; // The limit is capped at the table, so the walk ends inside it.
     }
 
-    /// Marks the slot of a stream this endpoint receives on, which may come to owe credit, and
-    /// of one it sends on, which may come to owe new bytes.
+    /// Marks the slot of a stream this endpoint receives on, which may come to have credit to send,
+    /// and of one it sends on, which may come to have new bytes to send.
     fn on_opened(streams: *Streams, stream: *Stream) void {
         assert(stream.receiving.state == .recv);
         assert(stream.sending.state == .ready);
         const id = stream.stream_identifier();
         const slot = streams.pool.index_of(stream);
-        if (id.is_receivable_by(streams.role)) streams.may_owe_credit.set(slot);
+        if (id.is_receivable_by(streams.role)) streams.may_have_unsent_credit.set(slot);
         if (id.is_sendable_by(streams.role)) streams.may_send_new.set(slot);
     }
 
@@ -300,7 +301,7 @@ pub const Streams = struct {
         assert(stream.sending.state.is_terminal() or !id.is_sendable_by(streams.role));
         assert(stream.receiving.state.is_terminal() or !id.is_receivable_by(streams.role));
         const slot = streams.pool.index_of(stream);
-        streams.may_owe_credit.unset(slot);
+        streams.may_have_unsent_credit.unset(slot);
         streams.may_send_new.unset(slot);
         streams.pool.close(id.value);
         // RFC 9000 §4.6: "Implementations might choose to increase limits as streams are closed,
@@ -348,13 +349,13 @@ pub const Streams = struct {
 
     /// Abandons sending on `stream` with `application_error_code` (RFC 9000 §3.1: from "Ready", "Send" or
     /// "Data Sent" an application "can signal that it wishes to abandon transmission"). The
-    /// sending part enters "Reset Sent" now, when the frame is owed rather than when it goes out,
+    /// sending part enters "Reset Sent" now, when the frame is queued rather than when it goes out,
     /// so nothing is framed after the decision (§19.4: "After sending a RESET_STREAM, an endpoint
     /// ceases transmission and retransmission of STREAM frames"). False when the part has ended.
     pub fn reset(streams: *Streams, stream: *Stream, application_error_code: u64) bool {
         if (stream.sending.on(.sent_reset) != .taken) return false;
         stream.reset_error_code = application_error_code;
-        stream.reset_stream.owed = true;
+        stream.reset_stream.queued = true;
         streams.resets_unacknowledged += 1;
         return true;
     }
@@ -366,7 +367,7 @@ pub const Streams = struct {
         const transition = stream.sending.on(.reset_acknowledged);
         assert(transition == .taken);
         streams.resets_unacknowledged -= 1;
-        // Nothing more is owed or outstanding, so no later loss report can owe the frame again.
+        // Nothing more is queued or outstanding, so no later loss report can queue the frame again.
         stream.reset_stream = .{};
     }
 
@@ -376,12 +377,12 @@ pub const Streams = struct {
         return streams.local_limit[@intFromEnum(directionality)].raise(limit);
     }
 
-    /// The limit to advertise in a MAX_STREAMS frame, or null when none is owed (§4.6).
+    /// The limit to advertise in a MAX_STREAMS frame, or null when none is due (§4.6).
     pub fn peer_limit_frame(streams: *Streams, directionality: Directionality, now_ns: u64) ?u64 {
         return streams.peer_limit[@intFromEnum(directionality)].count_frame_limit(now_ns);
     }
 
-    /// The limit to name in a STREAMS_BLOCKED frame, or null when none is owed (§4.6, §19.14).
+    /// The limit to name in a STREAMS_BLOCKED frame, or null when none is due (§4.6, §19.14).
     pub fn blocked_frame_limit(streams: *Streams, directionality: Directionality) ?u64 {
         return streams.local_limit[@intFromEnum(directionality)].blocked_frame_limit();
     }

@@ -1,5 +1,5 @@
 //! One packet number space (RFC 9000 §12.3): the numbers this endpoint has sent in it, the ones
-//! it has received, the ECN counts it owes the peer, and whether an acknowledgment is due.
+//! it has received, the ECN counts it reports to the peer, and whether an acknowledgment is due.
 //! There are three — Initial, Handshake and Application data — and they share no state, which is
 //! the cryptographic separation §12.3 exists for: an Initial packet is acknowledged only in an
 //! Initial packet, and a number means nothing outside the space it was used in.
@@ -79,7 +79,7 @@ pub const Space = struct {
     ecn: EcnCounts,
     /// Ack-eliciting packets received since the last ACK frame went out (RFC 9000 §13.2.2).
     ack_eliciting_since_ack: u64,
-    /// Whether an ACK is owed without waiting, which RFC 9000 §13.2.1 asks for on an out-of-order
+    /// Whether an ACK is due without waiting, which RFC 9000 §13.2.1 asks for on an out-of-order
     /// ack-eliciting packet and on one marked ECN-CE.
     ack_immediately: bool,
     /// The instant the largest number received arrived, which the ACK Delay is measured from
@@ -164,7 +164,7 @@ pub const Space = struct {
         space.ack_eliciting_since_ack += 1;
         // RFC 9000 §13.2.1: "An endpoint MUST acknowledge all ack-eliciting Initial and Handshake
         // packets immediately." The handshake has no max_ack_delay to spend — §18.2 applies that
-        // parameter to the application space alone — so one such packet owes an ACK at once,
+        // parameter to the application space alone — so one such packet makes an ACK due at once,
         // where §13.2.2's count of two would hold the handshake up waiting for a second.
         if (space.kind != .application) space.ack_immediately = true;
         // §13.2.1: an ack-eliciting packet that arrives out of order, or one marked ECN-CE, is
@@ -188,8 +188,8 @@ pub const Space = struct {
         }
     }
 
-    /// Whether an ACK frame is owed at `now_ns`. RFC 9000 §13.2.2 has a receiver send one after
-    /// at least two ack-eliciting packets, §13.2.1 makes some owed at once, and §13.2.1 puts a
+    /// Whether an ACK frame is due at `now_ns`. RFC 9000 §13.2.2 has a receiver send one after
+    /// at least two ack-eliciting packets, §13.2.1 makes some due at once, and §13.2.1 puts a
     /// deadline under both: "ack-eliciting packets MUST be acknowledged at least once within the
     /// maximum delay an endpoint communicated using the max_ack_delay transport parameter".
     /// `max_ack_delay_ns` is what this endpoint advertised (§18.2).
@@ -202,17 +202,17 @@ pub const Space = struct {
     /// The half of §13.2.1 and §13.2.2 that needs no instant: a packet that must be acknowledged
     /// without waiting, or enough of them to have earned one.
     fn ack_due_at_once(space: *const Space) bool {
-        const owed = space.ack_immediately or
+        const due = space.ack_immediately or
             space.ack_eliciting_since_ack >= constants.policy.ack_eliciting_before_ack;
-        // Nothing is owed before anything is received: both of those move only on a packet this
+        // Nothing is due before anything is received: both of those move only on a packet this
         // space processed. Stated rather than guarded, so a later change that empties a space
         // without clearing them fails here instead of writing an ACK frame with no ranges.
-        assert(!owed or !space.received.is_empty());
-        return owed;
+        assert(!due or !space.received.is_empty());
+        return due;
     }
 
-    /// The instant an ACK becomes owed by RFC 9000 §13.2.1's deadline, or null when nothing is
-    /// pending or one is owed already. A space with an ACK owed now needs no timer: the caller
+    /// The instant an ACK becomes due by RFC 9000 §13.2.1's deadline, or null when nothing is
+    /// pending or one is due already. A space with an ACK due now needs no timer: the caller
     /// writes it on its next pass.
     pub fn ack_deadline_ns(space: *const Space, max_ack_delay_ns: u64) ?u64 {
         if (space.ack_due_at_once()) return null;
@@ -229,8 +229,8 @@ pub const Space = struct {
     }
 
     /// What an ACK frame going out clears, so a builder that writes one and then sends nothing
-    /// can put it back (`restore_ack_pending`). An ACK taken back was never owed, so the flag that
-    /// makes one owed at once was clear before it and stays clear.
+    /// can put it back (`restore_ack_pending`). An ACK taken back was never due, so the flag that
+    /// makes one due at once was clear before it and stays clear.
     pub const AckPending = struct {
         since_ack: u64,
         since_at_ns: ?u64,

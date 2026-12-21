@@ -34,7 +34,7 @@ pub fn probe_timeout_ns(connection: *const Connection) u64 {
 /// unable to send application data." The packet waits for the congestion window as any other
 /// does (RFC 9002 §7), and any ack-eliciting packet at the level answers the call. A call on a
 /// connection that is closing, or whose handshake has not completed, changes nothing.
-pub fn owe_keep_alive(connection: *Connection) void {
+pub fn queue_keep_alive(connection: *Connection) void {
     // RFC 9000 §10.1: only an active connection has an idle timer to restart.
     if (connection.termination.state != .active) return;
     // RFC 9001 §5.7: the application level carries nothing before the handshake completes.
@@ -43,6 +43,6 @@ pub fn owe_keep_alive(connection: *Connection) void {
 }
 
 /// Whether the keep-alive the caller asked for has not gone out yet.
-pub fn keep_alive_owed(connection: *const Connection) bool {
+pub fn has_unsent_keep_alive(connection: *const Connection) bool {
     return connection.keep_alive_pending;
 }

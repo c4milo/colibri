@@ -9,9 +9,9 @@
 //! answers to (§5.1.1: "When an endpoint issues a connection ID, it MUST accept packets that carry
 //! this connection ID").
 //!
-//! RFC 9000 §13.3 sends both frames again when lost, with the same content. A NEW_CONNECTION_ID
-//! is owed until the peer retires the ID, so an acknowledgment of it changes nothing; a
-//! RETIRE_CONNECTION_ID is owed until acknowledged.
+//! RFC 9000 §13.3 sends both frames again when lost, with the same content. A lost
+//! NEW_CONNECTION_ID is queued again until the peer retires the ID, so an acknowledgment of it
+//! changes nothing; a lost RETIRE_CONNECTION_ID is queued again until one is acknowledged.
 const std = @import("std");
 const assert = std.debug.assert;
 const core = @import("core");
@@ -41,7 +41,7 @@ pub const Error = error{
 };
 
 /// Issues a connection ID with `octets` and the Stateless Reset Token the peer may end the
-/// connection with (§10.3), owes the NEW_CONNECTION_ID frame that gives it, and returns its
+/// connection with (§10.3), queues the NEW_CONNECTION_ID frame that gives it, and returns its
 /// sequence number.
 pub fn issue(
     connection: *Connection,
@@ -67,7 +67,7 @@ fn peer_limit(connection: *const Connection) u64 {
     return peer.active_connection_id_limit;
 }
 
-/// Writes the NEW_CONNECTION_ID and RETIRE_CONNECTION_ID frames owed now, and records packet
+/// Writes the queued NEW_CONNECTION_ID and RETIRE_CONNECTION_ID frames, and records packet
 /// `number` as the one carrying them. True when any went in.
 pub fn write(connection: *Connection, level: Level, writer: *Writer, number: u64) bool {
     // RFC 9000 §12.4, Table 3 marks both "__01", and decision 20 refuses 0-RTT.
@@ -75,7 +75,7 @@ pub fn write(connection: *Connection, level: Level, writer: *Writer, number: u64
     var wrote = false;
     // Bounded by the set, which `constants.limits.connection_ids_max` caps.
     for (connection.local_ids.active_ids()) |*issued| {
-        if (!issued.new_frame.owed) continue;
+        if (!issued.new_frame.queued) continue;
         const frame: frame_module.Frame = .{
             .new_connection_id = .{
                 .sequence_number = issued.sequence_number,
@@ -90,7 +90,7 @@ pub fn write(connection: *Connection, level: Level, writer: *Writer, number: u64
     }
     // Bounded the same way.
     for (connection.remote_ids.retirements()) |*retirement| {
-        if (!retirement.frame.owed) continue;
+        if (!retirement.frame.queued) continue;
         const frame: frame_module.Frame = .{ .retire_connection_id = .{ .sequence_number = retirement.sequence_number } };
         if (retirement.frame.write(writer, frame, number)) wrote = true;
     }
@@ -105,7 +105,7 @@ pub fn on_packets_acknowledged(connection: *Connection, level: Level, acknowledg
     for (acknowledged) |record| connection.remote_ids.on_packet_acknowledged(record.number);
 }
 
-/// Owes again each connection ID frame whose most recent copy a lost packet carried (RFC 9000
+/// Queues again each connection ID frame whose most recent copy a lost packet carried (RFC 9000
 /// §13.3). The records are `level`'s space's (§12.3).
 pub fn on_packets_lost(connection: *Connection, level: Level, lost: []const Record) void {
     if (level != .application) return;

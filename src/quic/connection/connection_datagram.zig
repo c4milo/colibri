@@ -51,7 +51,7 @@ const connection_early = @import("connection_early.zig");
 const Connection = connection_module.Connection;
 const Datagram = receive_module.Datagram;
 
-/// Why the datagram ended the connection. Each is a connection error, and `receive` owes the
+/// Why the datagram ended the connection. Each is a connection error, and `receive` queues the
 /// CONNECTION_CLOSE, carrying the code `connection_error_code` names.
 pub const Error = receive_module.Error || frames.Error || error{
     /// The suite would not derive the Initial keys a Retry's connection ID changed (RFC 9001
@@ -105,7 +105,7 @@ pub const Received = struct {
     /// moves the path when the datagram came from a new address (RFC 9000 §9.3).
     highest_non_probing: bool = false,
     /// The server moved its path to the address the datagram came from (RFC 9000 §9.3). The
-    /// caller now owes `Connection.challenge_path` the data of two PATH_CHALLENGE frames.
+    /// caller now must call `Connection.challenge_path` with the data of two PATH_CHALLENGE frames.
     migrated: bool = false,
 };
 
@@ -121,7 +121,7 @@ pub fn receive(
     defer connection_qlog.log_changes(connection, provider, datagram.now_ns);
     // RFC 9000 §10.2: a connection error closes the connection at once, and the endpoint that
     // found it tells its peer why, in the CONNECTION_CLOSE `send` writes next.
-    errdefer |failure| connection_close.owe(connection, connection_close.Close.transport(connection_error_code(connection, failure), null));
+    errdefer |failure| connection_close.initiate(connection, connection_close.Close.transport(connection_error_code(connection, failure), null));
     var received: Received = .{};
     switch (connection.termination.state) {
         .active => {},
@@ -306,7 +306,7 @@ fn process_packet(
     received.completed_streams += report.completed_streams;
     if (report.close) |close| received.close = close;
     connection_qlog.on_close_received(connection, report.close, datagram.now_ns);
-    if (report.owed.new_token) |token| received.new_token = token;
+    if (report.unreported.new_token) |token| received.new_token = token;
     // RFC 9001 §4.9.2: a client confirms the handshake on HANDSHAKE_DONE (§4.1.2), and "An
     // endpoint MUST discard its Handshake keys when the TLS handshake is confirmed".
     if (report.handshake_done) keys_module.on_handshake_confirmed(connection, suite);

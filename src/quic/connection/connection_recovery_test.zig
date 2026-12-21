@@ -110,9 +110,9 @@ test "decision 59: a lost packet reaches every piece that sent what it carried" 
 
     try recovery.on_packets_lost(&server, .application, &.{carried_range(id)});
     try testing.expectEqual(1, server.streams.lost.count);
-    try testing.expect(server.handshake_done.owed);
-    try testing.expect(server.max_data.owed);
-    try testing.expect(server.local_ids.active_ids()[1].new_frame.owed);
+    try testing.expect(server.handshake_done.queued);
+    try testing.expect(server.max_data.queued);
+    try testing.expect(server.local_ids.active_ids()[1].new_frame.queued);
 }
 
 test "decision 59: a lost packet whose CRYPTO octets are forgotten, or a full table, ends the connection" {
@@ -212,7 +212,7 @@ test "RFC 9002 A.7, decision 59: an ACK frame the connection reads takes its pac
     try testing.expectEqual(id.value, scratch.completed[0].value);
 }
 
-test "RFC 9002 A.10, decision 59: an ACK that reveals a loss owes the lost octets again" {
+test "RFC 9002 A.10, decision 59: an ACK that reveals a loss queues the lost bytes again" {
     open_server();
     const id = try stream_send.open(&server, .bidirectional);
     try stream_send.supply(&server, id, range_len * threshold_packets, false);
@@ -282,7 +282,7 @@ fn fire_loss_timer() !bool {
     return recovery.on_loss_timer(&server, at_ns, &scratch);
 }
 
-test "RFC 9002 A.9, decision 59: the loss timer declares a packet lost and owes its octets again" {
+test "RFC 9002 A.9, decision 59: the loss timer declares a packet lost and queues its bytes again" {
     open_server();
     const id = try stream_send.open(&server, .bidirectional);
     try stream_send.supply(&server, id, range_len * 2, false);
@@ -310,7 +310,7 @@ test "decision 59: a loss the timer finds that the connection cannot repair is a
     try testing.expectError(error.CryptoForgotten, fire_loss_timer());
 }
 
-test "RFC 9002 A.9, decision 59: a Probe Timeout owes probes in the space that set it" {
+test "RFC 9002 A.9, decision 59: a Probe Timeout queues probes in the space that set it" {
     open_server();
     server.path.on_datagram_received(constants.protocol.datagram_len_min);
     // RFC 9002 §6.2.1: no Application Data probe before the handshake is confirmed.
@@ -319,7 +319,7 @@ test "RFC 9002 A.9, decision 59: a Probe Timeout owes probes in the space that s
     connection_module.confirm_handshake(&server);
     try testing.expect(try fire_loss_timer());
     // RFC 9002 §6.2.4: two probes, because a packet is in flight.
-    try testing.expectEqual(constants.recovery.probe_packets, server.probes_owed[@intFromEnum(Level.application)]);
+    try testing.expectEqual(constants.recovery.probe_packets, server.unsent_probe_count[@intFromEnum(Level.application)]);
     try testing.expectEqual(1, server.recovery.timer.pto_count);
 }
 
@@ -335,7 +335,7 @@ test "decision 66: an application PTO declares the oldest packets lost, one for 
     // The oldest two are lost, so the probes carry the stream's range; the newest stays.
     try testing.expectEqual(1, server.streams.lost.count);
     try testing.expectEqual(1, server.recovery.tables[@intFromEnum(Level.application)].count());
-    try testing.expectEqual(constants.recovery.probe_packets, server.probes_owed[@intFromEnum(Level.application)]);
+    try testing.expectEqual(constants.recovery.probe_packets, server.unsent_probe_count[@intFromEnum(Level.application)]);
 }
 
 test "decision 64: a Handshake PTO declares its packets lost, and the window stays" {
@@ -347,7 +347,7 @@ test "decision 64: a Handshake PTO declares its packets lost, and the window sta
     // carry what they held.
     try testing.expectEqual(0, server.recovery.tables[@intFromEnum(Level.handshake)].count());
     try testing.expectEqual(0, server.recovery.in_flight_len());
-    try testing.expectEqual(constants.recovery.probe_packets, server.probes_owed[@intFromEnum(Level.handshake)]);
+    try testing.expectEqual(constants.recovery.probe_packets, server.unsent_probe_count[@intFromEnum(Level.handshake)]);
     // Declared lost to move their bytes and not for congestion, so no rate reduction.
     try testing.expectEqual(window, server.recovery.congestion.window);
 }
@@ -378,7 +378,7 @@ test "RFC 9002 A.8: a client probes until the server has validated its address" 
     open_as(.client);
     try send_padded_ack();
     try testing.expect(try fire_loss_timer());
-    try testing.expectEqual(1, server.probes_owed[@intFromEnum(Level.handshake)]);
+    try testing.expectEqual(1, server.unsent_probe_count[@intFromEnum(Level.handshake)]);
     // "has received Handshake ACK || handshake confirmed" ends it.
     server.recovery.largest_acknowledged[@intFromEnum(Level.handshake)] = 0;
     try testing.expectEqual(null, recovery.loss_deadline_ns(&server));
@@ -399,7 +399,7 @@ test "RFC 9002 A.9: a client without Handshake keys probes with an Initial" {
     keys.on_keys_installed(&server, .initial, .write);
     try send_padded_ack();
     try testing.expect(try fire_loss_timer());
-    try testing.expectEqual(1, server.probes_owed[@intFromEnum(Level.initial)]);
+    try testing.expectEqual(1, server.unsent_probe_count[@intFromEnum(Level.initial)]);
 }
 
 test "RFC 9002 §6.4: discarding keys discards the packets sent with them" {

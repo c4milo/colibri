@@ -243,7 +243,7 @@ fn close_on(connection: *Connection, failure: udp_peer.Error) void {
         quic.Connection.receive_error_code(&connection.peer.connection, held)
     else
         quic.error_code.internal_error;
-    quic.Connection.owe_close(&connection.peer.connection, quic.ConnectionClose.transport(code, null));
+    quic.Connection.initiate_close(&connection.peer.connection, quic.ConnectionClose.transport(code, null));
     connection_errors += 1;
     if (!expects_errors()) connection_failed = true;
 }

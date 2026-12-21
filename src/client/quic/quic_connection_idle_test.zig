@@ -72,14 +72,14 @@ test "RFC 9000 §10.1.2: a connection awaiting a response sends a PING near its 
     const first_deadline = quic.Connection.idle_deadline_ns(&connection.transport).?;
     const acts_at = first_deadline - constants.policy.quic_idle_margin_ns_min;
     fire_at(acts_at);
-    try testing.expect(quic.Connection.keep_alive_owed(&connection.transport));
+    try testing.expect(quic.Connection.has_unsent_keep_alive(&connection.transport));
     try testing.expect(!connection.retired and !connection.draining);
     // One deadline is acted on once: the connection asks for no second PING before the first
     // goes out.
     try testing.expect(connection.deadline_ns().? > acts_at);
     // The PING goes out, the server acknowledges it, and the idle deadline moves past the first.
     try support.pump(support.rounds_default);
-    try testing.expect(!quic.Connection.keep_alive_owed(&connection.transport));
+    try testing.expect(!quic.Connection.has_unsent_keep_alive(&connection.transport));
     try testing.expect(quic.Connection.idle_deadline_ns(&connection.transport).? > first_deadline);
     // The response comes, and the exchange ends with it.
     support.server_answers = true;

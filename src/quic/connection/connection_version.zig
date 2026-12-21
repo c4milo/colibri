@@ -3,7 +3,7 @@
 //!
 //! The packet itself is read and written by `packet/invariant.zig`, because RFC 8999 §6 defines
 //! it for every version of QUIC. What is here is §6's two connection-level decisions: when a
-//! server owes one of those packets, and what a client does with one that arrives.
+//! server must send one of those packets, and what a client does with one that arrives.
 //!
 //! **The server's half holds nothing.** RFC 9000 §6.1: "This system allows a server to process
 //! packets with unsupported versions without retaining state." A server answers a datagram it
@@ -225,15 +225,15 @@ pub const Silence = enum {
 
 /// What `answer` did with a datagram.
 pub const Answer = union(enum) {
-    /// No packet is owed, for this reason.
+    /// No packet is due, for this reason.
     none: Silence,
     /// The bytes of `output` the Version Negotiation packet occupies. RFC 9000 §17.2.1 makes it
     /// a whole datagram of its own: it carries no Length field, so nothing may follow it.
     written: usize,
 };
 
-/// Answers `datagram` with a Version Negotiation packet when RFC 9000 §5.2.2 owes one, writing it
-/// into `output`. `role` is this endpoint's, and only a server ever writes one.
+/// Answers `datagram` with a Version Negotiation packet when RFC 9000 §5.2.2 calls for one, writing
+/// it into `output`. `role` is this endpoint's, and only a server ever writes one.
 ///
 /// It reads the datagram itself rather than taking a parsed packet, because the caller has no
 /// connection to have parsed it with, and because §17.2.1's one-packet-per-datagram rule is kept
@@ -259,7 +259,7 @@ pub fn answer(role: Role, datagram: []const u8, output: []u8) Answer {
     return .{ .written = write(received, output) };
 }
 
-/// Writes the packet, having decided one is owed.
+/// Writes the packet, having decided one is due.
 fn write(received: invariant.Long, output: []u8) usize {
     // The caller's buffer holds the packet §17.2.1 makes a whole datagram. Its length is known
     // before a single byte is written, so a short buffer is the caller's mistake and not the

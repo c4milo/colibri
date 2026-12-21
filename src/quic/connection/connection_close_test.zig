@@ -52,8 +52,8 @@ const test_error_code: u64 = error_code.protocol_violation;
 const test_frame_type: u64 = constants.protocol.frame_ping;
 /// A reason phrase, which RFC 9000 §19.19 makes diagnostic and optional. Test-only.
 const test_reason = "no";
-/// Handshake bytes a fake provider owes, so a packet would carry a CRYPTO frame if it could.
-/// Test-only.
+/// Handshake bytes a fake provider has to write, so a packet would carry a CRYPTO frame if it
+/// could. Test-only.
 const handshake_flight_octet: u8 = 0x6d;
 const handshake_flight_len: usize = 40;
 const handshake_flight: [handshake_flight_len]u8 = @splat(handshake_flight_octet);
@@ -143,7 +143,7 @@ fn walk_back(reader: *Connection, sent: send.Sent) !Read {
 test "RFC 9000 §10.2.3: before confirmation a server closes at Initial, Handshake and 1-RTT" {
     open_pair();
     install_application();
-    close_module.owe(&server, close_module.Close.transport(test_error_code, test_frame_type));
+    close_module.initiate(&server, close_module.Close.transport(test_error_code, test_frame_type));
     // "A server SHOULD also send a CONNECTION_CLOSE frame in an Initial packet", and "an endpoint
     // SHOULD send a CONNECTION_CLOSE frame in both Handshake and 1-RTT packets".
     for ([_]Level{ .initial, .handshake, .application }) |level| {
@@ -166,9 +166,9 @@ test "RFC 9000 §10.2.3: before confirmation a server closes at Initial, Handsha
 test "RFC 9000 §10.2.3: a client closes at Handshake and 1-RTT but not at Initial" {
     open_pair();
     install_application();
-    close_module.owe(&client, close_module.Close.transport(test_error_code, null));
-    // "A client will always know whether the server has Handshake keys", so it owes the server no
-    // second copy in an Initial packet.
+    close_module.initiate(&client, close_module.Close.transport(test_error_code, null));
+    // "A client will always know whether the server has Handshake keys", so it need not send the
+    // server a second copy in an Initial packet.
     try testing.expect(!close_module.carries(&client, .initial));
     try testing.expect(close_module.carries(&client, .handshake));
     try testing.expect(close_module.carries(&client, .application));
@@ -187,7 +187,7 @@ test "RFC 9000 §10.2.3: a client with no Handshake keys closes in an Initial pa
     // response to unauthenticated information received in Initial or Handshake packets."
     // Take the client's Handshake keys away and the Initial becomes the one packet it can send.
     client.keys.state[@intFromEnum(Level.handshake)][@intFromEnum(crypto.Direction.write)] = .none;
-    close_module.owe(&client, close_module.Close.transport(test_error_code, null));
+    close_module.initiate(&client, close_module.Close.transport(test_error_code, null));
     try testing.expect(close_module.carries(&client, .initial));
     const read = try walk_back(&server, (try send_from(&client)).?);
     try testing.expectEqual(1, read.closes);
@@ -199,7 +199,7 @@ test "RFC 9000 §10.2.3: after the handshake is confirmed the close goes in a 1-
     install_application();
     connection_module.confirm_handshake(&server);
     server.termination.state = .active;
-    close_module.owe(&server, close_module.Close.transport(test_error_code, test_frame_type));
+    close_module.initiate(&server, close_module.Close.transport(test_error_code, test_frame_type));
     // "After the handshake is confirmed ... an endpoint MUST send any CONNECTION_CLOSE frames in
     // a 1-RTT packet", so the two handshake levels carry none although their keys are still here.
     try testing.expect(!close_module.carries(&server, .initial));
@@ -238,7 +238,7 @@ test "RFC 9000 §10.2.3, §12.5: an application close becomes a transport close 
 
 test "RFC 9000 §10.2.3: an application close reaches the peer as a transport close at Handshake" {
     open_pair();
-    close_module.owe(&client, .{
+    close_module.initiate(&client, .{
         .layer = .application,
         .error_code = test_error_code,
         .frame_type = null,
@@ -254,7 +254,7 @@ test "RFC 9000 §10.2.3: an application close reaches the peer as a transport cl
 
 test "RFC 9000 §10.2: sending the close enters the closing state and then sends nothing else" {
     open_pair();
-    close_module.owe(&client, close_module.Close.transport(test_error_code, null));
+    close_module.initiate(&client, close_module.Close.transport(test_error_code, null));
     try testing.expectEqual(.active, client.termination.state);
     _ = (try send_from(&client)).?;
     // "After sending a CONNECTION_CLOSE frame, an endpoint immediately enters the closing state."
@@ -273,9 +273,9 @@ test "RFC 9000 §10.2: sending the close enters the closing state and then sends
 test "RFC 9000 §10.2.1: a closing endpoint sends the close and nothing else" {
     open_pair();
     // Give the client handshake bytes to send, so a packet would otherwise carry a CRYPTO frame.
-    provider_holder.owed = &handshake_flight;
-    provider_holder.owed_level = .handshake;
-    close_module.owe(&client, close_module.Close.transport(test_error_code, null));
+    provider_holder.unsent_handshake = &handshake_flight;
+    provider_holder.unsent_handshake_level = .handshake;
+    close_module.initiate(&client, close_module.Close.transport(test_error_code, null));
     const read = try walk_back(&server, (try send_from(&client)).?);
     // "In the closing state, an endpoint retains only enough information to generate a packet
     // containing a CONNECTION_CLOSE frame": every packet holds one frame and it is the close.
@@ -283,22 +283,22 @@ test "RFC 9000 §10.2.1: a closing endpoint sends the close and nothing else" {
     try testing.expectEqual(read.packets, read.closes);
 }
 
-test "RFC 9000 §10.2.2: a draining endpoint sends nothing, and owes no close" {
+test "RFC 9000 §10.2.2: a draining endpoint sends nothing, and queues no close" {
     open_pair();
     // "an endpoint in the draining state MUST NOT send any packets".
     client.termination.on_close_received(test_now_ns, 1);
-    close_module.owe(&client, close_module.Close.transport(test_error_code, null));
-    // §10.2.2's MAY — a single close before entering draining — is declined, so nothing is owed.
+    close_module.initiate(&client, close_module.Close.transport(test_error_code, null));
+    // §10.2.2's MAY — a single close before entering draining — is declined, so no close is queued.
     try testing.expectEqual(null, client.pending_close);
     try testing.expectEqual(null, try send_from(&client));
 }
 
 test "RFC 9000 §10.2.1: the first close is the one kept, and a later error does not replace it" {
     open_pair();
-    close_module.owe(&client, close_module.Close.transport(test_error_code, test_frame_type));
+    close_module.initiate(&client, close_module.Close.transport(test_error_code, test_frame_type));
     // "an endpoint retains only enough information to generate a packet containing a
     // CONNECTION_CLOSE frame", which is the first one and not the latest.
-    close_module.owe(&client, close_module.Close.transport(error_code.internal_error, null));
+    close_module.initiate(&client, close_module.Close.transport(error_code.internal_error, null));
     try testing.expectEqual(test_error_code, client.pending_close.?.error_code);
     try testing.expectEqual(test_frame_type, client.pending_close.?.frame_type.?);
 }
@@ -306,7 +306,7 @@ test "RFC 9000 §10.2.1: the first close is the one kept, and a later error does
 test "RFC 9000 §19.19: a reason phrase that will not fit gives way rather than the frame" {
     open_pair();
     const long_reason: [datagram_buffer_len]u8 = @splat('r');
-    close_module.owe(&client, .{
+    close_module.initiate(&client, .{
         .layer = .transport,
         .error_code = test_error_code,
         // §19.19: a 0x1c frame always carries the field, and 0 says the frame is unknown.
@@ -328,7 +328,7 @@ test "RFC 9000 §19.19: a reason phrase that will not fit gives way rather than 
     try testing.expectEqual(0, close_module.write(&client, .handshake, &tiny));
 }
 
-test "RFC 9000 §10.2.3: a connection owing no close writes none, at any level" {
+test "RFC 9000 §10.2.3: a connection with no close to send writes none, at any level" {
     open_pair();
     install_application();
     try testing.expect(!close_module.close_due(&client));
@@ -339,8 +339,8 @@ test "RFC 9000 §10.2.3: a connection owing no close writes none, at any level" 
         try testing.expect(!close_module.carries(&client, level));
         try testing.expectEqual(0, close_module.write(&client, level, &buffer));
     }
-    // And a level with no keys carries none even once one is owed (RFC 9001 §4.9).
-    close_module.owe(&client, close_module.Close.transport(test_error_code, null));
+    // And a level with no keys carries none even once one is queued (RFC 9001 §4.9).
+    close_module.initiate(&client, close_module.Close.transport(test_error_code, null));
     try testing.expect(close_module.close_due(&client));
     client.keys.state[@intFromEnum(Level.application)][@intFromEnum(crypto.Direction.write)] = .discarded;
     try testing.expect(!close_module.carries(&client, .application));
@@ -357,7 +357,7 @@ test "RFC 9000 §19.19: a transport close with no triggering frame names frame t
         close_module.Close.transport(test_error_code, test_frame_type).frame_type.?,
     );
     // It reaches the peer that way, read back through the frame layer rather than trusted here.
-    close_module.owe(&client, unknown);
+    close_module.initiate(&client, unknown);
     var buffer: [32]u8 = undefined;
     const written = close_module.write(&client, .handshake, &buffer);
     var reader = core.Reader.init(buffer[0..written]);
@@ -368,7 +368,7 @@ test "RFC 9000 §19.19: a transport close with no triggering frame names frame t
 
 test "RFC 9000 §13.2.1: a packet carrying only a close elicits no acknowledgment" {
     open_pair();
-    close_module.owe(&client, close_module.Close.transport(test_error_code, null));
+    close_module.initiate(&client, close_module.Close.transport(test_error_code, null));
     const sent = (try send_from(&client)).?;
     // Table 3 marks CONNECTION_CLOSE N, because there is no longer a connection to acknowledge
     // it on. RFC 9002 §2 then keeps the packet out of flight, having no padding either.
@@ -387,7 +387,7 @@ test "RFC 9000 §8.1, §10.2.1: a server that has received nothing sends no clos
     // nothing, and that bounds the datagram rather than tripping an assertion.
     server.path.init(.unvalidated);
     try testing.expectEqual(0, server.path.send_allowance());
-    close_module.owe(&server, close_module.Close.transport(test_error_code, null));
+    close_module.initiate(&server, close_module.Close.transport(test_error_code, null));
     try testing.expectEqual(null, try send_from(&server));
     // One datagram in and the close goes out, inside what §8.1 allows.
     server.path.on_datagram_received(constants.protocol.datagram_len_min);
@@ -404,7 +404,7 @@ test "decision 84: after the TLS provider fails, the close goes out only where t
     // §10.2.3 would close at, one can carry the close.
     server.tls_failed = true;
     suite_holder.available[@intFromEnum(Level.initial)][@intFromEnum(crypto.Direction.write)] = true;
-    close_module.owe(&server, close_module.Close.transport(test_error_code, test_frame_type));
+    close_module.initiate(&server, close_module.Close.transport(test_error_code, test_frame_type));
     const sent = (try send_from(&server)).?;
     try testing.expectEqual(1, sent.count);
     const read = try walk_back(&client, sent);

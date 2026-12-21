@@ -120,9 +120,9 @@ pub fn walk_back(reader: *Connection, sent: send.Sent) !usize {
 
 test "RFC 9000 §12.2: two levels are coalesced into one datagram, in increasing order" {
     open_pair();
-    // The client owes a flight at both handshake levels, which is the case §12.2 exists for.
+    // The client has a flight to send at both handshake levels, which is the case §12.2 exists for.
     _ = connection_module.space_at(&client, .initial).receive(0, test_now_ns, true, .not_ect);
-    provider_holder = .{ .owed = &flight, .owed_level = .initial };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .initial };
     const first = (try send_from(&client)).?;
     try testing.expectEqual(1, first.count);
     try testing.expectEqual(Level.initial, first.written()[0].level);
@@ -135,7 +135,7 @@ test "RFC 9000 §12.2: two levels are coalesced into one datagram, in increasing
 
 test "RFC 9000 §14.1, decision 54: a client's Initial datagram reaches 1,200 octets" {
     open_pair();
-    provider_holder = .{ .owed = &flight, .owed_level = .initial };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .initial };
     const sent = (try send_from(&client)).?;
     // "A client MUST expand the payload of all UDP datagrams carrying Initial packets to at
     // least the smallest allowed maximum datagram size of 1200 bytes."
@@ -162,7 +162,7 @@ test "RFC 9000 §14.1: a server expands only its ack-eliciting Initial datagrams
     // With a flight to carry it is ack-eliciting, and then §14.1 does ask for the expansion.
     open_pair();
     server.path.on_datagram_received(constants.protocol.datagram_len_min);
-    provider_holder = .{ .owed = &flight, .owed_level = .initial };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .initial };
     const expanded = (try send_from(&server)).?;
     try testing.expect(expanded.written()[0].ack_eliciting);
     try testing.expectEqual(constants.protocol.datagram_len_min, expanded.len);
@@ -171,7 +171,7 @@ test "RFC 9000 §14.1: a server expands only its ack-eliciting Initial datagrams
 test "RFC 9000 §8, invariant 18: a server sends no more than three times what it received" {
     open_pair();
     // Nothing has arrived, so three times nothing is nothing and the server may not answer.
-    provider_holder = .{ .owed = &flight, .owed_level = .initial };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .initial };
     try testing.expectEqual(0, server.path.send_allowance());
     // §8's limit bounds the datagram like the caller's buffer and the peer's maximum do. A
     // server that has received nothing is the ordinary state of every server at the start of a
@@ -190,15 +190,15 @@ test "RFC 9000 §8, invariant 18: a server sends no more than three times what i
 
 test "RFC 9000 §12.2: a connection with nothing to send assembles no datagram" {
     open_pair();
-    // No flight owed and no acknowledgment owed, which is what an idle connection looks like.
+    // No flight to send and no acknowledgment due, which is what an idle connection looks like.
     try testing.expectEqual(null, try send_from(&client));
 }
 
 test "RFC 9001 §4.9.1: a level discarded contributes no packet to the datagram" {
     open_pair();
-    provider_holder = .{ .owed = &flight, .owed_level = .initial };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .initial };
     client.keys.mark_discarded(.initial);
-    // §4.9.1: "Endpoints MUST NOT send Initial packets after this point", so the flight owed
+    // §4.9.1: "Endpoints MUST NOT send Initial packets after this point", so the unsent flight
     // there goes nowhere and the datagram is empty.
     try testing.expectEqual(null, try send_from(&client));
 }
@@ -206,7 +206,7 @@ test "RFC 9001 §4.9.1: a level discarded contributes no packet to the datagram"
 test "RFC 9000 §14.2: no datagram exceeds the smallest maximum, whatever the peer accepts" {
     open_pair();
     // The caller's buffer holds more, and nothing has told colibri the path does.
-    provider_holder = .{ .owed = &long_flight, .owed_level = .initial };
+    provider_holder = .{ .unsent_handshake = &long_flight, .unsent_handshake_level = .initial };
     const before = (try send_from(&client)).?;
     try testing.expectEqual(constants.protocol.datagram_len_min, before.len);
 
@@ -218,7 +218,7 @@ test "RFC 9000 §14.2: no datagram exceeds the smallest maximum, whatever the pe
     const larger: u64 = 1500;
     peer.max_udp_payload_size = larger;
     connection_module.apply_peer_parameters(&client, peer);
-    provider_holder = .{ .owed = &long_flight, .owed_level = .initial };
+    provider_holder = .{ .unsent_handshake = &long_flight, .unsent_handshake_level = .initial };
     const after = (try send_from(&client)).?;
     try testing.expectEqual(constants.protocol.datagram_len_min, after.len);
 }
@@ -239,14 +239,14 @@ fn open_application(connection: *Connection) void {
 test "RFC 9000 §8.2.1: a PATH_CHALLENGE goes out in an expanded datagram and is recorded" {
     open_pair();
     open_application(&client);
-    client.path.owe_challenge(challenge_data);
+    client.path.queue_challenge(challenge_data);
 
     const sent = (try send_from(&client)).?;
     // "An endpoint MUST expand datagrams that contain a PATH_CHALLENGE frame to at least the
     // smallest allowed maximum datagram size of 1200 bytes."
     try testing.expectEqual(constants.protocol.datagram_len_min, sent.len);
-    // §8.2.1 asks once: the frame is not owed again until the caller asks again.
-    try testing.expectEqual(null, client.path.challenge_owed);
+    // §8.2.1 asks once: the frame is not queued again until the caller asks again.
+    try testing.expectEqual(null, client.path.challenge_unsent);
     // §8.2.1's attempt is outstanding now, which §8.2.4's timer is armed against. The client's
     // path already reads as validated (§21.1.1.1 exempts it), so what shows is the attempt.
     try testing.expect(client.path.challenge_deadline_ns() != null);
@@ -258,7 +258,7 @@ test "RFC 9000 §8.2.1: a PATH_CHALLENGE goes out in an expanded datagram and is
     // The datagram reached 1,200 bytes, so §8.2.3's response will validate the path MTU too.
     open_application(&server);
     _ = try walk_back(&server, sent);
-    try testing.expectEqualSlices(u8, &challenge_data, &server.path.response_owed.?);
+    try testing.expectEqualSlices(u8, &challenge_data, &server.path.response_unsent.?);
     try testing.expect(client.path.on_response(challenge_data));
     try testing.expect(!client.path.mtu_validation_due());
 }
@@ -275,8 +275,8 @@ test "RFC 9000 §8.2.2: a PATH_RESPONSE goes out in an expanded datagram" {
     // the smallest allowed maximum datagram size of 1200 bytes."
     try testing.expectEqual(constants.protocol.datagram_len_min, sent.len);
     // §8.2.2: "An endpoint MUST NOT send more than one PATH_RESPONSE frame in response to one
-    // PATH_CHALLENGE frame", so nothing is owed afterwards and nothing more goes out.
-    try testing.expectEqual(null, client.path.response_owed);
+    // PATH_CHALLENGE frame", so nothing waits to be sent afterwards and nothing more goes out.
+    try testing.expectEqual(null, client.path.response_unsent);
     try testing.expectEqual(null, try send_from(&client));
 }
 
@@ -288,7 +288,7 @@ test "RFC 9000 §8.2.1: a datagram the anti-amplification limit bounds is not ex
     server.path.init(.unvalidated);
     server.path.on_datagram_received(small_receipt_len);
     server.path.take_challenge(challenge_data);
-    server.path.owe_challenge(challenge_data);
+    server.path.queue_challenge(challenge_data);
 
     const sent = (try send_from(&server)).?;
     // §8.2.1: the expansion applies "unless the anti-amplification limit for the path does not
@@ -312,10 +312,10 @@ test "RFC 9000 §12.5: neither path frame goes out below the application level" 
     open_pair();
     // The application level is not open, so Table 3 permits neither frame anywhere available.
     client.path.take_challenge(challenge_data);
-    client.path.owe_challenge(challenge_data);
+    client.path.queue_challenge(challenge_data);
     try testing.expectEqual(null, try send_from(&client));
-    try testing.expectEqualSlices(u8, &challenge_data, &client.path.response_owed.?);
-    try testing.expectEqualSlices(u8, &challenge_data, &client.path.challenge_owed.?);
+    try testing.expectEqualSlices(u8, &challenge_data, &client.path.response_unsent.?);
+    try testing.expectEqualSlices(u8, &challenge_data, &client.path.challenge_unsent.?);
 }
 
 test "RFC 9000 §8.2.4: the timer is three times the larger of the two Probe Timeouts" {
@@ -331,7 +331,7 @@ test "RFC 9000 §8.2.4: the timer is three times the larger of the two Probe Tim
         .taken_at_ns = test_now_ns,
     });
     try testing.expect(client.recovery.rtt.probe_timeout_ns(true) < client.recovery.rtt.new_path_probe_timeout_ns());
-    client.path.owe_challenge(challenge_data);
+    client.path.queue_challenge(challenge_data);
     _ = (try send_from(&client)).?;
 
     // "A value of three times the larger of the current PTO or the PTO for the new path (using
@@ -365,7 +365,7 @@ fn record_of(sent: send.Sent, at: usize) Record {
 
 test "RFC 9000 §13.3: CRYPTO octets from a lost packet are sent again under a new number" {
     open_pair();
-    provider_holder = .{ .owed = &flight, .owed_level = .initial };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .initial };
     const first = (try send_from(&client)).?;
     try testing.expectEqual(0, first.packets[0].packet_number);
     try testing.expectEqual(0, first.packets[0].data_offset);
@@ -394,7 +394,7 @@ test "RFC 9000 §13.3: CRYPTO octets from a lost packet are sent again under a n
 
 test "RFC 9000 §13.3: a lost packet that carried no CRYPTO asks for nothing" {
     open_pair();
-    provider_holder = .{ .owed = &flight, .owed_level = .initial };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .initial };
     const first = (try send_from(&client)).?;
 
     // "PING and PADDING frames contain no information, so lost PING or PADDING frames do not
@@ -418,7 +418,7 @@ test "RFC 9000 §13.3: a lost packet that carried no CRYPTO asks for nothing" {
 
 test "RFC 9000 §13.3: octets the window forgot cannot be sent again" {
     open_pair();
-    provider_holder = .{ .owed = &flight, .owed_level = .initial };
+    provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .initial };
     const first = (try send_from(&client)).?;
     // A flight longer than the send window forgets what it has already framed, which `send_base`
     // above the lost offset is. §13.3 has no answer for that.
@@ -432,7 +432,7 @@ test "RFC 9000 §13.3: octets the window forgot cannot be sent again" {
 test "RFC 9000 §13.3: the lowest lost offset is where the flow is sent again from" {
     open_pair();
     // A flight no single packet holds, so two of them carry it and each has its own offset.
-    provider_holder = .{ .owed = &long_flight, .owed_level = .initial };
+    provider_holder = .{ .unsent_handshake = &long_flight, .unsent_handshake_level = .initial };
     const first = (try send_from(&client)).?;
     const second = (try send_from(&client)).?;
     try testing.expectEqual(0, first.packets[0].data_offset);
@@ -458,11 +458,11 @@ test "RFC 9000 §13.3: losing a packet of frames that need no repair asks for no
     _ = space.receive(0, test_now_ns, true, .not_ect);
     _ = space.receive(1, test_now_ns, true, .not_ect);
     client.path.take_challenge(challenge_data);
-    client.path.owe_challenge(challenge_data);
+    client.path.queue_challenge(challenge_data);
 
     const first = (try send_from(&client)).?;
     try testing.expectEqual(0, first.packets[0].data_len);
-    // Nothing is owed once they have gone out, so nothing goes out again unprompted.
+    // Nothing is left to send once they have gone out, so nothing goes out again unprompted.
     try testing.expectEqual(null, try send_from(&client));
 
     // "ACK frames carry the most recent set of acknowledgments" — an old one is not resent.
@@ -482,13 +482,13 @@ const tiny_allowance_received: u64 = 351;
 test "RFC 9001 §5.4.2: a tiny packet in an expanded datagram is padded rather than widened" {
     open_pair();
     // A probe with nothing else to say is a lone PING: one byte, below the four a sample needs.
-    send.owe_probes(&client, .initial, 1);
+    send.queue_probes(&client, .initial, 1);
     const padded = (try send_from(&client)).?;
     // RFC 9000 §14.1 asks for 1,200 bytes, and the widening the PADDING replaced adds none.
     try testing.expectEqual(constants.protocol.datagram_len_min, padded.len);
     // A server that may send less than that fills its allowance and not one byte past it.
     server.path.on_datagram_received(tiny_allowance_received);
-    send.owe_probes(&server, .initial, 1);
+    send.queue_probes(&server, .initial, 1);
     const limited = (try send_from(&server)).?;
     try testing.expectEqual(tiny_allowance_received * constants.protocol.anti_amplification_factor, limited.len);
 }

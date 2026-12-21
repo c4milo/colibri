@@ -87,7 +87,7 @@ test "RFC 9110 §15.5.9: a body under the minimum rate gets a 408 when its first
     internal.on_instant(connection, at_ns);
     // RFC 9114 §4.1: after the response, the server asks the client to stop with H3_NO_ERROR.
     const stream = connection.transport.streams.lookup(.{ .value = slow.id }).live;
-    try testing.expect(stream.stop_sending.owed and is_no_error(stream.stop_error_code));
+    try testing.expect(stream.stop_sending.queued and is_no_error(stream.stop_error_code));
     server_at(at_ns);
     try testing.expectEqual(Timeout.body_rate, cancelled_for(0).?);
     try testing.expectEqual(0, connection.bodies.waiting);
@@ -190,7 +190,7 @@ test "RFC 9114 §4.1: a body that falls short after its response was acknowledge
     try testing.expectEqual(1, connection.bodies.waiting);
     internal.on_instant(connection, at_ns);
     const stream = connection.transport.streams.lookup(.{ .value = fetch.id }).live;
-    try testing.expect(stream.stop_sending.owed and is_no_error(stream.stop_error_code));
+    try testing.expect(stream.stop_sending.queued and is_no_error(stream.stop_error_code));
     try testing.expectEqual(0, connection.bodies.waiting);
     try support.pump(support.rounds_default);
     // RFC 9000 §3.5: the stream closes once the client answers the STOP_SENDING, which is no

@@ -341,7 +341,7 @@ pub fn finish_if_drained(connection: *QuicConnection) void {
     if (!quic.Connection.resets_acknowledged(&connection.transport)) return;
     connection.stopped = true;
     if (connection.transport.termination.state != .active) return;
-    quic.Connection.owe_close(&connection.transport, .{
+    quic.Connection.initiate_close(&connection.transport, .{
         .layer = .application,
         .error_code = connection.h3.no_error_code(),
         // RFC 9000 §19.19: only a transport close carries the Frame Type field.

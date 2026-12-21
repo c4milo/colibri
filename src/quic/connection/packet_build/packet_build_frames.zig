@@ -5,10 +5,10 @@
 //! the piece that holds its information, which is what RFC 9000 §13.3 asks for: "the information
 //! that might be carried in frames is sent again in new frames as needed". The order, and why:
 //!
-//! 1. A CONNECTION_CLOSE, alone, when one is owed (§10.2.1).
-//! 2. An ACK, when owed, and when the space has new ack-eliciting packets and anything else goes
+//! 1. A CONNECTION_CLOSE, alone, when one is queued (§10.2.1).
+//! 2. An ACK, when due, and when the space has new ack-eliciting packets and anything else goes
 //!    out with it (§13.2.1). A probe above the Initial level repeats the latest one (§13.2,
-//!    decision 107). It goes first because a space owes it soonest.
+//!    decision 107). It goes first because it is due soonest.
 //! 3. PATH_RESPONSE and PATH_CHALLENGE, which §8.2.2 says an endpoint "MUST NOT delay".
 //! 4. HANDSHAKE_DONE, which a server sends "as soon as the handshake is complete" (RFC 9001
 //!    §4.1.2).
@@ -19,7 +19,7 @@
 //!    STREAM frames (decision 131). Lost stream bytes go before new ones (§13.3), and new ones go
 //!    in the order RFC 9000 §2.3 sets. A second probe at a handshake level repeats the first one's
 //!    CRYPTO bytes (decision 64 as amended).
-//! 7. A PING, when a probe is owed and nothing above elicits an acknowledgment (RFC 9002 §6.2.4).
+//! 7. A PING, when a probe is due and nothing above elicits an acknowledgment (RFC 9002 §6.2.4).
 //!
 //! A packet the congestion window holds back carries the first two alone (`Room.in_flight_allowed`).
 const std = @import("std");
@@ -97,7 +97,7 @@ pub fn write(
 ) Error!Framed {
     const budget = @min(room.len, payload.len);
     // RFC 9000 §10.2.1: a closing endpoint "retains only enough information to generate a packet
-    // containing a CONNECTION_CLOSE frame", so once one is owed it is the only frame written.
+    // containing a CONNECTION_CLOSE frame", so once one is queued it is the only frame written.
     // Nothing else would be read: §10.2.2 puts the peer into the draining state on reading it.
     if (connection_close.close_due(connection)) {
         const close_len = connection_close.write(connection, level, payload[0..budget]);
@@ -137,11 +137,11 @@ pub fn write(
         carries_handshake_done or carries_control;
     const riding_len = write_riding_count(connection, level, payload[written_path + data.len .. budget], number, now_ns, eliciting);
     const framed_len = written_path + data.len + riding_len;
-    const ping_owed = (!eliciting and ack.owed and elicit_due(connection, level, now_ns)) or keep_alive_due(connection, level);
-    const probe_len = write_probe(connection, level, payload[framed_len..budget], eliciting, ping_owed);
+    const ping_due = (!eliciting and ack.due and elicit_due(connection, level, now_ns)) or keep_alive_due(connection, level);
+    const probe_len = write_probe(connection, level, payload[framed_len..budget], eliciting, ping_due);
     // RFC 9000 §13.2.1 asks for an ACK "with other frames": one written only because it was
     // pending, with nothing after it, does not go out, and the space is as it was.
-    if (!ack.owed and written_ack > 0 and framed_len + probe_len == written_ack) {
+    if (!ack.due and written_ack > 0 and framed_len + probe_len == written_ack) {
         space.restore_ack_pending(ack.pending);
         return .{ .len = 0, .ack_eliciting = false };
     }
@@ -165,10 +165,10 @@ pub fn write(
     };
 }
 
-/// Writes the owed MAX_STREAMS frames after the STREAM frames, each of which carries its length
-/// (RFC 9000 §19.8), when the packet already elicits an acknowledgment. So a frame owed while the
-/// peer still holds half its stream count rides in a packet that goes anyway (decision 130 as
-/// amended). Returns the bytes written.
+/// Writes the unsent MAX_STREAMS frames after the STREAM frames, each of which carries its length
+/// (RFC 9000 §19.8), when the packet already elicits an acknowledgment. So a frame that waits to be
+/// sent while the peer still holds half its stream count rides in a packet that goes anyway
+/// (decision 130 as amended). Returns the bytes written.
 fn write_riding_count(connection: *Connection, level: Level, output: []u8, number: u64, now_ns: u64, eliciting: bool) usize {
     if (!eliciting) return 0;
     var writer = Writer.init(output);
@@ -197,7 +197,7 @@ fn probing_packet(connection: *Connection, level: Level, payload: []u8) Framed {
 fn path_packet(space: anytype, ack: AckWritten, written_ack: usize, len: usize, path: PathFrames) Framed {
     // RFC 9000 §13.2.1, Table 3: PATH_CHALLENGE and PATH_RESPONSE elicit an acknowledgment.
     const eliciting = path.path_challenge != null or path.carries_path_response;
-    if (!eliciting and !ack.owed) return acknowledgment_only(space, ack, written_ack);
+    if (!eliciting and !ack.due) return acknowledgment_only(space, ack, written_ack);
     return .{
         .len = len,
         .ack_eliciting = eliciting,
@@ -207,20 +207,20 @@ fn path_packet(space: anytype, ack: AckWritten, written_ack: usize, len: usize, 
     };
 }
 
-/// The packet `write` builds when nothing in flight may go: an ACK the space owes, or nothing.
+/// The packet `write` builds when nothing in flight may go: an ACK due in the space, or nothing.
 /// One written only because it was pending is taken back, as `write` does (§13.2.1).
 fn acknowledgment_only(space: anytype, ack: AckWritten, written_ack: usize) Framed {
-    if (ack.owed) return .{ .len = written_ack, .ack_eliciting = false, .carries_ack = written_ack > 0 };
+    if (ack.due) return .{ .len = written_ack, .ack_eliciting = false, .carries_ack = written_ack > 0 };
     if (written_ack > 0) space.restore_ack_pending(ack.pending);
     return .{ .len = 0, .ack_eliciting = false };
 }
 
-/// Writes a PING when a probe is owed at `level` and nothing already written elicits an
+/// Writes a PING when a probe is due at `level` and nothing already written elicits an
 /// acknowledgment. RFC 9002 §6.2.4: "When there is no data to send, the sender SHOULD send a PING
 /// or other ack-eliciting frame in a single packet". Returns the bytes written.
-fn write_probe(connection: *const Connection, level: Level, output: []u8, eliciting: bool, ping_owed: bool) usize {
+fn write_probe(connection: *const Connection, level: Level, output: []u8, eliciting: bool, ping_due: bool) usize {
     if (eliciting) return 0;
-    if (connection.probes_owed[@intFromEnum(level)] == 0 and !ping_owed) return 0;
+    if (connection.unsent_probe_count[@intFromEnum(level)] == 0 and !ping_due) return 0;
     var writer = Writer.init(output);
     frame_module.write(&writer, .ping) catch return 0;
     return writer.written().len;
@@ -251,8 +251,8 @@ fn keep_alive_due(connection: *const Connection, level: Level) bool {
 /// Counts off one probe for an ack-eliciting packet at `level` (RFC 9002 §6.2.4: "All probe
 /// packets sent on a PTO MUST be ack-eliciting").
 fn count_probe(connection: *Connection, level: Level, ack_eliciting: bool) void {
-    const owed = &connection.probes_owed[@intFromEnum(level)];
-    if (owed.* > 0 and ack_eliciting) owed.* -= 1;
+    const unsent = &connection.unsent_probe_count[@intFromEnum(level)];
+    if (unsent.* > 0 and ack_eliciting) unsent.* -= 1;
 }
 
 /// The CRYPTO frame or the STREAM frames a packet carries: the first range, which its record
@@ -266,7 +266,7 @@ const DataFrame = struct {
     ranges_len: u8 = 0,
 };
 
-/// Writes the handshake's bytes when the provider owes some at this level, and streams'
+/// Writes the handshake's bytes when the provider has some to send at this level, and streams'
 /// otherwise. Never both: CRYPTO bytes are one range in the record (decisions 56 and 57).
 fn write_data(
     connection: *Connection,
@@ -336,24 +336,24 @@ fn write_extra_streams(connection: *Connection, stream_provider: StreamProvider,
 /// includes the whole wait, and a probe timeout that long.
 fn repeats_ack(connection: *const Connection, level: Level, room: Room) bool {
     if (room.withholding_data) return true;
-    return level != .initial and connection.probes_owed[@intFromEnum(level)] > 0;
+    return level != .initial and connection.unsent_probe_count[@intFromEnum(level)] > 0;
 }
 
 /// What `write_ack` did, so `write` can take back an ACK nothing else went out with.
 const AckWritten = struct {
-    owed: bool,
+    due: bool,
     pending: @import("../../space/space.zig").Space.AckPending,
 };
 
-/// Writes an ACK when the space owes one (RFC 9000 §13.2.1, §13.2.2), and when it has new
+/// Writes an ACK when one is due in the space (RFC 9000 §13.2.1, §13.2.2), and when it has new
 /// ack-eliciting packets to acknowledge, which §13.2.1 asks for "with other frames": whether any
 /// follow is known only once they are written, so `write` takes back one that stood alone. It
-/// goes first because it is the frame a space owes soonest.
+/// goes first because it is the frame due soonest in a space.
 /// `repeat` writes one although nothing new asks for it, which `repeats_ack` decides. A space that
 /// has received nothing writes none.
 fn write_ack(connection: *const Connection, space: anytype, writer: *Writer, now_ns: u64, repeat: bool) AckWritten {
-    const held: AckWritten = .{ .owed = space.ack_due(now_ns, connection_module.max_ack_delay_ns(connection)), .pending = space.ack_pending() };
-    if (!held.owed and !space.has_new_ack_eliciting() and !repeat) return held;
+    const held: AckWritten = .{ .due = space.ack_due(now_ns, connection_module.max_ack_delay_ns(connection)), .pending = space.ack_pending() };
+    if (!held.due and !space.has_new_ack_eliciting() and !repeat) return held;
     // RFC 9000 §13.4.1: only an endpoint with "access to received ECN codepoints" reports ECN,
     // and decision 68 has the caller say whether it has.
     _ = space.write_ack(writer, now_ns, exponent_of(connection), connection.ecn_reads) catch {};
@@ -366,24 +366,24 @@ const PathFrames = struct {
     carries_path_response: bool = false,
 };
 
-/// Writes the PATH_RESPONSE this endpoint owes and the PATH_CHALLENGE it means to send, when
-/// there is room for each (RFC 9000 §8.2.1, §8.2.2). A frame that does not fit is left owed, so
-/// the next packet carries it.
+/// Writes the PATH_RESPONSE this endpoint has to send and the PATH_CHALLENGE it means to send,
+/// when there is room for each (RFC 9000 §8.2.1, §8.2.2). A frame that does not fit stays unsent,
+/// so the next packet carries it.
 ///
 /// §12.5's Table 3 permits neither below the application level, so nothing is written there.
 fn write_path_frames(connection: *Connection, level: Level, writer: *Writer) PathFrames {
     if (level != .application) return .{};
     var held: PathFrames = .{};
-    if (connection.path.response_owed) |data| {
+    if (connection.path.response_unsent) |data| {
         frame_module.write(writer, .{ .path_response = .{ .data = &data } }) catch return held;
-        _ = connection.path.take_response_owed();
+        _ = connection.path.take_unsent_response();
         held.carries_path_response = true;
     }
-    if (connection.path.challenge_owed) |data| {
+    if (connection.path.challenge_unsent) |data| {
         // §8.2.1: "an endpoint SHOULD NOT send multiple PATH_CHALLENGE frames in a single
         // packet", and colibri holds one, so one is what goes out.
         frame_module.write(writer, .{ .path_challenge = .{ .data = &data } }) catch return held;
-        _ = connection.path.take_challenge_owed();
+        _ = connection.path.take_unsent_challenge();
         held.path_challenge = data;
     }
     return held;

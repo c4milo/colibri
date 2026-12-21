@@ -2,7 +2,7 @@
 //!
 //! Three things meet here and none of them owns the other two. `quic.crypto_stream` turns the
 //! frames a peer sent into an in-order run of bytes per encryption level (RFC 9000 §19.6). The
-//! caller's `tls_provider.QuicProvider` consumes that run and produces the bytes colibri owes back
+//! caller's `tls_provider.QuicProvider` consumes that run and produces the bytes colibri sends back
 //! (decision 8). And `quic.frame` writes those into CRYPTO frames. This file is the wiring, and
 //! it holds no key: the secrets go from the provider to the caller's `crypto.Suite` without
 //! passing through colibri ([decision 48](../../../docs/decisions.md)).
@@ -58,7 +58,7 @@ pub const Error = error{
     /// listed.
     VersionNegotiationFailed,
     /// One handshake message is larger than the provider's storage, or the output cannot hold
-    /// what it owes.
+    /// what it has to write.
     NoSpaceLeft,
 };
 
@@ -124,8 +124,8 @@ pub fn provide_handshake(connection: *Connection, provider: tls_provider.QuicPro
     }
 }
 
-/// Writes the handshake bytes the provider owes at `level` into `output` as a CRYPTO frame, and
-/// returns how many bytes of `output` the frame occupies. 0 means the provider owes none there.
+/// Writes the handshake bytes the provider has to send at `level` into `output` as a CRYPTO frame,
+/// and returns how many bytes of `output` the frame occupies. 0 means the provider has none there.
 /// What one CRYPTO frame took, which the send path reports so RFC 9000 §13.3 can send the same
 /// bytes again if the packet carrying them is lost.
 pub const Written = struct {
@@ -220,17 +220,17 @@ pub fn on_packets_lost(connection: *Connection, level: Level, lost: []const Reco
 /// CRYPTO bytes, so a second probe with nothing else to carry carries them again. RFC 9002
 /// §6.2.4 sends two datagrams "to avoid an expensive consecutive PTO expiration due to a single
 /// lost datagram", and lets a probe carry "previously sent data". Called after the rewind.
-pub fn on_probes_owed(connection: *Connection, level: Level) void {
+pub fn on_probes_queued(connection: *Connection, level: Level) void {
     assert(level != .application);
     connection.crypto_probe_from[@intFromEnum(level)] = connection_module.crypto_at(connection, level).sent_len;
 }
 
-/// Frames the probe's CRYPTO bytes again while a probe is owed at `level` and nothing else is
+/// Frames the probe's CRYPTO bytes again while a probe is unsent at `level` and nothing else is
 /// waiting there, which is the second of two probes the first one's bytes filled. RFC 9000
 /// §2.2 has the peer discard bytes it already holds, and they do not change.
 fn repeat_for_probe(connection: *Connection, level: Level) void {
     const at = @intFromEnum(level);
-    if (connection.probes_owed[at] == 0) return;
+    if (connection.unsent_probe_count[at] == 0) return;
     const from = connection.crypto_probe_from[at] orelse return;
     // A window that has already forgotten those bytes, because the peer acknowledged them,
     // leaves the second probe a PING, as it was before.

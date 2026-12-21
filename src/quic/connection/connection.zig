@@ -126,13 +126,13 @@ pub const Connection = struct {
     /// receives a HANDSHAKE_DONE frame. It is not what `handshake_complete` answers, and RFC 9002
     /// §6.2.1 and RFC 9001 §4.9.3 both turn on the difference.
     handshake_confirmed: bool,
-    /// The HANDSHAKE_DONE frame a server owes its client (RFC 9000 §19.20, §13.3).
+    /// The HANDSHAKE_DONE frame a server has to send its client (RFC 9000 §19.20, §13.3).
     handshake_done: handshake_module.HandshakeDone,
-    /// The probe packets RFC 9002 §6.2.4 owes at each level, which a PTO sets
-    /// (`connection_send.owe_probes`) and each ack-eliciting packet at that level counts off.
-    probes_owed: [core.levels_count]u8,
+    /// The unsent probe packets that RFC 9002 §6.2.4 asks for at each level, which a PTO sets
+    /// (`connection_send.queue_probes`) and each ack-eliciting packet at that level counts off.
+    unsent_probe_count: [core.levels_count]u8,
     /// A PING the caller asked for to keep the connection from its idle timeout (RFC 9000
-    /// §10.1.2, `connection_idle.owe_keep_alive`), which the next ack-eliciting packet at the
+    /// §10.1.2, `connection_idle.queue_keep_alive`), which the next ack-eliciting packet at the
     /// application level answers.
     keep_alive_pending: bool,
     /// Where the CRYPTO bytes the last PTO's probes carry begin, at each handshake level, which a
@@ -161,8 +161,8 @@ pub const Connection = struct {
     /// `Options.ecn_reads` and `Options.ecn_marks` (decision 68).
     ecn_reads: bool,
     ecn_marks: bool,
-    /// The CONNECTION_CLOSE this endpoint owes its peer (RFC 9000 §10.2), or null while it owes
-    /// none. §10.2.1 keeps "only enough information to generate a packet containing a
+    /// The CONNECTION_CLOSE this endpoint has to send its peer (RFC 9000 §10.2), or null while it
+    /// has none to send. §10.2.1 keeps "only enough information to generate a packet containing a
     /// CONNECTION_CLOSE frame", and this is that information. The Reason Phrase points at the
     /// caller's bytes, which the caller keeps alive until the closing period ends.
     pending_close: ?frame_control.ConnectionClose,
@@ -188,7 +188,7 @@ pub const Connection = struct {
     pub const Options = connection_options.Options;
     pub const IdentityOptions = identity_module.Options;
     // A datagram the caller read is passed to `receive`, and `send` writes the next one the
-    // connection owes (design §4.2).
+    // connection has to send (design §4.2).
     pub const receive = connection_datagram.receive;
     pub const Received = connection_datagram.Received;
     pub const ReceiveScratch = connection_datagram.Scratch;
@@ -208,9 +208,9 @@ pub const Connection = struct {
     pub const idle_deadline_ns = connection_idle.deadline_ns;
     pub const idle_timeout_ns = connection_idle.timeout_ns;
     pub const probe_timeout_ns = connection_idle.probe_timeout_ns;
-    pub const owe_keep_alive = connection_idle.owe_keep_alive;
-    pub const keep_alive_owed = connection_idle.keep_alive_owed;
-    pub const owe_close = connection_close.owe;
+    pub const queue_keep_alive = connection_idle.queue_keep_alive;
+    pub const has_unsent_keep_alive = connection_idle.has_unsent_keep_alive;
+    pub const initiate_close = connection_close.initiate;
     pub const close_due = connection_close.close_due;
     // What a caller does with a stream: open it, supply its bytes, read what arrived, and end it.
     pub const open_stream = stream_send.open;
@@ -228,11 +228,11 @@ pub const Connection = struct {
     pub const StreamReadError = stream_read.Error;
     pub const acknowledged_end = stream_acknowledged.acknowledged_end;
     pub const resets_acknowledged = stream_acknowledged.resets_acknowledged;
-    pub const credit_owed = connection_flow.credit_owed;
-    /// The server's `observe`, which asks `data_credit_owed` first (design §8 step 29d.7).
-    pub const count_credit_owed = connection_flow.count_credit_owed;
+    pub const has_unsent_credit = connection_flow.has_unsent_credit;
+    /// The server's `observe`, which asks `has_unsent_data_credit` first (design §8 step 29d.7).
+    pub const has_unsent_count_credit = connection_flow.has_unsent_count_credit;
     /// The server's body meters, which wait on data credit alone (decision 130).
-    pub const data_credit_owed = connection_flow.data_credit_owed;
+    pub const has_unsent_data_credit = connection_flow.has_unsent_data_credit;
     pub const send_credit = stream_credit.send_credit;
     // What an endpoint does beside a connection's datagrams: the version it chooses, a new
     // connection ID, a path challenge, a key update and the log.
@@ -262,7 +262,7 @@ pub const Connection = struct {
         connection.handshake_complete = false;
         connection.handshake_confirmed = false;
         connection.handshake_done = .{};
-        connection.probes_owed = @splat(0);
+        connection.unsent_probe_count = @splat(0);
         connection.keep_alive_pending = false;
         connection.crypto_probe_from = @splat(null);
         connection.early_crypto_resends = 0;
@@ -452,18 +452,18 @@ test "decision 115: the connection's public functions are the calls a program ma
     // exports only the ones the simulator and the corpus call. Decision 158 rulings 6 and 8 add
     // the options and each call a program makes.
     try core.public_names.expect(Connection, &.{
-        "Options",             "IdentityOptions",     "receive",              "Received",
-        "ReceiveScratch",      "ReceiveError",        "receive_error_code",   "send",
-        "Sent",                "SendError",           "SendScratch",          "SendScratchOptions",
-        "deadline",            "on_instant",          "resume_state",         "idle_deadline_ns",
-        "idle_timeout_ns",     "probe_timeout_ns",    "owe_keep_alive",       "keep_alive_owed",
-        "owe_close",           "close_due",           "open_stream",          "OpenStreamError",
-        "supply",              "reset_stream",        "stop_sending",         "set_stream_priority",
-        "StreamSendError",     "read",                "peek",                 "consume",
-        "reset_code",          "StreamRead",          "StreamReadError",      "acknowledged_end",
-        "resets_acknowledged", "credit_owed",         "count_credit_owed",    "data_credit_owed",
-        "send_credit",         "version_chooser",     "issue_connection_ids", "challenge_path",
-        "ChallengeData",       "initiate_key_update", "attach_log",           "init",
+        "Options",             "IdentityOptions",     "receive",                 "Received",
+        "ReceiveScratch",      "ReceiveError",        "receive_error_code",      "send",
+        "Sent",                "SendError",           "SendScratch",             "SendScratchOptions",
+        "deadline",            "on_instant",          "resume_state",            "idle_deadline_ns",
+        "idle_timeout_ns",     "probe_timeout_ns",    "queue_keep_alive",        "has_unsent_keep_alive",
+        "initiate_close",      "close_due",           "open_stream",             "OpenStreamError",
+        "supply",              "reset_stream",        "stop_sending",            "set_stream_priority",
+        "StreamSendError",     "read",                "peek",                    "consume",
+        "reset_code",          "StreamRead",          "StreamReadError",         "acknowledged_end",
+        "resets_acknowledged", "has_unsent_credit",   "has_unsent_count_credit", "has_unsent_data_credit",
+        "send_credit",         "version_chooser",     "issue_connection_ids",    "challenge_path",
+        "ChallengeData",       "initiate_key_update", "attach_log",              "init",
         "addressed_by",
     });
 }

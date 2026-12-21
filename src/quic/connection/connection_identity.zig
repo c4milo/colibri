@@ -125,7 +125,7 @@ pub const Error = error{
 
 /// RFC 9000 §7.3: "Endpoints MUST validate that received transport parameters match received
 /// connection ID values." `peer` is what the peer sent and `role` is this endpoint's own, because
-/// which values are owed differs: §18.2 makes two of the three server-only.
+/// which values the peer must send differs: §18.2 makes two of the three server-only.
 ///
 /// The peer's Source Connection ID must already be known, which it is: the parameters ride in the
 /// handshake, so a packet of the peer's opened before they could arrive.

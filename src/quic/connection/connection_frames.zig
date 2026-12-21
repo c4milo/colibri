@@ -112,7 +112,7 @@ pub const Report = struct {
     /// The peer's CONNECTION_CLOSE, when it sent one (RFC 9000 §19.19).
     close: ?Close,
     /// What the packet left for the send path to answer (RFC 9000 §8.2.2, §19.7).
-    owed: path_frames.Owed,
+    unreported: path_frames.Unreported,
     /// How many streams the packet's acknowledgments moved to "Data Recvd" (RFC 9000 §3.1),
     /// which `scratch.completed` holds in order from `completed_from` on.
     completed_streams: usize = 0,
@@ -154,7 +154,7 @@ pub fn process(
     // frame", and a packet with none is a connection error.
     if (opened.payload.len == 0) return Error.EmptyPayload;
     var reader = Reader.init(opened.payload);
-    var report: Report = .{ .ack_eliciting = false, .frames = 0, .close = null, .owed = .{}, .completed_from = completed_from };
+    var report: Report = .{ .ack_eliciting = false, .frames = 0, .close = null, .unreported = .{}, .completed_from = completed_from };
     // Bounded by the frames one packet can hold, which is its bytes: §19.1 makes PADDING one
     // byte and no frame is shorter.
     while (report.frames < constants.limits.frames_per_packet_max) {
@@ -207,7 +207,7 @@ fn apply(
         .stream, .reset_stream, .stop_sending, .max_stream_data, .max_streams, .stream_data_blocked, .streams_blocked => try stream_frames.apply(connection, frame),
         // RFC 9000 §19.7, §19.15 to §19.18: NEW_TOKEN, the connection ID frames and the path
         // frames, which act on what the connection holds once rather than on a stream.
-        else => try path_frames.apply(connection, frame, opened.addressed_to, &report.owed),
+        else => try path_frames.apply(connection, frame, opened.addressed_to, &report.unreported),
     }
 }
 

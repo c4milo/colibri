@@ -116,7 +116,7 @@ test "RFC 9000 §19.15: an issued connection ID reaches the peer with its token,
     try testing.expectEqual(sequence_number, held.sequence_number);
     try testing.expectEqualSlices(u8, &issued_id, held.value());
     try testing.expectEqualSlices(u8, &token, &held.stateless_reset_token);
-    // Sent once: nothing more is owed.
+    // Sent once: nothing more waits to be sent.
     try testing.expectEqual(null, try send_from(&client));
 }
 

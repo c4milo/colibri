@@ -92,8 +92,8 @@ pub const CloseLayer = enum { transport, application };
 /// (RFC 9000 §12.4).
 /// What RFC 9000 §13.3 asks of one frame's information when the packet carrying it is lost.
 pub const Repair = enum {
-    /// Nothing is owed. §13.3 gives four reasons for this, one per frame it applies to, and they
-    /// are not the same reason: PING and PADDING carry no information, an ACK is superseded by
+    /// Nothing is sent again. §13.3 gives four reasons for this, one per frame it applies to, and
+    /// they are not the same reason: PING and PADDING carry no information, an ACK is superseded by
     /// the next one, a connection close is resent by §10 rather than by loss detection, and a
     /// PATH_RESPONSE is "sent just once".
     none,

@@ -151,7 +151,7 @@ test "a probe is logged as sent and as received, with its frames" {
     try open_pair(&.{.handshake});
     client_log.clear();
     server_log.clear();
-    send.owe_probes(&client, .handshake, 1);
+    send.queue_probes(&client, .handshake, 1);
     const sent = try send_from(&client, later_ns);
     try expect_record(&client_log, "\x1e{\"time\":1.500,\"name\":\"quic:packet_sent\",\"data\":{\"header\":" ++
         "{\"packet_type\":\"handshake\",\"packet_number\":0},\"raw\":{\"length\":");
@@ -174,8 +174,8 @@ test "a probe is logged as sent and as received, with its frames" {
 
 test "each packet of a coalesced datagram is logged with its own length" {
     try open_pair(&.{ .initial, .handshake });
-    send.owe_probes(&client, .initial, 1);
-    send.owe_probes(&client, .handshake, 1);
+    send.queue_probes(&client, .initial, 1);
+    send.queue_probes(&client, .handshake, 1);
     const sent = try send_from(&client, later_ns);
     try testing.expectEqual(2, sent.count);
     server_log.clear();
@@ -199,7 +199,7 @@ test "an ACK frame's delay is decoded by the exponent of the endpoint that sent 
     var peer = parameters();
     peer.ack_delay_exponent = exponent;
     connection_module.apply_peer_parameters(&client, peer);
-    send.owe_probes(&client, .handshake, 1);
+    send.queue_probes(&client, .handshake, 1);
     const probe = try send_from(&client, later_ns);
     _ = try receive(&server, probe.len, later_ns);
     // 10 milliseconds later the ACK Delay is 10,000 microseconds, which the exponent writes as 9
@@ -214,8 +214,8 @@ test "an ACK frame's delay is decoded by the exponent of the endpoint that sent 
 
 test "a frame that does not parse ends a packet's frame list, and the packet is still logged" {
     try open_pair(&.{ .initial, .handshake });
-    send.owe_probes(&client, .initial, 1);
-    send.owe_probes(&client, .handshake, 1);
+    send.queue_probes(&client, .initial, 1);
+    send.queue_probes(&client, .handshake, 1);
     const sent = try send_from(&client, later_ns);
     // `RoundTrip` protects nothing, so the last packet's PING is the datagram's last byte that is
     // not zero: its PADDING and its tag follow. The first byte of the PADDING becomes a frame of
@@ -233,7 +233,7 @@ test "a lost packet is logged with its cause, when one cause alone explains it" 
     try open_pair(&.{.handshake});
     var last: send.Sent = undefined;
     for (0..threshold_probes) |_| {
-        send.owe_probes(&client, .handshake, 1);
+        send.queue_probes(&client, .handshake, 1);
         last = try send_from(&client, later_ns);
     }
     // The server reads the last probe alone, and its ACK names that one.
@@ -252,7 +252,7 @@ test "a lost packet is logged with its cause, when one cause alone explains it" 
 
 test "a probe timeout logs the packets it declares lost, and counts itself" {
     try open_pair(&.{.handshake});
-    send.owe_probes(&client, .handshake, 1);
+    send.queue_probes(&client, .handshake, 1);
     _ = try send_from(&client, later_ns);
     const deadline = connection_timer.next(&client).?;
     try testing.expectEqual(connection_timer.Kind.loss, deadline.kind);
@@ -289,7 +289,7 @@ test "a packet in a version the connection does not admit is logged as dropped, 
 
 test "a close is logged once on each side, with its code and the state it enters" {
     try open_pair(&.{.handshake});
-    close_module.owe(&client, close_module.Close.transport(error_code.protocol_violation, null));
+    close_module.initiate(&client, close_module.Close.transport(error_code.protocol_violation, null));
     const sent = try send_from(&client, later_ns);
     try expect_record(&client_log, "\"name\":\"quic:connection_closed\",\"data\":{\"initiator\":\"local\"," ++
         "\"connection_error\":\"protocol_violation\",\"trigger\":\"error\"}}\n");
@@ -340,13 +340,13 @@ test "recovery metrics are logged only when one changed, and only the ones that 
 
 test "a log changes nothing the connection sends" {
     try open_pair(&.{ .initial, .handshake });
-    send.owe_probes(&client, .initial, 1);
+    send.queue_probes(&client, .initial, 1);
     const logged = try send_from(&client, later_ns);
     var logged_datagram: [constants.protocol.datagram_len_min]u8 = undefined;
     @memcpy(logged_datagram[0..logged.len], datagram[0..logged.len]);
     suite_holder.init();
     open_connection(&client, .client, null, &.{ .initial, .handshake });
-    send.owe_probes(&client, .initial, 1);
+    send.queue_probes(&client, .initial, 1);
     const unlogged = try send_from(&client, later_ns);
     try testing.expectEqualSlices(u8, logged_datagram[0..logged.len], datagram[0..unlogged.len]);
     try testing.expect(client.qlog.log == null);

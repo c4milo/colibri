@@ -135,10 +135,10 @@ pub fn take_available(connection: *Connection, suite: Suite) void {
 }
 
 /// Marks lost each level and direction the suite no longer holds, once the provider has failed
-/// (decision 84). RFC 9001 §4.8 still owes the peer a CONNECTION_CLOSE, and the suite is what
-/// knows where it can seal one: a TLS stack that failed keeps only the write keys the close needs,
-/// and drops each once it has sealed the close there. Before a failure a level the suite drops is
-/// its defect, which invariant 21's assertions at `seal` and `open` still catch.
+/// (decision 84). RFC 9001 §4.8 still makes the connection send the peer a CONNECTION_CLOSE, and
+/// the suite is what knows where it can seal one: a TLS stack that failed keeps only the write keys
+/// the close needs, and drops each once it has sealed the close there. Before a failure a level the
+/// suite drops is its defect, which invariant 21's assertions at `seal` and `open` still catch.
 pub fn take_lost(connection: *Connection, suite: Suite) void {
     if (!connection.tls_failed) return;
     // Bounded by the three levels RFC 9001 §4.1.4 names and the two directions.

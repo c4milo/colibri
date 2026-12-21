@@ -115,7 +115,7 @@ fn read_nothing(context: *anyopaque, stream_id: u64, offset: u64, output: []u8) 
     return 0;
 }
 
-/// The next datagram `connection` owes, written into buffer `slot`.
+/// The next datagram `connection` has to send, written into buffer `slot`.
 fn send_into(connection: *Connection, slot: usize, now_ns: u64) !send.Sent {
     const streams: stream_module.StreamProvider = .{ .context = &nothing_context, .vtable = &nothing_vtable };
     return try send.send(connection, suite_holder.suite(), provider_holder.provider(), streams, .{}, &scratch, &buffers[slot], now_ns) orelse error.NothingSent;
@@ -129,7 +129,7 @@ fn deliver(reader: *Connection, sent: send.Sent, slot: usize, from: PeerAddress,
 
 /// A PING from the client, which is a non-probing packet (RFC 9000 §9.1), in buffer `slot`.
 fn client_ping(slot: usize) !send.Sent {
-    send.owe_probes(&client, .application, 1);
+    send.queue_probes(&client, .application, 1);
     return send_into(&client, slot, test_now_ns);
 }
 
@@ -142,7 +142,7 @@ fn move_server(from: PeerAddress) !void {
 
 test "RFC 9000 §9: a client discards a datagram from an address other than its server's" {
     open_pair(true);
-    send.owe_probes(&server, .application, 1);
+    send.queue_probes(&server, .application, 1);
     const sent = try send_into(&server, 0, test_now_ns);
     const received = try deliver(&client, sent, 0, PeerAddress.init(&other_host, server_port), test_now_ns);
     try testing.expect(received.from_unknown_server);
@@ -153,7 +153,7 @@ test "RFC 9000 §9: a client discards a datagram from an address other than its 
 test "RFC 9000 §9.3: a non-probing packet from a new address moves the path, and a probing one does not" {
     open_pair(true);
     // RFC 9000 §9.1: a packet of a PATH_CHALLENGE and PADDING is a probing packet.
-    client.path.owe_challenge(new_path_data);
+    client.path.queue_challenge(new_path_data);
     const probing = try deliver(&server, try send_into(&client, 0, test_now_ns), 0, moved_address, test_now_ns);
     try testing.expect(!probing.migrated);
     try testing.expect(server.path.address.eql(&client_address));
@@ -199,7 +199,7 @@ test "RFC 9000 §9.3.3: the previous path is challenged in a datagram of its own
 fn answer_challenges(from: PeerAddress) !void {
     _ = try deliver(&client, try send_into(&server, 0, test_now_ns), 0, server_address, test_now_ns);
     _ = try deliver(&client, try send_into(&server, 1, test_now_ns), 1, server_address, test_now_ns);
-    // Bounded by the two responses the client owes, one a buffer.
+    // Bounded by the two responses the client has to send, one a buffer.
     for (0..buffers.len) |_| {
         const sent = send_into(&client, 0, test_now_ns) catch break;
         _ = try deliver(&server, sent, 0, from, test_now_ns);
@@ -290,14 +290,14 @@ test "RFC 9000 §9.3.3: a previous path that does not answer is dropped at its o
 
 test "RFC 9000 §8.2.2: a PATH_CHALLENGE in the packet that moves the path is answered on the new path" {
     open_pair(true);
-    // The server's PING has the client owe an ACK, which makes its next packet non-probing.
-    send.owe_probes(&server, .application, 1);
+    // The server's PING makes the client's ACK due, so its next packet is non-probing.
+    send.queue_probes(&server, .application, 1);
     _ = try deliver(&client, try send_into(&server, 0, test_now_ns), 0, server_address, test_now_ns);
-    client.path.owe_challenge(previous_path_data);
+    client.path.queue_challenge(previous_path_data);
     const sent = try send_into(&client, 0, test_now_ns);
     try testing.expect((try deliver(&server, sent, 0, moved_address, test_now_ns)).migrated);
-    try testing.expectEqual(previous_path_data, server.path.response_owed.?);
-    try testing.expectEqual(null, server.migration.previous.?.response_owed);
+    try testing.expectEqual(previous_path_data, server.path.response_unsent.?);
+    try testing.expectEqual(null, server.migration.previous.?.response_unsent);
 }
 
 test "RFC 9000 §13.3: the new path's challenge goes again each PTO with new data, and any answer validates" {
@@ -310,17 +310,17 @@ test "RFC 9000 §13.3: the new path's challenge goes again each PTO with new dat
     migration.on_response(&server, previous_path_data);
     const due_ns = migration.challenge_deadline_ns(&server).?;
     _ = try timer.on_instant(&server, suite_holder.suite(), &recovery_scratch, due_ns - 1);
-    try testing.expectEqual(null, server.path.challenge_owed);
+    try testing.expectEqual(null, server.path.challenge_unsent);
     try testing.expect((try timer.on_instant(&server, suite_holder.suite(), &recovery_scratch, due_ns)).path_resent);
-    // Until it goes out, the owed one is not replaced by the next.
+    // Until it goes out, the unsent one is not replaced by the next.
     try testing.expect(!(try timer.on_instant(&server, suite_holder.suite(), &recovery_scratch, due_ns)).path_resent);
-    try testing.expectEqual(second_data, server.path.challenge_owed.?);
+    try testing.expectEqual(second_data, server.path.challenge_unsent.?);
     try resend_from_new_address(due_ns);
     // §8.2.4's time still runs from the first: the attempt is one attempt.
     try testing.expectEqual(abandoned_at_ns, server.path.challenge_deadline_ns().?);
     const next_due_ns = migration.challenge_deadline_ns(&server).?;
     _ = try timer.on_instant(&server, suite_holder.suite(), &recovery_scratch, next_due_ns);
-    try testing.expectEqual(third_data, server.path.challenge_owed.?);
+    try testing.expectEqual(third_data, server.path.challenge_unsent.?);
     try resend_from_new_address(next_due_ns);
     // A late answer to the first challenge validates the path (§8.2.3).
     migration.on_response(&server, new_path_data);
@@ -352,7 +352,7 @@ test "decision 72: a path the peer moved to carries ACK and path frames alone un
     // One more PING from the client: its ACK may wait (RFC 9000 §13.2.1), so nothing goes.
     _ = try deliver(&server, try client_ping(1), 1, moved_address, test_now_ns);
     try testing.expectError(error.NothingSent, send_into(&server, 0, test_now_ns));
-    send.owe_probes(&server, .application, 1);
+    send.queue_probes(&server, .application, 1);
     try testing.expectError(error.NothingSent, send_into(&server, 0, test_now_ns));
     migration.on_response(&server, new_path_data);
     const after = try send_into(&server, 0, test_now_ns);
@@ -431,12 +431,12 @@ test "quic-events §4.7: the server's log numbers the client's new address, and 
 test "decision 72: a new path's challenge waits while the application table is full, and goes once a record leaves" {
     open_pair(true);
     // The server sends packets that elicit an acknowledgment until its table holds no more.
-    send.owe_probes(&server, .application, 1);
+    send.queue_probes(&server, .application, 1);
     const oldest = try send_into(&server, 1, test_now_ns);
     // Bounded by the table: each datagram adds one record.
     for (0..constants.limits.sent_packets_max) |_| {
         if (server.recovery.table_of(.application).is_full()) break;
-        send.owe_probes(&server, .application, 1);
+        send.queue_probes(&server, .application, 1);
         _ = try send_into(&server, 0, test_now_ns);
     }
     try testing.expect(server.recovery.table_of(.application).is_full());

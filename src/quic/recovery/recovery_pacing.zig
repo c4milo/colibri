@@ -60,8 +60,9 @@ pub const Pacer = struct {
         const earned = earned_len(now_ns - filled_at_ns, rate);
         const held = @min(rate.burst_len, pacer.credit_len +| earned);
         // The mark moves by what the bytes actually counted cost, not to `now_ns`, so the
-        // fraction of a byte the division drops stays owed and refilling often earns what
-        // refilling once would. A full bucket has nothing owed, so its mark moves the whole way.
+        // fraction of a byte the division drops counts at the next refill, and refilling often
+        // earns what refilling once would. A full bucket has nothing left to count, so its mark
+        // moves the whole way.
         pacer.filled_at_ns = if (held == rate.burst_len) now_ns else filled_at_ns +| cost_ns(earned, rate);
         pacer.credit_len = held;
     }
@@ -247,8 +248,8 @@ test "§7.7: a path with no estimate yet paces nothing" {
 
 test "§7.7: refilling often earns what refilling once earns" {
     // The rate is a division, and a division over many small steps drops a fraction at every
-    // one. The mark moves by what the bytes counted actually cost, so the fraction stays owed
-    // and the two paths arrive at the same credit.
+    // one. The mark moves by what the bytes counted actually cost, so the fraction counts at the
+    // next refill and the two paths arrive at the same credit.
     test_pacer.init(test_rate);
     test_pacer.refill(test_now_ns, test_rate);
     test_pacer.on_sent(test_window_len);

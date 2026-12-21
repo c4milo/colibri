@@ -1,6 +1,6 @@
-//! The tests of the closes colibri owes on its own (`connection_close.zig`): a connection error
+//! The tests of the closes colibri starts on its own (`connection_close.zig`): a connection error
 //! that `receive` or `send` finds closes the connection at once, and the CONNECTION_CLOSE that
-//! names it is owed without the caller asking (RFC 9000 §10.2). Running out of packet numbers
+//! names it is queued without the caller asking (RFC 9000 §10.2). Running out of packet numbers
 //! closes it with no frame at all (§12.3). Split out of `connection_close_test.zig` for length.
 const std = @import("std");
 const core = @import("core");
@@ -75,24 +75,24 @@ fn receive(connection: *Connection, len: usize) datagram_module.Error!datagram_m
     return datagram_module.receive(connection, suite_holder.suite(), provider_holder.provider(), .{ .octets = datagram[0..len], .now_ns = test_now_ns, .ecn = .not_ect }, &scratch);
 }
 
-test "RFC 9000 §10.2: a connection error receive finds owes the CONNECTION_CLOSE that names it" {
+test "RFC 9000 §10.2: a connection error receive finds queues the CONNECTION_CLOSE that names it" {
     open_pair(&.{.handshake});
     // RFC 9000 §13.1: the client acknowledges a packet the server never sent.
     _ = connection_module.space_at(&client, .handshake).receive(unsent_number, test_now_ns, true, .not_ect);
     const sent = (try send_raw(&client)).?;
     try testing.expectError(error.AcknowledgedUnsentPacket, receive(&server, sent.len));
-    const owed = server.pending_close.?;
-    try testing.expectEqual(.transport, owed.layer);
-    try testing.expectEqual(datagram_module.connection_error_code(&server, error.AcknowledgedUnsentPacket), owed.error_code);
+    const close = server.pending_close.?;
+    try testing.expectEqual(.transport, close.layer);
+    try testing.expectEqual(datagram_module.connection_error_code(&server, error.AcknowledgedUnsentPacket), close.error_code);
     // The server's next datagram carries it, and the server enters the closing state (§10.2.1).
     try testing.expect(close_module.close_due(&server));
     _ = (try send_raw(&server)).?;
     try testing.expectEqual(.closing, server.termination.state);
 }
 
-test "RFC 9001 §4.8: TLS failing while send writes its octets owes the alert's CRYPTO_ERROR close" {
+test "RFC 9001 §4.8: TLS failing while send writes its bytes queues the alert's CRYPTO_ERROR close" {
     open_pair(&.{.initial});
-    provider_holder = .{ .owed = &flight, .refuse_write = true, .alert_held = .handshake_failure };
+    provider_holder = .{ .unsent_handshake = &flight, .refuse_write = true, .alert_held = .handshake_failure };
     try testing.expectError(error.Crypto, send_raw(&client));
     try testing.expectEqual(handshake_failure_code, client.pending_close.?.error_code);
     try testing.expect(client.tls_failed);
@@ -100,7 +100,7 @@ test "RFC 9001 §4.8: TLS failing while send writes its octets owes the alert's 
 
 test "RFC 9000 §12.3: a space out of packet numbers closes with no frame and sends nothing after" {
     open_pair(&.{.initial});
-    provider_holder = .{ .owed = &flight };
+    provider_holder = .{ .unsent_handshake = &flight };
     connection_module.space_at(&client, .initial).next_packet_number = constants.protocol.packet_number_max + 1;
     try testing.expectError(error.PacketNumbersExhausted, send_raw(&client));
     try testing.expectEqual(null, client.pending_close);

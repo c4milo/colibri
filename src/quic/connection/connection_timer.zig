@@ -39,7 +39,7 @@ pub const Kind = enum {
     /// RFC 9000 §13.2.1: the max_ack_delay this endpoint advertised, measured from the oldest
     /// ack-eliciting packet it has not acknowledged.
     acknowledgment,
-    /// RFC 9000 §4.1: a flow control limited endpoint with nothing in flight owes its BLOCKED
+    /// RFC 9000 §4.1: a flow control limited endpoint with nothing in flight queues its BLOCKED
     /// frames again.
     blocked,
     /// RFC 9002 §7.7: the pacer has earned the bytes of the next datagram. Nothing fires; the
@@ -78,19 +78,19 @@ fn pacing_deadline_ns(connection: *const Connection) ?u64 {
     return recovery.pacer.next_send_at_ns(recovery.congestion.max_datagram_len, recovery.rate());
 }
 
-/// The instant an ACK is owed by (RFC 9000 §13.2.1). The application space alone: §13.2.1 has
+/// The instant an ACK is due by (RFC 9000 §13.2.1). The application space alone: §13.2.1 has
 /// every ack-eliciting Initial and Handshake packet acknowledged "immediately", which
-/// `Space.receive` records, so those two are owed at once and want no timer for it.
+/// `Space.receive` records, so those two are due at once and want no timer for it.
 fn acknowledgment_deadline_ns(connection: *const Connection) ?u64 {
     // RFC 9000 §10.2.1: a closing endpoint "retains only enough information to generate a
     // packet containing a CONNECTION_CLOSE frame", and a draining one sends nothing, so neither
-    // owes an ACK. A deadline `send` cannot meet would come due again at every instant.
+    // has an ACK due. A deadline `send` cannot meet would come due again at every instant.
     if (connection.termination.state != .active) return null;
     const space = &connection.spaces[@intFromEnum(core.Level.application)];
     return space.ack_deadline_ns(connection_module.max_ack_delay_ns(connection));
 }
 
-/// The instant the PATH_CHALLENGE this endpoint waits on times out or is owed again (RFC 9000
+/// The instant the PATH_CHALLENGE this endpoint waits on times out or is due again (RFC 9000
 /// §8.2.4), or null. RFC 9000 §10.2.1: a closing or draining connection validates no path.
 fn challenge_deadline_ns(connection: *const Connection) ?u64 {
     if (connection.termination.state != .active) return null;
@@ -98,10 +98,10 @@ fn challenge_deadline_ns(connection: *const Connection) ?u64 {
 }
 
 /// What the instant set off. More than one can come due at once, so this is a set and not a
-/// choice: a connection idle past its timeout may also have a probe owed.
+/// choice: a connection idle past its timeout may also have a probe to send.
 pub const Fired = struct {
     /// RFC 9002 Appendix A.9: the loss detection timer went off, and the packets it declared lost
-    /// are owed again or the probes it asked for are owed.
+    /// are queued again or the probes it asked for are queued.
     loss: bool = false,
     /// RFC 9000 §10.1: the connection was idle past its effective timeout and is now closed,
     /// silently — no CONNECTION_CLOSE goes out, because the peer has stopped listening too.
@@ -111,14 +111,14 @@ pub const Fired = struct {
     /// RFC 9000 §9.3.2: the peer's new address failed validation and the connection moved back to
     /// the last validated one (decision 72). With none, the connection closed silently instead.
     path_reverted: bool = false,
-    /// RFC 9000 §13.3: the new path's next PATH_CHALLENGE is owed, and the next `send` carries it.
+    /// RFC 9000 §13.3: the new path's next PATH_CHALLENGE is due, and the next `send` carries it.
     path_resent: bool = false,
     /// RFC 9000 §8.2.4: the outstanding PATH_CHALLENGE was abandoned, which is the only way path
     /// validation fails.
     path: bool = false,
     /// RFC 9001 §6.5: the read keys of the phase before were discarded.
     previous_keys: bool = false,
-    /// RFC 9000 §4.1: the BLOCKED frames are owed again, and the next `send` carries them.
+    /// RFC 9000 §4.1: the BLOCKED frames are queued again, and the next `send` carries them.
     blocked: bool = false,
 };
 
@@ -164,7 +164,7 @@ fn idle_probe_timeout_ns(connection: *const Connection) u64 {
     return connection_idle.probe_timeout_ns(connection);
 }
 
-/// Owes the BLOCKED frames again once their deadline has come (RFC 9000 §4.1).
+/// Queues the BLOCKED frames again once their deadline has come (RFC 9000 §4.1).
 fn fire_blocked(connection: *Connection, now_ns: u64) bool {
     const at_ns = connection_flow.blocked_deadline_ns(connection) orelse return false;
     if (now_ns < at_ns) return false;

@@ -1,4 +1,4 @@
-//! The tests of what a packet carries when its space owes an acknowledgment (RFC 9000 §13.2.1):
+//! The tests of what a packet carries when its space has an acknowledgment due (RFC 9000 §13.2.1):
 //! one that must go out at once, and one that may wait for max_ack_delay.
 //!
 //! The fixture is `packet_build_test.zig`'s, because these build through the same connection pair
@@ -54,7 +54,7 @@ test "RFC 9000 §13.2.1: an ACK goes out once max_ack_delay has passed" {
     _ = connection_module.space_at(&fixture.test_connection, .application).receive(0, test_now_ns, true, .not_ect);
     fixture.fake = .{};
 
-    // Before the delay runs out nothing is owed, so there is nothing to build.
+    // Before the delay runs out nothing is due, so there is nothing to build.
     const deadline_ns = test_now_ns + connection_module.max_ack_delay_ns(&fixture.test_connection);
     try testing.expectEqual(null, try fixture.build_at_instant(.application, deadline_ns - 1));
 
@@ -72,7 +72,7 @@ test "RFC 9000 §13.2.1: an ACK goes out once max_ack_delay has passed" {
 const challenge_octet: u8 = 0x5c;
 const challenge_data: [constants.protocol.path_challenge_len]u8 = @splat(challenge_octet);
 
-test "RFC 9000 §13.2.1: an ACK not yet owed goes out with other frames, and only then" {
+test "RFC 9000 §13.2.1: an ACK not yet due goes out with other frames, and only then" {
     fixture.open_connection();
     for ([_]*Connection{ &fixture.test_connection, &fixture.peer_connection }) |connection| {
         keys.on_keys_installed(connection, .application, .read);
@@ -87,7 +87,7 @@ test "RFC 9000 §13.2.1: an ACK not yet owed goes out with other frames, and onl
 
     // "An endpoint SHOULD send an ACK frame with other frames when there are new ack-eliciting
     // packets to acknowledge": a packet going out anyway carries it, before its deadline.
-    fixture.test_connection.path.owe_challenge(challenge_data);
+    fixture.test_connection.path.queue_challenge(challenge_data);
     const built = (try fixture.build_at_instant(.application, test_now_ns)).?;
     try testing.expect(!space.has_new_ack_eliciting());
     const opened = try fixture.walk_back(built);
@@ -96,7 +96,7 @@ test "RFC 9000 §13.2.1: an ACK not yet owed goes out with other frames, and onl
     try testing.expectEqual(0, connection_module.space_at(&fixture.peer_connection, .application).largest_acknowledged.?);
 
     // With nothing new to acknowledge, the next packet's other frame goes alone.
-    fixture.test_connection.path.owe_challenge(challenge_data);
+    fixture.test_connection.path.queue_challenge(challenge_data);
     const next = (try fixture.build_at_instant(.application, test_now_ns)).?;
     const next_opened = try fixture.walk_back(next);
     try testing.expectEqual(1, (try frames.process(&fixture.peer_connection, next_opened, test_now_ns, &recovery_scratch, 0)).frames);
@@ -132,12 +132,12 @@ fn open_application(sent_at_ns: u64) void {
 }
 
 /// The ack-eliciting 1-RTT packets §13.2.2 acknowledges at once. Test-only.
-const packets_owing_ack: usize = 2;
+const packets_before_ack: usize = 2;
 
 /// That many ack-eliciting 1-RTT packets from the peer. Test-only.
 fn receive_two() void {
     // Bounded by the count.
-    for (0..packets_owing_ack) |_| {
+    for (0..packets_before_ack) |_| {
         const number = connection_module.space_at(&fixture.peer_connection, .application).next_number() catch unreachable;
         _ = connection_module.space_at(&fixture.test_connection, .application).receive(number, test_now_ns, true, .not_ect);
     }
@@ -190,7 +190,7 @@ test "decision 73: the packets of ACK frames alone are counted, and a PING start
 /// Test-only.
 const short_round_trip_ns: u64 = 1_000_000;
 
-test "decision 73: the PING joins an ACK the space owes, and never forces one out" {
+test "decision 73: the PING joins an ACK the space has to send, and never forces one out" {
     open_application(test_now_ns);
     fixture.test_connection.recovery.rtt.smoothed_ns = short_round_trip_ns;
     // One in-order ack-eliciting packet, whose ACK may wait for max_ack_delay (§13.2.1).

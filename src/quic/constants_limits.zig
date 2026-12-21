@@ -131,7 +131,7 @@ pub const stream_ranges_max: usize = 512;
 
 /// Lost stream ranges a connection keeps until they are framed again (RFC 9000 §13.3). Every
 /// range in flight may be lost at once: each packet's first range in its record, and the others
-/// in the ring (decision 131). New bytes wait while any range is owed (decision 57). Merging
+/// in the ring (decision 131). New bytes wait while any range is unsent (decision 57). Merging
 /// adjacent ranges absorbs the pieces that a smaller packet splits one into.
 pub const stream_lost_ranges_max: usize = sent_packets_max + stream_ranges_max;
 

@@ -85,7 +85,7 @@ fn acknowledge_range(connection: *Connection, range: Range, completed: []StreamI
 
 /// Keeps the stream bytes the lost records carried, so `send` frames them again (RFC 9000
 /// §13.3: "Application data sent in STREAM frames is retransmitted in new STREAM frames"), and
-/// owes again each RESET_STREAM and STOP_SENDING whose most recent copy was lost: §13.3 sends the
+/// queues again each RESET_STREAM and STOP_SENDING whose most recent copy was lost: §13.3 sends the
 /// first "until acknowledged" and the second "until the receiving part of the stream enters
 /// either a 'Data Recvd' or 'Reset Recvd' state". A lost table that cannot hold a range is `Full`,
 /// which `connection_error_code` closes on.
@@ -93,7 +93,7 @@ pub fn on_packets_lost(connection: *Connection, level: Level, lost: []const Reco
     if (level != .application) return;
     // Bounded by the slice the caller placed, which `constants.limits.sent_packets_max` sizes.
     for (lost) |record| {
-        owe_endings(connection, record.number);
+        queue_lost_endings(connection, record.number);
         // Bounded by `stream_frames_per_packet_max`.
         for (0..stream_ranges.count(record)) |index| {
             try connection.streams.on_range_lost(stream_ranges.at(connection, record, index));
@@ -117,8 +117,8 @@ fn acknowledge_reset(connection: *Connection, number: u64) void {
     }
 }
 
-/// Owes again the RESET_STREAM and STOP_SENDING whose most recent copy packet `number` carried.
-fn owe_endings(connection: *Connection, number: u64) void {
+/// Queues again the RESET_STREAM and STOP_SENDING whose most recent copy packet `number` carried.
+fn queue_lost_endings(connection: *Connection, number: u64) void {
     var walk = connection.streams.pool.iterator();
     // Bounded by the table's capacity, `streams_per_connection_max`.
     while (walk.next()) |stream| {

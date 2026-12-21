@@ -76,7 +76,7 @@ test "§7.2: a packet not in flight is remembered and counts toward nothing" {
     try test_table.record(acknowledgment_only(1));
     try testing.expectEqual(2, test_table.count());
     try testing.expectEqual(test_len, test_table.in_flight_len());
-    // RFC 9002 Appendix A.8 arms a probe only where the peer owes an acknowledgment.
+    // RFC 9002 Appendix A.8 arms a probe only where the peer has an acknowledgment to send.
     try testing.expectEqual(1, test_table.ack_eliciting_count());
     // What leaves reports only the bytes that were in flight, and only an ack-eliciting packet
     // sets the flag RFC 9002 Appendix A.7 requires before a round trip sample may be taken.

@@ -322,8 +322,8 @@ fn enter_next_phase(phase: *Phase, answered: ?Answered) void {
     phase.current_lowest = if (answered) |held| held.packet_number else null;
     // RFC 9001 §6.1: the count starts again, because no packet has gone out under the new keys.
     phase.lowest_sent = null;
-    // RFC 9001 §6.2: only an update this endpoint answered owes an acknowledgment under the new
-    // keys; one it started is the peer's to answer.
+    // RFC 9001 §6.2: only an update this endpoint answered makes an acknowledgment due under the
+    // new keys; one it started is the peer's to answer.
     phase.pending_ack = answered != null;
     // RFC 9001 §6.1: "An endpoint MUST retain old keys until it has successfully unprotected a
     // packet sent using the new keys", and §6.5 says how much longer than that.

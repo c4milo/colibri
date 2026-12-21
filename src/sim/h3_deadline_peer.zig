@@ -343,7 +343,7 @@ pub const Peer = struct {
     /// Owes a PING, which keeps QUIC's idle timeout away and is no request (RFC 9000 §10.1.2).
     pub fn ping(peer: *Peer) void {
         if (!peer.active() or !peer.connection.handshake_complete) return;
-        quic.Connection.owe_keep_alive(&peer.connection);
+        quic.Connection.queue_keep_alive(&peer.connection);
         peer.pings += 1;
     }
 };

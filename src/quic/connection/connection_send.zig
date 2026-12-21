@@ -21,7 +21,7 @@
 //! **Two more rules expand a datagram.** RFC 9000 §8.2.1 and §8.2.2 ask for 1,200 bytes around a
 //! PATH_CHALLENGE and a PATH_RESPONSE, and both except the anti-amplification limit — which
 //! `datagram_ceiling` has already bounded the datagram by, so the padding stops there on its own
-//! and §8.2.3's second validation is what the short datagram leaves owed.
+//! and a short datagram leaves §8.2.3's second validation due.
 const std = @import("std");
 const assert = std.debug.assert;
 const core = @import("core");
@@ -123,17 +123,17 @@ pub const Sent = struct {
     }
 };
 
-/// Owes `count` probe packets at `level`, which RFC 9002's PTO asks for (`Recovery.Action.probe`,
+/// Queues `count` probe packets at `level`, which RFC 9002's PTO asks for (`Recovery.Action.probe`,
 /// Appendix A.9). §6.2.4: "When a PTO timer expires, a sender MUST send at least one
 /// ack-eliciting packet in the packet number space as a probe", and "All probe packets sent on a
 /// PTO MUST be ack-eliciting". Each ack-eliciting packet `send` builds at `level` counts off one;
 /// one that would elicit nothing carries a PING, which §6.2.4 asks for "When there is no data to
 /// send". A probe never repeats a stream range still in flight (invariant 29); at a handshake
 /// level the second probe repeats the first one's CRYPTO bytes (decision 64 as amended).
-pub fn owe_probes(connection: *Connection, level: Level, count: u8) void {
+pub fn queue_probes(connection: *Connection, level: Level, count: u8) void {
     assert(count > 0 and count <= constants.recovery.probe_packets);
-    const owed = &connection.probes_owed[@intFromEnum(level)];
-    owed.* = @max(owed.*, count);
+    const unsent = &connection.unsent_probe_count[@intFromEnum(level)];
+    unsent.* = @max(unsent.*, count);
 }
 
 /// Assembles one datagram into the front of `output`. Null when there is nothing to send, which
@@ -150,7 +150,7 @@ pub fn send(
 ) Error!?Sent {
     // Ahead of the `errdefer`, so it runs after it and logs the close a failure caused.
     defer connection_qlog.log_changes(connection, provider, now_ns);
-    // RFC 9000 §10.2, §12.3: an error that ends the connection owes its close, or closes it.
+    // RFC 9000 §10.2, §12.3: an error that ends the connection queues its close, or closes it.
     errdefer |ended| connection_close.on_send_failure(connection, connection_error_code(connection, ended), ended == error.PacketNumbersExhausted);
     // RFC 9000 §10.2.2: "an endpoint in the draining state MUST NOT send any packets", and the
     // same answer covers a connection whose closing period has ended (§10.2).
@@ -291,7 +291,7 @@ fn room_at(connection: *const Connection, level: Level, window_len: u64, room: u
 fn in_flight_len_allowed(connection: *const Connection, level: Level, window_len: u64, room: usize) ?usize {
     // RFC 9002 §7: the window binds every packet "unless the packet is sent on a PTO timer
     // expiration".
-    if (connection.probes_owed[@intFromEnum(level)] > 0) return room;
+    if (connection.unsent_probe_count[@intFromEnum(level)] > 0) return room;
     // RFC 9002 §7: "An endpoint MUST NOT send a packet if it would cause bytes_in_flight ... to be
     // larger than the congestion window." colibri waits for a whole datagram's worth of window.
     if (window_len < @min(room, connection.recovery.congestion.max_datagram_len)) return null;

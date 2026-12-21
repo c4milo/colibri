@@ -224,8 +224,8 @@ fn discard_keys(context: *anyopaque, level: Level) void {
     held.discards[@intFromEnum(level)] += 1;
 }
 
-/// A provider that owes `owed` bytes at `owed_level` and nothing anywhere else
-/// (`packet_build_test_support.zig`).
+/// A provider that has the `unsent_handshake` bytes to write at `unsent_handshake_level` and none
+/// anywhere else (`packet_build_test_support.zig`).
 pub const Fake = @import("packet_build_test_support.zig").Fake;
 
 fn parameters() Parameters {
@@ -287,7 +287,7 @@ pub fn build_at_instant(level: Level, now_ns: u64) !?packet_build.Built {
 
 test "RFC 9000 §17.2: a packet built at Initial is read back as one" {
     open_connection();
-    fake = .{ .owed = &handshake_octets, .owed_level = .initial };
+    fake = .{ .unsent_handshake = &handshake_octets, .unsent_handshake_level = .initial };
     const built = (try build_at(.initial)).?;
     try testing.expectEqual(0, built.packet_number);
     try testing.expect(built.ack_eliciting);
@@ -315,7 +315,7 @@ test "RFC 9369 §4.1: a client that switched builds its packets in the negotiate
     round_trip.version = .v2;
     test_connection.versions = .{ .original = .v1, .negotiated = .v2, .settled = true };
     peer_connection.versions = .{ .original = .v1, .negotiated = .v2, .settled = true };
-    fake = .{ .owed = &handshake_octets, .owed_level = .handshake };
+    fake = .{ .unsent_handshake = &handshake_octets, .unsent_handshake_level = .handshake };
     const built = (try build_at(.handshake)).?;
     // RFC 9000 §17.2: the Version field follows byte 0, and RFC 9369 §3.1 gives version 2's.
     try testing.expectEqualSlices(u8, &.{ 0x6b, 0x33, 0x43, 0xcf }, datagram[1..5]);
@@ -324,15 +324,15 @@ test "RFC 9369 §4.1: a client that switched builds its packets in the negotiate
 
 test "RFC 9001 §4.9: a level with nothing to send builds nothing" {
     open_connection();
-    // The provider owes bytes at Initial alone, so the Handshake level has nothing and the
-    // space owes no acknowledgment yet.
-    fake = .{ .owed = &handshake_octets, .owed_level = .initial };
+    // The provider has bytes to write at Initial alone, so the Handshake level has nothing and
+    // the space has no acknowledgment due yet.
+    fake = .{ .unsent_handshake = &handshake_octets, .unsent_handshake_level = .initial };
     try testing.expectEqual(null, try build_at(.handshake));
 }
 
 test "RFC 9001 §4.9.1, invariant 21: a discarded level builds nothing" {
     open_connection();
-    fake = .{ .owed = &handshake_octets, .owed_level = .initial };
+    fake = .{ .unsent_handshake = &handshake_octets, .unsent_handshake_level = .initial };
     test_connection.keys.mark_discarded(.initial);
     // §4.9.1: "Endpoints MUST NOT send Initial packets after this point."
     try testing.expectEqual(null, try build_at(.initial));
@@ -340,14 +340,14 @@ test "RFC 9001 §4.9.1, invariant 21: a discarded level builds nothing" {
 
 test "RFC 9000 §12.3, invariant 17: each packet takes the next number of its space" {
     open_connection();
-    fake = .{ .owed = &handshake_octets, .owed_level = .initial };
+    fake = .{ .unsent_handshake = &handshake_octets, .unsent_handshake_level = .initial };
     const first = (try build_at(.initial)).?;
-    fake = .{ .owed = &handshake_octets, .owed_level = .initial };
+    fake = .{ .unsent_handshake = &handshake_octets, .unsent_handshake_level = .initial };
     const second = (try build_at(.initial)).?;
     try testing.expectEqual(0, first.packet_number);
     try testing.expectEqual(1, second.packet_number);
     // The spaces are independent (§12.3), so the Handshake level starts at zero of its own.
-    fake = .{ .owed = &handshake_octets, .owed_level = .handshake };
+    fake = .{ .unsent_handshake = &handshake_octets, .unsent_handshake_level = .handshake };
     const other = (try build_at(.handshake)).?;
     try testing.expectEqual(0, other.packet_number);
 }
@@ -386,7 +386,7 @@ test "RFC 9000 §17.2: a long flight fills the datagram exactly and never past i
     // More than one packet can hold, so the provider fills whatever room the header leaves. The
     // packet must come out exactly the size of the buffer: a header counted one byte short
     // would ask for a byte more than fits and `seal` would refuse it.
-    fake = .{ .owed = &long_flight, .owed_level = .initial };
+    fake = .{ .unsent_handshake = &long_flight, .unsent_handshake_level = .initial };
     const built = (try build_at(.initial)).?;
     try testing.expectEqual(datagram.len, built.len);
 
@@ -414,7 +414,7 @@ test "RFC 9000 §17.3: a 1-RTT packet is built with a short header and read back
         // RFC 9001 §5.7 forbids opening a 1-RTT packet before the handshake completes.
         connection.handshake_complete = true;
     }
-    fake = .{ .owed = &handshake_octets, .owed_level = .application };
+    fake = .{ .unsent_handshake = &handshake_octets, .unsent_handshake_level = .application };
     const built = (try build_at(.application)).?;
     try testing.expectEqual(0, built.packet_number);
 
@@ -434,7 +434,7 @@ test "decision 35: a smaller scratch bounds the packet, not the datagram" {
     open_connection();
     // The datagram has room for 1,200 bytes and the scratch holds sixteen, so the scratch is
     // what decides how much of a long flight one packet carries.
-    fake = .{ .owed = &long_flight, .owed_level = .initial };
+    fake = .{ .unsent_handshake = &long_flight, .unsent_handshake_level = .initial };
     const built = (try packet_build.build(
         &test_connection,
         round_trip.suite(),
@@ -467,7 +467,7 @@ test "RFC 9000 §17.3: a 1-RTT packet fills the datagram exactly, with no Length
     // packet runs to the end of the datagram. A builder that counted a Length field, or missed
     // the Packet Number field, would leave the packet short of the buffer or ask for one byte
     // past it, and only a payload that fills the room can tell.
-    fake = .{ .owed = &long_flight, .owed_level = .application };
+    fake = .{ .unsent_handshake = &long_flight, .unsent_handshake_level = .application };
     const built = (try build_at(.application)).?;
     try testing.expectEqual(datagram.len, built.len);
 

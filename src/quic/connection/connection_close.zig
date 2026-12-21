@@ -62,9 +62,9 @@ fn carries_initial(connection: *const Connection) bool {
     // Handshake keys", and one of the two will then be readable.
     if (connection.role == .server) return true;
     // A client is the other half of that sentence: it "will always know whether the server has
-    // Handshake keys (see Section 17.2.2.1)", so it owes the server no second copy. It sends an
-    // Initial only while that is the one packet it can send at all, which §10.2.3 admits —
-    // "An endpoint can send a CONNECTION_CLOSE frame in an Initial packet."
+    // Handshake keys (see Section 17.2.2.1)", so it need not send the server a second copy. It
+    // sends an Initial only while that is the one packet it can send at all, which §10.2.3 admits
+    // — "An endpoint can send a CONNECTION_CLOSE frame in an Initial packet."
     return !keys_module.can_seal(connection, .handshake);
 }
 
@@ -121,7 +121,7 @@ fn write_without_reason(shaped: Close, output: []u8) usize {
 
 /// Records that this endpoint is closing the connection (RFC 9000 §10.2's immediate close). From
 /// here every packet it sends carries the close and nothing else, until the closing period ends.
-pub fn owe(connection: *Connection, what: Close) void {
+pub fn initiate(connection: *Connection, what: Close) void {
     // RFC 9000 §10.2.2: "an endpoint in the draining state MUST NOT send any packets", so a
     // connection the peer already closed is not one to answer. §10.2.2's MAY — a single close
     // before entering draining — is declined: `on_close_received` enters draining at once.
@@ -135,11 +135,11 @@ pub fn owe(connection: *Connection, what: Close) void {
     connection.pending_close = what;
 }
 
-/// Ends the connection on an error `send` raised. One with a code owes the CONNECTION_CLOSE that
+/// Ends the connection on an error `send` raised. One with a code queues the CONNECTION_CLOSE that
 /// carries it (RFC 9000 §10.2), and running out of packet numbers closes it silently (§12.3). Any
 /// other, such as the caller's slice too short for a packet, changes nothing.
 pub fn on_send_failure(connection: *Connection, code: ?u64, packet_numbers_exhausted: bool) void {
-    if (code) |value| return owe(connection, Close.transport(value, null));
+    if (code) |value| return initiate(connection, Close.transport(value, null));
     // RFC 9000 §12.3: "the sender MUST close the connection without sending a CONNECTION_CLOSE
     // frame or any further packets".
     if (packet_numbers_exhausted) connection.termination.on_packet_numbers_exhausted();
@@ -157,5 +157,5 @@ pub fn close_due(connection: *const Connection) bool {
 
 test {
     _ = @import("connection_close_test.zig");
-    _ = @import("connection_close_owed_test.zig");
+    _ = @import("connection_close_error_test.zig");
 }

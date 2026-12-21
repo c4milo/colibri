@@ -106,7 +106,7 @@ fn deliver(sender: *Connection, reader: *Connection, arrived: Ecn) !send.Sent {
 
 /// One ack-eliciting packet from `sender` to `reader`. Test-only.
 fn ping(sender: *Connection, reader: *Connection, arrived: Ecn) !send.Sent {
-    send.owe_probes(sender, .application, 1);
+    send.queue_probes(sender, .application, 1);
     return deliver(sender, reader, arrived);
 }
 

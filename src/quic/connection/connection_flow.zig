@@ -56,9 +56,9 @@ pub fn consume(connection: *Connection, id: StreamId, len: u64) Error!void {
     connection.receive_flow.consume(len);
 }
 
-/// Writes the MAX_DATA, MAX_STREAMS and MAX_STREAM_DATA frames owed now, each at the limit current
+/// Writes the MAX_DATA, MAX_STREAMS and MAX_STREAM_DATA frames due now, each at the limit current
 /// when it is written, and records packet `number` as the one carrying them. True when any went
-/// in. A frame that does not fit stays owed for the next packet.
+/// in. A frame that does not fit waits for the next packet.
 pub fn write_limits(connection: *Connection, level: Level, writer: *Writer, number: u64, now_ns: u64) bool {
     // RFC 9000 §12.4, Table 3 marks all three "__01", and decision 20 refuses 0-RTT, so they
     // travel in 1-RTT packets alone.
@@ -76,10 +76,10 @@ pub fn write_limits(connection: *Connection, level: Level, writer: *Writer, numb
     return wrote;
 }
 
-/// Writes every MAX_STREAMS frame owed, the ones `write_limits` left for a later packet among
-/// them, into a packet that elicits an acknowledgment for another reason. So a frame owed while
-/// the peer still holds half its stream count costs no packet of its own, and no acknowledgment
-/// of one (decision 130 as amended). True when any went in.
+/// Writes every unsent MAX_STREAMS frame, the ones `write_limits` left for a later packet among
+/// them, into a packet that elicits an acknowledgment for another reason. So a frame that waits to
+/// be sent while the peer still holds half its stream count costs no packet of its own, and no
+/// acknowledgment of one (decision 130 as amended). True when any went in.
 pub fn write_count_credit(connection: *Connection, level: Level, writer: *Writer, number: u64, now_ns: u64) bool {
     // RFC 9000 §12.4, Table 3 marks MAX_STREAMS "__01", as it does the other limit frames.
     if (level != .application) return false;
@@ -90,53 +90,53 @@ pub fn write_count_credit(connection: *Connection, level: Level, writer: *Writer
     return wrote;
 }
 
-/// Whether this endpoint owes its peer credit it has not sent: a MAX_DATA, MAX_STREAMS or
+/// Whether this endpoint has unsent credit for its peer: a MAX_DATA, MAX_STREAMS or
 /// MAX_STREAM_DATA frame whose new limit is worth one (`Receiver.credit_due_below`), or one lost
-/// and owed again (§13.3). RFC 9002 §7 holds these back with every ack-eliciting frame while the
+/// and queued again (§13.3). RFC 9002 §7 holds these back with every ack-eliciting frame while the
 /// congestion window is full, and a peer that needs the credit waits on this endpoint then
 /// (decision 110 as amended).
-pub fn credit_owed(connection: *Connection) bool {
-    return count_credit_owed(connection) or data_credit_owed(connection);
+pub fn has_unsent_credit(connection: *Connection) bool {
+    return has_unsent_count_credit(connection) or has_unsent_data_credit(connection);
 }
 
-/// Whether this endpoint owes its peer a MAX_STREAMS frame that goes out at once, as
-/// `credit_owed` judges one: the peer holds half its stream count or less (`count_credit_low`),
-/// or a lost frame is owed again (§13.3). It walks no stream, so a caller that has asked
-/// `data_credit_owed` asks this for the rest.
-pub fn count_credit_owed(connection: *const Connection) bool {
+/// Whether this endpoint has a MAX_STREAMS frame to send its peer at once, as `has_unsent_credit`
+/// judges one: the peer holds half its stream count or less (`count_credit_low`), or a lost frame
+/// is queued again (§13.3). It walks no stream, so a caller that has asked `has_unsent_data_credit`
+/// asks this for the rest.
+pub fn has_unsent_count_credit(connection: *const Connection) bool {
     const streams = &connection.streams;
     for (streams.peer_limit, streams.max_streams) |count, frame| {
-        if (count.count_credit_low() or frame.owed) return true;
+        if (count.count_credit_low() or frame.queued) return true;
     }
     return false;
 }
 
-/// Whether this endpoint owes its peer credit for data: a MAX_DATA or MAX_STREAM_DATA frame, as
-/// `credit_owed` judges one. A request body waits on this credit alone. MAX_STREAMS lets the
-/// peer open streams and sends no byte of an open one, and it is owed as each stream closes
-/// (decision 130).
-pub fn data_credit_owed(connection: *Connection) bool {
+/// Whether this endpoint has unsent credit for data: a MAX_DATA or MAX_STREAM_DATA frame, as
+/// `has_unsent_credit` judges one. A request body waits on this credit alone. MAX_STREAMS lets the
+/// peer open streams and sends no byte of an open one, and a stream that closes gives it credit to
+/// send (decision 130).
+pub fn has_unsent_data_credit(connection: *Connection) bool {
     const credit_floor = connection_module.receive_credit_floor(connection);
-    if (connection.receive_flow.credit_due_below(credit_floor) or connection.max_data.owed) return true;
+    if (connection.receive_flow.credit_due_below(credit_floor) or connection.max_data.queued) return true;
     const streams = &connection.streams;
-    // Design §8 step 29d.10: only a marked slot may owe credit. The walk reads a copy, because it
-    // clears the marks of streams that left "Recv".
-    const marked = streams.may_owe_credit;
+    // Design §8 step 29d.10: only a marked slot may have unsent credit. The walk reads a copy,
+    // because it clears the marks of streams that left "Recv".
+    const marked = streams.may_have_unsent_credit;
     var walk = marked.iterator(.{});
     // Bounded by the table's capacity, `streams_per_connection_max`.
     while (walk.next()) |index| {
         const stream = streams.pool.at(@intCast(index));
         // RFC 9000 §13.3: no MAX_STREAM_DATA once the receiving part leaves "Recv".
         if (stream.receiving.state != .recv) {
-            streams.may_owe_credit.unset(index);
+            streams.may_have_unsent_credit.unset(index);
             continue;
         }
-        if (stream.receive_flow.credit_due() or stream.max_stream_data.owed) return true;
+        if (stream.receive_flow.credit_due() or stream.max_stream_data.queued) return true;
     }
     return false;
 }
 
-/// Writes the DATA_BLOCKED, STREAMS_BLOCKED and STREAM_DATA_BLOCKED frames owed now, each naming
+/// Writes the DATA_BLOCKED, STREAMS_BLOCKED and STREAM_DATA_BLOCKED frames due now, each naming
 /// the limit current when it is written, and records packet `number` as the one carrying them.
 /// True when any went in.
 pub fn write_blocked(connection: *Connection, level: Level, writer: *Writer, number: u64) bool {
@@ -154,7 +154,7 @@ pub fn write_blocked(connection: *Connection, level: Level, writer: *Writer, num
     return wrote;
 }
 
-/// Owes a flow control frame again for every scope whose most recent one the lost packets
+/// Queues a flow control frame again for every scope whose most recent one the lost packets
 /// carried (RFC 9000 §13.3: "An updated value is sent in a MAX_DATA frame if the packet
 /// containing the most recently sent MAX_DATA frame is declared lost", the same for the other
 /// limits, and "A new frame is sent if a packet containing the most recent frame for a scope is
@@ -177,20 +177,21 @@ pub fn on_packets_lost(connection: *Connection, level: Level, lost: []const Reco
     }
 }
 
-/// RFC 9000 §19.9: the connection's limit, when new credit is worth a frame or a lost one is owed.
-/// Credit below `receive_credit_floor` is worth one too, so a held stream leaves the other streams
-/// its reserve of the pool (decision 49 as amended, RFC 9000 §4.1 and §4.2).
+/// RFC 9000 §19.9: the connection's limit, when new credit is worth a frame or a lost one is
+/// queued. Credit below `receive_credit_floor` is worth one too, so a held stream leaves the other
+/// streams its reserve of the pool (decision 49 as amended, RFC 9000 §4.1 and §4.2).
 fn write_max_data(connection: *Connection, writer: *Writer, number: u64, now_ns: u64, round_trip_ns: u64) bool {
     const credit_floor = connection_module.receive_credit_floor(connection);
     const fresh = connection.receive_flow.credit_frame_limit_below(now_ns, round_trip_ns, credit_floor) != null;
-    if (!fresh and !connection.max_data.owed) return false;
+    if (!fresh and !connection.max_data.queued) return false;
     const frame: frame_module.Frame = .{ .max_data = .{ .maximum = connection.receive_flow.limit } };
     return connection.max_data.write(writer, frame, number);
 }
 
 /// RFC 9000 §19.11: how many streams of one type the peer may open, once enough of them closed.
-/// Which owed MAX_STREAMS frames a packet carries: those the peer's low stream count makes due at
-/// once, or every one owed, which rides in a packet that goes out anyway (decision 130 as amended).
+/// Which unsent MAX_STREAMS frames a packet carries: those the peer's low stream count makes due
+/// at once, or every unsent one, which rides in a packet that goes out anyway (decision 130 as
+/// amended).
 const CountCredit = enum { low, any };
 
 fn write_max_streams(
@@ -203,10 +204,10 @@ fn write_max_streams(
 ) bool {
     const streams = &connection.streams;
     const which = @intFromEnum(directionality);
-    const owed_again = streams.max_streams[which].owed;
-    if (credit == .low and !owed_again and !streams.peer_limit[which].count_credit_low()) return false;
+    const queued_again = streams.max_streams[which].queued;
+    if (credit == .low and !queued_again and !streams.peer_limit[which].count_credit_low()) return false;
     const fresh = streams.peer_limit_frame(directionality, now_ns) != null;
-    if (!fresh and !owed_again) return false;
+    if (!fresh and !queued_again) return false;
     const frame: frame_module.Frame = .{ .max_streams = .{
         .directionality = frame_directionality(directionality),
         .maximum = streams.peer_limit[which].limit,
@@ -227,15 +228,15 @@ fn write_max_stream_data(
 ) bool {
     if (stream.receiving.state != .recv) return false;
     const fresh = stream.receive_flow.credit_frame_limit(now_ns, round_trip_ns) != null;
-    if (!fresh and !stream.max_stream_data.owed) return false;
+    if (!fresh and !stream.max_stream_data.queued) return false;
     // RFC 9000 §19.10 makes MAX_STREAM_DATA for a stream the peer cannot send on a connection
-    // error. Credit comes only from `consume`, which refuses such a stream, so none is owed here.
+    // error. Credit comes only from `consume`, which refuses such a stream, so none is due here.
     assert(stream.stream_identifier().is_receivable_by(connection.streams.role));
     const frame: frame_module.Frame = .{ .max_stream_data = .{ .stream_id = stream.id, .maximum = stream.receive_flow.limit } };
     return stream.max_stream_data.write(writer, frame, number);
 }
 
-/// The instant the BLOCKED frames are owed again, or null when they are not. RFC 9000 §4.1: "To
+/// The instant the BLOCKED frames are due again, or null when they are not. RFC 9000 §4.1: "To
 /// keep the connection from closing, a sender that is flow control limited SHOULD periodically
 /// send a STREAM_DATA_BLOCKED or DATA_BLOCKED frame when it has no ack-eliciting packets in
 /// flight." The period runs from the last ack-eliciting 1-RTT packet, which is the space both
@@ -250,14 +251,14 @@ pub fn blocked_deadline_ns(connection: *Connection) ?u64 {
     return since_ns +| constants.policy.blocked_repeat_probe_timeouts *| probe_timeout_ns;
 }
 
-/// Owes again each DATA_BLOCKED and STREAM_DATA_BLOCKED frame whose limit still holds bytes back,
+/// Queues again each DATA_BLOCKED and STREAM_DATA_BLOCKED frame whose limit still holds bytes back,
 /// once `blocked_deadline_ns` has come (RFC 9000 §4.1).
 pub fn on_blocked_deadline(connection: *Connection) void {
-    if (is_data_blocked(connection)) connection.data_blocked.owed = true;
+    if (is_data_blocked(connection)) connection.data_blocked.queued = true;
     var walk = connection.streams.pool.iterator();
     // Bounded by the table's capacity, `streams_per_connection_max`.
     while (walk.next()) |stream| {
-        if (is_stream_data_blocked(stream)) stream.stream_data_blocked.owed = true;
+        if (is_stream_data_blocked(stream)) stream.stream_data_blocked.queued = true;
     }
 }
 
@@ -324,9 +325,9 @@ fn write_stream_data_blocked(stream: *Stream, writer: *Writer, number: u64) bool
     return write_blocked_frame(writer, frame, blocked, fresh, &stream.stream_data_blocked, number);
 }
 
-/// Writes a blocked frame when a new limit blocks or a lost one is owed, and drops what is owed
-/// once the endpoint is no longer blocked: RFC 9000 §13.3 resends one "only while the endpoint is
-/// blocked on the corresponding limit".
+/// Writes a blocked frame when a new limit blocks or a lost one is queued, and drops what is
+/// queued once the endpoint is no longer blocked: RFC 9000 §13.3 resends one "only while the
+/// endpoint is blocked on the corresponding limit".
 fn write_blocked_frame(
     writer: *Writer,
     frame: frame_module.Frame,
@@ -336,10 +337,10 @@ fn write_blocked_frame(
     number: u64,
 ) bool {
     if (!blocked) {
-        latest.owed = false;
+        latest.queued = false;
         return false;
     }
-    if (!fresh and !latest.owed) return false;
+    if (!fresh and !latest.queued) return false;
     return latest.write(writer, frame, number);
 }
 

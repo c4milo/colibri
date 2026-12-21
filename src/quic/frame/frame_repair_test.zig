@@ -26,7 +26,7 @@ fn ack_frame() Frame {
     } };
 }
 
-test "RFC 9000 §13.3: every frame type says what a lost packet owes for it" {
+test "RFC 9000 §13.3: every frame type says what a lost packet calls for" {
     // §13.3 is a table of rules, one per frame, and this is that table read back. The switch in
     // `Frame.repair` has no `else`, so a frame type added to the union stops the build until its
     // rule is written; this pins that the rules written are the ones §13.3 states.

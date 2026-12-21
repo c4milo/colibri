@@ -208,7 +208,7 @@ test "§6.2: a stream of unknown type is stopped with H3_STREAM_CREATION_ERROR, 
     try exchange();
     try testing.expectEqual(null, try next(server));
     const stream = server.transport.streams.lookup(.{ .value = id }).live;
-    try testing.expect(stream.stop_sending.owed);
+    try testing.expect(stream.stop_sending.queued);
     try testing.expectEqual(constants.protocol.error_stream_creation, stream.stop_error_code);
     // What arrives later is taken and dropped, and the stream ends.
     try client.send_raw(id, "zz", true);
