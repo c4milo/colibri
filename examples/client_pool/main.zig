@@ -47,7 +47,7 @@ const turns_max = 64;
 const wait_ns_max: u64 = 100_000_000;
 
 /// Calls of `send_stream` for one `send`, at most: one request fits in one output.
-const sends_per_debt_max = 4;
+const send_stream_calls_max = 4;
 
 /// The origin, which the requests name, and its port: 80 for "http" (RFC 9110 §4.2.1).
 const origin = "localhost";
@@ -179,8 +179,8 @@ fn drain(slot: u32, now_ns: u64) !void {
 fn report(event: client.Event, now_ns: u64) !void {
     switch (event) {
         .open => |open| try open_socket(open),
-        // The connection owes bytes, which the program writes into its socket.
-        .send => |connection| try send_owed(connection, now_ns),
+        // The connection has bytes to send, which the program writes into its socket.
+        .send => |connection| try send_bytes(connection, now_ns),
         // The connection is over: the program closes its socket.
         .close => |connection| close_socket(connection),
         .connected => |connected| if (connected.protocol != .h11) return error.ExchangeWrong,
@@ -210,11 +210,11 @@ fn open_socket(open: client.Open) !void {
     pool.start_tcp(open.connection, 0, null) catch return error.ExchangeWrong;
 }
 
-/// Writes what `connection` owes into its socket, until a call leaves room in `output`: that
-/// call wrote all the connection owed (decision 125).
-fn send_owed(connection: client.ConnectionHandle, now_ns: u64) !void {
+/// Writes the bytes of `connection` into its socket, until a call leaves room in `output`: that
+/// call wrote all the bytes the connection had (decision 125).
+fn send_bytes(connection: client.ConnectionHandle, now_ns: u64) !void {
     if (!std.meta.eql(sockets[connection.slot], connection)) return error.ExchangeWrong;
-    for (0..sends_per_debt_max) |_| {
+    for (0..send_stream_calls_max) |_| {
         const written = pool.send_stream(connection, &output, now_ns);
         try link.send(connection.slot, .client, output[0..written]);
         if (written < output.len) return;

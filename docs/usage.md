@@ -1754,8 +1754,8 @@ const receive_calls_max = (link_module.queue_len_max + 1) * (client.ConnectionPo
 fn report(event: client.Event, now_ns: u64) !void {
     switch (event) {
         .open => |open| try open_transport(open, now_ns),
-        // The TCP connection owes bytes, which the program writes into its socket.
-        .send => |connection| try send_owed(connection, now_ns),
+        // The TCP connection has bytes to send, which the program writes into its socket.
+        .send => |connection| try send_bytes(connection, now_ns),
         // The connection is over, and the pool reads and writes nothing more on it: the
         // program closes the socket. Over TCP `send_stream` wrote everything first, the TLS
         // close_notify too. The pool has wiped the session's secrets.
@@ -1823,11 +1823,11 @@ fn open_transport(open: client.Open, now_ns: u64) !void {
 }
 ```
 
-Write what a TCP connection owes on `send`:
+Write a TCP connection's bytes on `send`:
 
 ```zig
-fn send_owed(connection: client.ConnectionHandle, now_ns: u64) !void {
-    for (0..sends_per_debt_max) |_| {
+fn send_bytes(connection: client.ConnectionHandle, now_ns: u64) !void {
+    for (0..send_stream_calls_max) |_| {
         const written = pool.send_stream(connection, &output, now_ns);
         try link.send(.client, output[0..written]);
         if (written < output.len) return;

@@ -64,7 +64,7 @@ const decoded_len = 256;
 /// at most.
 const events_per_piece_max = 64;
 const frames_per_message_max = 8;
-const sends_per_debt_max = 4;
+const send_stream_calls_max = 4;
 
 pub const Error = error{
     /// What arrived is not what the server owes.
@@ -219,7 +219,7 @@ pub fn transport_closed() void {
 fn report(event: client.Event, now_ns: u64) !void {
     switch (event) {
         .open => |open| try open_socket(open),
-        .send => |named| try send_owed(named, now_ns),
+        .send => |named| try send_bytes(named, now_ns),
         // The server closes the tunnel's socket first, so the pool never asks.
         .close => return error.ExchangeWrong,
         .connected => |connected| if (connected.protocol != .h11) return error.ExchangeWrong,
@@ -418,8 +418,8 @@ fn open_socket(open: client.Open) !void {
     pool.start_tcp(open.connection, 0, null) catch return error.ExchangeWrong;
 }
 
-fn send_owed(named: client.ConnectionHandle, now_ns: u64) !void {
-    for (0..sends_per_debt_max) |_| {
+fn send_bytes(named: client.ConnectionHandle, now_ns: u64) !void {
+    for (0..send_stream_calls_max) |_| {
         const written = pool.send_stream(named, &output, now_ns);
         try link.send(.client, output[0..written]);
         if (written < output.len) return;
