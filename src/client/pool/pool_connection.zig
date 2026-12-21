@@ -98,11 +98,26 @@ pub fn room(pool: anytype, slot: u32) bool {
     return connection.slots.idle();
 }
 
-/// Whether the open connection of `slot` takes an exchange now: it has room, and a free slot of
-/// its own. A connection with room and no free slot holds the waiting exchanges back until one of
-/// its exchanges ends.
+/// Whether the open connection of `slot` takes an exchange now: it has room, a free slot of its
+/// own, and no request that asks the websocket upgrade. A connection with room and no free slot
+/// holds the waiting exchanges back until one of its exchanges ends, and one that holds such a
+/// request holds them back until that exchange ends.
 pub fn takes(pool: anytype, slot: u32) bool {
     if (!room(pool, slot)) return false;
     if (is_quic(pool, slot)) return !pool.quic.slots.full();
-    return !pool.tcp[slot].slots.full();
+    const connection = &pool.tcp[slot];
+    return !connection.slots.full() and !holds_upgrade(connection);
+}
+
+/// Whether `connection` holds a request that asks the websocket upgrade and has not ended. RFC
+/// 6455 §4.1: the client sends nothing after that request until its response, and after a 101
+/// the connection carries the tunnel alone (decision 191). An exchange queued behind the request
+/// would gain nothing, and a 101 would refuse it. After two such refusals it would reach the
+/// program `refused`, past `moves_max` (design §8 step 141).
+fn holds_upgrade(connection: anytype) bool {
+    for (connection.slots.used()) |*held| {
+        const live = held.stage == .queued or held.stage == .sent;
+        if (live and held.request.websocket) return true;
+    }
+    return false;
 }

@@ -2401,6 +2401,9 @@ connection.init(.{
   a new key of four random bytes for each frame (RFC 6455 §5.3).
 - The pool sends no second copy of an upgrade whose connection closed with no answer, since the
   key is yours. That exchange ends `closed`.
+- The connection that carries the upgrade takes no other request until the upgrade's exchange
+  ends. A pool of one TCP connection holds your other requests back until then: after a 101,
+  until the tunnel's end.
 
 `write_body` sends your frames, with no framing of HTTP. The pool copies no piece, so the frames
 stay in place until `body_taken`:

@@ -1,7 +1,9 @@
 //! The tests of the websocket upgrade through a pool (decision 191, design §8 step 124): the pool
 //! takes the request while it speaks h11 alone, `write_body` waits for the head of the response,
 //! a written request goes on no second connection, the 101 leaves the connection to the tunnel,
-//! and the tunnel's end closes the connection. The peer is h11's server side in the same process.
+//! and the tunnel's end closes the connection. A request after the upgrade waits in the pool until
+//! the upgrade's exchange ends (design §8 step 141). The peer is h11's server side in the same
+//! process.
 const std = @import("std");
 const support = @import("../connection/connection_test_support.zig");
 const pool_module = @import("pool.zig");
@@ -20,7 +22,7 @@ var events: [support.events_max]Event align(@alignOf(Event)) = undefined;
 var events_len: usize = 0;
 var bodies: [bodies_count][body_len]u8 = undefined;
 var lines: [lines_len]u8 = undefined;
-const bodies_count: usize = 2;
+const bodies_count: usize = 3;
 const body_len: usize = 64;
 const lines_len: usize = 256;
 
@@ -50,6 +52,8 @@ const handshake = [_]support.Header{
 };
 const switching = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" ++
     "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n";
+const forbidden = "HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\n\r\nno";
+const answered = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
 /// A request that asks the upgrade, whose response's pieces go to `body`.
 fn upgrade(body: []u8) Exchange {
     return .{
@@ -214,7 +218,7 @@ fn Tests(comptime Pool: type) type {
             var exchange = upgrade(&bodies[0]);
             const id = try start(&exchange);
             // A response with content, so the exchange has not ended at its head.
-            try give("HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\n\r\nno");
+            try give(forbidden);
             try testing.expectEqual(id, find(.headers).?.headers);
             try testing.expectError(error.BodyStopped, pool.write_body(id, "frame", .more));
             pool.release_body(id);
@@ -287,9 +291,12 @@ fn Tests(comptime Pool: type) type {
             // RFC 6455 §4.1: the client sends nothing after the handshake until the answer.
             try support.peer_h11_read();
             try testing.expectEqual(1, support.peer_requests);
+            // Design §8 step 141: the request waits in the pool, and not on the connection that
+            // holds the upgrade.
+            try testing.expectEqual(1, pool.tcp[0].slots.count(.sent));
+            try testing.expectEqual(0, pool.tcp[0].slots.count(.queued));
             try give(switching);
-            // The 101 refuses the request that waited, and the pool keeps it for the next
-            // connection: its one connection is the tunnel's.
+            // The connection is the tunnel's, so the request waits for the next one.
             try testing.expectEqual(0, count(.finished));
             try testing.expectEqual(1, count(.open));
             try testing.expectEqual(.pending, waiting.response.result);
@@ -299,6 +306,90 @@ fn Tests(comptime Pool: type) type {
             try testing.expectEqual(.response, exchange.response.result);
             try testing.expectEqual(1, count(.close));
             try testing.expectEqual(2, count(.open));
+            try testing.expectEqual(.pending, waiting.response.result);
+        }
+
+        test "design §8 step 141: in a pool of one connection, a request behind two upgrades is answered" {
+            var first = upgrade(&bodies[0]);
+            var second = upgrade(&bodies[1]);
+            var plain = get(&bodies[2]);
+            try init_counts(h11_alone, one, &single_memory);
+            const first_id = try pool.request(&first.request, &first.response);
+            const second_id = try pool.request(&second.request, &second.response);
+            _ = try pool.request(&plain.request, &plain.response);
+            try collect(&pool);
+            // Each upgrade opens a tunnel on a connection of its own, and its last piece ends it.
+            // A request queued behind both would meet two 101s, and the second would end it
+            // `refused`, past `moves_max`.
+            for ([_]event.RequestId{ first_id, second_id }) |id| {
+                support.to_peer_len = 0;
+                send();
+                try testing.expect(std.mem.startsWith(u8, support.to_peer[0..support.to_peer_len], "GET /chat HTTP/1.1\r\n"));
+                try give(switching);
+                try testing.expectEqual(.pending, plain.response.result);
+                try pool.write_body(id, "", .last);
+                send();
+                try collect(&pool);
+            }
+            try testing.expectEqual(.response, first.response.result);
+            try testing.expectEqual(.response, second.response.result);
+            try testing.expectEqual(.pending, plain.response.result);
+            support.to_peer_len = 0;
+            send();
+            try testing.expect(std.mem.startsWith(u8, support.to_peer[0..support.to_peer_len], "GET / HTTP/1.1\r\n"));
+            try give(answered);
+            try testing.expectEqual(.response, plain.response.result);
+            try testing.expectEqualStrings("ok", plain.response.body[0..plain.response.body_len]);
+            try testing.expectEqual(3, count(.open));
+        }
+
+        test "design §8 step 141: in a pool of one connection, a request behind a refused upgrade waits for its end" {
+            var exchange = upgrade(&bodies[0]);
+            var waiting = get(&bodies[1]);
+            try init_counts(h11_alone, one, &single_memory);
+            const id = try pool.request(&exchange.request, &exchange.response);
+            _ = try pool.request(&waiting.request, &waiting.response);
+            try collect(&pool);
+            send();
+            try give(forbidden);
+            try testing.expectEqual(id, find(.headers).?.headers);
+            // The upgrade's exchange has not ended, so the connection holds the request back.
+            support.to_peer_len = 0;
+            send();
+            try testing.expectEqual(0, support.to_peer_len);
+            pool.release_body(id);
+            try collect(&pool);
+            try testing.expectEqual(.response, exchange.response.result);
+            // The connection stays in HTTP/1.1, and carries the request next.
+            send();
+            try testing.expect(std.mem.startsWith(u8, support.to_peer[0..support.to_peer_len], "GET / HTTP/1.1\r\n"));
+            try give(answered);
+            try testing.expectEqual(.response, waiting.response.result);
+            try testing.expectEqual(1, count(.open));
+        }
+
+        test "design §8 step 141: in a pool of one connection, a request behind a queued upgrade waits in the pool" {
+            // Decision 88 pipelines nothing after a POST until its final status, so the upgrade
+            // waits its turn on the connection.
+            var post: Exchange = .{ .request = .{ .method = "POST", .path = "/", .body = "x" }, .response = .{ .body = &bodies[0] } };
+            var exchange = upgrade(&bodies[1]);
+            var waiting = get(&bodies[2]);
+            try init_counts(h11_alone, one, &single_memory);
+            _ = try pool.request(&post.request, &post.response);
+            _ = try pool.request(&exchange.request, &exchange.response);
+            _ = try pool.request(&waiting.request, &waiting.response);
+            try collect(&pool);
+            send();
+            try testing.expectEqual(1, pool.tcp[0].slots.count(.sent));
+            try testing.expectEqual(1, pool.tcp[0].slots.count(.queued));
+            try give(answered);
+            try testing.expectEqual(.response, post.response.result);
+            // The upgrade went out, and the request still waits in the pool.
+            support.to_peer_len = 0;
+            send();
+            try testing.expect(std.mem.startsWith(u8, support.to_peer[0..support.to_peer_len], "GET /chat HTTP/1.1\r\n"));
+            try testing.expectEqual(1, pool.tcp[0].slots.count(.sent));
+            try testing.expectEqual(0, pool.tcp[0].slots.count(.queued));
             try testing.expectEqual(.pending, waiting.response.result);
         }
 
@@ -316,7 +407,7 @@ fn Tests(comptime Pool: type) type {
             try collect(&pool);
             try testing.expectEqual(0, taken_count(behind));
             try give(switching);
-            // The 101 refuses the request that waited, and the pool keeps it with its piece.
+            // The pool keeps the request that waits with its piece (design §8 step 141).
             try testing.expectEqual(0, count(.finished));
             try testing.expectEqual(0, taken_count(behind));
             try testing.expectEqual(.pending, waiting.response.result);

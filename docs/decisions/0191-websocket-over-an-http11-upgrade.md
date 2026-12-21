@@ -127,9 +127,9 @@ Design §8 step 124 chose each value below for `client`, and the owner may chang
   frame, and colibri sends no byte of a tunnel that did not open.
 - **A status that is not 101 is a response as any other.** `write_body` returns `BodyStopped`
   for it, and the connection stays in HTTP/1.1.
-- **The connection carries the tunnel alone.** Each request that waited on it goes on another
+- **The connection carries the tunnel alone.** Each request that waited for it goes on another
   connection. A pool of one TCP connection has no other, so such a request waits for the
-  tunnel's end.
+  tunnel's end. No request waits on the connection itself (amended on 2026-12-21, below).
 - **The program's last piece closes the connection.** The exchange ends with the result
   `response`, and the pool does not read what the server wrote after that. A program that wants
   the server's last bytes reads them before it hands its last piece, as RFC 6455 §7.1.1 has a
@@ -238,3 +238,37 @@ bytes, 5.71%.
   one that writes a block of no bytes between each byte, still fails near the limit.
 - Two additions and two shifts more at the header of each frame of a compressed message.
 
+
+## Amended on 2026-12-21: no request waits behind the upgrade
+
+The owner ruled it on 2026-12-21, as "Queue nothing behind", after the nightly run of the pool
+hostile check failed at seed 0x6b292f6a. A pool of one TCP connection pipelines over h11
+(decision 88). It gave the connection each request that came after the upgrade, and that
+request waited there. The 101 refused it, and the pool moved it to the next connection, where it
+could wait behind another upgrade. The second 101 refused it again. Decision 124 moves an
+exchange once, so the program got `refused`, though each server answered as it should.
+
+- **A connection that holds a request asking the upgrade takes no other exchange.** The pool
+  holds each later request back until the upgrade's exchange ends, as it holds them back from a
+  connection whose slots are full. RFC 6455 §4.1 lets the client write nothing after the request
+  until its response, so the request gains nothing on the connection.
+- **After a 101 the request goes on the next connection.** That is the rule above, "The
+  connection carries the tunnel alone", with no refusal and no move counted.
+- **After any other status the request goes on the same connection,** once the upgrade's
+  exchange ended.
+- **No public name changes.** `pool_connection.takes` reads the connection's slots.
+
+Design §8 step 141 builds it.
+
+### What the amendment beat
+
+- **A refusal at a tunnel that is no move.** The pool would still queue behind the upgrade, and
+  decision 124's one budget of moves would have an exception.
+- **A rule in the check alone.** A program would still get `refused` from two honest servers.
+
+### What the amendment costs
+
+- After a status that is not 101, the next request goes out once the program has read that
+  response's body, and not at its head.
+- A pass over the connection's slots each time the pool asks whether a TCP connection takes an
+  exchange.
