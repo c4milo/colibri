@@ -145,22 +145,22 @@ func (b behavior) hold(conn net.Conn, reader *bufio.Reader) {
 		first byte
 		body  []byte
 	}
-	var owed []message
+	var unechoed []message
 	for {
 		conn.SetReadDeadline(time.Now().Add(holdWait))
 		first, body, err := clientFrame(reader)
 		var timeout net.Error
 		if errors.As(err, &timeout) && timeout.Timeout() {
-			if len(owed) > 0 {
-				b.echo(conn, owed[0].first, owed[0].body)
-				owed = owed[1:]
+			if len(unechoed) > 0 {
+				b.echo(conn, unechoed[0].first, unechoed[0].body)
+				unechoed = unechoed[1:]
 			}
 			continue
 		}
 		if err != nil || first&0x0f == 0x8 {
 			return
 		}
-		if owed = append(owed, message{first, body}); len(owed) > b.window {
+		if unechoed = append(unechoed, message{first, body}); len(unechoed) > b.window {
 			return
 		}
 	}

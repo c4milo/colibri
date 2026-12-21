@@ -7,8 +7,9 @@
 //! request that failed. Each request gets an instant 1 µs after the one before it.
 //!
 //! The loop is the one of the test-only server's session (`src/testing/server/server_session.zig`):
-//! pass the bytes of a request to the engine and route each event, then take what the connection
-//! owes its socket with `output_stream` (decision 176), then read the events until none is left.
+//! pass the bytes of a request to the engine and route each event, then take the bytes the
+//! connection has for its socket with `output_stream` (decision 176), then read the events until
+//! none is left.
 const std = @import("std");
 const assert = std.debug.assert;
 const colibri = @import("colibri");
@@ -106,9 +107,10 @@ const Probe = struct {
     handle: server.ConnectionHandle,
     received: server.ReceiveResult,
     now_ns: u64,
-    /// Whether the connection may owe its socket bytes: the router wrote, or the engine reported
-    /// a `send`. As in the test-only server, a connection that owes nothing is not asked.
-    owed: bool,
+    /// Whether the connection may have bytes for its socket: the router wrote, or the engine
+    /// reported a `send`. As in the test-only server, a connection with nothing to send is not
+    /// asked.
+    has_unsent: bool,
     input: [input_len]u8,
     output: [output_len]u8,
     output_used: usize,
@@ -119,7 +121,7 @@ const Probe = struct {
         try probe.engine.init(&probe.config, .{ .unix_seconds = 0, .monotonic_ns = probe.now_ns });
         probe.router.init();
         probe.handle = probe.engine.accept(.{ .tls = false }, probe.now_ns) orelse return error.AcceptRefused;
-        probe.owed = false;
+        probe.has_unsent = false;
     }
 
     /// Serves `request` whole: its bytes, its events, its response and the events after it.
@@ -152,11 +154,11 @@ const Probe = struct {
         return error.ReadUnfinished;
     }
 
-    /// Takes what the connection owes its socket, as a socket's send takes all of it, and returns
-    /// whether it took a byte.
+    /// Takes the bytes the connection has for its socket, as a socket's send takes all of them, and
+    /// returns whether it took a byte.
     fn send(probe: *Probe) bool {
-        if (!probe.owed) return false;
-        probe.owed = false;
+        if (!probe.has_unsent) return false;
+        probe.has_unsent = false;
         const bytes = probe.engine.output_stream(probe.handle, probe.now_ns);
         if (bytes.len == 0) return false;
         const room = probe.output.len - probe.output_used;
@@ -181,11 +183,11 @@ const Probe = struct {
     fn on_event(probe: *Probe, reported: *const server.Event) !void {
         switch (reported.*) {
             .request, .body, .trailers, .writable, .timer, .finished => {
-                if (router_writes(reported)) probe.owed = true;
+                if (router_writes(reported)) probe.has_unsent = true;
                 var context: void = {};
                 if (probe.router.handle(&context, &probe.engine, reported) != .taken) return error.EventRefused;
             },
-            .send => probe.owed = true,
+            .send => probe.has_unsent = true,
             // The connection stays open from request to request.
             .half_close, .close, .ended, .closed => return error.ConnectionEnded,
         }
