@@ -24,8 +24,8 @@ const round_trip_ns: u64 = 50_000_000;
 const inside_ns: u64 = 60_000_000;
 const outside_ns: u64 = constants.policy.window_tune_round_trips * round_trip_ns;
 
-/// The full frames whose credit owes a WINDOW_UPDATE on the initial window, the credit they free,
-/// and the increment once the window doubled with it.
+/// The full frames whose credit makes a WINDOW_UPDATE due on the initial window, the credit they
+/// free, and the increment once the window doubled with it.
 const frames_per_update: u32 = 2;
 const two_frames: u32 = frames_per_update * constants.limits.frame_size_max;
 const grown_increment: u32 = two_frames + constants.policy.window_initial;
@@ -75,7 +75,7 @@ fn increment_on(queued: []const u8, stream_id: u32) !?u32 {
 }
 
 /// A server that read a request on stream 1 and two full frames of its content at instant 0, and
-/// wrote what it owed for them.
+/// wrote the frames it queued for them.
 fn server_credited_once() !void {
     try support.start_server();
     _ = try support.feed_request(1, "/", false);
@@ -186,7 +186,7 @@ test "decision 179: a held stream's release takes the instant of the last receiv
 /// The bytes a route takes in the tests of `widen_stream_window`: a body of 1 MiB.
 const route_takes: u64 = 1_048_576;
 
-test "decision 179 as amended: widen_stream_window opens a stream's window and owes the difference" {
+test "decision 179 as amended: widen_stream_window opens a stream's window and queues the difference" {
     try support.start_server();
     _ = try support.feed_request(1, "/", false);
     test_connection.widen_stream_window(1, route_takes);
@@ -241,7 +241,7 @@ test "RFC 9113 §6.9.1: DATA past 2^31-1 bytes while no WINDOW_UPDATE is written
     // The program resets the stream, so colibri discards its DATA and counts the connection window.
     try test_connection.reset_stream(1, constants.protocol.error_protocol_error);
     const bytes = try support.frame_bytes(test_input, constants.protocol.frame_type_data, 0, 1, &full_payload);
-    // The program writes nothing colibri owes, as when the peer reads nothing.
+    // The program writes nothing colibri has queued, as when the peer reads nothing.
     const frames_under_max = constants.protocol.window_max / constants.limits.frame_size_max;
     for (0..frames_under_max - frames_per_update) |_| {
         try testing.expectEqual(bytes.len, (try test_connection.receive(bytes, 0)).consumed);

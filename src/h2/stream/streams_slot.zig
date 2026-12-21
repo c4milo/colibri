@@ -3,10 +3,10 @@
 //! table remembers of an identifier whose record is gone.
 //!
 //! The pool holds `concurrent_streams_max` records, live and closed alike, because RFC 9113 §5.1
-//! decides a frame on a closed stream by how that stream closed. An open into a full pool drops
-//! the oldest close, by `closed_at`, and only a stream colibri reset is remembered after the drop:
-//! §5.1 discards the frames that follow a RST_STREAM colibri sent, and an identifier with nothing
-//! remembered is `Lookup.forgotten`, which the connection refuses. A record that owes a RST_STREAM
+//! decides a frame on a closed stream by how that stream closed. An open into a full pool drops the
+//! oldest close, by `closed_at`, and only a stream colibri reset is remembered after the drop: §5.1
+//! discards the frames that follow a RST_STREAM colibri sent, and an identifier with nothing
+//! remembered is `Lookup.forgotten`, which the connection refuses. A record that holds a RST_STREAM
 //! not yet written is never dropped, because the frame would be lost with it (`streams_reset.zig`).
 const std = @import("std");
 const assert = std.debug.assert;
@@ -63,21 +63,21 @@ pub fn ensure_free_slot(streams: *Streams) bool {
     return drop_oldest_closed(streams);
 }
 
-/// Drops the record with the lowest `closed_at` among the closed streams the pool holds that owe no
-/// RST_STREAM and have no field block open, and, when colibri reset that stream, records the reset
-/// for `lookup`. False when the pool holds no such stream. The closed records wait in close order,
-/// so the oldest is the first of them that owes nothing, and the pool closes it at its slot: no
-/// record is searched for.
+/// Drops the record with the lowest `closed_at` among the closed streams the pool holds that hold
+/// no unsent RST_STREAM and have no field block open, and, when colibri reset that stream, records
+/// the reset for `lookup`. False when the pool holds no such stream. The closed records wait in
+/// close order, so the oldest is the first of them with nothing to send, and the pool closes it at
+/// its slot: no record is searched for.
 fn drop_oldest_closed(streams: *Streams) bool {
-    // Bounded by the closed records. It passes one that owes a RST_STREAM, and the one whose
-    // field block is open.
+    // Bounded by the closed records. It passes one that holds an unsent RST_STREAM, and the one
+    // whose field block is open.
     for (0..streams.closed_len) |position| {
         const index = closed_slot(streams, @intCast(position));
         const record = streams.pool.at(index);
         assert(record.state == .closed and record.closed != null);
         assert(record.closed_at < streams.sequence);
         // Decision 113: the record holds the RST_STREAM the caller asked for until it is written.
-        if (record.reset_owed != null) continue;
+        if (record.reset_unsent != null) continue;
         // A client opens streams while the peer's field block is open, and the section that block
         // decodes to needs this record (`Streams.block_open_id`).
         if (record.id == streams.block_open_id) continue;
@@ -132,7 +132,7 @@ fn closed_slot(streams: *const Streams, position: u32) u32 {
 fn forget_closed(streams: *Streams, position: u32) void {
     assert(position < streams.closed_len);
     const capacity = constants.limits.concurrent_streams_max;
-    // Bounded by `position`: the older records, each of which owes a RST_STREAM.
+    // Bounded by `position`: the older records, each of which holds an unsent RST_STREAM.
     for (0..position) |step| {
         const to = (streams.closed_first + position - @as(u32, @intCast(step))) % capacity;
         const from = (to + capacity - 1) % capacity;
@@ -205,19 +205,19 @@ test "lookup finds what a scan of the pool before the watermark finds in a clien
 }
 
 /// The record the sweep `drop_oldest_closed` replaced would drop: the lowest `closed_at` among the
-/// closed records that owe no RST_STREAM, or null. Test-only.
+/// closed records that hold no unsent RST_STREAM, or null. Test-only.
 fn oldest_closed_by_sweep(streams: *Streams) ?*Stream {
     var oldest: ?*Stream = null;
     var records = streams.pool.iterator();
     while (records.next()) |record| {
-        if (record.state != .closed or record.reset_owed != null) continue;
+        if (record.state != .closed or record.reset_unsent != null) continue;
         if (oldest == null or record.closed_at < oldest.?.closed_at) oldest = record;
     }
     return oldest;
 }
 
-/// Requires the closed records to be every closed record the pool holds, in the order they
-/// closed, and the first of them that owes no RST_STREAM to be the one the sweep would drop.
+/// Requires the closed records to be every closed record the pool holds, in the order they closed,
+/// and the first of them that holds no unsent RST_STREAM to be the one the sweep would drop.
 /// Test-only.
 fn expect_closed_as_swept() !void {
     const streams = &open.test_table;
@@ -228,7 +228,7 @@ fn expect_closed_as_swept() !void {
         try testing.expectEqual(stream.State.closed, record.state);
         if (last_closed_at) |last| try testing.expect(record.closed_at > last);
         last_closed_at = record.closed_at;
-        if (first_droppable == null and record.reset_owed == null) first_droppable = record;
+        if (first_droppable == null and record.reset_unsent == null) first_droppable = record;
     }
     var closed_in_pool: u32 = 0;
     var records = streams.pool.iterator();
@@ -253,12 +253,13 @@ test "the closed records keep the order of their closes, around the ring's end, 
         }
         try expect_closed_as_swept();
     }
-    // The second and the fourth close were resets, and each now owes its RST_STREAM (decision
-    // 113): an open drops neither, and passes over them for the oldest that owes nothing.
+    // The second and the fourth close were resets, and each now holds its unsent RST_STREAM
+    // (decision 113): an open drops neither, and passes over them for the oldest with nothing to
+    // send.
     const second_closed = try open.expect_live(open.client_id(max - 2));
     const fourth_closed = try open.expect_live(open.client_id(max - 5));
-    open.test_table.owe_reset(second_closed, constants.protocol.error_cancel);
-    open.test_table.owe_reset(fourth_closed, constants.protocol.error_cancel);
+    open.test_table.queue_reset(second_closed, constants.protocol.error_cancel);
+    open.test_table.queue_reset(fourth_closed, constants.protocol.error_cancel);
     try expect_closed_as_swept();
     // Each open drops one closed record, and each new stream's own close goes after the rest:
     // more closes than the ring has places, so they go around its end.
@@ -268,7 +269,7 @@ test "the closed records keep the order of their closes, around the ring's end, 
         try finish(record);
         try expect_closed_as_swept();
     }
-    // The two that owe a frame are still held, the oldest two of the closed records.
+    // The two that hold an unsent frame are still held, the oldest two of the closed records.
     try testing.expectEqual(second_closed, open.test_table.pool.at(closed_slot(&open.test_table, 0)));
     try testing.expectEqual(fourth_closed, open.test_table.pool.at(closed_slot(&open.test_table, 1)));
     // Once its frame is written, the oldest gives way to the next open, and its reset is remembered.

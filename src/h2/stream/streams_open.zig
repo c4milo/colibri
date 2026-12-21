@@ -19,7 +19,7 @@
 //!      moves the watermark to the identifier, because the peer used it (§5.1.1);
 //!   6. the pool has a free slot after the drop, asserted: the pool holds `concurrent_streams_max`
 //!      records and a server opens none of its own, so a full pool below step 5's limit holds a
-//!      closed record, and the connection reads no HEADERS frame while every closed record owes
+//!      closed record, and the connection reads no HEADERS frame while every closed record holds
 //!      a RST_STREAM not yet written (`streams_reset.zig`), so one of them may be dropped.
 //!
 //! `open_local` checks in this order:
@@ -29,7 +29,7 @@
 //!   4. `local_active` is below the peer's SETTINGS_MAX_CONCURRENT_STREAMS, or
 //!      `error.PeerLimitReached` (§5.1.2);
 //!   5. the pool has a free slot after the drop, or `error.Full`, which is also the answer while
-//!      every closed record owes a RST_STREAM not yet written (`streams_reset.zig`).
+//!      every closed record holds a RST_STREAM not yet written (`streams_reset.zig`).
 //!
 //! `streams_slot.zig` holds the slot operations those steps use: the drop of the oldest closed
 //! record, and the two markers an identifier without a record is read by.
@@ -81,8 +81,8 @@ pub const OpenLocalError = error{
     /// colibri has opened its largest identifier (RFC 9113 §5.1.1). A new stream needs a new
     /// connection.
     IdentifiersExhausted,
-    /// Every slot holds an open or half-closed stream, or a closed one whose RST_STREAM colibri owes
-    /// and has not written. One may open once one of them closes, or once `write_pending` writes.
+    /// Every slot holds an open or half-closed stream, or a closed one whose RST_STREAM colibri has
+    /// not written. One may open once one of them closes, or once `write_pending` writes.
     Full,
 };
 
@@ -198,7 +198,7 @@ pub fn initiated_by_peer(streams: *const Streams, id: u64) bool {
 
 /// Each active count is within the pool's capacity and belongs to the one endpoint that opens
 /// streams in this role, and together they count at most the records the pool holds. The records
-/// that owe a RST_STREAM are among the rest, the closed ones.
+/// that hold an unsent RST_STREAM are among the rest, the closed ones.
 pub fn assert_counts(streams: *const Streams) void {
     assert(streams.peer_active <= constants.limits.concurrent_streams_max);
     assert(streams.local_active <= constants.limits.concurrent_streams_max);

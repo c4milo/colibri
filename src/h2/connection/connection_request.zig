@@ -236,7 +236,7 @@ const lowercase_token_octets: [std.math.maxInt(u8) + 1]bool = build: {
 /// §8.3). The caller declares the block once its frames are written.
 fn encode_request(target: *Connection, buffer: []u8, request: Request, fields: []const hpack.Field, indexing: []const Indexing) !([]const u8) {
     var writer = Writer.init(buffer);
-    // RFC 7541 §4.2: a block may open with the size updates the encoder owes.
+    // RFC 7541 §4.2: a block may open with the size updates the encoder has to send.
     try target.encoder.begin_block(&writer);
     const pseudo = request.indexing;
     // RFC 9113 §8.3: all pseudo-header fields appear before the regular field lines.

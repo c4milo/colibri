@@ -1,16 +1,16 @@
-//! The frames colibri owes the peer, in fixed slots the connection owns (decision 39): a
-//! SETTINGS acknowledgment (RFC 9113 §6.5.3), a PING acknowledgment (§6.7), a WINDOW_UPDATE for
-//! the connection (§6.9), a RST_STREAM or a WINDOW_UPDATE for one stream, and the GOAWAY that ends
-//! the connection (§6.8). `write` puts as many as the caller's buffer holds into it, in that
-//! order, and keeps the rest for the next call. Before the GOAWAY it writes the RST_STREAM frames
-//! the caller asked for, which the stream table's records owe rather than a queue here
+//! The frames colibri has to send to the peer, in fixed slots the connection owns (decision 39): a
+//! SETTINGS acknowledgment (RFC 9113 §6.5.3), a PING acknowledgment (§6.7), a WINDOW_UPDATE for the
+//! connection (§6.9), a RST_STREAM or a WINDOW_UPDATE for one stream, and the GOAWAY that ends the
+//! connection (§6.8). `write` puts as many as the caller's buffer holds into it, in that order, and
+//! keeps the rest for the next call. Before the GOAWAY it writes the RST_STREAM frames the caller
+//! asked for, which the stream table's records hold unsent rather than a queue here
 //! (`stream/streams_reset.zig`, decision 113).
 //!
 //! Every queue is bounded by a named limit, so a peer that never reads cannot make colibri hold
 //! more. A full queue does not drop a reply and does not end the connection: the connection stops
 //! reading frames until the caller writes what is pending, which `is_full` reports. Only a frame
-//! the connection reads pushes a reply here, and one frame owes at most one reply about one
-//! stream, so a queue with a free slot has room for what the next frame owes.
+//! the connection reads pushes a reply here, and one frame queues at most one reply about one
+//! stream, so a queue with a free slot has room for what the next frame queues.
 //!
 //! A frame is written whole or not at all, because every writer in `frame` commits nothing when
 //! the buffer is short. The GOAWAY goes last: RFC 9113 §6.8 makes it the last frame of the
@@ -45,12 +45,12 @@ pub const Goaway = struct {
 
 /// The queues, in storage the connection holds.
 pub const Replies = struct {
-    /// SETTINGS frames the peer sent that colibri owes an acknowledgment for (RFC 9113 §6.5.3).
+    /// SETTINGS frames the peer sent whose acknowledgment colibri has not sent (RFC 9113 §6.5.3).
     settings_acks: u32,
-    /// The Opaque Data of the PING frames colibri owes an answer for, oldest first (§6.7).
+    /// The Opaque Data of the PING frames colibri has not answered yet, oldest first (§6.7).
     ping_acks: [constants.limits.ping_ack_pending_max][constants.protocol.ping_len]u8,
     ping_ack_count: u32,
-    /// The increment of the WINDOW_UPDATE colibri owes on the connection, or 0 for none (§6.9).
+    /// The increment of the unsent WINDOW_UPDATE on the connection, or 0 for none (§6.9).
     /// One frame carries the whole increment, which §6.9.1 lets a receiver coalesce.
     connection_increment: u32,
     /// The replies about single streams, oldest first.
@@ -78,7 +78,7 @@ pub const Replies = struct {
             replies.goaway == null;
     }
 
-    /// Whether a WINDOW_UPDATE is owed, on the connection or on a stream (RFC 9113 §6.9).
+    /// Whether a WINDOW_UPDATE is due, on the connection or on a stream (RFC 9113 §6.9).
     pub fn window_update_due(replies: *const Replies) bool {
         if (replies.connection_increment > 0) return true;
         for (replies.stream_replies[0..replies.stream_reply_count]) |reply| {
@@ -88,36 +88,36 @@ pub const Replies = struct {
     }
 
     /// Whether any queue is at its limit, which is when the connection stops reading frames: the
-    /// next frame could owe a reply there is no slot for.
+    /// next frame could queue a reply there is no slot for.
     pub fn is_full(replies: *const Replies) bool {
         return replies.settings_acks == constants.limits.settings_ack_pending_max or
             replies.ping_ack_count == constants.limits.ping_ack_pending_max or
             replies.stream_reply_count == constants.limits.stream_replies_max;
     }
 
-    /// Owes the peer an acknowledgment of the SETTINGS frame it sent (RFC 9113 §6.5.3).
+    /// Queues an acknowledgment of the SETTINGS frame the peer sent (RFC 9113 §6.5.3).
     pub fn push_settings_ack(replies: *Replies) void {
         assert(replies.settings_acks < constants.limits.settings_ack_pending_max);
         replies.settings_acks += 1;
     }
 
-    /// Owes the peer a PING carrying the Opaque Data it sent (RFC 9113 §6.7).
+    /// Queues a PING carrying the Opaque Data the peer sent (RFC 9113 §6.7).
     pub fn push_ping_ack(replies: *Replies, opaque_data: [constants.protocol.ping_len]u8) void {
         assert(replies.ping_ack_count < constants.limits.ping_ack_pending_max);
         replies.ping_acks[replies.ping_ack_count] = opaque_data;
         replies.ping_ack_count += 1;
     }
 
-    /// Adds `increment` to the WINDOW_UPDATE colibri owes on the connection (RFC 9113 §6.9). The
-    /// sum stays at or below `window_max`: the caller refuses the peer's bytes that would pass it.
+    /// Adds `increment` to the unsent WINDOW_UPDATE on the connection (RFC 9113 §6.9). The sum
+    /// stays at or below `window_max`: the caller refuses the peer's bytes that would pass it.
     pub fn add_connection_increment(replies: *Replies, increment: u32) void {
         assert(increment > 0 and increment <= constants.protocol.window_max);
         assert(replies.connection_increment <= constants.protocol.window_max - increment);
         replies.connection_increment += increment;
     }
 
-    /// Owes the peer a RST_STREAM or a WINDOW_UPDATE about one stream, for a frame the connection
-    /// read. A RST_STREAM the caller asks for is owed by the stream's record instead.
+    /// Queues a RST_STREAM or a WINDOW_UPDATE about one stream, for a frame the connection read. A
+    /// RST_STREAM the caller asks for waits in the stream's record instead.
     pub fn push_stream_reply(replies: *Replies, reply: StreamReply) void {
         assert(replies.stream_reply_count < constants.limits.stream_replies_max);
         assert(reply.stream_id != constants.protocol.connection_stream_id);
@@ -127,11 +127,11 @@ pub const Replies = struct {
         replies.stream_reply_count += 1;
     }
 
-    /// Drops the WINDOW_UPDATE frames owed on `stream_id`, once the peer has ended its side of the
-    /// stream or the stream is reset. No more DATA comes on it, so its credit is never needed, and
-    /// the stream may close before the queue is written: RFC 9113 §5.1 says "an endpoint MUST NOT
-    /// send frames other than PRIORITY on a closed stream". spec/tla/h2_flow_control found the
-    /// path. A RST_STREAM owed on the stream stays.
+    /// Drops the unsent WINDOW_UPDATE frames on `stream_id`, once the peer has ended its side of
+    /// the stream or the stream is reset. No more DATA comes on it, so its credit is never needed,
+    /// and the stream may close before the queue is written: RFC 9113 §5.1 says "an endpoint MUST
+    /// NOT send frames other than PRIORITY on a closed stream". spec/tla/h2_flow_control found the
+    /// path. An unsent RST_STREAM on the stream stays.
     pub fn drop_window_updates(replies: *Replies, stream_id: u32) void {
         assert(stream_id != constants.protocol.connection_stream_id);
         var kept: u32 = 0;
@@ -153,15 +153,15 @@ pub const Replies = struct {
     }
 
     /// Writes as many queued frames as `output` holds, oldest queue first, then the RST_STREAM
-    /// frames the records of `streams` owe, then the GOAWAY, and returns the bytes written. A
-    /// frame that does not fit is kept for the next call.
+    /// frames the records of `streams` hold unsent, then the GOAWAY, and returns the bytes written.
+    /// A frame that does not fit is kept for the next call.
     pub fn write(replies: *Replies, streams: *Streams, output: []u8) usize {
         var writer = Writer.init(output);
         write_settings_acks(replies, &writer);
         write_ping_acks(replies, &writer);
         write_connection_increment(replies, &writer);
         write_stream_replies(replies, &writer);
-        write_owed_resets(streams, &writer);
+        write_unsent_resets(streams, &writer);
         write_goaway(replies, &writer);
         return writer.written().len;
     }
@@ -169,7 +169,7 @@ pub const Replies = struct {
 
 comptime {
     // The GOAWAY is written last and is at least as long as every frame before it, so a buffer too
-    // short for one of them is too short for the GOAWAY, which never passes a frame still owed.
+    // short for one of them is too short for the GOAWAY, which never passes a frame still unsent.
     const goaway_frame_len = constants.protocol.frame_header_len + constants.protocol.goaway_len_min;
     assert(goaway_frame_len >= constants.protocol.frame_header_len + constants.protocol.ping_len);
     assert(goaway_frame_len >= constants.protocol.frame_header_len + constants.protocol.window_update_len);
@@ -223,19 +223,20 @@ fn shift_stream_replies(replies: *Replies) void {
     replies.stream_reply_count -= 1;
 }
 
-/// Writes the RST_STREAM frames the caller asked for, which the stream table's records owe, in slot
-/// order. A record owes its frame until the frame is written whole (`stream/streams_reset.zig`).
-fn write_owed_resets(streams: *Streams, writer: *Writer) void {
-    if (streams.resets_owed == 0) return;
+/// Writes the RST_STREAM frames the caller asked for, which the stream table's records hold unsent,
+/// in slot order. A record holds its frame until the frame is written whole
+/// (`stream/streams_reset.zig`).
+fn write_unsent_resets(streams: *Streams, writer: *Writer) void {
+    if (streams.unsent_reset_count == 0) return;
     var records = streams.iterator();
     while (records.next()) |record| {
-        const error_code = record.reset_owed orelse continue;
+        const error_code = record.reset_unsent orelse continue;
         assert(record.id <= constants.protocol.stream_id_max);
         // RFC 9113 §6.4: a RST_STREAM carries the error code that ends the stream.
         frame.write_rst_stream(writer, @intCast(record.id), error_code) catch return;
         streams.reset_written(record);
     }
-    assert(streams.resets_owed == 0);
+    assert(streams.unsent_reset_count == 0);
 }
 
 fn write_goaway(replies: *Replies, writer: *Writer) void {
@@ -253,8 +254,8 @@ threadlocal var test_replies: Replies align(@alignOf(Replies)) = undefined;
 /// Where the tests write frames. Test-only.
 threadlocal var test_output: [constants.limits.frame_size_max]u8 = @splat(0);
 
-/// A stream table with no stream in it, so no record owes a RST_STREAM: these tests run on the
-/// queues alone. Test-only.
+/// A stream table with no stream in it, so no record holds an unsent RST_STREAM: these tests run
+/// on the queues alone. Test-only.
 threadlocal var test_streams: Streams align(@alignOf(Streams)) = undefined;
 
 /// Writes what the queues hold into `output`. Test-only.
@@ -355,7 +356,7 @@ test "the first GOAWAY stands, and it is written after the replies the peer aske
     try testing.expectEqual(null, test_replies.goaway);
 }
 
-test "dropping a stream's owed WINDOW_UPDATE keeps its RST_STREAM and every other stream's reply" {
+test "dropping a stream's unsent WINDOW_UPDATE keeps its RST_STREAM and every other stream's reply" {
     test_replies.init();
     test_replies.push_stream_reply(.{ .stream_id = 1, .kind = .window_update, .value = 10 });
     test_replies.push_stream_reply(.{ .stream_id = 3, .kind = .window_update, .value = 20 });
@@ -368,7 +369,7 @@ test "dropping a stream's owed WINDOW_UPDATE keeps its RST_STREAM and every othe
     try testing.expectEqual(1, test_replies.stream_replies[1].stream_id);
 }
 
-test "RFC 9113 §6.9: a WINDOW_UPDATE is owed on the connection or on a stream, and a RST_STREAM is none" {
+test "RFC 9113 §6.9: a WINDOW_UPDATE is due on the connection or on a stream, and a RST_STREAM is none" {
     test_replies.init();
     try testing.expect(!test_replies.window_update_due());
     test_replies.push_stream_reply(.{ .stream_id = 1, .kind = .rst_stream, .value = constants.protocol.error_cancel });

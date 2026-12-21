@@ -89,8 +89,8 @@ pub const send_block_len_max: u32 = 2 * frame_size_max;
 
 /// Most replies about single streams, a RST_STREAM (§6.4) or a WINDOW_UPDATE (§6.9), that colibri
 /// holds unwritten for the frames it read. One past it, the connection stops reading until the
-/// caller writes them. A RST_STREAM the caller asks for takes no slot: the stream's record owes it
-/// (decision 113).
+/// caller writes them. A RST_STREAM the caller asks for takes no slot: the stream's record holds
+/// it unsent (decision 113).
 pub const stream_replies_max: u32 = 32;
 
 comptime {

@@ -53,7 +53,7 @@ pub fn release_stream(target: *Connection, stream_id: u32, len: u32) void {
 /// the queue holds now. `write_replies` calls it once its first write has made room.
 pub fn queue_waiting(target: *Connection) void {
     assert(target.stream_credit_waiting);
-    // RFC 9113 §6.8: a connection that failed sends its GOAWAY last, so it owes no more credit.
+    // RFC 9113 §6.8: a connection that failed sends its GOAWAY last, so it sends no more credit.
     if (target.failure != null) {
         target.stream_credit_waiting = false;
         return;
@@ -71,10 +71,11 @@ pub fn queue_waiting(target: *Connection) void {
     target.stream_credit_waiting = false;
 }
 
-/// Widens the receive window of `stream_id` to `len` bytes, up to `window_grown_max`, and owes the
-/// peer the growth in a WINDOW_UPDATE, so it sends that much at once (decision 179 as amended). It
-/// does nothing on a stream the peer can send no more on (RFC 9113 §5.1), on one already as wide,
-/// and while the reply queue is full: the window then grows as its credit comes back.
+/// Widens the receive window of `stream_id` to `len` bytes, up to `window_grown_max`, and queues
+/// the growth for the peer in a WINDOW_UPDATE, so it sends that much at once (decision 179 as
+/// amended). It does nothing on a stream the peer can send no more on (RFC 9113 §5.1), on one
+/// already as wide, and while the reply queue is full: the window then grows as its credit comes
+/// back.
 pub fn widen_stream(target: *Connection, stream_id: u32, len: u64) void {
     if (!connection_send.names_stream(stream_id)) return;
     const record = switch (target.streams.lookup(stream_id)) {
@@ -154,7 +155,7 @@ fn fill_stream_window() !void {
     }
 }
 
-test "§6.9: a held stream owes no WINDOW_UPDATE for its whole window, and the connection's goes back" {
+test "§6.9: a held stream queues no WINDOW_UPDATE for its whole window, and the connection's goes back" {
     try open_held_stream();
     try fill_stream_window();
     const queued = write_queued();
@@ -189,7 +190,7 @@ test "§5.1: a release on a stream the peer ended, or one the table forgot, queu
 
 /// The stream that gives its credit back at each frame, beside the held stream 1. Test-only.
 const plain_stream_id: u32 = 3;
-/// Full frames for each WINDOW_UPDATE a stream owes: two pass `window_update_threshold`.
+/// Full frames that make one WINDOW_UPDATE due on a stream: two pass `window_update_threshold`.
 /// Test-only.
 const frames_per_update: usize = 2;
 
@@ -260,10 +261,10 @@ test "§6.8: a connection that failed queues none of the credit a full queue kep
     try testing.expect(!test_connection.window_update_due());
 }
 
-test "§6.9: credit a full queue kept back is still owed once a reset empties the queue" {
+test "§6.9: credit a full queue kept back is still due once a reset empties the queue" {
     try fill_reply_queue();
-    // The connection owes no credit of its own: its window opened at the preface (decision 179
-    // as amended). The queue stays full of stream 3's.
+    // The connection has no credit of its own to send: its window opened at the preface
+    // (decision 179 as amended). The queue stays full of stream 3's.
     try testing.expectEqual(0, test_connection.replies.connection_increment);
     test_connection.release_stream(1, 2 * full_payload.len);
     // RFC 9113 §5.1: the caller's reset closes stream 3, and its WINDOW_UPDATE frames go.

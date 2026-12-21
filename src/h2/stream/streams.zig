@@ -13,12 +13,12 @@
 //! their check order, and `streams_goaway.zig` the GOAWAY values with theirs.
 //!
 //! The state machine of `stream.zig` decides every frame. `lookup` names what a peer frame's
-//! identifier finds, and `transition` applies a verdict of `.state`. A stream that closes keeps
-//! its record, because §5.1 decides a frame on a closed stream by how that stream closed, and the
-//! record's `closed` tells the state machine which way it was. The record stays until an open
-//! needs its slot, and the record that closed first is dropped first, unless it owes a RST_STREAM
-//! the caller asked for (`streams_reset.zig`, decision 113). `sequence` counts the closes, so the
-//! order needs no clock (non-negotiable 3).
+//! identifier finds, and `transition` applies a verdict of `.state`. A stream that closes keeps its
+//! record, because §5.1 decides a frame on a closed stream by how that stream closed, and the
+//! record's `closed` tells the state machine which way it was. The record stays until an open needs
+//! its slot, and the record that closed first is dropped first, unless it holds an unsent
+//! RST_STREAM the caller asked for (`streams_reset.zig`, decision 113). `sequence` counts the
+//! closes, so the order needs no clock (non-negotiable 3).
 //!
 //! A refused stream, a promised stream and a dropped record of a stream colibri reset are streams
 //! colibri reset and holds no record for. Each raises `highest_forgotten_reset_id` of its parity,
@@ -76,7 +76,7 @@ pub const Stream = struct {
     /// server's final response (RFC 9113 §8.1). Only a trailer section may follow it.
     final_sent: bool = false,
     /// The error code of the RST_STREAM the caller asked for, until it is written, or null.
-    reset_owed: ?u32 = null,
+    reset_unsent: ?u32 = null,
     /// Whether the caller gives back the stream's receive credit with `release_stream`, and not
     /// each DATA frame as it arrives (RFC 9113 §6.9.1). This table only stores it.
     hold_credit: bool = false,
@@ -156,8 +156,8 @@ pub const Streams = struct {
     goaway_received_last_id: ?u32,
     /// A counter advanced by one on every close, which orders closes.
     sequence: u64,
-    /// The records whose `reset_owed` is set (`streams_reset.zig`).
-    resets_owed: u32,
+    /// The records whose `reset_unsent` is set (`streams_reset.zig`).
+    unsent_reset_count: u32,
     /// The slots of the closed records the pool holds, oldest close first: a ring read from
     /// `closed_first`, `closed_len` long (`streams_slot.zig`).
     closed_slots: [constants.limits.concurrent_streams_max]u8,
@@ -182,7 +182,7 @@ pub const Streams = struct {
         streams.goaway_sent_last_id = null;
         streams.goaway_received_last_id = null;
         streams.sequence = 0;
-        streams.resets_owed = 0;
+        streams.unsent_reset_count = 0;
         streams.block_open_id = constants.protocol.connection_stream_id;
         slot.forget_all_closed(streams);
         assert(streams.len() == 0);
@@ -280,17 +280,17 @@ pub const Streams = struct {
         return goaway.last_peer_stream_id(streams);
     }
 
-    /// Owes the RST_STREAM the caller asked for, which closed `record`. See `streams_reset.zig`.
-    pub fn owe_reset(streams: *Streams, record: *Stream, error_code: u32) void {
-        resets.owe(streams, record, error_code);
+    /// Queues the RST_STREAM the caller asked for, which closed `record`. See `streams_reset.zig`.
+    pub fn queue_reset(streams: *Streams, record: *Stream, error_code: u32) void {
+        resets.queue(streams, record, error_code);
     }
 
-    /// `record`'s owed RST_STREAM is written. See `streams_reset.zig`.
+    /// `record`'s unsent RST_STREAM is written. See `streams_reset.zig`.
     pub fn reset_written(streams: *Streams, record: *Stream) void {
         resets.written(streams, record);
     }
 
-    /// Whether an open waits for the owed RST_STREAM frames to be written. See `streams_reset.zig`.
+    /// Whether an open waits for a write of the unsent RST_STREAM frames. See `streams_reset.zig`.
     pub fn open_waits_for_write(streams: *const Streams) bool {
         return resets.open_waits_for_write(streams);
     }

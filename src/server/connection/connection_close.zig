@@ -111,7 +111,7 @@ fn failure_sent(connection: *const Connection) bool {
     return switch (connection.session) {
         // RFC 9846 §5.2 and §6.2: the connection ends with the alert, so it closes once the alert
         // is out.
-        .h2 => connection.session.h2.tls_failed and !connection.session.h2.handshake_owed,
+        .h2 => connection.session.h2.tls_failed and !connection.session.h2.alert_unsent,
         .h11 => connection.session.h11.tls_failed and !connection.session.h11.alert_unsent,
         .none => false,
     };

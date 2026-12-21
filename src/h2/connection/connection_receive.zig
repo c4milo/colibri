@@ -2,7 +2,7 @@
 //! caller read become at most one frame, and that frame becomes at most one event (decision 39).
 //!
 //! `receive` checks in this order (invariant 7):
-//!   1. the connection has not already failed, and the replies have room for what a frame may owe;
+//!   1. the connection has not already failed, and the replies have room for what a frame may add;
 //!   2. at a server, the 24 bytes of the client connection preface (RFC 9113 §3.4);
 //!   3. a whole frame header, and a Length at or below what colibri advertised, or a connection
 //!      error of FRAME_SIZE_ERROR (§4.2), which is decided before the payload is waited for;
@@ -36,7 +36,7 @@ const Reader = core.Reader;
 pub fn receive(target: *Connection, input: []const u8, now_ns: u64) Error!Received {
     // RFC 9113 §5.4.1: after a connection error the endpoint reads no more frames.
     if (target.has_failed()) return error.ConnectionFailed;
-    // A frame may owe a reply, and a full queue has no slot for it: the caller writes first.
+    // A frame may queue a reply, and a full queue has no slot for it: the caller writes first.
     if (target.replies.is_full()) return nothing();
     if (try read_preface(target, input)) |consumed| return .{ .consumed = consumed, .event = null };
     var reader = Reader.init(input);
@@ -51,7 +51,7 @@ pub fn receive(target: *Connection, input: []const u8, now_ns: u64) Error!Receiv
     target.round_trip.received_at_ns = now_ns;
     const replies_before = target.replies.stream_reply_count;
     const event = try dispatch(target, header, payload, now_ns);
-    // One frame owes at most one reply about one stream, which the slot `is_full` left holds.
+    // One frame queues at most one reply about one stream, which the slot `is_full` left holds.
     assert(target.replies.stream_reply_count <= replies_before + 1);
     return .{ .consumed = constants.protocol.frame_header_len + header.length, .event = event };
 }
@@ -62,8 +62,8 @@ fn nothing() Received {
     return .{ .consumed = 0, .event = null };
 }
 
-/// Whether the frame waits for the caller to write what is owed: a HEADERS frame at a server may
-/// open a stream, and no record gives up its slot while it owes a RST_STREAM not yet written
+/// Whether the frame waits for the caller to write the unsent frames: a HEADERS frame at a server
+/// may open a stream, and no record gives up its slot while it holds a RST_STREAM not yet written
 /// (decision 113). A client opens no stream on a frame it reads (decision 17).
 fn waits_for_slot(target: *const Connection, header: frame.Header) bool {
     if (target.role != .server or header.type != .headers) return false;

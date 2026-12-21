@@ -57,7 +57,7 @@ pub const AltSvc = struct {
 pub const Event = union(enum) {
     /// The peer acknowledged the SETTINGS colibri sent, which are now in force (RFC 9113 §6.5.3).
     settings_acknowledged,
-    /// The peer's SETTINGS frame was applied; colibri owes the acknowledgment (§6.5.3).
+    /// The peer's SETTINGS frame was applied; colibri has the acknowledgment to send (§6.5.3).
     settings_applied,
     /// The peer sent a PING carrying the ACK flag, with this Opaque Data (§6.7). colibri sends no PING of its own, so it never asked for one.
     ping_acknowledged: [constants.protocol.ping_len]u8,

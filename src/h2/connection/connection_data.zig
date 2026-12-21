@@ -74,7 +74,7 @@ fn count_connection_window(target: *Connection, payload_len: u32, now_ns: u64) E
     // consumed to be worth a frame, which `window.Receiver` decides.
     const increment = target.receive_window.release(payload_len, target.round_trip.timing(now_ns)) orelse return;
     // RFC 9113 §6.9.1: "A sender MUST NOT allow a flow-control window to exceed 2^31-1 octets." The
-    // increments colibri owes are in no frame yet, so a peer that sent more than that many bytes
+    // unsent increments are in no frame yet, so a peer that sent more than that many bytes
     // sent more than its window, which is a connection error of FLOW_CONTROL_ERROR.
     if (increment > constants.protocol.window_max - target.replies.connection_increment) {
         return target.fail(constants.protocol.error_flow_control_error);
@@ -276,9 +276,10 @@ test "§8.1: DATA after an interim response alone is refused, and after the fina
     try testing.expectEqualStrings("test", event.data.payload);
 }
 
-/// Owes stream 1 of a request a WINDOW_UPDATE, with the connection's, and leaves both queued.
+/// Makes a WINDOW_UPDATE due on stream 1 of a request, with the connection's, and leaves both
+/// queued.
 /// Test-only.
-fn owe_stream_credit() !void {
+fn queue_stream_window_update() !void {
     try start_server();
     _ = try feed_request(1, "/", false);
     var payload: [constants.limits.frame_size_max]u8 = @splat('x');
@@ -298,50 +299,51 @@ fn trailers_frame() ![]const u8 {
     return frame_bytes(test_input, constants.protocol.frame_type_headers, flags, 1, writer.written());
 }
 
-test "§5.1: once the peer ends a stream, or either side resets it, its owed WINDOW_UPDATE is dropped" {
-    // spec/tla/h2_flow_control's path: credit owed on the stream, then the peer ends its side.
-    try owe_stream_credit();
+test "§5.1: once the peer ends a stream, or either side resets it, its unsent WINDOW_UPDATE is dropped" {
+    // spec/tla/h2_flow_control's path: credit queued on the stream, then the peer ends its side.
+    try queue_stream_window_update();
     _ = try feed_data(1, "", true);
     var queued = write_queued();
     try testing.expectEqual(0, try updates_on(queued, 1));
     // The connection's credit was freed all the same: the connection goes on.
     try testing.expectEqual(0, test_connection.receive_window.unreleased);
-    try owe_stream_credit();
+    try queue_stream_window_update();
     _ = try feed(try trailers_frame());
     try testing.expectEqual(0, try updates_on(write_queued(), 1));
     // RFC 9113 §6.4: a RST_STREAM from the peer closes the stream at once.
-    try owe_stream_credit();
+    try queue_stream_window_update();
     const cancel = [_]u8{ 0, 0, 0, @intCast(constants.protocol.error_cancel) };
     _ = try feed(try frame_bytes(test_input, constants.protocol.frame_type_rst_stream, 0, 1, &cancel));
     try testing.expectEqual(0, try updates_on(write_queued(), 1));
     // colibri's own reset closes it too, and its RST_STREAM still goes out.
-    try owe_stream_credit();
+    try queue_stream_window_update();
     try test_connection.reset_stream(1, constants.protocol.error_cancel);
     queued = write_queued();
     try testing.expectEqual(0, try updates_on(queued, 1));
     try testing.expect(std.mem.indexOfScalar(u8, queued, constants.protocol.frame_type_rst_stream) != null);
     // colibri's own refusal of the stream resets it too, here DATA past its window (§6.9.1).
-    try owe_stream_credit();
+    try queue_stream_window_update();
     // The window is one byte shorter than a full frame, so the frame passes it.
     test_connection.streams.lookup(1).live.receive = window.Receiver.init(constants.limits.frame_size_max - 1);
     var payload: [constants.limits.frame_size_max]u8 = @splat('x');
     try testing.expectEqual(1, (try feed_data(1, &payload, false)).?.stream_refused.stream_id);
     try testing.expectEqual(0, try updates_on(write_queued(), 1));
     // Credit the peer can still use is sent as before.
-    try owe_stream_credit();
+    try queue_stream_window_update();
     try testing.expectEqual(1, try updates_on(write_queued(), 1));
 }
 
-test "a DATA frame that owes credit and then breaks its content-length takes one slot, the queue's last" {
+test "a DATA frame that makes a WINDOW_UPDATE due and then breaks its content-length takes one slot, the queue's last" {
     try start_server();
     _ = try feed_request(1, "/", false);
     _ = try feed_post(3, "5");
-    // Every second full frame owes stream 1 a WINDOW_UPDATE, until one slot is left.
+    // Every second full frame makes a WINDOW_UPDATE due on stream 1, until one slot is left.
     var payload: [constants.limits.frame_size_max]u8 = @splat('x');
     for (0..2 * (constants.limits.stream_replies_max - 1)) |_| _ = try feed_data(1, &payload, false);
     try testing.expectEqual(constants.limits.stream_replies_max - 1, test_connection.replies.stream_reply_count);
-    // Stream 3's second frame owes a WINDOW_UPDATE, then ends past its content-length (§8.1.1). The
-    // reset drops the credit before it queues the RST_STREAM, so the frame owes one reply.
+    // Stream 3's second frame makes a WINDOW_UPDATE due, then ends past its content-length
+    // (§8.1.1). The reset drops the credit before it queues the RST_STREAM, so the frame queues one
+    // reply.
     _ = try feed_data(3, &payload, false);
     const refused = (try feed_data(3, &payload, true)).?;
     try testing.expectEqual(constants.protocol.error_protocol_error, refused.stream_refused.error_code);

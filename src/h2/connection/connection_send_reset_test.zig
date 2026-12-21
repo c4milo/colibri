@@ -1,7 +1,7 @@
-//! The tests of a RST_STREAM the caller asks for (`connection_send.zig`): the stream's record owes
-//! it, so it needs no slot in the reply queue. A caller may reset every stream it holds between two
-//! writes, whatever the queue holds, and each frame goes out once (decision 113). Split out of
-//! `connection_send.zig` for length.
+//! The tests of a RST_STREAM the caller asks for (`connection_send.zig`): the stream's record holds
+//! it unsent, so it needs no slot in the reply queue. A caller may reset every stream it holds
+//! between two writes, whatever the queue holds, and each frame goes out once (decision 113). Split
+//! out of `connection_send.zig` for length.
 const std = @import("std");
 const core = @import("core");
 const constants = @import("../constants.zig");
@@ -54,7 +54,7 @@ fn reset_ids(written: []const u8, ids: []u32) ![]const u32 {
     return ids[0..count];
 }
 
-/// The RST_STREAM frames the connection has owed since the last write, written out. Test-only.
+/// The RST_STREAM frames the connection has queued since the last write, written out. Test-only.
 fn written_resets(ids: []u32) ![]const u32 {
     return reset_ids(support.write_queued(), ids);
 }
@@ -78,7 +78,8 @@ test "a caller resets every stream it holds between two writes, and each RST_STR
 test "a caller's reset needs no slot in a queue the peer's DATA filled with WINDOW_UPDATE frames" {
     try support.start_server();
     try open_streams(2);
-    // Every second full frame reaches the threshold and owes stream 1 a WINDOW_UPDATE (§6.9.1).
+    // Every second full frame reaches the threshold and makes a WINDOW_UPDATE due on stream 1
+    // (§6.9.1).
     var payload: [constants.limits.frame_size_max]u8 = @splat('x');
     const data = try support.frame_bytes(test_input, constants.protocol.frame_type_data, 0, client_id(0), &payload);
     for (0..2 * constants.limits.stream_replies_max) |_| _ = try support.feed(data);
@@ -88,12 +89,12 @@ test "a caller's reset needs no slot in a queue the peer's DATA filled with WIND
     const written = support.write_queued();
     var ids: [1]u32 = undefined;
     try testing.expectEqualSlices(u32, &.{client_id(1)}, try reset_ids(written, &ids));
-    // The queued WINDOW_UPDATE frames go first, then the RST_STREAM the record owes.
+    // The queued WINDOW_UPDATE frames go first, then the RST_STREAM the record holds unsent.
     try testing.expectEqual(constants.protocol.frame_type_rst_stream, written[written.len - rst_stream_frame_len + constants.protocol.frame_length_len]);
     try testing.expect(!test_connection.has_pending());
 }
 
-test "a server whose every slot holds a stream still owed its RST_STREAM reads no frame until the caller writes" {
+test "a server whose every slot holds a stream with its RST_STREAM unsent reads no frame until the caller writes" {
     try support.start_server();
     try open_streams(constants.limits.concurrent_streams_max);
     try reset_streams(constants.limits.concurrent_streams_max);
@@ -109,7 +110,7 @@ test "a server whose every slot holds a stream still owed its RST_STREAM reads n
     try testing.expectEqual(next, (try support.feed(request)).?.request.stream_id);
 }
 
-test "an open drops the oldest closed record whose RST_STREAM is not owed, and never one that is" {
+test "an open drops the oldest closed record with no unsent RST_STREAM, and never a record with one" {
     try support.start_server();
     try open_streams(constants.limits.concurrent_streams_max);
     // Every stream but the last closes by the caller's reset, before the last closes by END_STREAM.
@@ -126,7 +127,7 @@ test "an open drops the oldest closed record whose RST_STREAM is not owed, and n
     try testing.expect(!test_connection.has_pending());
 }
 
-test "a client opens no stream while every slot holds a stream still owed its RST_STREAM" {
+test "a client opens no stream while every slot holds a stream with its RST_STREAM unsent" {
     try support.start_client();
     for (0..constants.limits.concurrent_streams_max) |_| {
         const sent = try test_connection.write_request(test_output, &test_request, &.{}, &.{}, false);
@@ -139,7 +140,7 @@ test "a client opens no stream while every slot holds a stream still owed its RS
     try testing.expectEqual(client_id(constants.limits.concurrent_streams_max), sent.stream_id);
 }
 
-test "a client reads its open stream's response while every other slot owes a RST_STREAM" {
+test "a client reads its open stream's response while every other slot holds an unsent RST_STREAM" {
     try support.start_client();
     const kept = try test_connection.write_request(test_output, &test_request, &.{}, &.{}, true);
     for (1..constants.limits.concurrent_streams_max) |_| {
@@ -153,7 +154,7 @@ test "a client reads its open stream's response while every other slot owes a RS
     try testing.expectEqual(constants.limits.concurrent_streams_max - 1, (try written_resets(&ids)).len);
 }
 
-test "a RST_STREAM that does not fit stays owed, and the GOAWAY waits for every one (§6.8)" {
+test "a RST_STREAM that does not fit stays unsent, and the GOAWAY waits for every one (§6.8)" {
     try support.start_server();
     try open_streams(2);
     try reset_streams(2);
@@ -165,7 +166,7 @@ test "a RST_STREAM that does not fit stays owed, and the GOAWAY waits for every 
     const rest = support.write_queued();
     var ids: [1]u32 = undefined;
     try testing.expectEqualSlices(u32, &.{client_id(1)}, try reset_ids(rest, &ids));
-    // RFC 9113 §6.8: the GOAWAY is the last frame, after the RST_STREAM frames owed before it.
+    // RFC 9113 §6.8: the GOAWAY is the last frame, after the RST_STREAM frames queued before it.
     try testing.expectEqual(constants.protocol.frame_type_goaway, rest[rst_stream_frame_len + constants.protocol.frame_length_len]);
     try testing.expectEqual(rst_stream_frame_len + constants.protocol.frame_header_len + constants.protocol.goaway_len_min, rest.len);
     try testing.expect(!test_connection.has_pending());

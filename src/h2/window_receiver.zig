@@ -26,11 +26,11 @@ pub const Timing = struct {
     round_trip_ns: u64,
 };
 
-/// The receive side of one window. Its `size` is at least `window_credit_fraction` bytes, at
-/// `init` and after it grows, so the freed credit always reaches the part that owes a
-/// WINDOW_UPDATE. A smaller window could fill without the credit ever reaching it, so no
-/// WINDOW_UPDATE would go out and the peer would stall at a zero window, because WINDOW_UPDATE
-/// frames are what let a sender resume (§6.9.3).
+/// The receive side of one window. Its `size` is at least `window_credit_fraction` bytes, at `init`
+/// and after it grows, so the freed credit always reaches the part that makes a WINDOW_UPDATE due.
+/// A smaller window could fill without the credit ever reaching it, so no WINDOW_UPDATE would go
+/// out and the peer would stall at a zero window, because WINDOW_UPDATE frames are what let a
+/// sender resume (§6.9.3).
 pub const Receiver = struct {
     /// The space the peer may still fill.
     window: Window,
@@ -119,8 +119,8 @@ pub const Receiver = struct {
     }
 
     /// Widens the window to `to` bytes, at most `window_grown_max`, and returns the bytes it grew
-    /// by, which the connection owes the peer in a WINDOW_UPDATE (RFC 9113 §6.9.1, decision 179 as
-    /// amended). A window that is already as wide grows by 0.
+    /// by, which the connection then has to send the peer in a WINDOW_UPDATE (RFC 9113 §6.9.1,
+    /// decision 179 as amended). A window that is already as wide grows by 0.
     pub fn widen(receiver: *Receiver, to: u64) u32 {
         assert(receiver.in_range());
         const target = @min(to, constants.policy.window_grown_max);
@@ -250,7 +250,7 @@ test "a release past the threshold returns all of the credit, not just the thres
     try testing.expectEqual(constants.policy.window_initial, receiver.window.available);
 }
 
-test "the smallest window the contract admits owes a WINDOW_UPDATE for each part freed" {
+test "the smallest window the contract admits makes a WINDOW_UPDATE due for each part freed" {
     const smallest = constants.policy.window_credit_fraction;
     var receiver = Receiver.init(smallest);
     try receiver.receive(smallest);
@@ -309,7 +309,7 @@ test "decision 179: the first credit on a window grows nothing, since no interva
     try testing.expectEqual(constants.policy.window_initial, receiver.size);
 }
 
-test "decision 179: a grown window owes its WINDOW_UPDATE at half of its own size" {
+test "decision 179: a grown window makes its WINDOW_UPDATE due at half of its own size" {
     var receiver = try credited_once();
     const rest = constants.policy.window_initial - constants.policy.window_update_threshold;
     _ = receiver.release(rest, .{ .now_ns = inside_ns, .round_trip_ns = test_round_trip_ns }).?;

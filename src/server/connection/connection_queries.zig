@@ -107,7 +107,7 @@ pub fn record_failed(connection: *const Connection) bool {
 /// §4.7.3).
 fn handshake_owed(connection: *const Connection) bool {
     return switch (connection.session) {
-        .h2 => connection.session.h2.handshake_owed,
+        .h2 => connection.session.h2.alert_unsent,
         .h11 => connection.session.h11.alert_unsent,
         .none => false,
     };

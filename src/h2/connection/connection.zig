@@ -1,5 +1,5 @@
 //! One h2 connection: the caller's bytes in, at most one event per frame out, and the frames
-//! colibri owes written back into the caller's buffer (decision 39, design §4.1).
+//! colibri has to send written back into the caller's buffer (decision 39, design §4.1).
 //!
 //! `receive` consumes at most one whole frame and returns how many bytes it took and at most one
 //! event. A count of 0 means one of two things, and `has_pending` tells them apart: the slice
@@ -8,9 +8,9 @@
 //!
 //! `write_pending` writes, in order: the client connection preface at a client (RFC 9113 §3.4),
 //! colibri's own SETTINGS frame, then the replies `connection_reply.zig` holds, among them the
-//! RST_STREAM frames the caller asked for, which the stream table's records owe (decision 113).
-//! This file writes nothing else: the response a server sends is the caller's, through the send
-//! path.
+//! RST_STREAM frames the caller asked for, which the stream table's records hold unsent
+//! (decision 113). This file writes nothing else: the response a server sends is the caller's,
+//! through the send path.
 //!
 //! A frame the peer sends that breaks the protocol ends the connection: `receive` returns
 //! `error.ConnectionFailed`, a GOAWAY carrying the code is queued, and `failure` holds that code
@@ -114,7 +114,7 @@ pub const Connection = struct {
     receive_window: window.Receiver,
     /// The connection's round trip, which the growth of its receive windows reads (decision 179).
     round_trip: connection_round_trip.RoundTrip,
-    /// The frames colibri owes the peer (`connection_reply.zig`).
+    /// The frames colibri has to send to the peer (`connection_reply.zig`).
     replies: reply.Replies,
     /// Whether a stream that holds its credit keeps a WINDOW_UPDATE back, because the reply queue
     /// had no room when the caller released it (`connection_data_release.zig`).
@@ -128,13 +128,13 @@ pub const Connection = struct {
     /// Records in a row that carried no application data, counted by `connection_tls.zig`. A
     /// peer chooses how many it sends, so the run is bounded (`records_without_data_max`).
     records_without_data: u32,
-    /// Whether the provider may owe the alert of a failure (RFC 9846 §6), which `encrypt` asks
-    /// `handshake_write` for once. Only a failure sets it, so `encrypt` calls the vtable once for
-    /// the common record. The answer to a KeyUpdate is the provider's (RFC 9846 §4.7.3).
-    handshake_owed: bool,
+    /// Whether the provider may have the alert of a failure to send (RFC 9846 §6), which `encrypt`
+    /// asks `handshake_write` for once. Only a failure sets it, so `encrypt` calls the vtable once
+    /// for the common record. The answer to a KeyUpdate is the provider's (RFC 9846 §4.7.3).
+    alert_unsent: bool,
     /// Whether the record layer failed: a record did not open or seal, or an error alert arrived
     /// (RFC 9846 §6). No record is read and no frame goes out after it, and `encrypt` writes only
-    /// the alert the provider owes (`connection_tls.zig`).
+    /// the alert the provider has to send (`connection_tls.zig`).
     tls_failed: bool,
     /// Most RST_STREAM frames colibri sends in one `rst_stream_rate_period_ns`, after which the
     /// connection ends with ENHANCE_YOUR_CALM (§10.5). `init` sets `rst_stream_rate_max`, and a
@@ -236,7 +236,7 @@ pub const Connection = struct {
         connection.block_discarded = false;
         connection.provider = null;
         connection.records_without_data = 0;
-        connection.handshake_owed = false;
+        connection.alert_unsent = false;
         connection.tls_failed = false;
         connection.resets_sent_max = constants.policy.rst_stream_rate_max;
         connection.peer_resets_max = constants.policy.peer_reset_rate_max;
@@ -372,7 +372,7 @@ pub const Connection = struct {
         connection_data_release.widen_stream(connection, stream_id, len);
     }
 
-    /// Owes the peer a RST_STREAM for `stream_id` (RFC 9113 §6.4), which `write_pending` writes:
+    /// Queues a RST_STREAM for `stream_id` (RFC 9113 §6.4), which `write_pending` writes:
     /// see `connection_send.zig`. It needs no room, so a caller may reset every stream it holds
     /// between two writes.
     pub fn reset_stream(connection: *Connection, stream_id: u32, error_code: u32) SendError!void {
@@ -384,8 +384,8 @@ pub const Connection = struct {
         connection_send.shutdown(connection, error_code);
     }
 
-    /// Writes the preface colibri owes and the frames it has queued into `output`, and returns the
-    /// bytes written. Frames that do not fit stay queued for the next call.
+    /// Writes the preface colibri has to send and the frames it has queued into `output`, and
+    /// returns the bytes written. Frames that do not fit stay queued for the next call.
     pub fn write_pending(connection: *Connection, output: []u8, now_ns: u64) usize {
         // RFC 9846 §6: after the record layer failed, no frame goes out.
         if (connection.tls_failed) return 0;
@@ -413,10 +413,10 @@ pub const Connection = struct {
     pub fn has_pending(connection: *const Connection) bool {
         if (connection.tls_failed) return false;
         return !connection.preface_done() or !connection.replies.is_empty() or
-            connection.streams.resets_owed > 0 or connection.stream_credit_waiting;
+            connection.streams.unsent_reset_count > 0 or connection.stream_credit_waiting;
     }
 
-    /// Whether colibri owes the peer a WINDOW_UPDATE it has not written (RFC 9113 §6.9).
+    /// Whether a WINDOW_UPDATE is due that colibri has not written (RFC 9113 §6.9).
     pub fn window_update_due(connection: *const Connection) bool {
         return connection.replies.window_update_due() or connection.stream_credit_waiting;
     }
@@ -455,8 +455,8 @@ pub const Connection = struct {
         return connection.pending.deadline_ns();
     }
 
-    /// Whether the preface colibri owes has been written: the client's 24 bytes and the SETTINGS
-    /// frame of RFC 9113 §3.4.
+    /// Whether colibri has written its preface: the client's 24 bytes and the SETTINGS frame of
+    /// RFC 9113 §3.4.
     pub fn preface_done(connection: *const Connection) bool {
         return connection.settings_written and (connection.role == .server or connection.preface_written);
     }

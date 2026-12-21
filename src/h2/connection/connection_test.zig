@@ -78,45 +78,45 @@ test "fail queues one GOAWAY, records it against the streams and stands on the f
 
 /// Requires a connection with nothing pending to write no reply, which is what lets a caller skip
 /// `write_replies` when `has_pending` is false. Test-only.
-fn expect_nothing_owed_when_none_pending() !void {
+fn expect_no_reply_when_none_pending() !void {
     if (test_connection.has_pending()) return;
     try testing.expectEqual(0, test_connection.write_replies(test_output));
 }
 
 test "a connection with nothing pending writes no reply, after each kind of reply goes out" {
     try support.start_server();
-    try expect_nothing_owed_when_none_pending();
-    // RFC 9113 §6.7: a PING owes its acknowledgment.
+    try expect_no_reply_when_none_pending();
+    // RFC 9113 §6.7: a PING makes its acknowledgment due.
     const ping = try support.frame_bytes(&support.test_input, constants.protocol.frame_type_ping, 0, 0, "12345678");
     _ = try support.feed(ping);
     try testing.expect(test_connection.has_pending());
     _ = support.write_queued();
-    try expect_nothing_owed_when_none_pending();
-    // RFC 9113 §6.5.3: a SETTINGS frame owes its acknowledgment.
+    try expect_no_reply_when_none_pending();
+    // RFC 9113 §6.5.3: a SETTINGS frame makes its acknowledgment due.
     _ = try support.feed(support.empty_settings);
     try testing.expect(test_connection.has_pending());
     _ = support.write_queued();
-    try expect_nothing_owed_when_none_pending();
-    // RFC 9113 §6.9: DATA owes WINDOW_UPDATEs once enough of it has been released.
+    try expect_no_reply_when_none_pending();
+    // RFC 9113 §6.9: DATA makes WINDOW_UPDATEs due once enough of it has been released.
     _ = try support.feed_request(1, "/", false);
     var payload: [constants.limits.frame_size_max]u8 = @splat('d');
     for (0..constants.protocol.initial_window_size_initial / payload.len) |_| {
         _ = try support.feed(try support.frame_bytes(&support.test_input, constants.protocol.frame_type_data, 0, 1, &payload));
         if (test_connection.has_pending()) _ = support.write_queued();
-        try expect_nothing_owed_when_none_pending();
+        try expect_no_reply_when_none_pending();
     }
-    // RFC 9113 §6.4: a stream colibri resets owes its RST_STREAM, alone.
+    // RFC 9113 §6.4: a stream colibri resets queues its RST_STREAM, alone.
     _ = try support.feed_request(3, "/", false);
     _ = support.write_queued();
     try test_connection.reset_stream(3, constants.protocol.error_cancel);
     try testing.expect(test_connection.has_pending());
     _ = support.write_queued();
-    try expect_nothing_owed_when_none_pending();
-    // RFC 9113 §5.4.1: a connection error owes its GOAWAY.
+    try expect_no_reply_when_none_pending();
+    // RFC 9113 §5.4.1: a connection error queues its GOAWAY.
     try testing.expectEqual(error.ConnectionFailed, test_connection.fail(constants.protocol.error_protocol_error));
     try testing.expect(test_connection.has_pending());
     _ = support.write_queued();
-    try expect_nothing_owed_when_none_pending();
+    try expect_no_reply_when_none_pending();
 }
 
 /// The parts of a connection `init` leaves as they were: storage written before it is read. The

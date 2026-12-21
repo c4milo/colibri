@@ -49,11 +49,12 @@ const Fake = struct {
     alert_held: ?tls_provider.AlertReport = null,
     /// The plaintext the next `decrypt_record` writes. Test-only.
     body: []const u8 = "",
-    /// The handshake bytes the provider owes, which `handshake_write` hands over whole once.
+    /// The handshake bytes the provider has to send, which `handshake_write` hands over whole once.
     /// Test-only.
-    owed: []const u8 = "",
-    /// The error that the next `decrypt_record` returns, or null. The provider then owes
-    /// `refusal_alert`, as chapulin owes the alert of a record it could not open. Test-only.
+    unsent_handshake: []const u8 = "",
+    /// The error that the next `decrypt_record` returns, or null. The provider then has
+    /// `refusal_alert` to send, as chapulin has an alert to send for a record it could not open.
+    /// Test-only.
     refusal: ?tls_provider.provider.OpenError = null,
     /// Whether `encrypt_record` refuses to seal. Test-only.
     refuse_seal: bool = false,
@@ -81,8 +82,9 @@ const Fake = struct {
     fn open(context: *anyopaque, input: []const u8, plaintext: []u8) tls_provider.provider.OpenError!tls_provider.provider.Opened {
         const self: *Fake = @ptrCast(@alignCast(context));
         if (self.refusal) |failure| {
-            self.owed = refusal_alert;
-            // RFC 9846 §5.2: a record that does not authenticate fails, and its alert is owed.
+            self.unsent_handshake = refusal_alert;
+            // RFC 9846 §5.2: a record that does not authenticate fails, and its alert waits to be
+            // sent.
             return failure;
         }
         if (self.body.len > plaintext.len) return error.NoSpaceLeft;
@@ -104,13 +106,13 @@ const Fake = struct {
         return plaintext_len;
     }
 
-    fn write_owed(context: *anyopaque, output: []u8, now_ns: u64) tls_provider.provider.HandshakeWriteError!usize {
+    fn write_unsent_handshake(context: *anyopaque, output: []u8, now_ns: u64) tls_provider.provider.HandshakeWriteError!usize {
         _ = now_ns;
         const self: *Fake = @ptrCast(@alignCast(context));
-        if (self.owed.len > output.len) return error.NoSpaceLeft;
-        @memcpy(output[0..self.owed.len], self.owed);
-        defer self.owed = "";
-        return self.owed.len;
+        if (self.unsent_handshake.len > output.len) return error.NoSpaceLeft;
+        @memcpy(output[0..self.unsent_handshake.len], self.unsent_handshake);
+        defer self.unsent_handshake = "";
+        return self.unsent_handshake.len;
     }
 
     fn alert_of(context: *anyopaque) ?tls_provider.AlertReport {
@@ -127,7 +129,7 @@ const Fake = struct {
         return 1;
     }
 
-    /// A sealed alert record's length in bytes, as a provider owes one. Test-only.
+    /// A sealed alert record's length in bytes, as a provider has one to send. Test-only.
     const refusal_alert = "a sealed alert, 24 octets";
 
     var table: tls_provider.VTable align(@alignOf(tls_provider.VTable)) = undefined;
@@ -140,7 +142,7 @@ const Fake = struct {
         table.encrypt_record = seal;
         table.take_alert = alert_of;
         table.send_close_notify = close;
-        table.handshake_write = write_owed;
+        table.handshake_write = write_unsent_handshake;
     }
 };
 
@@ -213,7 +215,7 @@ test "§9.2.3: a post-handshake CertificateRequest is a connection error of PROT
     try testing.expectEqual(constants.protocol.error_protocol_error, support.test_connection.failure.?);
 }
 
-test "§9.2.3: a NewSessionTicket or a KeyUpdate is consumed, yields no plaintext, and owes nothing" {
+test "§9.2.3: a NewSessionTicket or a KeyUpdate is consumed, yields no plaintext, and leaves no alert to send" {
     Fake.init_table();
     var plaintext: [16]u8 = undefined;
     var state: Fake = .{ .content = .without_data, .body = "ignored" };
@@ -224,20 +226,20 @@ test "§9.2.3: a NewSessionTicket or a KeyUpdate is consumed, yields no plaintex
     try testing.expect(!opened.end_of_data);
     try testing.expect(!support.test_connection.has_failed());
     // RFC 9846 §4.7.3: the answer to a KeyUpdate is the provider's, which `encrypt_record` writes.
-    try testing.expect(!support.test_connection.handshake_owed);
+    try testing.expect(!support.test_connection.alert_unsent);
 }
 
-test "encrypt asks the provider for owed octets only after a failure" {
+test "encrypt asks the provider for unsent bytes only after a failure" {
     Fake.init_table();
-    // The provider says that it owes bytes, but no failure happened. colibri does not ask for
-    // them, so `encrypt` calls the vtable once for the common record.
-    var state: Fake = .{ .owed = "stray" };
+    // The provider says that it has bytes to send, but no failure happened. colibri does not ask
+    // for them, so `encrypt` calls the vtable once for the common record.
+    var state: Fake = .{ .unsent_handshake = "stray" };
     support.test_connection.init(.{ .role = .server });
     try attach(&support.test_connection, state.provider());
     var output: [16]u8 = undefined;
     const sealed = try encrypt_text(&support.test_connection, "data", &output);
     try testing.expectEqualStrings("data", output[0..sealed]);
-    try testing.expectEqualStrings("stray", state.owed);
+    try testing.expectEqualStrings("stray", state.unsent_handshake);
 }
 
 test "RFC 9846 §6.1: a peer close_notify is the end of data, and an error alert ends the transport" {
@@ -407,13 +409,14 @@ fn expect_ended(state: *Fake, alert: []const u8) !void {
     var output: [ended_output_len]u8 = undefined;
     try testing.expectEqual(0, target.write_pending(&output, 0));
     // A record that would open is not read.
-    state.* = .{ .body = "late", .owed = state.owed, .seals = state.seals, .closes = state.closes };
+    state.* = .{ .body = "late", .unsent_handshake = state.unsent_handshake, .seals = state.seals, .closes = state.closes };
     var plaintext: [ended_plaintext_len]u8 = undefined;
     try testing.expectEqual(error.TlsFailed, decrypt(target, &record_octets, &plaintext, 0));
     const first = try encrypt_text(target, "data", &output);
     try testing.expectEqualStrings(alert, output[0..first]);
-    // Once the alert is out, the connection does not ask the provider again, whatever it owes.
-    state.owed = "stray";
+    // Once the alert is out, the connection does not ask the provider again, whatever it has to
+    // send.
+    state.unsent_handshake = "stray";
     const second = try encrypt_text(target, "data", &output);
     try testing.expectEqual(0, second);
     try testing.expectEqual(0, try close_notify(target, &output));
@@ -444,7 +447,7 @@ test "a run of KeyUpdates past the provider's limit ends the connection with its
     try expect_ended(&state, Fake.refusal_alert);
 }
 
-test "RFC 9846 §6.2: an error alert from the peer ends the connection, and nothing is owed" {
+test "RFC 9846 §6.2: an error alert from the peer ends the connection, and colibri has nothing to send" {
     Fake.init_table();
     var state: Fake = .{ .content = .alert, .alert_held = .{ .description = .bad_record_mac, .origin = .peer } };
     support.test_connection.init(.{ .role = .client });

@@ -96,7 +96,7 @@ pub fn write_response(
     const block = try encode_response(target, block_space(output), code, fields);
     const written = try frame_block(target, output, stream_id, block.len, end_stream);
     // RFC 7541 §4.2: the block is on its way, so the capacity its size updates named is the
-    // peer's now. A block refused for room is never declared, and the next one owes them again.
+    // peer's now. A block refused for room is never declared, and the next one carries them again.
     target.encoder.commit_block();
     const verdict = stream.on_send(record.state, record.closed, .headers, end_stream, target.role, record.peer_initiated);
     target.streams.transition(record, verdict, .send, .headers, end_stream);
@@ -161,16 +161,17 @@ pub fn write_data(
     return .{ .consumed = room, .written = writer.written().len, .short_by = next.short_by };
 }
 
-/// Ends one stream with a RST_STREAM the caller asked for (RFC 9113 §6.4). The stream's record owes
-/// the frame and `write_pending` writes it, so the call needs no room in the reply queue: a caller
-/// may reset every stream it holds between two writes (decision 113, `streams_reset.zig`).
+/// Ends one stream with a RST_STREAM the caller asked for (RFC 9113 §6.4). The stream's record
+/// holds the unsent frame and `write_pending` writes it, so the call needs no room in the reply
+/// queue: a caller may reset every stream it holds between two writes (decision 113,
+/// `streams_reset.zig`).
 pub fn reset(target: *Connection, stream_id: u32, error_code: u32) Error!void {
     const record = try sendable(target, stream_id, .rst_stream, false);
     const verdict = stream.on_send(record.state, record.closed, .rst_stream, false, target.role, record.peer_initiated);
     target.streams.transition(record, verdict, .send, .rst_stream, false);
     // RFC 9113 §5.1: the RST_STREAM closes the stream, so no WINDOW_UPDATE may go out after it.
     target.replies.drop_window_updates(stream_id);
-    target.streams.owe_reset(record, error_code);
+    target.streams.queue_reset(record, error_code);
 }
 
 /// Ends the connection gracefully: the GOAWAY of RFC 9113 §6.8 naming the last stream colibri
@@ -206,8 +207,8 @@ pub fn sendable(target: *Connection, stream_id: u32, kind: stream.Kind, end_stre
 /// caller declares the block once its frames are written (`Encoder.commit_block`).
 fn encode_response(target: *Connection, buffer: []u8, code: http.Status, fields: []const hpack.Field) Error![]const u8 {
     var writer = Writer.init(buffer);
-    // RFC 7541 §4.2: a block may open with the size updates the encoder owes, and a buffer that
-    // cannot hold them holds no block.
+    // RFC 7541 §4.2: a block may open with the size updates the encoder has to send, and a buffer
+    // that cannot hold them holds no block.
     target.encoder.begin_block(&writer) catch return error.OutputTooSmall;
     var digits: [http.constants.protocol.status_digits_len]u8 = undefined;
     const status_text = code.write_digits(&digits);
@@ -230,7 +231,7 @@ fn encode_response(target: *Connection, buffer: []u8, code: http.Status, fields:
 /// the block once its frames are written.
 fn encode_trailers(target: *Connection, buffer: []u8, fields: []const hpack.Field) Error![]const u8 {
     var writer = Writer.init(buffer);
-    // RFC 7541 §4.2: a block may open with the size updates the encoder owes.
+    // RFC 7541 §4.2: a block may open with the size updates the encoder has to send.
     target.encoder.begin_block(&writer) catch return error.OutputTooSmall;
     for (fields) |field_line| {
         // RFC 9113 §4.3: a field block is one sequence, so a section past the buffer is refused
@@ -479,13 +480,13 @@ test "RFC 7541 §4.2: a table-size change is declared once and not repeated on t
     const settings = try frame_bytes(test_input, constants.protocol.frame_type_settings, 0, 0, "\x00\x01\x00\x00\x00\x64");
     _ = try support.feed(settings);
     _ = try write_response(test_connection, test_output, 1, 200, &.{}, true);
-    // RFC 7541 §4.2: the block opens with the size update the change owes, which for 100 is two
-    // bytes, the prefix full and the remainder 69.
+    // RFC 7541 §4.2: the block opens with the size update that the change requires, which for 100
+    // is two bytes, the prefix full and the remainder 69.
     try testing.expectEqual(0x3f, test_output[constants.protocol.frame_header_len]);
     try testing.expectEqual(0x45, test_output[constants.protocol.frame_header_len + 1]);
     _ = try feed_request(3, "/", true);
     _ = try write_response(test_connection, test_output, 3, 200, &.{}, true);
-    // The first block reached the peer, so the second owes nothing.
+    // The first block reached the peer, so the second carries no size update.
     try testing.expect(test_output[constants.protocol.frame_header_len] != 0x3f);
 }
 

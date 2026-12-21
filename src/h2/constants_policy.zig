@@ -36,14 +36,14 @@ pub const peer_reset_rate_period_ns: u64 = 1_000_000_000;
 /// SETTINGS_TIMEOUT (§6.5.3 leaves "a reasonable amount of time" to the implementation).
 pub const settings_timeout_ns: u64 = 10_000_000_000;
 
-/// The part of a receive window a peer consumes before colibri owes it a WINDOW_UPDATE: a window
-/// of `window_credit_fraction` parts owes one once one part is freed, so the update is neither per
-/// frame nor too late (§6.9.1 advises against tiny increments). QUIC's `flow_credit_fraction` is
-/// the same rule (decision 179).
+/// The part of a receive window a peer consumes before a WINDOW_UPDATE to it is due: a window of
+/// `window_credit_fraction` parts makes one due once one part is freed, so the update is neither
+/// per frame nor too late (§6.9.1 advises against tiny increments). QUIC's `flow_credit_fraction`
+/// is the same rule (decision 179).
 pub const window_credit_fraction: u32 = 2;
 
-/// The credit freed at the initial window that owes a WINDOW_UPDATE: half of it. A window that
-/// grew owes one at half of its own size (decision 179).
+/// The credit freed at the initial window that makes a WINDOW_UPDATE due: half of it. A window that
+/// grew makes one due at half of its own size (decision 179).
 pub const window_update_threshold: u32 = window_initial / window_credit_fraction;
 
 /// How many round trips may pass between two WINDOW_UPDATE frames on one window before its size

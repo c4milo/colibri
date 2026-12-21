@@ -23,7 +23,7 @@ const room_short: usize = 4;
 const ok: u16 = 200;
 
 /// Feeds the peer's SETTINGS frame setting HEADER_TABLE_SIZE to `size`, after which colibri's
-/// encoder owes a size update (RFC 7541 §4.2). Test-only.
+/// encoder has a size update to send (RFC 7541 §4.2). Test-only.
 fn feed_table_size(size: u32) !void {
     return feed_setting(constants.protocol.setting_header_table_size, size);
 }
@@ -63,7 +63,7 @@ test "RFC 9113 §5.1.1: a request refused for room opens no stream, and its size
     try testing.expect(opens_with_size_update(test_output));
 }
 
-test "RFC 7541 §4.2: a response or a trailer section refused for room leaves its size update owed" {
+test "RFC 7541 §4.2: a response or a trailer section refused for room leaves its size update unsent" {
     try support.start_server();
     _ = try support.feed_request(1, "/", true);
     try feed_table_size(0);
@@ -71,7 +71,7 @@ test "RFC 7541 §4.2: a response or a trailer section refused for room leaves it
     try testing.expectError(error.OutputTooSmall, test_connection.write_response(short, 1, ok, &.{}, false));
     _ = try test_connection.write_response(test_output, 1, ok, &.{}, false);
     try testing.expect(opens_with_size_update(test_output));
-    // The response declared its block, so a new limit makes the trailer section owe an update.
+    // The response declared its block, so a new limit makes the trailer section carry an update.
     try feed_table_size(core.constants.limits.field_value_len_max);
     try testing.expectError(error.OutputTooSmall, test_connection.write_trailers(short, 1, &trailers));
     _ = try test_connection.write_trailers(test_output, 1, &trailers);

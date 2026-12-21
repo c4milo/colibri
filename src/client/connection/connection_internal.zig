@@ -120,7 +120,7 @@ pub fn tls_failed(connection: *const Connection) bool {
 /// alone never: the provider writes it in front of the next record of data (RFC 9846 §4.7.3).
 pub fn handshake_owed(connection: *const Connection) bool {
     return switch (connection.session) {
-        .h2 => connection.session.h2.handshake_owed,
+        .h2 => connection.session.h2.alert_unsent,
         .h11 => connection.session.h11.alert_unsent,
         .none => false,
     };
