@@ -48,7 +48,7 @@ pub const plaintext_in_len: usize = partial_unit_len_max + tls_provider.constant
 const partial_unit_len_max: usize = @max(h11.constants.limits.response_head_len_max, frame_len_max) - 1;
 
 /// Bytes of the most the client's TLS handshake writes in one call: its largest ClientHello
-/// record, which a HelloRetryRequest may ask for again, then the alert a refused flight owes.
+/// record, which a HelloRetryRequest may ask for again, then the alert of a refused flight.
 pub const flight_len_max: usize = tls.record.Client.handshake_output_len_min + tls.record.alert_record_len;
 
 /// The flights a handshake writes at most before the caller sends: a ClientHello, a second one
@@ -119,7 +119,7 @@ const record_len_max: usize = tls_provider.constants.protocol.record_header_len 
 
 /// Bytes a program holds of what the TCP socket read, from the first byte `receive` did not take
 /// (decision 124). With this many, the bytes hold a whole unit, and `receive` takes some of them
-/// while `send_stream` has written what the connection owes.
+/// while `send_stream` has written what the connection has to send.
 /// Each protocol takes some units whole, and this is the largest of them:
 /// - h11 reads a head again from its first byte until the head ends (RFC 9112 §2.1), so it needs
 ///   the whole head, at most `h11.constants.limits.response_head_len_max` bytes. A trailer section and a
@@ -131,13 +131,13 @@ const record_len_max: usize = tls_provider.constants.protocol.record_header_len 
 ///   record (`plaintext_in_len`), so a whole record always opens.
 pub const stream_input_len_min: usize = @max(h11.constants.limits.response_head_len_max, @max(frame_len_max, record_len_max));
 
-/// The least `output` with which `send_stream` writes some of what the TCP connection owes, when
-/// it owes bytes (decision 124). In cleartext, one byte is enough: `send_stream` copies any part
-/// of what h11 and h2 wrote. Over TLS, a provider writes whole records: the records that hold the
-/// protocol's bytes, an alert, and the answer to a KeyUpdate. A provider never refuses an output of
-/// `tls_provider.constants.protocol.record_write_len_min` bytes, which holds the largest record (RFC 9846
-/// §5.2). It may refuse a shorter output. chapulin seals a shorter record into a shorter output,
-/// but the client keeps to what every provider promises.
+/// The least `output` with which `send_stream` writes some of what the TCP connection has to send,
+/// when it has bytes to send (decision 124). In cleartext, one byte is enough: `send_stream` copies
+/// any part of what h11 and h2 wrote. Over TLS, a provider writes whole records: the records that
+/// hold the protocol's bytes, an alert, and the answer to a KeyUpdate. A provider never refuses an
+/// output of `tls_provider.constants.protocol.record_write_len_min` bytes, which holds the largest
+/// record (RFC 9846 §5.2). It may refuse a shorter output. chapulin seals a shorter record into a
+/// shorter output, but the client keeps to what every provider promises.
 pub const stream_output_len_min: usize = record_len_max;
 
 /// The events of one transport in a run of `receive` calls that take no byte, at most: its `open`

@@ -35,7 +35,7 @@ const event_internal = @import("../event_internal.zig");
 const slots_module = @import("../slots.zig");
 const coding = @import("../coding.zig");
 const coding_pool = @import("../coding_pool.zig");
-const owed_module = @import("../owed.zig");
+const unreported_events_module = @import("../unreported_events.zig");
 const connection_module = @import("../connection/connection.zig");
 const quic_h3 = @import("quic_connection_h3.zig");
 const quic_streamed = @import("quic_connection_streamed.zig");
@@ -124,7 +124,7 @@ pub const QuicConnection = struct {
     /// Each slot's request stream frames, at the slot's index, in the memory `init` took.
     streams: []quic_streamed.RequestStream,
     slots: slots_module.Slots,
-    owed: owed_module.Owed,
+    unreported_events: unreported_events_module.UnreportedEvents,
     start_values: Start,
     /// Whether h3 runs: the handshake completed and ALPN selected h3.
     started: bool,
@@ -147,7 +147,7 @@ pub const QuicConnection = struct {
     retired: bool,
     /// The caller released a piece of a streamed response, so h3 reads that stream on at the next
     /// `receive`, with no datagram too (decision 153).
-    read_owed: bool,
+    read_on_next_receive: bool,
 
     /// Prepares a connection whose first datagram `send` writes. `receive_pool` holds the server's
     /// bytes until h3 reads them (decision 61), and no other connection uses it while this one
@@ -164,7 +164,7 @@ pub const QuicConnection = struct {
         connection.start_values = start;
         connection.slots.init(memory.slots);
         connection.streams = memory.streams;
-        connection.owed = .{};
+        connection.unreported_events = .{};
         connection.started = false;
         connection.draining = false;
         connection.stopped = false;
@@ -173,7 +173,7 @@ pub const QuicConnection = struct {
         connection.ticket = null;
         connection.idle_acted_ns = null;
         connection.retired = false;
-        connection.read_owed = false;
+        connection.read_on_next_receive = false;
         // RFC 9846 §4.7.1: chapulin refuses values it cannot run and a ticket too old. The session
         // chooses the original version, a ticket's when one is offered (decision 111), and the
         // transport starts in it.
@@ -267,16 +267,16 @@ pub const QuicConnection = struct {
         connection.slots.release(slot);
     }
 
-    /// Reports what the connection owes the caller, then takes `datagram`, which the server sent
-    /// and which the suite opens in place, and reads every event h3 has for the exchanges.
+    /// Reports the connection's unreported events first, then takes `datagram`, which the server
+    /// sent and which the suite opens in place, and reads every event h3 has for the exchanges.
     pub fn receive(connection: *QuicConnection, datagram: []u8, ecn: quic.connection_receive.Datagram.Ecn, from: PeerAddress, now_ns: u64) ReceiveResult {
         quic_streamed.note_taken(connection);
-        if (connection.owed_event()) |owed| return .{ .consumed = 0, .event = owed };
-        if (connection.read_owed and !connection.closed) {
-            connection.read_owed = false;
+        if (connection.next_unreported_event()) |unreported| return .{ .consumed = 0, .event = unreported };
+        if (connection.read_on_next_receive and !connection.closed) {
+            connection.read_on_next_receive = false;
             connection.after_change(now_ns);
         }
-        if (datagram.len == 0 or connection.closed) return .{ .consumed = 0, .event = connection.owed_event() };
+        if (datagram.len == 0 or connection.closed) return .{ .consumed = 0, .event = connection.next_unreported_event() };
         const received = quic.Connection.receive(
             &connection.transport,
             connection.session.suite(),
@@ -284,17 +284,17 @@ pub const QuicConnection = struct {
             .{ .octets = datagram, .now_ns = now_ns, .ecn = ecn, .from = from },
             &connection.scratch,
         ) catch {
-            // RFC 9000 §10.2: the connection closes, and QUIC owes its CONNECTION_CLOSE.
+            // RFC 9000 §10.2: the connection closes, and QUIC has its CONNECTION_CLOSE to send.
             internal.fail(connection);
-            return .{ .consumed = datagram.len, .event = connection.owed_event() };
+            return .{ .consumed = datagram.len, .event = connection.next_unreported_event() };
         };
         _ = received;
         connection.after_change(now_ns);
-        return .{ .consumed = datagram.len, .event = connection.owed_event() };
+        return .{ .consumed = datagram.len, .event = connection.next_unreported_event() };
     }
 
-    /// Writes the requests waiting, then the next datagram the connection owes into `output`, or
-    /// null when it owes none.
+    /// Writes the requests waiting, then the next datagram the connection has to send into
+    /// `output`, or null when it has none to send.
     pub fn send(connection: *QuicConnection, output: []u8, now_ns: u64) ?Sent {
         if (connection.closed) return null;
         if (connection.started and !connection.stopped) {
@@ -376,7 +376,7 @@ pub const QuicConnection = struct {
     /// Whether the caller closes the flow now: the connection is over, its CONNECTION_CLOSE is out
     /// and its closing period ran (RFC 9000 §10.2), or its transport already closed.
     pub fn should_close(connection: *const QuicConnection) bool {
-        if (!connection.owed.closed_reported) return false;
+        if (!connection.unreported_events.closed_reported) return false;
         return connection.closed or connection.transport.termination.state == .closed;
     }
 
@@ -384,7 +384,7 @@ pub const QuicConnection = struct {
     /// written, and the session's secrets are wiped. A second call changes nothing.
     pub fn transport_closed(connection: *QuicConnection) void {
         if (connection.closed) return;
-        if (!connection.owed.closed_reported) connection.failed = true;
+        if (!connection.unreported_events.closed_reported) connection.failed = true;
         connection.closed = true;
         connection.stopped = true;
         connection.close_resume();
@@ -410,7 +410,7 @@ pub const QuicConnection = struct {
     fn wipe_ticket(connection: *QuicConnection) void {
         if (connection.ticket) |*held| held.wipe();
         connection.ticket = null;
-        connection.owed.ticket = false;
+        connection.unreported_events.ticket = false;
     }
 
     /// What a datagram or a deadline at `now_ns` may have changed: the handshake completed, a
@@ -441,18 +441,18 @@ pub const QuicConnection = struct {
             return;
         };
         connection.started = true;
-        connection.owed.connected = true;
+        connection.unreported_events.connected = true;
     }
 
     fn collect_ticket(connection: *QuicConnection) void {
         const issued = connection.session.take_ticket() orelse return;
         connection.wipe_ticket();
         connection.ticket = issued;
-        connection.owed.ticket = true;
+        connection.unreported_events.ticket = true;
     }
 
-    fn owed_event(connection: *QuicConnection) ?Event {
-        return connection.owed.next(&connection.slots, connection.protocol(), connection.over());
+    fn next_unreported_event(connection: *QuicConnection) ?Event {
+        return connection.unreported_events.next(&connection.slots, connection.protocol(), connection.over());
     }
 
     /// Whether the connection carries nothing more and every exchange it held has finished.

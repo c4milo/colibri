@@ -24,7 +24,7 @@ pub const Stage = enum {
     waiting,
     /// A connection holds it, by `carried_id`.
     carried,
-    /// It ended at the pool, refused, and its `finished` event is owed.
+    /// It ended at the pool, refused, and its `finished` event is unreported.
     ended,
 };
 
@@ -68,37 +68,37 @@ pub const Link = struct {
     /// Connections this slot opened.
     opens: u64 = 0,
     /// The generation of the slot's current connection, which its handle carries, and the
-    /// generation of the connection whose `close` is owed (decision 125).
+    /// generation of the connection whose `close` is unreported (decision 125).
     generation: u32 = 0,
     close_generation: u32 = 0,
     /// The slot opened in this attempt, as spec/tla/client_exchanges's `tried` names it. An
     /// attempt ends when an exchange leaves the wait, or when the pool gives up on every waiting
     /// one.
     tried: bool = false,
-    /// A `send` event went out for the connection, and no `send_stream` ended its debt yet.
+    /// A `send` event went out for the connection, and no `send_stream` wrote all it could yet.
     send_outstanding: bool = false,
     /// A `send_stream` wrote nothing: what the connection holds waits for the peer or for room,
     /// so no `send` goes out until the connection reads bytes or the program makes a call.
     send_blocked: bool = false,
     /// Where the current connection goes.
     to: Address = .{},
-    /// The `open` event of the current connection is owed.
-    open_owed: bool = false,
-    /// The `close` event is owed: of the current connection once it is over, or of the one before
-    /// it when the pass that closed that one opened this one. It goes out before the `open`.
-    close_owed: bool = false,
+    /// The `open` event of the current connection is unreported.
+    open_unreported: bool = false,
+    /// The `close` event is unreported: of the current connection once it is over, or of the one
+    /// before it when the pass that closed that one opened this one. It goes out before the `open`.
+    close_unreported: bool = false,
     /// The connection reported `connected` and took exchanges when it did.
     won: bool = false,
     /// The client abandoned the connection before it was started.
     abandoned: bool = false,
     /// The connection reported `closed`.
     reported_closed: bool = false,
-    /// The caller's transport closed on its own, so no `close` event is owed.
+    /// The caller's transport closed on its own, so the pool reports no `close` event.
     gone: bool = false,
 
     pub const State = enum {
         none,
-        /// The `open` event went out or is owed, and the connection is not started.
+        /// The `open` event went out or is unreported, and the connection is not started.
         opening,
         /// The connection's memory holds it.
         running,

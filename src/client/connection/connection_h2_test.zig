@@ -160,7 +160,7 @@ test "RFC 9113 §8.7: REFUSED_STREAM ends an exchange refused, and another code 
     try support.pump_h2();
     try support.peer_h2.reset_stream(1, h2.constants.protocol.error_refused_stream);
     try support.peer_h2.reset_stream(3, h2.constants.protocol.error_internal_error);
-    support.peer_h2_owe();
+    support.peer_h2_write_pending();
     try support.client_receive();
     try testing.expectEqual(.refused, first.response.result);
     try testing.expectEqual(.reset, second.response.result);
@@ -230,7 +230,7 @@ test "RFC 9113 §5.4.1: a peer that breaks the protocol ends every exchange, and
     try testing.expectEqual(.closed, exchange.response.result);
     try testing.expect(support.find(.closed) != null);
     try testing.expectError(error.ConnectionClosed, connection.request(&exchange.request, &exchange.response));
-    // The GOAWAY colibri owes goes out before the caller closes.
+    // The GOAWAY colibri has to send goes out before the caller closes.
     support.to_peer_len = 0;
     support.client_send();
     try testing.expectEqual(h2.constants.protocol.frame_type_goaway, support.to_peer[3]);
@@ -262,7 +262,7 @@ test "RFC 9113 §6.8: a connection shut down with no exchange closes once send w
     connection.shutdown();
     try support.client_receive();
     try testing.expect(support.find(.closed) != null);
-    // The connection is over and its output is empty, and h2 still holds the GOAWAY it owes: a
+    // The connection is over and its output is empty, and h2 still holds the unsent GOAWAY: a
     // caller that closed now would close without it.
     try testing.expectEqual(0, connection.output_len);
     try testing.expect(!connection.should_close());

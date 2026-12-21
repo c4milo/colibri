@@ -112,7 +112,7 @@ pub fn set_destination(pool: anytype, values: *const Destination) void {
     if (values.alternative == null) pool.values.alternative = known;
     pool.quic_address_index = 0;
     pool.tcp_address_index = 0;
-    pool_links.retarget_owed(pool);
+    pool_links.retarget_unreported_opens(pool);
 }
 
 pub fn request(pool: anytype, message: *const Request, response: *Response) RequestError!RequestId {
@@ -167,7 +167,7 @@ pub fn release_body(pool: anytype, id: RequestId) void {
     // release before it ends, so a connection carries it. A release of no piece changes nothing.
     if (!entry.request.streamed.response or entry.stage != .carried) return;
     pool_connection.release_body(pool, entry.carrier, entry.carried_id);
-    // Over h2 the connection then owes a WINDOW_UPDATE (RFC 9113 §6.9).
+    // Over h2 the connection then has a WINDOW_UPDATE to send (RFC 9113 §6.9).
     pool_events.unblock_sends(pool);
 }
 
@@ -184,7 +184,7 @@ pub fn receive(pool: anytype, input: Input, now_ns: u64) ReceiveResult {
     // Decision 125: a TCP connection's `send` comes in a call that hands it no bytes, once it read
     // what the program held for it, as a program sends once it drained `receive`.
     const sends = input != .stream or input.stream.bytes.len == 0;
-    if (report(pool, now_ns, sends)) |owed| return .{ .consumed = 0, .event = owed };
+    if (report(pool, now_ns, sends)) |reported| return .{ .consumed = 0, .event = reported };
     if (input != .none) pool.quiet = null;
     const fed = pool_events.feed(pool, input, now_ns);
     return .{ .consumed = fed.len, .event = fed.event };
@@ -197,8 +197,8 @@ pub fn send_datagram(pool: anytype, output: []u8, now_ns: u64) ?Sent {
 
 pub fn send_stream(pool: anytype, connection: ConnectionHandle, output: []u8, now_ns: u64) usize {
     const slot = pool_handle.resolve(pool, connection) orelse return 0;
-    // The program sends datagrams through `send_datagram`, so the QUIC connection owes no bytes
-    // here.
+    // The program sends datagrams through `send_datagram`, so the QUIC connection has no bytes
+    // to send here.
     if (pool_handle.transport_of(pool, slot) != .tcp) return 0;
     const link = &pool.tcp_links[slot];
     if (link.state != .running) return 0;
@@ -251,7 +251,7 @@ pub fn start_quic(pool: anytype, now_seconds: u64, now_ns: u64, resumption: ?tls
     const random = pool.config.tls.?.crypto.random;
     const link = &pool.quic_link;
     if (link.state != .opening) return;
-    assert(!link.open_owed);
+    assert(!link.open_unreported);
     pool.quic_config.server_address = link.to;
     // Decision 120: the grease value, then the source ID, then the original destination ID, then
     // the session's draws, in the order the server's engine draws its own.
@@ -281,7 +281,7 @@ pub fn start_tcp(pool: anytype, connection: ConnectionHandle, now_seconds: u64, 
     if (pool_handle.transport_of(pool, slot) != .tcp) return;
     const link = &pool.tcp_links[slot];
     if (link.state != .opening) return;
-    assert(!link.open_owed);
+    assert(!link.open_unreported);
     pool.tcp[slot].init(&pool.tcp_config, connection_slots(pool, slot), now_seconds, resumption, .{ .retrying = retrying(pool) }) catch |failure| {
         // The pool asks for TCP only while `versions` allows h11 or h2, so the TLS stack alone
         // refuses a start.
@@ -294,9 +294,9 @@ pub fn start_tcp(pool: anytype, connection: ConnectionHandle, now_seconds: u64, 
 
 pub fn transport_closed(pool: anytype, connection: ConnectionHandle) void {
     pool.quiet = null;
-    // The program closed a transport whose `close` the pool still owed, so that event is not
-    // reported (decision 125).
-    if (pool_handle.owed_close(pool, connection)) |over| over.close_owed = false;
+    // The program closed a transport whose `close` the pool had not reported, so that event is
+    // not reported (decision 125).
+    if (pool_handle.unreported_close_link(pool, connection)) |over| over.close_unreported = false;
     const slot = pool_handle.resolve(pool, connection) orelse return;
     const link = pool_handle.link(pool, slot);
     switch (link.state) {
@@ -346,8 +346,8 @@ fn retrying(pool: anytype) bool {
     return false;
 }
 
-/// The first event the pool owes, after it has read what its connections owe and chosen what
-/// to open, or null.
+/// The first event the pool has not reported, after it has read the unreported events of its
+/// connections and chosen what to open, or null.
 fn report(pool: anytype, now_ns: u64, sends: bool) ?Event {
     if (still_quiet(pool, now_ns)) return null;
     check_fallback(pool, now_ns);
@@ -356,7 +356,7 @@ fn report(pool: anytype, now_ns: u64, sends: bool) ?Event {
     const passes = @as(usize, pool_handle.slots_count(pool)) * constants.limits.pool_events_per_poll_max + 1;
     for (0..passes) |_| {
         pool_events.plan(pool, now_ns);
-        if (pool_events.owed(pool)) |owed| return owed;
+        if (pool_events.next_unreported_event(pool)) |unreported| return unreported;
         if (pool_events.poll(pool, now_ns)) |read| {
             if (read.event) |reported| return reported;
             continue;
@@ -376,14 +376,14 @@ fn still_quiet(pool: anytype, now_ns: u64) bool {
     return now_ns < last.until_ns;
 }
 
-/// The end of a pass in which no connection reported an event: a `send` the pool owes, or null.
-/// Each step of `plan` either shows in the rest of its pass or owes an event, so a pass that
-/// reports nothing keeps the call as `quiet`. `receive` drops the record when the call had input.
-/// With a running QUIC connection the pool keeps no record, and each `receive` reads the
+/// The end of a pass in which no connection reported an event: a `send` the pool has to report, or
+/// null. Each step of `plan` either shows in the rest of its pass or gives an event to report, so a
+/// pass that reports nothing keeps the call as `quiet`. `receive` drops the record when the call
+/// had input. With a running QUIC connection the pool keeps no record, and each `receive` reads the
 /// connections again, as before the record existed: design §8 step 103 measured TCP alone.
 fn last_pass(pool: anytype, now_ns: u64, sends: bool) ?Event {
     if (sends) {
-        if (pool_events.owed_send(pool)) |send| return send;
+        if (pool_events.next_send_event(pool)) |send| return send;
     }
     const quic_running = pool.capacity.quic and pool.quic_link.state == .running;
     if (!quic_running) pool.quiet = .{ .now_ns = now_ns, .until_ns = quiet_until(pool, now_ns) };

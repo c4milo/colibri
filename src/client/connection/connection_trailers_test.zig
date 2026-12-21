@@ -159,19 +159,20 @@ const H2Read = struct {
 /// The h2 server reads every whole frame the client sent.
 fn h2_server_read(read: *H2Read) !void {
     var consumed: usize = 0;
-    // Bounded: each pass consumes a byte or writes what the server owes, and both are finite.
+    // Bounded: each pass consumes a byte or writes what the server has to send, and both are
+    // finite.
     for (0..support.to_peer_len + support.events_max) |_| {
         const received = try support.peer_h2.receive(support.to_peer[consumed..support.to_peer_len], support.now_ns);
         if (received.consumed == 0) {
             if (!support.peer_h2.has_pending()) break;
-            support.peer_h2_owe();
+            support.peer_h2_write_pending();
             continue;
         }
         consumed += received.consumed;
         h2_note(read, received.event orelse continue);
     }
     support.to_peer_len = 0;
-    support.peer_h2_owe();
+    support.peer_h2_write_pending();
 }
 
 fn h2_note(read: *H2Read, got: h2.Event) void {

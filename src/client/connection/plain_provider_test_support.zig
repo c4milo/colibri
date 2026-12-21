@@ -29,7 +29,7 @@ const alert_level_fatal: u8 = 2;
 const unexpected_message = [_]u8{ alert_level_fatal, @intFromEnum(tls_provider.Alert.unexpected_message) };
 
 /// Room for the alert of a failure, as a record.
-const owed_len_max: usize = header_len + unexpected_message.len;
+const unsent_alert_len_max: usize = header_len + unexpected_message.len;
 
 /// KeyUpdates in a row the provider reads, chapulin's `CH_KEY_UPDATE_RUN_MAX`. Only a record of
 /// one byte of data or more ends a run.
@@ -39,8 +39,8 @@ pub const PlainProvider = struct {
     /// The protocol the handshake selected (RFC 7301 §3.2).
     alpn: []const u8,
     /// The alert of a failure, which `handshake_write` writes (RFC 9846 §6).
-    owed: [owed_len_max]u8 = undefined,
-    owed_len: usize = 0,
+    unsent_alert: [unsent_alert_len_max]u8 = undefined,
+    unsent_alert_len: usize = 0,
     /// KeyUpdates read since the last record of data, as chapulin counts them.
     key_updates: u32 = 0,
     /// Whether a KeyUpdate asked for an answer that `encrypt_record` has not written yet (RFC 9846
@@ -85,12 +85,12 @@ pub const PlainProvider = struct {
     }
 
     /// Seals the plaintext the caller wrote at `output[header_len..]` as one record where it lies,
-    /// after the answer the provider owes, which moves the record (decision 182). Whole or nothing.
+    /// after the provider's unsent answer, which moves the record (decision 182). Whole or nothing.
     fn encrypt_record(context: *anyopaque, output: []u8, plaintext_len: usize) provider_module.SealError!usize {
         const plain = held(context);
         // RFC 9846 §6: a provider that failed protects no more records.
         if (plain.refuse_seal) return error.TlsFailed;
-        // RFC 9846 §4.7.3: the answer is owed before the next record of data, so empty plaintext
+        // RFC 9846 §4.7.3: the answer is due before the next record of data, so empty plaintext
         // writes nothing.
         if (plaintext_len == 0) return 0;
         // RFC 9846 §5.2: the output holds the answer and the record, or nothing moves.
@@ -107,13 +107,13 @@ pub const PlainProvider = struct {
         return answer_len + header_len + plaintext_len;
     }
 
-    /// The plaintext of one record after the answer the provider owes: the parts go out in one.
+    /// The plaintext of one record after the provider's unsent answer: the parts go out in one.
     fn writable_len(context: *const anyopaque, output_len: usize) usize {
         const answer_len: usize = if (held_const(context).key_update_answer_unsent) header_len + key_update_not_requested.len else 0;
         return @min(output_len -| (answer_len + header_len), tls_provider.constants.protocol.record_plaintext_len_max);
     }
 
-    /// Writes `head` and then `data` in one record of data, after the answer the provider owes, as
+    /// Writes `head` and then `data` in one record of data, after the provider's unsent answer, as
     /// `encrypt_record` writes (decision 139). Whole or nothing.
     fn encrypt_parts(context: *anyopaque, head: []const u8, data: []const u8, output: []u8) provider_module.SealError!usize {
         const plain = held(context);
@@ -160,7 +160,7 @@ pub const PlainProvider = struct {
         }
     }
 
-    /// Reads a KeyUpdate. A request leaves the answer owed to `encrypt_record`.
+    /// Reads a KeyUpdate. A request leaves the answer unsent, for `encrypt_record` to write.
     fn read_key_update(plain: *PlainProvider, content: []const u8, consumed: usize) provider_module.OpenError!provider_module.Opened {
         const requested = std.mem.eql(u8, content, &key_update_requested);
         // RFC 9846 §4.7.3: the one post-handshake message this provider reads is a KeyUpdate.
@@ -169,7 +169,7 @@ pub const PlainProvider = struct {
         // RFC 9846 §4.7.3 sets no limit on a run. chapulin refuses the KeyUpdate past a full run,
         // with unexpected_message, and so does this provider.
         if (plain.key_updates > key_update_run_max) {
-            plain.owed_len = (seal(content_alert, &unexpected_message, &plain.owed) catch unreachable).len;
+            plain.unsent_alert_len = (seal(content_alert, &unexpected_message, &plain.unsent_alert) catch unreachable).len;
             // `take_alert` names the alert that this side sent, as chapulin's adapter does.
             plain.pending_alert = .{ .description = .unexpected_message, .origin = .local };
             // RFC 9846 §6.2: the error alert ends the connection, and the error names the limit.
@@ -182,10 +182,10 @@ pub const PlainProvider = struct {
     fn handshake_write(context: *anyopaque, output: []u8, now_ns: u64) provider_module.HandshakeWriteError!usize {
         _ = now_ns;
         const plain = held(context);
-        if (plain.owed_len > output.len) return error.NoSpaceLeft;
-        const written = plain.owed_len;
-        @memcpy(output[0..written], plain.owed[0..written]);
-        plain.owed_len = 0;
+        if (plain.unsent_alert_len > output.len) return error.NoSpaceLeft;
+        const written = plain.unsent_alert_len;
+        @memcpy(output[0..written], plain.unsent_alert[0..written]);
+        plain.unsent_alert_len = 0;
         return written;
     }
 

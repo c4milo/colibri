@@ -62,8 +62,8 @@ fn start(versions: protocols_module.Protocols) !void {
     starts = true;
 }
 
-/// Reports every event the pool owes with no bytes, starts each connection an `open` asks for
-/// while `starts`, and keeps the events.
+/// Reports every event the pool has to report, with no bytes, starts each connection an `open` asks
+/// for while `starts`, and keeps the events.
 fn collect() !void {
     // Bounded: each pass reports an event, and they are finite.
     for (0..support.events_max) |_| {
@@ -275,7 +275,7 @@ test "decision 125 ruling 8: a connect to an old address that fails after set_de
     try expect_to(find(.open, 1).?.open, &second_host);
 }
 
-test "decision 125 ruling 8: an open still owed when set_destination comes goes to a new address" {
+test "decision 125 ruling 8: an open still unreported when set_destination comes goes to a new address" {
     try start(.{ .h2 = false, .h3 = false });
     var exchanges = [_]Exchange{ get(&bodies[0], "/a"), get(&bodies[1], "/b"), get(&bodies[2], "/c") };
     for (&exchanges) |*exchange| _ = try pool.request(&exchange.request, &exchange.response);
@@ -283,7 +283,7 @@ test "decision 125 ruling 8: an open still owed when set_destination comes goes 
     const one = find(.open, 0).?.open.connection;
     _ = sent(one);
     // The first connection ends after its response, and its slot opens again for the third
-    // exchange. The `close` goes out first, and the `open` is still owed after it.
+    // exchange. The `close` goes out first, and the `open` is still unreported after it.
     var held: [support.buffer_len]u8 = undefined;
     @memcpy(held[0..closing_response.len], closing_response);
     var consumed: usize = 0;
@@ -355,7 +355,7 @@ test "decision 125: an exchange that moves gives a blocked connection its next s
     try testing.expectEqual(0, sent(two).len);
     const sends = count(.send);
     // RFC 9110 §9.2.2: the first connection fails before any of its response, so its GET moves to
-    // the second, which then owes it.
+    // the second, which then has it to send.
     pool.transport_closed(one);
     try collect();
     try testing.expectEqual(sends + 1, count(.send));

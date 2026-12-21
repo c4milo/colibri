@@ -136,7 +136,7 @@ test "decision 146: a drop's time runs from its start, and a later read does not
     const head = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhel";
     @memcpy(support.to_client[0..head.len], head);
     var consumed: usize = 0;
-    // Bounded: a call takes the bytes, or reports one of the few events the connection owes.
+    // Bounded: a call takes the bytes, or reports one of the connection's few unreported events.
     for (0..support.events_max) |_| {
         if (consumed == head.len) break;
         consumed += connection.receive(support.to_client[consumed..head.len], later).consumed;

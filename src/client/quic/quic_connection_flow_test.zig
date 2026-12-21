@@ -247,7 +247,7 @@ test "the transport's close ends a written exchange closed and a waiting one ref
     try testing.expectError(error.ConnectionClosed, connection.request(&waiting.request, &waiting.response));
 }
 
-test "RFC 9000 §10.2: an active connection that fails owes its CONNECTION_CLOSE, with INTERNAL_ERROR" {
+test "RFC 9000 §10.2: an active connection that fails makes its CONNECTION_CLOSE due, with INTERNAL_ERROR" {
     try support.start(&support.alpn_h3, &support.alpn_h3, false);
     try support.pump(support.rounds_default);
     try testing.expect(!quic.Connection.close_due(&connection.transport));

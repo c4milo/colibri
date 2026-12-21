@@ -3,8 +3,8 @@
 //! through h11's or h2's `connection_tls`, which apply each protocol's rules to its records.
 //!
 //! A handshake that fails ends the connection with what chapulin wrote, the alert that says why
-//! last (RFC 9846 §6.2). A record that fails ends it with the alert the provider owes, which
-//! `send` writes, and no data after it (RFC 9846 §6). A connection that is over sends its
+//! last (RFC 9846 §6.2). A record that fails ends it with the alert the provider has to send,
+//! which `send` writes, and no data after it (RFC 9846 §6). A connection that is over sends its
 //! `close_notify` after its last record (RFC 9846 §6.1). A ticket the server issues after the
 //! handshake (RFC 9846 §4.7.1) is taken as the records that carried it open.
 const std = @import("std");
@@ -33,8 +33,9 @@ const record_header_len = tls_provider.constants.protocol.record_header_len;
 /// records.
 pub fn handshake(connection: *Connection, input: []u8, now_ns: u64) usize {
     assert(connection.phase == .handshake);
-    // chapulin writes all a call owes, a ClientHello or the alert of a refused flight, and the
-    // output holds every flight the handshake writes before a send (`constants.limits.flights_max`).
+    // chapulin writes all that a call has to send, a ClientHello or the alert of a refused flight,
+    // and the output holds every flight the handshake writes before a send
+    // (`constants.limits.flights_max`).
     assert(internal.room(connection).len >= constants.limits.flight_len_max);
     const progress = connection.tls_client.handshake(input, internal.room(connection)) catch {
         // RFC 9846 §6.2: what the refused handshake wrote ends with the alert that says why, and
@@ -72,7 +73,7 @@ pub fn attach_provider(connection: *Connection, provider: tls_provider.Provider)
         .none => unreachable,
     };
     attached catch {
-        connection.owed.connected = false;
+        connection.unreported_events.connected = false;
         connection.phase = .closed;
         internal.fail(connection);
         return false;
@@ -119,16 +120,16 @@ pub fn read(connection: *Connection, input: []u8, now_ns: u64) usize {
 fn read_held(connection: *Connection, now_ns: u64) void {
     // Bounded: each pass takes bytes, or ends the loop.
     for (0..connection.plain_in_len + 1) |_| {
-        if (connection.plain_in_len == 0 and !h11_end_owed(connection)) return;
+        if (connection.plain_in_len == 0 and !h11_end_unreported(connection)) return;
         const taken = internal.read_protocol(connection, connection.plain_in[0..connection.plain_in_len], now_ns);
         internal.take_plaintext(connection, taken);
         if (taken == 0) return;
     }
 }
 
-/// Whether h11 owes the end of a body after its last bytes, which it reports with no bytes. A
-/// piece of a streamed response held that end back until its release (decision 153).
-fn h11_end_owed(connection: *const Connection) bool {
+/// Whether h11 has not reported the end of a body after its last bytes, which it reports with no
+/// bytes. A piece of a streamed response held that end back until its release (decision 153).
+fn h11_end_unreported(connection: *const Connection) bool {
     return connection.session == .h11 and connection.session.h11.end_unreported;
 }
 
@@ -156,13 +157,13 @@ fn open_records(connection: *Connection, input: []u8, now_ns: u64) Taken {
     for (0..input.len + 1) |_| {
         // RFC 9846 §6.1: nothing after the peer's close_notify is read. RFC 9846 §4.7.3 asks for a
         // KeyUpdate's answer "prior to sending its next Application Data record". The provider
-        // writes the answer in front of that record, so this loop opens records while it is owed.
+        // writes the answer in front of that record, so this loop opens records while it is unsent.
         if (connection.peer_closed or connection.stopped) return taken;
         const room = connection.plain_in[connection.plain_in_len..];
         const record = decrypt(connection, input[taken.consumed..], room, now_ns) catch |failure| switch (failure) {
             // The protocol has not read enough of what earlier records held.
             error.NoSpaceLeft => return taken,
-            // An h2 connection error with its GOAWAY queued, or TLS failed with its alert owed.
+            // An h2 connection error with its GOAWAY queued, or TLS failed with its alert unsent.
             error.ConnectionFailed, error.TlsFailed => {
                 taken.failed = true;
                 return taken;
@@ -185,8 +186,8 @@ fn keep(connection: *Connection, record: Opened) bool {
     return record.plaintext_len > 0;
 }
 
-/// Writes what the handshake owes, or the flight's records, then seals the protocol's bytes, then
-/// the `close_notify` once the connection is over. Returns the bytes written into `output`.
+/// Writes what the handshake has to send, or the flight's records, then seals the protocol's bytes,
+/// then the `close_notify` once the connection is over. Returns the bytes written into `output`.
 pub fn send(connection: *Connection, output: []u8, now_ns: u64) usize {
     // The ClientHello is staged at `init`, and goes out whether or not `receive` ran first.
     if (connection.phase == .handshake) _ = handshake(connection, &.{}, now_ns);
@@ -205,17 +206,17 @@ pub fn send(connection: *Connection, output: []u8, now_ns: u64) usize {
     return written;
 }
 
-/// Seals as much of the protocol's bytes as `output` holds. A provider that owes the answer to a
-/// KeyUpdate writes it in front of the first record. After a failure, it writes only its alert.
+/// Seals as much of the protocol's bytes as `output` holds. A provider with an unsent answer to
+/// a KeyUpdate writes it in front of the first record. After a failure, it writes only its alert.
 fn seal(connection: *Connection, output: []u8, now_ns: u64) usize {
     var written: usize = 0;
     // Bounded: a pass seals a record at least, or ends the loop.
     for (0..constants.limits.seals_per_send_max) |_| {
         const sealed = seal_pass(connection, connection.output[0..connection.output_len], output[written..], now_ns) catch |failure| switch (failure) {
-            // The output cannot hold the alert the provider owes: it waits for the next call.
+            // The output cannot hold the provider's unsent alert: it waits for the next call.
             error.NoSpaceLeft => return written,
             // RFC 9846 §6: no data goes out after a failure, and the next pass writes the alert
-            // the provider owes.
+            // the provider has to send.
             error.TlsFailed => {
                 connection.output_len = 0;
                 internal.fail(connection);
@@ -232,14 +233,14 @@ fn seal(connection: *Connection, output: []u8, now_ns: u64) usize {
 
 /// Seals as much of `content`, the caller's own bytes, as `output` holds, with no copy into the
 /// connection's output (https://github.com/c4milo/colibri/issues/105). A record that fails ends
-/// the connection, and the alert the provider owes is written in place of the content.
+/// the connection, and the alert the provider has to send is written in place of the content.
 pub fn seal_content(connection: *Connection, content: []const u8, output: []u8, now_ns: u64) tls_provider.provider.Sealed {
     assert(connection.output_len == 0);
     var taken: tls_provider.provider.Sealed = .{ .consumed = 0, .written = 0 };
     // Bounded: a pass seals a record at least, or ends the loop.
     for (0..constants.limits.seals_per_send_max) |_| {
         const sealed = seal_pass(connection, content[taken.consumed..], output[taken.written..], now_ns) catch |failure| switch (failure) {
-            // The output cannot hold the alert the provider owes: it waits for the next call.
+            // The output cannot hold the provider's unsent alert: it waits for the next call.
             error.NoSpaceLeft => return taken,
             // RFC 9846 §6: no data goes out after a failure, and `seal` writes the alert.
             error.TlsFailed => {
@@ -278,7 +279,7 @@ fn writable_len(connection: *const Connection, output_len: usize) usize {
 /// Seals an h2 DATA frame's `head` and the caller's `data` as one run of plaintext, with no copy
 /// into the connection's output (decision 139). `send_content` sized the frame by
 /// `h2.Connection.writable_len`, so it fits. A record that fails ends the connection, and the
-/// alert the provider owes is written in place of the frame.
+/// alert the provider has to send is written in place of the frame.
 pub fn seal_frame(connection: *Connection, head: []const u8, data: []const u8, output: []u8, now_ns: u64) usize {
     assert(connection.output_len == 0);
     return h2.Connection.encrypt_parts(&connection.session.h2, head, data, output) catch |failure| switch (failure) {

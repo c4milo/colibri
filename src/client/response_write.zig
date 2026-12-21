@@ -62,7 +62,7 @@ pub fn append_body(slot: *Slot, octets: []const u8, cpu_features: coding.CpuFeat
 
 /// Copies the start of `octets` into the caller's empty `body`, as much as it holds, as the next
 /// piece of a streamed response (decision 153 ruling 7), and returns the bytes copied. The piece
-/// is held, and its `body` event owed, until the caller releases it.
+/// is held until the caller releases it, and its `body` event is unreported.
 pub fn hold_piece(slot: *Slot, octets: []const u8) usize {
     assert(octets.len > 0);
     const room = piece_room(slot);
@@ -85,19 +85,19 @@ pub fn hold_len(slot: *Slot, len: usize) void {
     assert(len > 0 and len <= piece_room(slot).len);
     slot.response.body_len = len;
     slot.body_held = true;
-    slot.body_owed = true;
+    slot.body_unreported = true;
 }
 
 /// Whether `body` holds a piece that a `body` event reported, which the caller may give back
 /// (decision 153 ruling 7).
 pub fn piece_reported(slot: *const Slot) bool {
-    return slot.body_held and !slot.body_owed;
+    return slot.body_held and !slot.body_unreported;
 }
 
 /// The caller gave back the piece `body` held. Returns its bytes, the flow credit the connection
 /// gives back for it (RFC 9113 §6.9, RFC 9000 §4.1).
 pub fn release_piece(slot: *Slot) usize {
-    assert(slot.body_held and !slot.body_owed);
+    assert(slot.body_held and !slot.body_unreported);
     const len = slot.response.body_len;
     slot.response.body_len = 0;
     slot.body_held = false;

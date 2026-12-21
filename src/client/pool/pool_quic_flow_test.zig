@@ -152,7 +152,7 @@ test "a shut-down pool ends a handshake no exchange waits for, and closes" {
     pool.cancel(id, quic_support.now_ns);
     pool.shutdown();
     try collect();
-    // RFC 9000 §10.2: the abandoned connection owes its CONNECTION_CLOSE, then runs its closing
+    // RFC 9000 §10.2: the abandoned connection sends its CONNECTION_CLOSE, then runs its closing
     // period, and the pool closes after it.
     try testing.expectEqual(pool_module.Phase.failed, pool.phase(pool_support.slot_of(pool, .quic)));
     try pump(rounds_past_probe * 4);
@@ -208,8 +208,8 @@ test "RFC 9000 §10.2: a handshake the pool abandoned carries nothing, though da
         withheld_count += 1;
     }
     try testing.expect(withheld_count > 0);
-    // The shut-down pool holds nothing, so it abandons the handshake, which owes its
-    // CONNECTION_CLOSE and has not sent it.
+    // The shut-down pool holds nothing, so it abandons the handshake, which has its
+    // CONNECTION_CLOSE to send and has not sent it.
     pool.cancel(id, quic_support.now_ns);
     pool.shutdown();
     try collect();
@@ -262,7 +262,7 @@ test "RFC 9114 §5.1: a QUIC connection idle near its timeout closes, and the ne
     try testing.expectEqual(null, opened(2));
 }
 
-/// Passes the server each datagram the pool owes. Time stays where it is.
+/// Passes the server each datagram the pool has to send. Time stays where it is.
 fn to_server() !void {
     for (0..datagrams_per_round_max) |_| {
         const sent = pool.send_datagram(&fixture.datagram, quic_support.now_ns) orelse return;
@@ -271,7 +271,7 @@ fn to_server() !void {
     }
 }
 
-/// Passes the pool each datagram the server owes.
+/// Passes the pool each datagram the server has to send.
 fn to_pool() !void {
     for (0..datagrams_per_round_max) |_| {
         const len = (try quic_support.server_send(&fixture.datagram)) orelse return;

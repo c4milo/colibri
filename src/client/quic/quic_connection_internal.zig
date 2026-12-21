@@ -12,22 +12,22 @@ const QuicConnection = quic_connection.QuicConnection;
 const Config = quic_connection.Config;
 const Parameters = quic.transport_parameters.Parameters;
 
-/// Takes no new request from here on, and owes the caller the `draining` event.
+/// Takes no new request from here on, and has the `draining` event to report.
 pub fn start_draining(connection: *QuicConnection) void {
     if (connection.draining) return;
     connection.draining = true;
-    connection.owed.draining = true;
+    connection.unreported_events.draining = true;
 }
 
-/// Ends the connection on a failure: every exchange it holds ends, and what QUIC owes, such as
-/// its CONNECTION_CLOSE, still goes out.
+/// Ends the connection on a failure: every exchange it holds ends, and what QUIC has to send,
+/// such as its CONNECTION_CLOSE, still goes out.
 pub fn fail(connection: *QuicConnection) void {
     connection.stopped = true;
     connection.failed = true;
     const transport = &connection.transport;
-    // RFC 9000 §10.2: an active connection that ends owes its CONNECTION_CLOSE, unless h3 or
-    // QUIC already owes one. The loss timer's refusals owe none, and RFC 9000 §20.1 closes
-    // them with INTERNAL_ERROR.
+    // RFC 9000 §10.2: an active connection that ends makes its CONNECTION_CLOSE due, unless h3
+    // or QUIC already made one due. The loss timer's refusals make none due, and RFC 9000 §20.1
+    // closes them with INTERNAL_ERROR.
     if (transport.termination.state == .active and !quic.Connection.close_due(transport)) {
         quic.Connection.initiate_close(transport, quic.ConnectionClose.transport(quic.error_code.internal_error, null));
     }
@@ -39,7 +39,7 @@ pub fn fail(connection: *QuicConnection) void {
     assert(connection.slots.idle());
 }
 
-/// Owes the server a CONNECTION_CLOSE carrying h3's `code` (RFC 9000 §10.2, RFC 9114 §8).
+/// Queues a CONNECTION_CLOSE with h3's `code` for the server (RFC 9000 §10.2, RFC 9114 §8).
 pub fn close_quic(connection: *QuicConnection, code: u64) void {
     quic.Connection.initiate_close(&connection.transport, .{
         .layer = .application,
@@ -66,8 +66,8 @@ pub fn parameters(config: *const Config, capacity: u64) Parameters {
     // pool is all the client holds (decision 61), so no window grants more than it.
     held.initial_max_data = capacity;
     // RFC 9000 §18.2: one request stream starts with one stream's window (decision 153 ruling 11).
-    // Decision 49 as amended grows it up to the pool less its reserve, that one window, and owes
-    // MAX_DATA once the credit left is below it. A held stream thus leaves the others credit.
+    // Decision 49 as amended grows it up to the pool less its reserve, that one window, and makes
+    // MAX_DATA due once the credit left is below it. A held stream thus leaves the others credit.
     held.initial_max_stream_data_bidi_local = @min(constants.policy.quic_stream_window, capacity);
     held.initial_max_stream_data_uni = @min(constants.policy.quic_stream_window, capacity);
     held.initial_max_streams_uni = h3.constants.limits.uni_streams_max;

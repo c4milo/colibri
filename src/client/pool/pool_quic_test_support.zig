@@ -113,7 +113,7 @@ pub fn post(body: []u8) Exchange {
     return .{ .request = .{ .method = "POST", .path = "/dns-query", .body = "query" }, .response = .{ .body = body } };
 }
 
-/// Reports every event the pool owes, with no datagram, and keeps them.
+/// Reports every event the pool has to report, with no datagram, and keeps them.
 pub fn collect() !void {
     for (0..support.events_max) |_| {
         const received = pool.receive(.none, quic_support.now_ns);

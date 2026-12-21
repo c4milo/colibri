@@ -386,12 +386,12 @@ test "decision 153 ruling 7: a cancel gives back an h2 piece, and the stream's t
 fn peer_h2_echo() !usize {
     var echoed: usize = 0;
     var consumed: usize = 0;
-    // Bounded: each pass consumes a byte or writes what the peer owes, and both are finite.
+    // Bounded: each pass consumes a byte or writes what the peer has to send, and both are finite.
     for (0..support.to_peer_len + support.events_max) |_| {
         const read = try support.peer_h2.receive(support.to_peer[consumed..support.to_peer_len], support.now_ns);
         if (read.consumed == 0) {
             if (!support.peer_h2.has_pending()) break;
-            support.peer_h2_owe();
+            support.peer_h2_write_pending();
             continue;
         }
         consumed += read.consumed;
@@ -405,7 +405,7 @@ fn peer_h2_echo() !usize {
         echoed += data.payload.len;
     }
     support.to_peer_len = 0;
-    support.peer_h2_owe();
+    support.peer_h2_write_pending();
     return echoed;
 }
 

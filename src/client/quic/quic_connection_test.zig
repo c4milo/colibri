@@ -147,14 +147,14 @@ test "decision 153 ruling 3: over h3, an empty piece of a request not yet writte
     // request, so the connection holds the piece until the stream opens.
     try connection.write_body(id, "", false);
     const slot = connection.slots.of_id(id).?;
-    try testing.expect(slot.stage == .queued and slot.piece_held and !slot.taken_owed);
+    try testing.expect(slot.stage == .queued and slot.piece_held and !slot.body_taken_unreported);
     // One send opens the stream. The piece holds no byte that QUIC may send again (RFC 9000
     // §13.3), so the connection gives it up before the server acknowledges the head.
     var datagram: [quic.constants.protocol.datagram_len_max]u8 = undefined;
     try testing.expect(connection.send(&datagram, support.now_ns) != null);
-    try testing.expect(slot.stage == .sent and !slot.piece_held and slot.taken_owed);
+    try testing.expect(slot.stage == .sent and !slot.piece_held and slot.body_taken_unreported);
     try support.collect();
-    try testing.expect(support.find(.body_taken) != null and !slot.taken_owed);
+    try testing.expect(support.find(.body_taken) != null and !slot.body_taken_unreported);
 }
 
 test "RFC 9114 §4.1.1: H3_REQUEST_REJECTED ends an exchange refused, and another code ends it reset" {

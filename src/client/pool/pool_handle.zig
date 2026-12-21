@@ -47,18 +47,18 @@ pub fn handle_of(pool: anytype, slot: u32) ConnectionHandle {
     return .{ .slot = slot, .generation = link(pool, slot).generation };
 }
 
-/// The handle of the connection whose `close` `slot` owes.
+/// The handle of the connection whose `close` `slot` has not reported.
 pub fn closing_handle(pool: anytype, slot: u32) ConnectionHandle {
     const held = link(pool, slot);
-    assert(held.close_owed);
+    assert(held.close_unreported);
     return .{ .slot = slot, .generation = held.close_generation };
 }
 
-/// The link that owes the `close` of the connection `handle` names, or null.
-pub fn owed_close(pool: anytype, handle: ConnectionHandle) ?*@TypeOf(pool.quic_link) {
+/// The link that has not reported the `close` of the connection `handle` names, or null.
+pub fn unreported_close_link(pool: anytype, handle: ConnectionHandle) ?*@TypeOf(pool.quic_link) {
     if (handle.slot >= slots_count(pool)) return null;
     const held = link(pool, handle.slot);
-    if (!held.close_owed or held.close_generation != handle.generation) return null;
+    if (!held.close_unreported or held.close_generation != handle.generation) return null;
     return held;
 }
 

@@ -24,8 +24,8 @@ const Slot = slots_module.Slot;
 
 comptime {
     // Decision 152: `check_request` refuses a trailer section past `field_section_size_max`. Each
-    // line's 32 bytes of that size hold its ": " and CRLF, and the first line's hold the CRLF
-    // owed, the last chunk and the empty line (RFC 9112 §7.1), so an empty output holds the end.
+    // line's 32 bytes of that size hold its ": " and CRLF, and the first line's hold the unsent
+    // CRLF, the last chunk and the empty line (RFC 9112 §7.1), so an empty output holds the end.
     assert(constants.limits.output_len >= core.constants.limits.field_section_size_max);
 }
 

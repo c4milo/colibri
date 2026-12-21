@@ -250,7 +250,7 @@ test {
     _ = @import("response_write.zig");
     _ = @import("coding.zig");
     _ = @import("coding_pool.zig");
-    _ = @import("owed.zig");
+    _ = @import("unreported_events.zig");
     _ = @import("event_internal.zig");
     _ = @import("pool/pool_choice.zig");
     _ = @import("pool/pool_config_test.zig");

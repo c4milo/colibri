@@ -59,7 +59,7 @@ fn peer_key_updates(count: usize) !void {
     for (0..count) |_| try peer_record(plain_support.content_handshake, &plain_support.key_update_requested);
 }
 
-test "RFC 9846 §4.7.3: a record opens while a KeyUpdate's answer is owed, and the answer comes first" {
+test "RFC 9846 §4.7.3: a record opens while a KeyUpdate's answer is unsent, and the answer comes first" {
     try attach_plain();
     var first: support.Exchange = .{ .request = .{ .method = "GET", .path = "/a" }, .response = .{ .body = &bodies[0] } };
     _ = try connection.request(&first.request, &first.response);
@@ -69,14 +69,14 @@ test "RFC 9846 §4.7.3: a record opens while a KeyUpdate's answer is owed, and t
     try peer_record(plain_support.content_handshake, &plain_support.key_update_requested);
     try peer_record(plain_support.content_application_data, response);
     try support.client_receive();
-    // The response behind the KeyUpdate opens with the answer still owed.
+    // The response behind the KeyUpdate opens with the answer still unsent.
     try testing.expectEqual(0, support.to_client_len);
     try testing.expectEqual(.response, first.response.result);
     try testing.expectEqual(ok, @intFromEnum(first.response.status));
     try testing.expectEqualStrings("hi", first.response.body_received());
     // RFC 9846 §4.7.3: the answer is sent "prior to sending its next Application Data record".
-    // Alone it is no debt, so no `send` comes for it (decision 125): the provider writes it in
-    // front of the next record of data.
+    // Alone it does not count as unsent bytes, so no `send` comes for it (decision 125): the
+    // provider writes it in front of the next record of data.
     try testing.expect(!connection.should_send());
     var second: support.Exchange = .{ .request = .{ .method = "GET", .path = "/b" }, .response = .{ .body = &bodies[1] } };
     _ = try connection.request(&second.request, &second.response);

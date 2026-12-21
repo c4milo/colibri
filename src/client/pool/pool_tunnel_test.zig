@@ -153,7 +153,7 @@ fn Tests(comptime Pool: type) type {
             return id;
         }
 
-        /// Writes what the pool's connection owes into the peer's buffer.
+        /// Writes what the pool's connection has to send into the peer's buffer.
         fn send() void {
             support.to_peer_len += pool.send_stream(pool_support.connection_of(&pool, .tcp), support.to_peer[support.to_peer_len..], support.now_ns);
         }
@@ -257,7 +257,8 @@ fn Tests(comptime Pool: type) type {
             // The program's connect fails, and the pool has no other address to try.
             const opened = pool.receive(.none, support.now_ns).event.?.open;
             pool.transport_closed(opened.connection);
-            // The pool ended both, and reports one at a call. The second one's end is still owed.
+            // The pool ended both, and reports one at a call. The second one's end is still
+            // unreported.
             try testing.expectEqual(&first.response, pool.receive(.none, support.now_ns).event.?.finished.response);
             try testing.expectError(error.TunnelNotOpen, pool.write_body(id, "x", .more));
             try testing.expectEqual(&second.response, pool.receive(.none, support.now_ns).event.?.finished.response);

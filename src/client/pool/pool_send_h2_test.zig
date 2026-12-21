@@ -1,7 +1,7 @@
-//! The tests of a pool over h2 in cleartext (decision 125): a connection that an upload blocked
-//! on h2's flow control (RFC 9113 §6.9) gets its next `send` from a call of the program that gives
-//! it a debt it can write, and exchanges past one connection's slots wait for a slot. The peer is
-//! h2's server side in the same process, and it reads nothing, so it opens no window.
+//! The tests of a pool over h2 in cleartext (decision 125): a connection that an upload blocked on
+//! h2's flow control (RFC 9113 §6.9) gets its next `send` from a call of the program that gives it
+//! bytes it can write, and exchanges past one connection's slots wait for a slot. The peer is h2's
+//! server side in the same process, and it reads nothing, so it opens no window.
 const std = @import("std");
 const support = @import("../connection/connection_test_support.zig");
 const pool_module = @import("pool.zig");
@@ -39,8 +39,8 @@ const host_octet: u8 = 0x7f;
 const loopback: [ipv4_len]u8 = @splat(host_octet);
 const addresses = [_]pool_module.Address{pool_module.Address.init(&loopback, 0)};
 
-/// Reports every event the pool owes, starts the connection an `open` asks for, and keeps the
-/// events. The peer sends nothing, so each call passes no bytes.
+/// Reports every event the pool has to report, starts the connection an `open` asks for, and keeps
+/// the events. The peer sends nothing, so each call passes no bytes.
 fn collect() !void {
     // Bounded: each pass reports an event, and they are finite.
     for (0..support.events_max) |_| {
@@ -59,14 +59,15 @@ fn count(tag: std.meta.Tag(Event)) usize {
     return counted;
 }
 
-/// Writes what `connection` owes into the peer's buffer, and returns how much.
+/// Writes what `connection` has to send into the peer's buffer, and returns how much.
 fn send(connection: ConnectionHandle) usize {
     const written = pool.send_stream(connection, support.to_peer[support.to_peer_len..], support.now_ns);
     support.to_peer_len += written;
     return written;
 }
 
-/// Sends what the upload's connection owes until a call writes nothing: the window is spent.
+/// Sends the unsent bytes of the upload's connection until a call writes nothing: the window is
+/// spent.
 fn spend_window(connection: ConnectionHandle) !void {
     for (0..sends_max) |_| {
         try collect();

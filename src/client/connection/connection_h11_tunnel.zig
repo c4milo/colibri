@@ -45,9 +45,9 @@ pub fn on_final_head(connection: *Connection, slot: *Slot) void {
 }
 
 /// The program's last piece went out. RFC 9112 §9.6: a tunnel ends with its connection, so the
-/// exchange ends as a response that is whole, and the connection closes once `send` wrote what
-/// it owes. RFC 6455 §7.1.1 lets a client close the connection once it sent and received a Close
-/// message.
+/// exchange ends as a response that is whole, and the connection closes once `send` wrote what it
+/// has to send. RFC 6455 §7.1.1 lets a client close the connection once it sent and received a
+/// Close message.
 pub fn end_written(connection: *Connection, slot: *Slot) void {
     assert(connection.draining and slot.content_ended);
     slots_module.end(slot, .response);

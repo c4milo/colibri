@@ -82,7 +82,8 @@ fn collect() !void {
     return error.TestUnexpectedResult;
 }
 
-/// Writes what the pool's connection owes into the peer's buffer, and reports what that changed.
+/// Writes what the pool's connection has to send into the peer's buffer, and reports what that
+/// changed.
 fn send() !void {
     support.to_peer_len += pool.send_stream(pool_support.connection_of(&pool, .tcp), support.to_peer[support.to_peer_len..], support.now_ns);
     try collect();
@@ -212,7 +213,7 @@ test "decision 153 ruling 3: a streamed request refused after a take ends closed
     // RFC 9113 §8.7: REFUSED_STREAM says the server processed none of the request, yet the program
     // may have reused the piece's memory.
     try support.peer_h2.reset_stream(1, h2.constants.protocol.error_refused_stream);
-    support.peer_h2_owe();
+    support.peer_h2_write_pending();
     try collect();
     try testing.expectEqual(.closed, put.response.result);
     try testing.expectEqual(1, count(.finished));
@@ -290,9 +291,9 @@ test "decision 153 ruling 7: a streamed response refused after its head ends clo
     // RFC 9113 §8.7 then lets a client send a refused request again on another connection, but
     // the program has its head.
     support.peer_h2.shutdown(h2.constants.protocol.error_no_error);
-    support.peer_h2_owe();
+    support.peer_h2_write_pending();
     try support.peer_h2.reset_stream(1, h2.constants.protocol.error_refused_stream);
-    support.peer_h2_owe();
+    support.peer_h2_write_pending();
     try collect();
     try testing.expectEqual(.closed, get.response.result);
     // The exchange never moved, so the head the program had is still in its response.
@@ -324,8 +325,8 @@ test "decision 153 ruling 7: write_body on an exchange the pool ended returns Bo
 /// (decision 125). Test-only.
 var blocked_output: [constants.limits.stream_output_len_min]u8 = undefined;
 
-/// Requires the pool's connection to owe nothing: a `send_stream` writes nothing, and no `send`
-/// follows until a call of the program gives it a debt.
+/// Requires the pool's connection to have nothing to send: a `send_stream` writes nothing, and no
+/// `send` follows until a call of the program gives it bytes to send.
 fn expect_blocked() !void {
     try testing.expectEqual(0, pool.send_stream(pool_support.connection_of(&pool, .tcp), &blocked_output, support.now_ns));
     events_len = 0;
@@ -381,11 +382,11 @@ test "decision 125: release_body gives a connection that found nothing to send i
     pool.release_body(id);
     try collect();
     try testing.expectEqual(2, count(.body));
-    // The connection's window opened at the preface, so it owes nothing, and the stream's
+    // The connection's window opened at the preface, so it has nothing to send, and the stream's
     // WINDOW_UPDATE waits for the release.
     try send();
     try expect_blocked();
-    // RFC 9113 §6.9.1: the two pieces pass the threshold, so the release owes a WINDOW_UPDATE.
+    // RFC 9113 §6.9.1: the two pieces pass the threshold, so the release makes a WINDOW_UPDATE due.
     pool.release_body(id);
     try collect();
     try testing.expectEqual(1, count(.send));

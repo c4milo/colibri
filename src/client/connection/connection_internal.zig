@@ -1,7 +1,7 @@
 //! What the files of the client's TCP connection call on it between themselves, and no caller of
 //! the module does: opening its protocol's session, reading the protocol, the room in its output,
-//! what it owes the caller, and its failure. `client.zig` does not export this file, so a program
-//! reaches none of it (design §8 step 17f).
+//! the events it has not reported, and its failure. `client.zig` does not export this file, so a
+//! program reaches none of it (design §8 step 17f).
 const std = @import("std");
 const assert = std.debug.assert;
 const http = @import("http");
@@ -32,7 +32,7 @@ pub fn open_session(connection: *Connection, chosen: Protocol) void {
         .h3 => unreachable,
     }
     connection.phase = .open;
-    connection.owed.connected = true;
+    connection.unreported_events.connected = true;
     assert(connection.protocol().? == chosen);
 }
 
@@ -56,19 +56,19 @@ pub fn read_protocol(connection: *Connection, plaintext: []const u8, now_ns: u64
     };
 }
 
-/// Takes the ticket the server issued, if any, and owes the caller its event. Over TLS only.
+/// Takes the ticket the server issued, if any, and then has its event to report. Over TLS only.
 pub fn collect_ticket(connection: *Connection) void {
     assert(connection.config.tls != null);
     const issued = connection.tls_client.take_ticket() orelse return;
     wipe_ticket(connection);
     connection.ticket = issued;
-    connection.owed.ticket = true;
+    connection.unreported_events.ticket = true;
 }
 
 pub fn wipe_ticket(connection: *Connection) void {
     if (connection.ticket) |*held| held.wipe();
     connection.ticket = null;
-    connection.owed.ticket = false;
+    connection.unreported_events.ticket = false;
 }
 
 /// Keeps what the Alt-Svc lines of a final response's `section` say, from its regular line
@@ -80,25 +80,25 @@ pub fn note_alt_svc(connection: *Connection, section: *const http.FieldSection, 
     connection.alt_svc = alt_svc.from_section(section, first, host) orelse return;
 }
 
-/// Takes no new request from here on, and owes the caller the `draining` event.
+/// Takes no new request from here on, and has the `draining` event to report.
 pub fn start_draining(connection: *Connection) void {
     if (connection.draining) return;
     connection.draining = true;
-    connection.owed.draining = true;
+    connection.unreported_events.draining = true;
 }
 
 /// Ends the connection on a failure: every exchange it holds ends, nothing more is read, and
-/// what it owes goes out.
+/// what it has to send goes out.
 pub fn fail(connection: *Connection) void {
     // RFC 9113 §5.4.1, RFC 9112 §9.6 and RFC 9846 §6: after a connection error nothing more is
-    // read, and the connection closes once what it owes is out.
+    // read, and the connection closes once what it has to send is out.
     connection.stopped = true;
     connection.failed = true;
     connection.slots.end_all(.refused, .closed);
     assert(connection.slots.idle());
 }
 
-/// Whether the protocol owes bytes `write_owed` has not written yet.
+/// Whether the protocol has bytes to send that `write_pending` has not written yet.
 pub fn protocol_pending(connection: *const Connection) bool {
     return switch (connection.session) {
         .h2 => connection.session.h2.has_pending(),
@@ -116,9 +116,10 @@ pub fn tls_failed(connection: *const Connection) bool {
     };
 }
 
-/// Whether the TLS provider owes the alert of a failure (RFC 9846 §6). It owes a KeyUpdate's answer
-/// alone never: the provider writes it in front of the next record of data (RFC 9846 §4.7.3).
-pub fn handshake_owed(connection: *const Connection) bool {
+/// Whether the TLS provider has the alert of a failure to send (RFC 9846 §6). A KeyUpdate's answer
+/// alone never makes it true: the provider writes it in front of the next record of data (RFC 9846
+/// §4.7.3).
+pub fn has_unsent_alert(connection: *const Connection) bool {
     return switch (connection.session) {
         .h2 => connection.session.h2.alert_unsent,
         .h11 => connection.session.h11.alert_unsent,
@@ -126,18 +127,18 @@ pub fn handshake_owed(connection: *const Connection) bool {
     };
 }
 
-/// Whether an open connection may owe bytes that its output does not hold yet: what the protocol
-/// owes, a request not written whole, and over TLS an alert or the `close_notify` (decision 125).
-/// After a record failed, the alert is all that goes out, and the pool closes the transport once
-/// it is out, before it asks again.
+/// Whether an open connection may have bytes to send that its output does not hold yet: what the
+/// protocol has to send, a request not written whole, and over TLS an alert or the `close_notify`
+/// (decision 125). After a record failed, the alert is all that goes out, and the pool closes the
+/// transport once it is out, before it asks again.
 pub fn should_send_when_open(connection: *const Connection) bool {
     assert(connection.phase == .open);
     const over_tls = connection.config.tls != null;
     if (protocol_pending(connection)) return true;
     if (!connection.stopped and connection.slots.unwritten()) return true;
     if (!over_tls) return false;
-    // RFC 9846 §6: after a failure, the provider owes its alert.
-    if (handshake_owed(connection)) return true;
+    // RFC 9846 §6: after a failure, the provider has its alert to send.
+    if (has_unsent_alert(connection)) return true;
     // RFC 9846 §6.1: "Each party MUST send a "close_notify" alert before closing its write side of
     // the connection".
     return !connection.close_sent and finished(connection);
@@ -178,12 +179,12 @@ pub fn record_fill(connection: *const Connection) usize {
 /// Whether the connection has nothing more to write but what `output` holds and, over TLS,
 /// its `close_notify`.
 pub fn finished(connection: *const Connection) bool {
-    return connection.owed.closed_reported and !protocol_pending(connection);
+    return connection.unreported_events.closed_reported and !protocol_pending(connection);
 }
 
-/// Writes what the protocol owes on its own, such as its preface, the acknowledgments and a
+/// Writes what the protocol sends on its own, such as its preface, the acknowledgments and a
 /// GOAWAY, after what `output` holds. Returns whether it wrote anything. `send` calls it first.
-pub fn write_owed(connection: *Connection, now_ns: u64) bool {
+pub fn write_pending(connection: *Connection, now_ns: u64) bool {
     if (connection.phase != .open) return false;
     const free = room(connection);
     const written = switch (connection.session) {

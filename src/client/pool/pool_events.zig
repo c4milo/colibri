@@ -47,20 +47,20 @@ pub fn plan(pool: anytype, now_ns: u64) void {
     }
 }
 
-/// The first event the pool owes of its own, or null: a connection to open or close, an exchange
-/// it ended, and its close.
-pub fn owed(pool: anytype) ?Event {
+/// The first unreported event of the pool's own, or null: a connection to open or close, an
+/// exchange it ended, and its close.
+pub fn next_unreported_event(pool: anytype) ?Event {
     for (0..pool_handle.slots_count(pool)) |index| {
         const slot = slot_at(pool, index);
         const link = pool_handle.link(pool, slot);
         // The caller closes a slot's socket before it opens the next one.
-        if (link.close_owed) {
+        if (link.close_unreported) {
             const closing = pool_handle.closing_handle(pool, slot);
-            link.close_owed = false;
+            link.close_unreported = false;
             return .{ .close = closing };
         }
-        if (link.open_owed) {
-            link.open_owed = false;
+        if (link.open_unreported) {
+            link.open_unreported = false;
             return .{ .open = .{ .connection = pool_handle.handle_of(pool, slot), .transport = pool_handle.transport_of(pool, slot), .to = link.to } };
         }
     }
@@ -74,10 +74,10 @@ pub fn owed(pool: anytype) ?Event {
     return .closed;
 }
 
-/// A TCP connection's `send`, once for each debt (decision 125): the connection may owe bytes,
-/// no `send` for them is outstanding, and no `send_stream` found it blocked since it last read
-/// bytes or the program last made a call.
-pub fn owed_send(pool: anytype) ?Event {
+/// A TCP connection's `send`, which comes once for its unsent bytes (decision 125): the connection
+/// may have bytes to send, no `send` for them is outstanding, and no `send_stream` found it blocked
+/// since it last read bytes or the program last made a call.
+pub fn next_send_event(pool: anytype) ?Event {
     for (pool.tcp_links, 0..) |*link, index| {
         if (link.state != .running or link.send_outstanding or link.send_blocked) continue;
         if (!pool.tcp[index].should_send()) continue;
@@ -87,7 +87,7 @@ pub fn owed_send(pool: anytype) ?Event {
     return null;
 }
 
-/// A request or a cancel may give a blocked connection a debt it can write, so its next `send` may
+/// A request or a cancel may give a blocked connection bytes it can write, so its next `send` may
 /// go out (decision 125). A shutdown gives none: h2's GOAWAY waits until the exchanges end, which
 /// bytes the connection reads end.
 pub fn unblock_sends(pool: anytype) void {
@@ -99,7 +99,7 @@ pub const Polled = struct {
     event: ?Event,
 };
 
-/// Reads one event a connection owes and handles it, or null when none owes one.
+/// Reads one event a connection has not reported and handles it, or null when none has one.
 pub fn poll(pool: anytype, now_ns: u64) ?Polled {
     for (0..pool_handle.slots_count(pool)) |index| {
         const slot = slot_at(pool, index);
@@ -167,8 +167,8 @@ fn handle(pool: anytype, slot: u32, reported: event.Event) ?Event {
 }
 
 /// A connection's handshake completed (the model's Handshake): it takes the waiting exchanges it
-/// has room for, and ends the attempt. One the client abandoned owes its close but has not sent
-/// it, so datagrams in flight may still complete its handshake, and it carries nothing.
+/// has room for, and ends the attempt. One the client abandoned has not sent its close yet, so
+/// datagrams in flight may still complete its handshake, and it carries nothing.
 fn on_connected(pool: anytype, slot: u32, protocol: event.Protocol) ?Event {
     const link = pool_handle.link(pool, slot);
     if (link.abandoned) return null;
@@ -242,8 +242,8 @@ pub fn trim_entries(pool: anytype) void {
 }
 
 /// Hands each waiting exchange, oldest first, to an open connection that takes it (the model's
-/// Assign), which ends the attempt's tries. The connection then owes the request, so a `send` the
-/// connection blocked may go out (decision 125).
+/// Assign), which ends the attempt's tries. The connection then has the request to send, so a
+/// `send` the connection blocked may go out (decision 125).
 pub fn assign_waiting(pool: anytype) void {
     // Bounded: each pass hands over the oldest waiting exchange, or stops.
     for (0..pool.entries.len) |_| {

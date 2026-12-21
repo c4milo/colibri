@@ -1,8 +1,8 @@
-//! The tests of the pool over TCP in cleartext h11 (`pool.zig`, `pool_events.zig`). The
-//! pool reads what its connection owes with a call that passes no bytes, and h11 needs the
-//! bytes it left unconsumed at the start of the next call's input (design §8 step 21c.3). A
-//! request goes out again after a close only while no byte of its response arrived (decision 124).
-//! The peer is h11's server side in the same process, or a response the test writes itself.
+//! The tests of the pool over TCP in cleartext h11 (`pool.zig`, `pool_events.zig`). The pool reads
+//! the unreported events of its connection with a call that passes no bytes, and h11 needs the
+//! bytes it left unconsumed at the start of the next call's input (design §8 step 21c.3). A request
+//! goes out again after a close only while no byte of its response arrived (decision 124). The peer
+//! is h11's server side in the same process, or a response the test writes itself.
 const std = @import("std");
 const support = @import("../connection/connection_test_support.zig");
 const pool_module = @import("pool.zig");
@@ -150,7 +150,7 @@ fn Tests(comptime Pool: type) type {
             send();
         }
 
-        /// Writes what the pool's connection owes into the peer's buffer.
+        /// Writes what the pool's connection has to send into the peer's buffer.
         fn send() void {
             support.to_peer_len += pool.send_stream(pool_support.connection_of(&pool, .tcp), support.to_peer[support.to_peer_len..], support.now_ns);
         }
@@ -287,7 +287,7 @@ fn Tests(comptime Pool: type) type {
                 if (reported == .close) break;
             } else return error.TestUnexpectedResult;
             // The program gives the second exchange up and shuts the pool down, before the
-            // `open` the pool owes for it.
+            // pool reports the `open` for it.
             pool.cancel(second_id, support.now_ns);
             pool.shutdown();
             events_len = 0;

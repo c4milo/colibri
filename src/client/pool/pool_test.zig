@@ -60,8 +60,8 @@ const unstarted_octet: u8 = 0x01;
 /// Rounds of moving bytes a test takes at most.
 const rounds: usize = 8;
 
-/// Reports every event the pool owes, taking what the peer sent, starts a transport an `open`
-/// event asks for, and keeps the events.
+/// Reports every event the pool has to report, taking what the peer sent, starts a transport an
+/// `open` event asks for, and keeps the events.
 fn collect(pool: anytype) !void {
     // Bounded: each pass consumes a byte or reports an event, and both are finite.
     for (0..support.buffer_len + support.events_max) |_| {
@@ -319,7 +319,8 @@ fn Tests(comptime Pool: type) type {
             try testing.expect(find(.open).?.open.to.same_host(&two_addresses[1]));
         }
 
-        /// Closes the caller's transport, and reports what the pool then owes to a fresh peer.
+        /// Closes the caller's transport, takes a fresh peer, and reports the events the pool then
+        /// has to report.
         fn close_transport() !void {
             pool.transport_closed(pool_support.connection_of(&pool, .tcp));
             fresh_peer();
@@ -444,9 +445,9 @@ fn Tests(comptime Pool: type) type {
         /// follow.
         fn goaway_first() !void {
             support.peer_h2.shutdown(h2.constants.protocol.error_no_error);
-            support.peer_h2_owe();
+            support.peer_h2_write_pending();
             try collect(&pool);
-            // The draining connection writes what it owes, its GOAWAY last, and no request.
+            // The draining connection writes what it has to send, its GOAWAY last, and no request.
             _ = pool.send_stream(pool_support.connection_of(&pool, .tcp), &support.to_peer, support.now_ns);
             try collect(&pool);
             fresh_peer();

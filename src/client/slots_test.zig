@@ -117,17 +117,17 @@ test "decision 153 ruling 3: a request that waits keeps an empty piece until its
     var response: Response = .{};
     const slot = queued_streamed(&memory, &slots, &response);
     // A `body_taken` event ends the pool's moves of the request, and no byte of this one went
-    // out, so the slot owes none yet.
+    // out, so the slot has none to report yet.
     try slots_module.hand(slot, "", false);
-    try testing.expect(slot.piece_held and !slot.taken_owed);
-    try testing.expectEqual(null, slots.owing(.taken_owed));
+    try testing.expect(slot.piece_held and !slot.body_taken_unreported);
+    try testing.expectEqual(null, slots.first_unreported(.body_taken_unreported));
     slot.head_written();
     try testing.expectEqual(.sent, slot.stage);
-    try testing.expect(!slot.piece_held and slot.taken_owed);
-    slot.taken_owed = false;
+    try testing.expect(!slot.piece_held and slot.body_taken_unreported);
+    slot.body_taken_unreported = false;
     // A request whose head went out gives up an empty piece at once: it has nothing to write.
     try slots_module.hand(slot, "", false);
-    try testing.expect(!slot.piece_held and slot.taken_owed);
+    try testing.expect(!slot.piece_held and slot.body_taken_unreported);
 }
 
 test "decision 153: the head of a request takes no piece that holds bytes or ends the content" {
@@ -144,13 +144,13 @@ test "decision 153: the head of a request takes no piece that holds bytes or end
         const slot = queued_streamed(&memory, &slots, &response);
         try slots_module.hand(slot, handed.piece, handed.last);
         slot.head_written();
-        try testing.expect(slot.piece_held and !slot.taken_owed);
+        try testing.expect(slot.piece_held and !slot.body_taken_unreported);
     }
-    // A request with no piece handed owes nothing at its head.
+    // A request with no piece handed has nothing to report at its head.
     var memory: [1]Slot = undefined;
     var slots: Slots = undefined;
     var response: Response = .{};
     const slot = queued_streamed(&memory, &slots, &response);
     slot.head_written();
-    try testing.expect(!slot.piece_held and !slot.taken_owed);
+    try testing.expect(!slot.piece_held and !slot.body_taken_unreported);
 }

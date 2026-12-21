@@ -75,8 +75,8 @@ fn note_arrival(connection: *Connection, left: usize) void {
     slot.response_began = true;
 }
 
-/// Records what h11's event means for the exchange it answers. Returns whether the caller is owed
-/// an event, which `Connection.receive` reports before reading on.
+/// Records what h11's event means for the exchange it answers. Returns whether the connection
+/// has an event to report, which `Connection.receive` reports before reading on.
 fn record(connection: *Connection, h11_event: h11.Connection.Event, now_ns: u64) bool {
     // RFC 9112 §9.2: a response answers the oldest request awaiting one, and h11 refuses one that
     // arrives with none outstanding, so an exchange awaits it.
@@ -119,7 +119,7 @@ fn on_end(connection: *Connection, slot: *Slot) bool {
 }
 
 /// Holds `octets`, a run of a streamed response's content, as its next piece (decision 153).
-/// Returns whether the caller is owed an event.
+/// Returns whether the connection has an event to report.
 fn hold(connection: *Connection, slot: *Slot, octets: []const u8) bool {
     if (octets.len == 0) return false;
     _ = connection_body.hold(connection, slot, octets);
@@ -139,14 +139,14 @@ fn on_response(connection: *Connection, slot: *Slot, status: u16, length: h11.me
     // A response without a body is read whole with its head (RFC 9112 §6.3).
     if (connection.session.h11.phase == .body) {
         // Decision 153 ruling 7: a streamed response's head is an event of its own.
-        if (slot.headers_owed) return true;
+        if (slot.headers_unreported) return true;
         return slot.stage == .dropping and end_drop_past_bound(connection, slot);
     }
     return finish(connection, slot);
 }
 
-/// Records the final head of `slot`'s response. Returns whether the connection ended, which owes
-/// the caller an event.
+/// Records the final head of `slot`'s response. Returns whether the connection ended, so that it
+/// has an event to report.
 fn record_final(connection: *Connection, slot: *Slot, status: u16, length: h11.message.Length, now_ns: u64) bool {
     const section = &connection.session.h11.section;
     response_write.record_head(slot, status, section, 0, connection.config.cpu_features) catch |failure| {
@@ -154,7 +154,7 @@ fn record_final(connection: *Connection, slot: *Slot, status: u16, length: h11.m
     };
     // Decision 153 ruling 7: a streamed response comes in pieces, so no length is too large.
     if (slot.request.streamed.response) {
-        slot.headers_owed = true;
+        slot.headers_unreported = true;
         return false;
     }
     // RFC 9112 §9.3.1: "Connections can be closed at any time", so a content that cannot fit
@@ -180,7 +180,7 @@ fn declared(length: h11.message.Length) ?u64 {
 
 /// The content did not fit the caller's memory, or its coding is corrupt: the exchange ends with
 /// `outcome`, and the rest of the response is read and dropped. Returns whether the connection
-/// ended instead, which owes the caller an event.
+/// ended instead, so that it has an event to report.
 fn start_dropping(connection: *Connection, slot: *Slot, outcome: event.Result, now_ns: u64) bool {
     if (!slot.content_done()) {
         // Decision 124 ruling 2: a response dropped while the content goes out ends the connection.
@@ -197,7 +197,7 @@ fn start_dropping(connection: *Connection, slot: *Slot, outcome: event.Result, n
 }
 
 /// Fails the connection when the drop of `slot`'s response passes a bound of decision 146, and
-/// returns whether it did, which owes the caller an event.
+/// returns whether it did, so that it has an event to report.
 fn end_drop_past_bound(connection: *Connection, slot: *Slot) bool {
     assert(slot.stage == .dropping);
     if (!drop_past_bound(connection, slot)) return false;
@@ -242,7 +242,7 @@ pub fn on_instant(connection: *Connection, now_ns: u64) void {
     assert(connection.slots.idle());
 }
 
-/// The response to `slot` ended. Returns whether the caller is owed an event.
+/// The response to `slot` ended. Returns whether the connection has an event to report.
 fn finish(connection: *Connection, slot: *Slot) bool {
     if (slot.stage == .dropping) {
         connection.slots.settle_drop(slot);

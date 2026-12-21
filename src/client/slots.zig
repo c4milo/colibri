@@ -26,7 +26,7 @@ pub const Stage = enum {
     /// h11: its response is read and dropped, because its content did not fit or its caller
     /// cancelled it. `request` and `response` are not read, and a cancelled slot reports nothing.
     dropping,
-    /// It ended, and its `finished` event is owed.
+    /// It ended, and its `finished` event is unreported.
     ended,
 };
 
@@ -54,18 +54,18 @@ pub const Slot = struct {
     piece_end: bool = false,
     /// A streamed request's piece is the caller's, and the connection still reads it.
     piece_held: bool = false,
-    /// The connection reads the piece no more, and owes the caller its `body_taken` event.
-    taken_owed: bool = false,
+    /// The connection reads the piece no more, and has its `body_taken` event to report.
+    body_taken_unreported: bool = false,
     /// The content's end went out: h11 wrote its last byte or its last chunk, h2 its
     /// END_STREAM flag, and h3 supplied its FIN.
     content_ended: bool = false,
-    /// A streamed response (decision 153 ruling 7): its `headers` event is owed; `Response.body`
-    /// holds a piece the caller has not released; and that piece's `body` event is owed. While a
-    /// piece is held the connection reads no more of the response, and the exchange's `finished`
-    /// event waits for the release.
-    headers_owed: bool = false,
+    /// A streamed response (decision 153 ruling 7): its `headers` event is unreported;
+    /// `Response.body` holds a piece the caller has not released; and that piece's `body` event is
+    /// unreported. While a piece is held the connection reads no more of the response, and the
+    /// exchange's `finished` event waits for the release.
+    headers_unreported: bool = false,
     body_held: bool = false,
-    body_owed: bool = false,
+    body_unreported: bool = false,
     /// Some of the response arrived: a byte of it over h11, read or still held. Over h2, the
     /// header of a HEADERS frame on its stream, before h2 reads the frame. Over h3, a HEADERS
     /// frame h3 took, or the header of one first on its stream when the connection ends. Every
@@ -73,7 +73,7 @@ pub const Slot = struct {
     /// sends a request again only when its connection closed before this (decision 124).
     response_began: bool = false,
     /// A dropping slot whose exchange ended before its response did, and whose `finished` event
-    /// is owed once the response is read.
+    /// the connection reports once the response is read.
     report_after_drop: bool = false,
     /// A dropping slot: the bytes of content it dropped, and the instant its drop runs out
     /// (decision 146). The time starts once its response is the one being read, so it stays null
@@ -121,12 +121,12 @@ pub const Slot = struct {
     }
 
     /// The whole piece went out, so the connection reads it no more, and its `body_taken` event
-    /// is owed when the caller handed it.
+    /// is unreported when the caller handed it.
     pub fn piece_written(slot: *Slot) void {
         assert(slot.piece_sent == slot.piece.len);
         if (!slot.piece_held) return;
         slot.piece_held = false;
-        slot.taken_owed = true;
+        slot.body_taken_unreported = true;
     }
 
     /// The request's head went out, so the slot is `sent`. An empty piece that does not end the
@@ -147,7 +147,7 @@ pub fn hand(slot: *Slot, piece: []const u8, last: bool) error{BodyStopped}!void 
     assert(slot.request.streamed.request);
     // The pool refuses a second piece while one is held, and a piece after the end. It refuses
     // one of a websocket upgrade before the final head (decision 191), which sets the status.
-    assert(!slot.piece_held and !slot.taken_owed and !slot.piece_end);
+    assert(!slot.piece_held and !slot.body_taken_unreported and !slot.piece_end);
     assert(!slot.request.websocket or slot.response.result != .pending or slot.response.status != event_internal.no_status);
     // RFC 9113 §8.1 and RFC 9112 §9.5: once the exchange ended, no more of its request goes out.
     if (slot.stage != .queued and slot.stage != .sent) return error.BodyStopped;
@@ -162,8 +162,8 @@ pub fn hand(slot: *Slot, piece: []const u8, last: bool) error{BodyStopped}!void 
     if (piece.len == 0 and !last and slot.stage == .sent) slot.piece_written();
 }
 
-/// The flags of a slot that each owe the caller one event (decision 153).
-pub const Owing = enum { taken_owed, headers_owed, body_owed };
+/// The flags of a slot that each mark one unreported event (decision 153).
+pub const UnreportedFlag = enum { body_taken_unreported, headers_unreported, body_unreported };
 
 pub const Slots = struct {
     /// The exchanges the connection holds at once: `Config.connection_requests` slots of the
@@ -201,7 +201,8 @@ pub const Slots = struct {
         slots.trim();
     }
 
-    /// A dropping slot's response ended: its `finished` event is owed, or, cancelled, it is free.
+    /// A dropping slot's response ended: its `finished` event is unreported, or, cancelled, it is
+    /// free.
     pub fn settle_drop(slots: *Slots, slot: *Slot) void {
         settle_dropped(slot);
         slots.trim();
@@ -260,21 +261,21 @@ pub const Slots = struct {
         return found;
     }
 
-    /// The oldest ended slot whose bytes no stream reads any more, whose `finished` event is owed
-    /// first, or null. Decision 153 ruling 7: a slot whose caller holds a piece of its response,
-    /// or whose `headers` event is owed, waits.
+    /// The oldest ended slot whose bytes no stream reads any more, whose `finished` event the
+    /// connection reports first, or null. Decision 153 ruling 7: a slot whose caller holds a piece
+    /// of its response, or whose `headers` event is unreported, waits.
     pub fn oldest_reportable(slots: *Slots) ?*Slot {
         var found: ?*Slot = null;
         for (slots.used()) |*slot| {
             if (slot.stage != .ended or slot.holds_octets) continue;
-            if (slot.body_held or slot.headers_owed) continue;
+            if (slot.body_held or slot.headers_unreported) continue;
             if (found == null or @intFromEnum(slot.id) < @intFromEnum(found.?.id)) found = slot;
         }
         return found;
     }
 
-    /// The slot that owes the event `flag` names, or null.
-    pub fn owing(slots: *Slots, comptime flag: Owing) ?*Slot {
+    /// The slot with the unreported event that `flag` names, or null.
+    pub fn first_unreported(slots: *Slots, comptime flag: UnreportedFlag) ?*Slot {
         for (slots.used()) |*slot| {
             if (slot.stage != .free and @field(slot, @tagName(flag))) return slot;
         }
@@ -362,7 +363,7 @@ pub const Slots = struct {
     }
 };
 
-/// Ends the slot's exchange with `outcome`, whose `finished` event is then owed.
+/// Ends the slot's exchange with `outcome`, whose `finished` event is then unreported.
 pub fn end(slot: *Slot, outcome: Result) void {
     assert(slot.stage == .queued or slot.stage == .sent);
     assert(outcome != .pending);
@@ -371,8 +372,9 @@ pub fn end(slot: *Slot, outcome: Result) void {
     slot.stage = .ended;
 }
 
-/// Starts dropping a sent slot's response. With `report`, the exchange ended already and its
-/// `finished` event is owed once the response is read; without, the caller cancelled it.
+/// Starts dropping a sent slot's response. With `report`, the exchange ended already and the
+/// connection reports its `finished` event once the response is read; without, the caller cancelled
+/// it.
 pub fn drop(slot: *Slot, report: bool) void {
     assert(slot.stage == .sent);
     assert(!report or slot.response.result != .pending);
@@ -382,17 +384,17 @@ pub fn drop(slot: *Slot, report: bool) void {
     // rest of the response is read and dropped. A response that is not streamed keeps the bytes
     // that fit in `body` (decision 153 ruling 13).
     if (slot.body_held) slot.response.body_len = 0;
-    slot.headers_owed = false;
+    slot.headers_unreported = false;
     slot.body_held = false;
-    slot.body_owed = false;
-    // A cancelled exchange reports nothing, so the `body_taken` of a piece that went out is owed
-    // no more. The caller has the piece's memory back with the exchange.
-    if (!report) slot.taken_owed = false;
+    slot.body_unreported = false;
+    // A cancelled exchange reports nothing, so the `body_taken` of a piece that went out is not
+    // reported. The caller has the piece's memory back with the exchange.
+    if (!report) slot.body_taken_unreported = false;
     slot.stage = .dropping;
     slot.report_after_drop = report;
 }
 
-/// A dropping slot's response ended: its `finished` event is owed, or, cancelled, it is free.
+/// A dropping slot's response ended: its `finished` event is unreported, or, cancelled, it is free.
 /// `Slots.settle_drop` calls it, and then moves `used_end`.
 fn settle_dropped(slot: *Slot) void {
     assert(slot.stage == .dropping);

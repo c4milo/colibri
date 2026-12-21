@@ -213,7 +213,7 @@ pub fn read_events(connection: *QuicConnection, now_ns: u64) void {
     // Bounded: every event reads at least one byte the pool holds, or ends a stream.
     for (0..constants.limits.h3_events_per_read_max) |_| {
         const read = connection.h3.receive(&connection.transport, &connection.body, now_ns) catch {
-            // RFC 9114 §8: h3 failed the connection, and QUIC owes the CONNECTION_CLOSE.
+            // RFC 9114 §8: h3 failed the connection, and QUIC has the CONNECTION_CLOSE to send.
             internal.fail(connection);
             return;
         };
@@ -255,7 +255,7 @@ fn on_response(connection: *QuicConnection, head: h3.Connection.Response) void {
     // Decision 153 ruling 7: a streamed response's head is an event of its own, and its content
     // comes in pieces, so no length is too large.
     if (slot.request.streamed.response) {
-        slot.headers_owed = true;
+        slot.headers_unreported = true;
         return;
     }
     // RFC 9114 §4.1.1: a content that cannot fit ends its stream with H3_REQUEST_CANCELLED at the
@@ -303,7 +303,7 @@ pub fn release_body(connection: *QuicConnection, id: event.RequestId) void {
     // a stream that h3 still reads, so QUIC takes the piece's bytes all the same. h3 takes
     // nothing of a stream that was reset or closed since.
     connection.h3.release_data(&connection.transport, slot.stream_id, len);
-    connection.read_owed = true;
+    connection.read_on_next_receive = true;
 }
 
 /// The response ended whole. Decision 101: coded content ends with its stream, or the exchange
@@ -377,7 +377,7 @@ const support = @import("quic_test_support.zig");
 test "RFC 9114 §5.2: a GOAWAY refuses the streams at or past its ID and those not yet written" {
     const connection = &support.connection;
     connection.slots.init(&support.exchange_slots);
-    connection.owed = .{};
+    connection.unreported_events = .{};
     connection.draining = false;
     const request: Request = .{ .method = "GET", .path = "/" };
     var responses: [3]event.Response = @splat(.{});
@@ -391,7 +391,7 @@ test "RFC 9114 §5.2: a GOAWAY refuses the streams at or past its ID and those n
     try testing.expectEqual(.pending, responses[0].result);
     try testing.expectEqual(.refused, responses[1].result);
     try testing.expectEqual(.refused, responses[2].result);
-    try testing.expect(connection.draining and connection.owed.draining);
+    try testing.expect(connection.draining and connection.unreported_events.draining);
 }
 
 /// Where the pieces of the tests' streamed responses land: two bytes, so the server's content

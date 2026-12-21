@@ -185,7 +185,7 @@ fn Tests(comptime Pool: type) type {
         var pool: Pool align(@alignOf(Pool)) = undefined;
         var pool_memory: [Pool.memory_bytes(.{})]u8 align(Pool.memory_alignment) = undefined;
 
-        /// Writes what the pool's connection owes into the peer's buffer.
+        /// Writes what the pool's connection has to send into the peer's buffer.
         fn send() void {
             support.to_peer_len += pool.send_stream(pool_support.connection_of(&pool, .tcp), support.to_peer[support.to_peer_len..], support.now_ns);
         }
@@ -308,8 +308,8 @@ fn Tests(comptime Pool: type) type {
         test "decision 124: send_stream writes a TLS record of the most plaintext into stream_output_len_min octets" {
             var exchange = get();
             try start_tls(&exchange);
-            // A POST whose content fills more than one record, on a connection that owes nothing
-            // else.
+            // A POST whose content fills more than one record, on a connection that has nothing
+            // else to send.
             var posted: Exchange = .{ .request = .{ .method = "POST", .path = "/", .body = &content }, .response = .{ .body = &body } };
             _ = try pool.request(&posted.request, &posted.response);
             try testing.expectEqual(0, support.to_peer_len);

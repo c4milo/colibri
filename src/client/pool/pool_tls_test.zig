@@ -1,6 +1,6 @@
 //! The tests of the pool over TCP and TLS (`pool.zig`, `pool_events.zig`), against the
 //! TLS server of `connection_tls_test_support.zig` in the same process. A connection that is over
-//! may still hold bytes it owes the server, and the pool asks for its transport's close only
+//! may still hold unsent bytes for the server, and the pool asks for its transport's close only
 //! once `send_stream` wrote them (design §8 step 21c.4). A connection that fails, or takes no new
 //! exchange, in the call that completes its handshake carries nothing, and its transport stays
 //! counted in the attempt that opened it (design §8 step 21c.5).
@@ -194,7 +194,7 @@ fn Tests(comptime Pool: type) type {
             return id;
         }
 
-        /// Writes what the pool's connection owes into the server's buffer.
+        /// Writes what the pool's connection has to send into the server's buffer.
         fn send() void {
             support.to_peer_len += pool.send_stream(pool_support.connection_of(&pool, .tcp), support.to_peer[support.to_peer_len..], support.now_ns);
         }
@@ -347,7 +347,7 @@ fn Tests(comptime Pool: type) type {
             try testing.expectEqual(1, count(.open));
         }
 
-        test "decision 125: over TLS, an h11 connection's close_notify is a debt that gives a send" {
+        test "decision 125: over TLS, an h11 connection's unsent close_notify gives a send" {
             var exchange = get(&bodies[0]);
             _ = try start_with(.{ .h2 = false }, &support.protocols_both, "localhost", &exchange);
             send();
@@ -360,7 +360,7 @@ fn Tests(comptime Pool: type) type {
             try tls_support.server_seal(h11_response);
             try collect(&pool);
             try testing.expectEqual(.response, exchange.response.result);
-            // h11 owes nothing at its close, so the close_notify goes out alone (RFC 9846 §6.1).
+            // At its close h11 sends nothing, so the close_notify goes out alone (RFC 9846 §6.1).
             const sends = count(.send);
             pool.shutdown();
             try collect(&pool);
@@ -446,7 +446,7 @@ fn Tests(comptime Pool: type) type {
             try testing.expectEqual(ok, @intFromEnum(exchange.response.status));
             try testing.expectEqual(1, count(.open));
             // RFC 9846 §6: after the record failed, the alert is all that goes out, and once it is
-            // out the connection owes nothing more (decision 125).
+            // out the connection has nothing more to send (decision 125).
             const sends = count(.send);
             send();
             try collect(&pool);

@@ -127,10 +127,10 @@ pub const Connected = struct {
 pub const Event = union(enum) {
     /// Open this transport, then start its connection with `start_quic` or `start_tcp`.
     open: Open,
-    /// The TCP connection owes bytes: the program calls `send_stream` for it (decision 125), as a
-    /// server's program does for its engine (decision 119). The event comes once for each debt.
-    /// A call of `send_stream` that leaves room in its output ends the debt, and the next debt
-    /// gives the next event.
+    /// The TCP connection has bytes to send: the program calls `send_stream` for it (decision 125),
+    /// as a server's program does for its engine (decision 119). The event comes once, and not
+    /// again until a call of `send_stream` leaves room in its output: that call wrote all that
+    /// the connection could write. Bytes to send after that call give the next event.
     send: ConnectionHandle,
     /// Close the transport of this connection: the connection is over, and the pool reads and
     /// writes nothing more on it. The program drops the bytes it read from the socket and still
@@ -378,19 +378,20 @@ pub fn ConnectionPool(comptime capacity: Capacity) type {
             pool.shut = true;
         }
 
-        /// Reports what the pool owes, then passes `input` to the connection of the transport
-        /// that read it, and reports what that changed.
+        /// Reports the pool's unreported events first, then passes `input` to the connection of the
+        /// transport that read it, and reports what that changed.
         pub fn receive(pool: *Self, input: Input, now_ns: u64) ReceiveResult {
             return pool_calls.receive(pool, input, now_ns);
         }
 
-        /// The next datagram the QUIC connection owes, written into `output`, or null for none.
+        /// The next datagram the QUIC connection has to send, written into `output`, or null for
+        /// none.
         pub fn send_datagram(pool: *Self, output: []u8, now_ns: u64) ?Sent {
             return pool_calls.send_datagram(pool, output, now_ns);
         }
 
-        /// The bytes the TCP connection `connection` names owes, written into `output`: 0 for a
-        /// handle that names no running TCP connection, the QUIC connection's included.
+        /// The unsent bytes of the TCP connection `connection` names, written into `output`: 0 for
+        /// a handle that names no running TCP connection, the QUIC connection's included.
         pub fn send_stream(pool: *Self, connection: ConnectionHandle, output: []u8, now_ns: u64) usize {
             return pool_calls.send_stream(pool, connection, output, now_ns);
         }
@@ -427,7 +428,7 @@ pub fn ConnectionPool(comptime capacity: Capacity) type {
         /// Every exchange the connection held ends, as the connection's own `transport_closed`
         /// rules. A program may also close a transport itself at any time, and then calls this. A
         /// handle whose `close` went out names nothing, and the call changes nothing.
-        /// For a handle whose `close` the pool still owes, the pool reports no `close`.
+        /// For a handle whose `close` is still unreported, the pool reports no `close`.
         pub fn transport_closed(pool: *Self, connection: ConnectionHandle) void {
             pool_calls.transport_closed(pool, connection);
         }

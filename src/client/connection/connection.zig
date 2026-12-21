@@ -15,10 +15,10 @@
 //! The caller loops over `receive` until it returns nothing consumed and no event, calls `send`
 //! whenever the transport can take bytes, and closes the transport once `should_close` says so.
 //! After each `send` it loops over `receive` again, even with no new bytes: while the output was
-//! full, h2 read no frame past the replies it owed (RFC 9113 §6.5.3), and those frames are read
-//! then. A connection that fails reports it as its exchanges' outcomes and a `closed` event. The
-//! caller owns the struct and every request and response, and colibri allocates nothing (decision
-//! 35).
+//! full, h2 read no frame past the replies it had to send (RFC 9113 §6.5.3), and those frames are
+//! read then. A connection that fails reports it as its exchanges' outcomes and a `closed` event.
+//! The caller owns the struct and every request and response, and colibri allocates nothing
+//! (decision 35).
 const std = @import("std");
 const assert = std.debug.assert;
 const h11 = @import("h11");
@@ -31,7 +31,7 @@ const event_internal = @import("../event_internal.zig");
 const slots_module = @import("../slots.zig");
 const coding = @import("../coding.zig");
 const coding_pool = @import("../coding_pool.zig");
-const owed_module = @import("../owed.zig");
+const unreported_events_module = @import("../unreported_events.zig");
 const connection_h11 = @import("connection_h11.zig");
 const connection_h2 = @import("connection_h2.zig");
 const connection_h11_streamed = @import("connection_h11_streamed.zig");
@@ -131,8 +131,8 @@ pub const Connection = struct {
     plain_in_len: usize,
     /// h11: the bytes of the last call's input that h11 did not consume, such as half a head or
     /// half a chunk-size line. h11 needs them again at the start of the next call's input, so a
-    /// call with no bytes, as the pool makes to read what the connection owes, reads nothing
-    /// from h11 while any remain.
+    /// call with no bytes, as the pool makes to read the events the connection has not reported,
+    /// reads nothing from h11 while any remain.
     unread_len: usize,
     /// The rest of a run of a streamed response's content that did not fit `Response.body`, which
     /// waits at the front of the next call's bytes (decision 153).
@@ -146,7 +146,8 @@ pub const Connection = struct {
     peer_closed: bool,
     /// This side's `close_notify` is sealed.
     close_sent: bool,
-    /// The connection failed or finished, so it reads nothing and writes nothing but what it owes.
+    /// The connection failed or finished, so it reads nothing and writes nothing but what it has to
+    /// send.
     stopped: bool,
     /// The connection takes no new request.
     draining: bool,
@@ -160,8 +161,8 @@ pub const Connection = struct {
     alt_svc: ?alt_svc.Advert,
     /// The exchanges the connection holds.
     slots: slots_module.Slots,
-    /// Events owed to the caller, reported before anything more is read.
-    owed: owed_module.Owed,
+    /// The unreported events, which the connection reports before it reads anything more.
+    unreported_events: unreported_events_module.UnreportedEvents,
     /// The latest ticket the server issued, until `take_ticket` hands it over.
     ticket: ?tls.Ticket,
 
@@ -191,7 +192,7 @@ pub const Connection = struct {
         connection.retrying = start.retrying;
         connection.alt_svc = null;
         connection.slots.init(slots);
-        connection.owed = .{};
+        connection.unreported_events = .{};
         connection.ticket = null;
         if (config.tls) |tls_config| {
             connection.phase = .handshake;
@@ -262,11 +263,11 @@ pub const Connection = struct {
         }
     }
 
-    /// Reports what the connection owes the caller, then reads at most one event from `input`,
+    /// Reports the connection's unreported events first, then reads at most one event from `input`,
     /// the bytes the transport read. Over TLS it runs the handshake first, and `input` is records,
     /// which chapulin may open in place.
     pub fn receive(connection: *Connection, input: []u8, now_ns: u64) ReceiveResult {
-        if (connection.owed_event()) |owed| return .{ .consumed = 0, .event = owed };
+        if (connection.next_unreported_event()) |unreported| return .{ .consumed = 0, .event = unreported };
         const consumed = switch (connection.phase) {
             .closed => 0,
             .handshake => connection_tls.handshake(connection, input, now_ns),
@@ -275,13 +276,13 @@ pub const Connection = struct {
             else
                 connection_tls.read(connection, input, now_ns),
         };
-        return .{ .consumed = consumed, .event = connection.owed_event() };
+        return .{ .consumed = consumed, .event = connection.next_unreported_event() };
     }
 
-    /// Writes the requests waiting and what the protocol owes into `output`, sealed over TLS, and
-    /// returns the bytes written. What does not fit waits for the next call. h11 and h2 write a
-    /// request's content from the caller's memory, with no copy into the connection's output
-    /// (https://github.com/c4milo/colibri/issues/105).
+    /// Writes the requests waiting and what the protocol has to send into `output`, sealed over
+    /// TLS, and returns the bytes written. What does not fit waits for the next call. h11 and h2
+    /// write a request's content from the caller's memory, with no copy into the connection's
+    /// output (https://github.com/c4milo/colibri/issues/105).
     pub fn send(connection: *Connection, output: []u8, now_ns: u64) usize {
         var written: usize = 0;
         // Bounded: each pass after the first follows a pass that wrote some content, and each
@@ -337,18 +338,18 @@ pub const Connection = struct {
     }
 
     /// Whether the caller closes the transport now: the connection reported `closed`, and `send`
-    /// has written everything it owes. That is the bytes its output holds, among them the alert
-    /// of a handshake it refused (RFC 9846 §6.2), and what the protocol queued: h2's GOAWAY (RFC
-    /// 9113 §6.8). Over TLS it is also the `close_notify` (RFC 9846 §6.1), or the alert of a record
-    /// that failed in place of it.
+    /// has written everything it has to send. That is the bytes its output holds, among them the
+    /// alert of a handshake it refused (RFC 9846 §6.2), and what the protocol queued: h2's GOAWAY
+    /// (RFC 9113 §6.8). Over TLS it is also the `close_notify` (RFC 9846 §6.1), or the alert of a
+    /// record that failed in place of it.
     pub fn should_close(connection: *const Connection) bool {
-        if (connection.output_len > 0 or !connection.owed.closed_reported) return false;
+        if (connection.output_len > 0 or !connection.unreported_events.closed_reported) return false;
         return switch (connection.phase) {
             .handshake => false,
             .closed => true,
             // RFC 9113 §6.8: an endpoint "SHOULD always send a GOAWAY frame before closing a
             // connection", and h2 holds the frame until a `send` writes it into the output. Over
-            // TLS, `send` seals the `close_notify` only once the protocol owes nothing.
+            // TLS, `send` seals the `close_notify` only once the protocol has nothing to send.
             .open => (connection.config.tls == null and !internal.protocol_pending(connection)) or
                 connection.close_sent or connection.failure_sent(),
         };
@@ -371,7 +372,7 @@ pub const Connection = struct {
     /// or it failed. Every exchange still held ends, nothing more is read or written, and over TLS
     /// the session's secrets are wiped. A second call changes nothing.
     pub fn transport_closed(connection: *Connection) void {
-        if (!connection.owed.closed_reported) connection.failed = true;
+        if (!connection.unreported_events.closed_reported) connection.failed = true;
         if (connection.phase == .open and connection.session == .h11) connection_h11.transport_closed(connection);
         // RFC 9112 §9.3.1 and RFC 9113 §8.7: what was never written may go on another connection.
         connection.slots.end_all(.refused, .closed);
@@ -407,9 +408,10 @@ pub const Connection = struct {
         return connection.alt_svc;
     }
 
-    /// The first event owed to the caller, in the order `owed.zig` gives them.
-    fn owed_event(connection: *Connection) ?Event {
-        return connection.owed.next(&connection.slots, connection.protocol(), connection.over());
+    /// The first event the connection has not reported to the caller, in the order
+    /// `unreported_events.zig` gives them.
+    fn next_unreported_event(connection: *Connection) ?Event {
+        return connection.unreported_events.next(&connection.slots, connection.protocol(), connection.over());
     }
 
     /// Whether the connection carries nothing more and every exchange it held has finished: it
@@ -418,7 +420,7 @@ pub const Connection = struct {
         if (!connection.slots.idle() or connection.slots.count(.ended) > 0) return false;
         if (connection.phase == .closed or connection.stopped) return true;
         if (!connection.draining or connection.phase != .open) return false;
-        // What the protocol owes, such as h2's GOAWAY, goes out first.
+        // What the protocol has to send, such as h2's GOAWAY, goes out first.
         connection.finish_draining();
         return true;
     }
@@ -435,24 +437,24 @@ pub const Connection = struct {
         connection.stopped = true;
     }
 
-    /// Writes what the protocol owes, then the requests and their content, after what `output`
-    /// holds.
+    /// Writes what the protocol has to send, then the requests and their content, after what
+    /// `output` holds.
     fn write_protocol(connection: *Connection, now_ns: u64) void {
-        _ = internal.write_owed(connection, now_ns);
+        _ = internal.write_pending(connection, now_ns);
         if (connection.stopped) return;
         switch (connection.session) {
             .h2 => connection_h2.write_requests(connection),
             .h11 => connection_h11.write_requests(connection),
             .none => unreachable,
         }
-        _ = internal.write_owed(connection, now_ns);
+        _ = internal.write_pending(connection, now_ns);
     }
 
-    /// Whether the record layer failed and `send` has written the alert the provider owed.
+    /// Whether the record layer failed and `send` has written the alert the provider had to send.
     fn failure_sent(connection: *const Connection) bool {
         // RFC 9846 §5.2 and §6.2: the connection ends with the alert, so it closes once the alert
         // is out.
-        return internal.tls_failed(connection) and !internal.handshake_owed(connection);
+        return internal.tls_failed(connection) and !internal.has_unsent_alert(connection);
     }
 };
 

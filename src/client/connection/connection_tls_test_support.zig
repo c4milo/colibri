@@ -85,8 +85,8 @@ pub fn run_handshake() !void {
     return error.TestUnexpectedResult;
 }
 
-/// The server reads what the client sent and writes the flight it owes. Returns whether its
-/// handshake completed, or null when it refused what it read.
+/// The server reads what the client sent and writes the flight it has to send. Returns whether
+/// its handshake completed, or null when it refused what it read.
 pub fn server_flight() ?bool {
     const progress = server.handshake(support.to_peer[0..support.to_peer_len], support.to_client[support.to_client_len..]) catch return null;
     take_to_peer(progress.consumed);

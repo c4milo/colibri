@@ -311,13 +311,13 @@ test "decision 125 ruling 8: a QUIC connection to an old address that fails afte
     try testing.expectEqualSlices(u8, &second_host, to.octets[0..to.len]);
 }
 
-test "decision 125 ruling 8: a QUIC open still owed when set_destination comes goes to a new address" {
+test "decision 125 ruling 8: a QUIC open still unreported when set_destination comes goes to a new address" {
     try start(&quic_support.alpn_h3, values_at(https_port), true);
     var exchange = get(&bodies[0]);
     _ = try pool.request(&exchange.request, &exchange.response);
     // The pool asks for QUIC, and the program has not read the `open` yet.
     pool_events.plan(pool, quic_support.now_ns);
-    try testing.expect(pool.quic_link.open_owed);
+    try testing.expect(pool.quic_link.open_unreported);
     pool.set_destination(&.{ .addresses = &new_addresses, .port = https_port });
     try collect();
     const open = opened(0).?;

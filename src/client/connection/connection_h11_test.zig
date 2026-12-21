@@ -46,7 +46,8 @@ fn give(octets: []const u8) event.ReceiveResult {
     return connection.receive(support.to_client[0..octets.len], support.now_ns);
 }
 
-/// A call with no bytes, as the pool makes to read what the connection owes, reads nothing.
+/// A call with no bytes, as the pool makes to read the connection's unreported events, reads
+/// nothing.
 fn expect_nothing() !void {
     const polled = give("");
     try testing.expectEqual(0, polled.consumed);

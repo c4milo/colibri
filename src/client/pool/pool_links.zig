@@ -27,11 +27,11 @@ pub fn open_link(pool: anytype, slot: u32, now_ns: u64) void {
     const addresses = pool.values.addresses;
     var to = addresses[address_index(pool, transport).* % addresses.len];
     to.port = port_of(pool, transport, now_ns);
-    // Only a connection that is over owes its `close`.
-    assert(!link.close_owed or link.state == .closed);
-    // The connection this pass closed still owes its `close`, which goes out before the `open`.
-    // Decision 125: the slot's next connection has the next generation, and the `close` still owed
-    // names the one before it.
+    // Only a connection that is over has an unreported `close`.
+    assert(!link.close_unreported or link.state == .closed);
+    // The `close` of the connection this pass closed is still unreported, and goes out before the
+    // `open`. Decision 125: the slot's next connection has the next generation, and the unreported
+    // `close` names the one before it.
     link.* = .{
         .state = .opening,
         .opens = link.opens + 1,
@@ -39,8 +39,8 @@ pub fn open_link(pool: anytype, slot: u32, now_ns: u64) void {
         .close_generation = link.close_generation,
         .tried = true,
         .to = to,
-        .open_owed = true,
-        .close_owed = link.close_owed,
+        .open_unreported = true,
+        .close_unreported = link.close_unreported,
     };
 }
 
@@ -53,9 +53,9 @@ fn address_index(pool: anytype, transport: Transport) *usize {
     };
 }
 
-/// `slot`'s connection is over: its transport closes, and the `close` event is owed unless the
-/// caller closed it. A connection that took no exchange, and that the client did not abandon, is
-/// a failed attempt, and the next one tries the next address.
+/// `slot`'s connection is over: its transport closes, and the pool has the `close` event to report
+/// unless the caller closed it. A connection that took no exchange, and that the client did not
+/// abandon, is a failed attempt, and the next one tries the next address.
 pub fn finish_link(pool: anytype, slot: u32) void {
     const link = pool_handle.link(pool, slot);
     const failed = !link.won and !link.abandoned;
@@ -67,7 +67,7 @@ pub fn finish_link(pool: anytype, slot: u32) void {
         // Decision 125: the `close` names the connection that is over.
         .close_generation = link.generation,
         .tried = link.tried,
-        .close_owed = !link.gone,
+        .close_unreported = !link.gone,
     };
 }
 
@@ -84,12 +84,12 @@ pub fn close_unstarted(pool: anytype, slot: u32) void {
 /// shut-down pool has nothing for (the model's Abandon).
 pub fn abandon(pool: anytype, slot: u32) void {
     const link = pool_handle.link(pool, slot);
-    // An `open` still owed reached no caller, which opened no socket for it, so the link closes
+    // An unreported `open` reached no caller, which opened no socket for it, so the link closes
     // with no `close` of its own. Only a shut-down pool's `plan` meets one: a pass that closed
     // the link's last connection and opened it again reported that connection's `close` first.
-    if (link.open_owed) {
+    if (link.open_unreported) {
         assert(link.state == .opening and pool.shut);
-        link.* = .{ .state = .closed, .opens = link.opens, .generation = link.generation, .close_generation = link.close_generation, .tried = link.tried, .close_owed = link.close_owed };
+        link.* = .{ .state = .closed, .opens = link.opens, .generation = link.generation, .close_generation = link.close_generation, .tried = link.tried, .close_unreported = link.close_unreported };
         return;
     }
     link.abandoned = true;
@@ -103,7 +103,7 @@ pub fn abandon(pool: anytype, slot: u32) void {
     }
 }
 
-/// Owes the close of an abandoned QUIC connection, and ends it.
+/// Queues the close of an abandoned QUIC connection, and ends it.
 fn abandon_quic(pool: anytype) void {
     // RFC 9000 §10.2: the close carries NO_ERROR, since no error ended the connection.
     quic.Connection.initiate_close(&pool.quic.transport, quic.ConnectionClose.transport(quic.error_code.no_error, null));
@@ -116,7 +116,7 @@ pub fn close_over(pool: anytype, slot: u32) void {
     const link = pool_handle.link(pool, slot);
     if (link.state == .opening and link.abandoned) return finish_link(pool, slot);
     if (link.state != .running or !link.reported_closed) return;
-    // The TCP connection says when `send_stream` has written what it owes: the alert of a
+    // The TCP connection says when `send_stream` has written what it has to send: the alert of a
     // handshake it refused (RFC 9846 §6.2), the last flight of a handshake whose session the
     // protocol then refused, and h2's GOAWAY (RFC 9113 §6.8). The transport closes after them. One
     // the caller closed, and an abandoned one, have had `transport_closed`, which leaves nothing
@@ -150,15 +150,15 @@ fn move_past(pool: anytype, transport: Transport, to: *const Address) void {
     if (addresses[index.* % addresses.len].same_host(to)) index.* += 1;
 }
 
-/// Sends each `open` still owed to the first of the values `set_destination` gave, at the port it
+/// Sends each unreported `open` to the first of the values `set_destination` gave, at the port it
 /// chose: the program has not opened its transport yet.
-pub fn retarget_owed(pool: anytype) void {
+pub fn retarget_unreported_opens(pool: anytype) void {
     for (pool.tcp_links) |*link| retarget(pool, link, .tcp);
     retarget(pool, &pool.quic_link, .quic);
 }
 
 fn retarget(pool: anytype, link: *Link, transport: Transport) void {
-    if (!link.open_owed) return;
+    if (!link.open_unreported) return;
     const addresses = pool.values.addresses;
     var to = addresses[address_index(pool, transport).* % addresses.len];
     to.port = link.to.port;

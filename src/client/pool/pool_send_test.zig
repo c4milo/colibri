@@ -71,7 +71,8 @@ fn collect() !void {
     return error.TestUnexpectedResult;
 }
 
-/// Writes what the connection `connection` owes into the peer's buffer, and returns how much.
+/// Writes the unsent bytes of the connection `connection` into the peer's buffer, and returns how
+/// much.
 fn send(connection: ConnectionHandle) usize {
     const written = pool.send_stream(connection, support.to_peer[support.to_peer_len..], support.now_ns);
     support.to_peer_len += written;
@@ -99,14 +100,14 @@ fn get() Exchange {
     return .{ .request = .{ .method = "GET", .path = "/" }, .response = .{ .body = &bodies[0] } };
 }
 
-test "decision 125: a pool says send once for each debt, and not again for a debt the peer holds back" {
+test "decision 125: a pool says send once for unsent bytes, and not again for bytes the peer holds back" {
     var first: Exchange = .{ .request = .{ .method = "POST", .path = "/" }, .response = .{ .body = &bodies[0] } };
     const connection = try start(&first);
-    // The connection owes the first request, once its socket connected.
+    // The connection has the first request to send, once its socket connected.
     try testing.expectEqual(connection, find(.send, 0).?.send);
     try testing.expectEqual(1, count(.send));
     try testing.expect(send(connection) > 0);
-    // Nothing more is owed, so a call with no bytes reports nothing.
+    // Nothing more waits to be sent, so a call with no bytes reports nothing.
     try testing.expectEqual(null, pool.receive(.none, support.now_ns).event);
     // RFC 9112 §9.3.2: h11 holds a request back until a POST before it is answered (decision 88).
     var second: Exchange = .{ .request = .{ .method = "GET", .path = "/" }, .response = .{ .body = &bodies[1] } };

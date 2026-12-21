@@ -25,8 +25,8 @@ const alt_svc = @import("../alt_svc.zig");
 const Connection = connection_module.Connection;
 const Slot = slots_module.Slot;
 
-/// Reads frames from `plaintext` until an exchange ends or the connection owes the caller an
-/// event, h2 needs more bytes, or the replies h2 owes must be written first and `output` has no
+/// Reads frames from `plaintext` until an exchange ends or the connection has an event to report,
+/// h2 needs more bytes, or the replies h2 has to send must be written first and `output` has no
 /// room for them. Returns the bytes taken.
 pub fn receive(connection: *Connection, plaintext: []const u8, now_ns: u64) usize {
     const session = &connection.session.h2;
@@ -40,9 +40,9 @@ pub fn receive(connection: *Connection, plaintext: []const u8, now_ns: u64) usiz
         };
         consumed += received.consumed;
         if (received.consumed == 0) {
-            // RFC 9113 §3.4, §6.5.3: h2 reads nothing more until what it owes is written, such as
-            // the acknowledgment of the server's SETTINGS.
-            if (!session.has_pending() or !internal.write_owed(connection, now_ns)) return consumed;
+            // RFC 9113 §3.4, §6.5.3: h2 reads nothing more until what it has to send is written,
+            // such as the acknowledgment of the server's SETTINGS.
+            if (!session.has_pending() or !internal.write_pending(connection, now_ns)) return consumed;
             continue;
         }
         const h2_event = received.event orelse continue;
@@ -84,8 +84,8 @@ fn note_head(connection: *Connection, octets: []const u8) ?h2.frame.Header {
     return header;
 }
 
-/// Records what h2's event means for the exchange it names. Returns whether the caller is owed an
-/// event, which `Connection.receive` reports before reading on.
+/// Records what h2's event means for the exchange it names. Returns whether the connection has an
+/// event to report, which `Connection.receive` reports before reading on.
 fn record(connection: *Connection, h2_event: h2.Event) bool {
     return switch (h2_event) {
         .response => |head| on_response(connection, head),
@@ -105,7 +105,7 @@ fn record(connection: *Connection, h2_event: h2.Event) bool {
 
 /// RFC 7838 §4: "Receiving an ALTSVC frame is semantically equivalent to receiving an Alt-Svc
 /// header field" for the origin of its stream, or, on stream 0, for the origin it names. The
-/// client keeps what it says as it keeps a response's Alt-Svc lines, and owes no event for it.
+/// client keeps what it says as it keeps a response's Alt-Svc lines, and reports no event for it.
 fn on_alt_svc(connection: *Connection, advertised: h2.Connection.AltSvc) bool {
     // RFC 9114 §3.1.2: h3 cannot reach an "http" origin, which a cleartext connection serves.
     if (connection.config.tls == null) return false;
@@ -132,9 +132,9 @@ fn on_response(connection: *Connection, head: h2.Connection.Response) bool {
     };
     // Decision 153 ruling 7: a streamed response's head is an event of its own, and its content
     // comes in pieces, so no length is too large.
-    if (slot.request.streamed.response) slot.headers_owed = true;
+    if (slot.request.streamed.response) slot.headers_unreported = true;
     if (!head.end_stream) {
-        if (slot.headers_owed) return true;
+        if (slot.headers_unreported) return true;
         // RFC 9113 §8.1: a content that cannot fit ends its stream with CANCEL at the head
         // (https://github.com/c4milo/colibri/issues/106).
         if (response_write.too_large_at_head(slot, @intFromEnum(head.response.status), section)) return refuse(connection, slot, .too_large);

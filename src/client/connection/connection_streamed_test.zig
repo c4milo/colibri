@@ -39,8 +39,8 @@ fn streamed_post(request_len: ?u64) Exchange {
     return .{ .request = .{ .method = "POST", .path = "/upload", .streamed = .{ .request = true, .request_len = request_len } }, .response = .{ .body = &body } };
 }
 
-/// Hands each piece in turn, the last one ending the body, and sends what the connection owes
-/// after each. Each piece's `body_taken` event comes before the next is handed.
+/// Hands each piece in turn, the last one ending the body, and sends what the connection has to
+/// send after each. Each piece's `body_taken` event comes before the next is handed.
 fn send_pieces(id: RequestId, receive: bool) !void {
     for (pieces, 1..) |piece, handed| {
         try connection.write_body(id, piece, handed == pieces.len);
@@ -118,7 +118,7 @@ test "decision 153: a piece handed before the head goes out after it, and the ne
     try support.start_cleartext(.h11);
     var post = streamed_post(null);
     const id = try connection.request(&post.request, &post.response);
-    // Nothing goes out of the body until a piece is handed, and the connection owes no byte.
+    // Nothing goes out of the body until a piece is handed, and the connection has no byte to send.
     support.client_send();
     try testing.expect(!connection.should_send());
     const head_len = support.to_peer_len;
@@ -208,12 +208,13 @@ test "decision 139: streamed pieces go out over TLS chunked, and the server open
 /// the frames that ended the stream.
 fn h2_server_read() !void {
     var consumed: usize = 0;
-    // Bounded: each pass consumes a byte or writes what the server owes, and both are finite.
+    // Bounded: each pass consumes a byte or writes what the server has to send, and both are
+    // finite.
     for (0..support.to_peer_len + support.events_max) |_| {
         const received = try support.peer_h2.receive(support.to_peer[consumed..support.to_peer_len], support.now_ns);
         if (received.consumed == 0) {
             if (!support.peer_h2.has_pending()) break;
-            support.peer_h2_owe();
+            support.peer_h2_write_pending();
             continue;
         }
         consumed += received.consumed;
@@ -230,7 +231,7 @@ fn h2_server_read() !void {
         read_ends += @intFromBool(data.end_stream);
     }
     support.to_peer_len = 0;
-    support.peer_h2_owe();
+    support.peer_h2_write_pending();
 }
 
 test "RFC 9113 §8.1: streamed pieces go out in DATA frames, and END_STREAM goes on the last piece alone" {

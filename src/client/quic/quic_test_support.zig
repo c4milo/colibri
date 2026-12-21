@@ -224,7 +224,7 @@ pub fn pump(rounds: usize) !void {
     }
 }
 
-/// Reports every event the client owes, and keeps them.
+/// Reports every event the client has to report, and keeps them.
 pub fn collect() !void {
     var none: [0]u8 = .{};
     for (0..support.events_max) |_| {
@@ -256,7 +256,7 @@ fn client_to_server() !void {
     }
 }
 
-/// Passes each datagram the server owes to the client, and keeps the client's events.
+/// Passes each datagram the server has to send to the client, and keeps the client's events.
 pub fn server_to_client() !void {
     for (0..datagrams_per_round_max) |_| {
         const len = (try server_send(&datagram)) orelse return;
@@ -270,8 +270,8 @@ pub fn server_to_client() !void {
     }
 }
 
-/// Writes the next datagram the server owes into `output`, and returns its length, or null when
-/// it owes none.
+/// Writes the next datagram the server has to send into `output`, and returns its length, or
+/// null when it has none to send.
 pub fn server_send(output: []u8) !?usize {
     if (!server_started) return null;
     const sent = quic.Connection.send(&server, server_session.suite(), server_session.provider(), server_provider(), .{}, &server_send_scratch, output, now_ns) catch return error.TestUnexpectedResult;
@@ -297,8 +297,8 @@ pub fn server_receive(octets: []u8) !void {
     if (server_h3_started) try server_read();
 }
 
-/// Starts the server's h3 before its handshake completes, once its connection started. What h3
-/// then owes goes out in 1-RTT packets behind the server's Finished, which RFC 9001 §5.7 allows a
+/// Starts the server's h3 before its handshake completes, once its connection started. What h3 then
+/// has to send goes out in 1-RTT packets behind the server's Finished, which RFC 9001 §5.7 allows a
 /// server, so the client reads it in the call that completes its handshake.
 pub fn start_server_h3_early() !void {
     assert(server_started and !server_h3_started);

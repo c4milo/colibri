@@ -265,7 +265,7 @@ fn expect_forged_record_refused(server_protocols: []const []const u8) !void {
     support.to_client_len += forged_record.len;
     try support.client_receive();
     try testing.expect(connection.failed);
-    // The alert chapulin owes goes out before the caller closes, one record and nothing after it.
+    // chapulin's unsent alert goes out before the caller closes, one record and nothing after it.
     try testing.expect(!connection.should_close());
     support.client_send();
     try testing.expectEqual(tls.record.alert_record_len, support.to_peer_len);

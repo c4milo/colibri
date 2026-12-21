@@ -187,7 +187,7 @@ pub fn start_configured(value: Config) !void {
     }
 }
 
-/// Sends what the client owes to the peer's buffer.
+/// Sends the client's unsent bytes to the peer's buffer.
 pub fn client_send() void {
     to_peer_len += connection.send(to_peer[to_peer_len..], now_ns);
 }
@@ -230,14 +230,15 @@ pub fn count(tag: std.meta.Tag(Event)) usize {
 pub var peer_events: [events_max]h2.Event align(@alignOf(h2.Event)) = undefined;
 pub var peer_events_len: usize = 0;
 
-/// The h2 peer reads every whole frame the client sent, keeps its events, and writes what it owes.
+/// The h2 peer reads every whole frame the client sent, keeps its events, and writes what it has to
+/// send.
 pub fn peer_h2_read() !void {
     var consumed: usize = 0;
     for (0..rounds_max * rounds_max) |_| {
         const received = try peer_h2.receive(to_peer[consumed..to_peer_len], now_ns);
         if (received.consumed == 0) {
             if (!peer_h2.has_pending()) break;
-            peer_h2_owe();
+            peer_h2_write_pending();
             continue;
         }
         consumed += received.consumed;
@@ -249,11 +250,11 @@ pub fn peer_h2_read() !void {
     }
     @memmove(to_peer[0 .. to_peer_len - consumed], to_peer[consumed..to_peer_len]);
     to_peer_len -= consumed;
-    peer_h2_owe();
+    peer_h2_write_pending();
 }
 
-/// Writes what the h2 peer owes on its own, such as its SETTINGS and acknowledgments.
-pub fn peer_h2_owe() void {
+/// Writes what the h2 peer sends on its own, such as its SETTINGS and acknowledgments.
+pub fn peer_h2_write_pending() void {
     to_client_len += peer_h2.write_pending(to_client[to_client_len..], now_ns);
 }
 
