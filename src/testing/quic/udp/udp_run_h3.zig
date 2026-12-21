@@ -4,11 +4,10 @@
 //! Each turn waits in Rotor's `tick` until a datagram arrives or a connection's next deadline
 //! passes, then reads the instant that tick read (decision 63). It hands each datagram to the
 //! engine, which routes it (RFC 9000 §5.2) or starts a connection from it, fires every deadline,
-//! answers each event the engine reports, by its connection's slot, and sends what the engine
-//! owes. A sent datagram's
-//! bytes belong to Rotor until its send's event (Rotor's rule 3), so each goes into a batch of its
-//! peer's, which holds it until then, and a datagram Rotor has no room for is one lost on the way,
-//! which RFC 9002 recovers.
+//! answers each event the engine reports, by its connection's slot, and sends the engine's queued
+//! datagrams. A sent datagram's bytes belong to Rotor until its send's event (Rotor's rule 3), so
+//! each goes into a batch of its peer's, which holds it until then, and a datagram Rotor has no
+//! room for is one lost on the way, which RFC 9002 recovers.
 //!
 //! On Linux the socket asks the kernel to coalesce datagrams (UDP_GRO), and each batch goes out as
 //! one segmented send (UDP_SEGMENT, `udp_batch.zig`, design §8 step 13f.6). Rotor splits what the
@@ -154,8 +153,8 @@ fn take(asked: udp_arguments.Server, input: server.Input, now_ns: u64) void {
         rest = .none;
         switch (reported.*) {
             .ended => |over| end(asked, over),
-            // A QUIC connection owes no `send` or `close`, and the run never shuts the engine
-            // down.
+            // The engine reports no `send` or `close` for a QUIC connection, and the run never
+            // shuts the engine down.
             .send, .half_close, .close, .closed => unreachable,
             inline else => |carried| switch (asked.routes) {
                 .none => files[carried.id.connection.slot].on_event(&engine, reported),
@@ -189,8 +188,8 @@ fn end(asked: udp_arguments.Server, over: server.Ended) void {
     if (!asked.errors) fail("a connection ended on a connection error", .{});
 }
 
-/// Sends every datagram the engine owes now, while a batch is free to take it, in one send for
-/// each batch.
+/// Sends every datagram the engine has to send now, while a batch is free to take it, in one send
+/// for each batch.
 fn flush(socket: *udp.Endpoint, now_ns: u64) void {
     // Bounded: each pass adds one datagram, and the batches hold at most this many.
     for (0..constants.udp_batches * constants.udp_segments_max) |_| {

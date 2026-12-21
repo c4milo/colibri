@@ -23,8 +23,8 @@ pub const Input = struct {
         return input.octets[0..input.len];
     }
 
-    /// Reads at least one byte after those not yet taken, which is what a peer that owes a record
-    /// always sends.
+    /// Reads at least one byte after those not yet taken, which is what a peer with a record to
+    /// send always sends.
     pub fn read_more(input: *Input, socket: std.c.fd_t) !void {
         const room = input.octets[input.len..];
         if (room.len == 0) return error.RecordTooLong;

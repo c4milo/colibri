@@ -12,7 +12,7 @@
 //!
 //! `step` serves one socket. It repeats four things until none of them moves:
 //!   1. passes the socket's unread bytes to the engine and routes every event it reports;
-//!   2. writes as much of the owed responses as the connection takes, oldest first;
+//!   2. writes as much of the unwritten responses as the connection takes, oldest first;
 //!   3. in cleartext, begins a send of the connection's unsent bytes, which the engine returns
 //!      where it holds them (decision 176), when the entry has unsent bytes and its socket has
 //!      no send in flight;
@@ -326,9 +326,9 @@ fn read(session: anytype, entry: *Entry, input: []u8) Read {
     return taken;
 }
 
-/// Writes what the entry's connection takes of its owed responses, and returns how many it
+/// Writes what the entry's connection takes of its unwritten responses, and returns how many it
 /// finished. What the engine took, the connection has not sent yet. A connection that ended
-/// owes none: each of its requests ended first (INV-30).
+/// has none to write: each of its requests ended first (INV-30).
 fn answer(session: anytype, entry: *Entry) usize {
     const written = entry.answers.write(&session.engine, entry.handle);
     if (written.wrote) entry.has_unsent = true;
@@ -395,7 +395,8 @@ fn on_event(session: anytype, reported: *const server.Event) void {
 }
 
 /// Passes a request's event to the router, and returns whether it took it. The router writes the
-/// response itself, so the connection's entry is stepped, and its `answers` owe nothing.
+/// response itself, so the connection's entry is stepped, and its `answers` hold no response to
+/// write.
 fn routed(session: anytype, pool: anytype, reported: *const server.Event) bool {
     const connection = switch (reported.*) {
         .request => |request| request.id.connection,

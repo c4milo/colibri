@@ -49,8 +49,8 @@ const upload_periods: usize = 2;
 const upload_rest_len: usize = 100;
 var answers: Answers align(@alignOf(Answers)) = undefined;
 
-/// Answers that owe nothing, in the `--pattern` mode, and the content with the pattern in it. The
-/// caller clears the mode when its test ends.
+/// Answers that hold no request, in the `--pattern` mode, and the content with the pattern in it.
+/// The caller clears the mode when its test ends.
 fn fresh() void {
     server_mode.pattern_mode = true;
     server_content_pattern.fill(&upload);

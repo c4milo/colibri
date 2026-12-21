@@ -91,9 +91,9 @@ fn step_over(index: usize, input: []u8, output: []u8) Stepped {
     return result;
 }
 
-/// The responses entry `index` owes. Test-only.
-fn owed_count(index: usize) u32 {
-    return test_session.entries[index].answers.owed_count;
+/// The responses entry `index` has to write. Test-only.
+fn unanswered_count(index: usize) u32 {
+    return test_session.entries[index].answers.unanswered_count;
 }
 
 /// The instant of the tests' last step. Test-only.
@@ -114,7 +114,7 @@ test "design §8 step 13f: in the --routes mode the router answers each h11 requ
     var written = first.written;
     for (0..test_connections) |_| written += step(input[first.consumed..], test_output[written..]).written;
     try testing.expect(std.mem.indexOf(u8, test_output[routed.len..written], "HTTP/1.1 404") != null);
-    try testing.expectEqual(0, owed_count(0));
+    try testing.expectEqual(0, unanswered_count(0));
 }
 
 test "every h11 request is answered with 200 and the body, pipelined ones in order" {
@@ -151,7 +151,7 @@ test "RFC 9110 §9.3.2 and RFC 9112 §9.6: HEAD gets no body, and the close opti
     try testing.expectEqualStrings(closed, test_output[0..stepped.written]);
     try testing.expect(stepped.done);
     // The request after the close is never read: the connection reads no more, and drops it.
-    try testing.expectEqual(0, test_session.entries[0].answers.reading_count + owed_count(0));
+    try testing.expectEqual(0, test_session.entries[0].answers.reading_count + unanswered_count(0));
 }
 
 test "decision 92: a refused h11 request gets its error response, and then the session is done" {
@@ -220,7 +220,7 @@ test "design §8 step 13n: with --body every answer carries that many octets, ov
         try testing.expect(collected + stepped.written <= test_collected.len);
         @memcpy(test_collected[collected..][0..stepped.written], test_output[0..stepped.written]);
         collected += stepped.written;
-        if (owed_count(0) == 0 and stepped.written == 0) break;
+        if (unanswered_count(0) == 0 and stepped.written == 0) break;
     }
     try testing.expectEqual(test_collected.len, collected);
     try testing.expectEqualStrings(long_response, test_collected[0..long_response.len]);
@@ -258,7 +258,7 @@ test "an h2 GET is answered with 200, its body, and END_STREAM on the DATA frame
     _ = step(get_frame(3), &test_output);
     const slot = test_session.entries[0].handle.slot;
     try testing.expectEqual(0, test_session.engine.tcp[slot].session.h2.streams.peer_active);
-    try testing.expectEqual(0, owed_count(0));
+    try testing.expectEqual(0, unanswered_count(0));
 }
 
 /// A HEADERS frame on stream 1 ending it, whose block is `:method: CONNECT` and
@@ -285,7 +285,7 @@ test "RFC 9110 §9.3.6: an h2 CONNECT gets 501 on a HEADERS frame that ends the 
     var writer = h2.core.Writer.init(&digits);
     try h2.wire.huffman.encode(not_implemented, &writer);
     try testing.expect(std.mem.indexOf(u8, written, writer.written()) != null);
-    try testing.expectEqual(0, owed_count(0));
+    try testing.expectEqual(0, unanswered_count(0));
     try testing.expect(!answer.done);
 }
 
@@ -306,14 +306,14 @@ test "an h2 peer that breaks the protocol gets a GOAWAY, and the session is done
 test "an h2 response's body waits for room, and goes out with END_STREAM" {
     _ = try fresh_session(.h2, null);
     _ = step(client_preface, &test_output);
-    // No room at all: the request is read and its answer owed.
+    // No room at all: the request is read and its answer waits to be written.
     var cramped: [1]u8 = undefined;
     const first = step(get_frame(1), &cramped);
     try testing.expectEqual(get_frame(1).len, first.consumed);
     try testing.expect(first.written <= cramped.len);
     const rest = step("", &test_output);
     try testing.expect(rest.written > 0);
-    try testing.expectEqual(0, owed_count(0));
+    try testing.expectEqual(0, unanswered_count(0));
     try testing.expect(std.mem.endsWith(u8, test_output[0..rest.written], constants.response_body));
 }
 
@@ -321,7 +321,7 @@ const get_h11 = "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
 const get_h11_close = "GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n";
 
 test "decision 119: an event that names another connection reaches that connection's entry" {
-    // h2 alone: each connection owes its preface, a SETTINGS frame, before it reads anything
+    // h2 alone: each connection must send its preface, a SETTINGS frame, before it reads anything
     // (RFC 9113 §3.4), and the engine reports each one's `send` when its turn comes.
     _ = try fresh_session(.h2, null);
     try testing.expect(test_session.accept(1, false, null, test_now_ns));
@@ -407,7 +407,7 @@ test "an entry whose close was read passes its connection no more input" {
     const stepped = step_entry(0, get_h11, &test_output);
     try testing.expectEqual(0, stepped.consumed + stepped.written);
     try testing.expect(stepped.done);
-    try testing.expectEqual(0, owed_count(0));
+    try testing.expectEqual(0, unanswered_count(0));
 }
 
 test "a step that stops at its bound leaves its entry pending" {
@@ -415,7 +415,7 @@ test "a step that stops at its bound leaves its entry pending" {
     _ = step_entry(0, client_preface, &test_output);
     try testing.expectEqual(null, test_session.next_pending());
     // One pass a step. It reads a WINDOW_UPDATE for the connection (RFC 9113 §6.9), which brings
-    // no event and owes no byte, and stops before the pass that would find nothing to do.
+    // no event and queues no byte, and stops before the pass that would find nothing to do.
     test_session.events_max = 1;
     const window_update = "\x00\x00\x04\x08\x00\x00\x00\x00\x00" ++ "\x00\x00\x00\x01";
     const first = step_entry(0, window_update, &test_output);
@@ -474,7 +474,7 @@ test "the echo mode returns each of two connections its own request" {
     try testing.expect(std.mem.endsWith(u8, test_output[0..first.written], "\"body\":\"YWJj\"}"));
 }
 
-test "an entry a new socket takes starts with nothing owed and not closing" {
+test "an entry a new socket takes starts with nothing unsent and not closing" {
     _ = try fresh_session(.h11, null);
     const entry = &test_session.entries[0];
     // The engine closes the entry's first connection after its response.
@@ -483,12 +483,12 @@ test "an entry a new socket takes starts with nothing owed and not closing" {
     // The entry's next socket: its connection reads and answers, and is not closing.
     try testing.expect(test_session.accept(0, false, null, test_now_ns));
     try testing.expect(!entry.closing);
-    // Its peer leaves while the response's send is owed: the send took one byte.
+    // Its peer leaves while part of the response is unsent: the send took one byte.
     var cramped: [1]u8 = undefined;
     try testing.expect(!step_entry(0, get_h11, &cramped).done);
     test_session.peer_closed(0, test_now_ns);
     try testing.expect(!entry.attached);
-    // The third socket's connection owes nothing of the second's.
+    // The third socket's connection sends nothing of the second's.
     try testing.expect(test_session.accept(0, false, null, test_now_ns));
     const answered = step_entry(0, get_h11, &test_output);
     try testing.expectEqualStrings(response ++ constants.response_body, test_output[0..answered.written]);

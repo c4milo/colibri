@@ -121,7 +121,8 @@ fn decode_section(block: qif_block.Block, output: *Writer, counts: *Counts) Erro
     unreachable;
 }
 
-/// Writes out what the decoder owes, which an offline file has no stream to carry.
+/// Writes out the instructions the decoder has to send, which an offline file has no stream to
+/// carry.
 fn drop_decoder_stream() void {
     var octets: [constants.decoder_stream_len_max]u8 = undefined;
     var writer = Writer.init(&octets);

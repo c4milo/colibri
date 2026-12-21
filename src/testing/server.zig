@@ -32,7 +32,7 @@
 //! `server_options.zig` reads the command line, `server_mode.zig` holds what it asked for,
 //! `server_worker.zig` is one worker and its loop, `server_socket.zig` one socket and its buffers,
 //! `server_session.zig` the worker's engine and the connections it serves, with no socket in
-//! them, and `server_session_answer.zig` the responses one connection owes.
+//! them, and `server_session_answer.zig` the responses one connection has to write.
 //!
 //! The TLS mode runs one worker, as it has since chapulin's generator was one process-wide state.
 //! chapulin is now built `RAND=session`, and each session draws from the source its `start` is

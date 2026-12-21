@@ -6,7 +6,7 @@
 //!
 //! This file holds the pool and the socket (`pool_tcp.zig`). `websocket_tunnel.zig` holds what
 //! the client says over the tunnel, and reports what came back. Each turn waits in Rotor's
-//! `tick`, passes the pool what the socket read, and writes what the pool owes. The server
+//! `tick`, passes the pool what the socket read, and writes the pool's unsent bytes. The server
 //! closes the socket first (RFC 6455 §7.1.1): the client then tells the pool, which ends the
 //! upgrade's exchange, and the run ends when the pool that was shut down reports `closed`.
 //!
@@ -96,7 +96,7 @@ fn next_wait_ns() u64 {
 fn on_socket(happened: pool_tcp.Happened, now_ns: u64) void {
     switch (happened) {
         .none => {},
-        // A start chapulin refuses ends the attempt, and the pool owes no `close` event for a
+        // A start chapulin refuses ends the attempt, and the pool reports no `close` event for a
         // connection that never started, so the socket closes here.
         .connected => pool.start_tcp(tcp_connection, now_seconds, null) catch tcp.close(&loop),
         // The server closed the socket, or it failed. RFC 6455 §7.1.1: the server closes first.
@@ -109,8 +109,8 @@ fn on_socket(happened: pool_tcp.Happened, now_ns: u64) void {
     }
 }
 
-/// Fires the pool's deadlines, passes it what the socket read, and writes what it owes. Returns
-/// whether a byte moved.
+/// Fires the pool's deadlines, passes it what the socket read, and writes its unsent bytes.
+/// Returns whether a byte moved.
 fn pump(now_ns: u64) bool {
     pool.on_instant(now_ns);
     var moved = drain(.none, now_ns) > 0;
@@ -164,7 +164,7 @@ fn handle(reported: client.Event) !void {
             websocket_tunnel.on_transport_closed();
             tcp.close(&loop);
         },
-        // `pump` writes what the connection owes at each turn.
+        // `pump` writes the connection's unsent bytes at each turn.
         .send, .connected => {},
         // The client offers no ticket, so it keeps none it is given.
         .ticket => |connection| if (pool.take_ticket(connection)) |ticket| {
@@ -183,7 +183,8 @@ fn handle(reported: client.Event) !void {
     }
 }
 
-/// Writes what the pool's connection owes into the socket's output. Returns whether it wrote.
+/// Writes the unsent bytes of the pool's connection into the socket's output. Returns whether it
+/// wrote.
 fn send_stream(now_ns: u64) bool {
     var wrote = false;
     // Bounded: each pass writes a byte, or stops.

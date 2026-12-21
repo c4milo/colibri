@@ -230,9 +230,9 @@ test "a read of the engine's events that stops at its bound goes on in the next 
     const worker = try fresh_worker();
     const index = accept(worker, 0);
     deliver(worker, index, "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\n\r\n", constants.tick_ns);
-    // One event a read. The peer leaves, which owes two events: its request's `cancelled` and its
-    // connection's `ended`. Its socket failed, so no step of its entry reads the engine's
-    // events: the worker does, in this turn and the next, with no deadline due.
+    // One event a read. The peer leaves, which gives the engine two events to report: its request's
+    // `cancelled` and its connection's `ended`. Its socket failed, so no step of its entry reads
+    // the engine's events: the worker does, in this turn and the next, with no deadline due.
     worker.session.events_max = 1;
     handle(worker, &.{event_of(index, .receive, 0)}, null, constants.tick_ns);
     try testing.expect(!worker.session.settled());

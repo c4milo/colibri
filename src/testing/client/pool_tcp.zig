@@ -5,7 +5,7 @@
 //! A receive writes into `received`, and its bytes are appended to `input` when its event
 //! arrives, because the pool moves what is left of `input` and Rotor owns a receive's buffer
 //! until its final event. At most one receive and one send are in flight. A socket the pool asks
-//! to close sends what it owes first, and an open drops what the last socket read. An open the
+//! to close sends its unsent bytes first, and an open drops what the last socket read. An open the
 //! pool asks for while the last socket is still closing waits for that close's event, so the
 //! loop never holds two sockets for one pool.
 const std = @import("std");
@@ -231,13 +231,13 @@ pub const Socket = struct {
         socket.output_len += written;
     }
 
-    /// Submits a send of what is owed and a receive while there is room for more.
+    /// Submits a send of the unsent bytes and a receive while there is room for more.
     pub fn arm(socket: *Socket, loop: *rotor.Loop) void {
         if (socket.state != .open) return;
         if (!socket.sending and socket.output_sent < socket.output_len) {
             socket.sending = true;
-            const owed = socket.output[socket.output_sent..socket.output_len];
-            submit(loop, rotor.Operation.send(socket.user_data(.send), socket.descriptor, owed));
+            const unsent = socket.output[socket.output_sent..socket.output_len];
+            submit(loop, rotor.Operation.send(socket.user_data(.send), socket.descriptor, unsent));
         }
         const free = socket.input.len - socket.input_len;
         if (!socket.receiving and free > 0) {

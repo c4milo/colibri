@@ -7,8 +7,8 @@
 //! One Rotor loop holds both transports: the UDP socket of `../udp.zig`, which every QUIC
 //! connection of the run shares, and one TCP socket at a time (`pool_tcp.zig`). Each turn waits
 //! in Rotor's `tick` until an event arrives or the pool's next deadline passes, then reads the
-//! instant that tick read (decision 63), passes what arrived to the pool, and sends what it
-//! owes. A sent datagram's bytes belong to Rotor until its send's event (Rotor's rule 3), so each
+//! instant that tick read (decision 63), passes what arrived to the pool, and sends what it has
+//! queued. A sent datagram's bytes belong to Rotor until its send's event (Rotor's rule 3), so each
 //! is built in a slot of its own, and a datagram Rotor has no room for is one lost on the way,
 //! which RFC 9002 recovers.
 //!
@@ -137,14 +137,14 @@ fn on_datagram(delivery: udp.Delivery, now_ns: u64) void {
 fn on_tcp_event(event: udp.Event) void {
     switch (tcp.on_event(&socket.loop, event)) {
         .none => {},
-        // A start chapulin refuses ends the attempt, and the pool owes no `close` event for a
+        // A start chapulin refuses ends the attempt, and the pool reports no `close` event for a
         // connection that never started, so the socket closes here.
         .connected => pool.start_tcp(tcp_connection, now_seconds, null) catch tcp.close(&socket.loop),
         .failed, .open_failed => pool.transport_closed(tcp_connection),
     }
 }
 
-/// Fires the pool's deadlines, passes it what TCP read, and sends what it owes.
+/// Fires the pool's deadlines, passes it what TCP read, and sends what it has queued.
 fn pump(now_ns: u64) void {
     pool.on_instant(now_ns);
     _ = drain(.none, now_ns);
@@ -193,7 +193,7 @@ fn handle(reported: client.Event, now_ns: u64) void {
         },
         // Every QUIC connection of the run shares the one UDP socket, which stays open.
         .close => |connection| if (connection.slot == tcp_connection.slot) tcp.close(&socket.loop),
-        // `pump` writes what the TCP connection owes at each turn.
+        // `pump` writes the TCP connection's unsent bytes at each turn.
         .send => {},
         .connected => |established| connected = established.protocol,
         // The client offers no ticket, so it keeps none it is given.
@@ -226,7 +226,7 @@ fn on_finished(id: client.RequestId) void {
     unreachable; // The pool reports only the exchanges `request_plan` requested.
 }
 
-/// Sends every datagram the pool owes now, each from a free slot.
+/// Sends every datagram the pool has to send now, each from a free slot.
 fn send_datagrams(now_ns: u64) void {
     for (&slots, 0..) |*slot, index| {
         if (slot_busy[index]) continue;
@@ -237,7 +237,7 @@ fn send_datagrams(now_ns: u64) void {
     }
 }
 
-/// Writes what the pool's TCP connection owes into the socket's output.
+/// Writes the unsent bytes of the pool's TCP connection into the socket's output.
 fn send_stream(now_ns: u64) void {
     // Bounded: each pass writes a byte, or stops.
     for (0..constants.steps_per_read_max) |_| {

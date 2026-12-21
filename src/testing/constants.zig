@@ -97,12 +97,12 @@ pub const kernel_backlog: u31 = 2 * connections_per_worker_max;
 /// (CLAUDE.md, Performance).
 pub const cache_line_bytes: u32 = 128;
 
-/// Most responses a session owes at once, one per request that ended and has not been answered
-/// whole. It is one more than the streams the connection allows, so the queue never stops the
-/// reading before the stream limit does: a peer that opens one stream too many is refused by
+/// Most responses a session has to write at once, one per request that ended and has not been
+/// answered whole. It is one more than the streams the connection allows, so the queue never stops
+/// the reading before the stream limit does: a peer that opens one stream too many is refused by
 /// SETTINGS_MAX_CONCURRENT_STREAMS and its REFUSED_STREAM (RFC 9113 §5.1.2), not a server that
 /// stopped reading.
-pub const responses_owed_max: u32 = h2.constants.limits.concurrent_streams_max + 1;
+pub const unanswered_requests_max: u32 = h2.constants.limits.concurrent_streams_max + 1;
 
 /// The comptime branches that building the `--routes github` route table takes: it reads 203
 /// routes of up to about 70 bytes each (design §8 step 13f).
@@ -238,7 +238,7 @@ comptime {
     assert(read_buffer_len > h2.constants.limits.frame_size_max);
     assert(write_buffer_len > read_buffer_len);
     assert(tick_ns > 0 and default_port > 0 and port_radix > 0);
-    assert(arguments_max > 0 and steps_per_read_max > 0 and responses_owed_max > 0);
+    assert(arguments_max > 0 and steps_per_read_max > 0 and unanswered_requests_max > 0);
     assert(workers_max > 0 and connections_per_worker_max > 0 and kernel_backlog > 0);
     assert(cache_line_bytes > 0 and cache_line_bytes % @alignOf(u64) == 0);
     assert(response_body.len > 0);
@@ -334,7 +334,7 @@ pub const quic_keylog_len: usize = 2048;
 pub const quic_datagram_len_max: usize = udp_payload_len_min;
 
 /// Rounds the QUIC check runs before it calls the run stuck. A round moves every datagram each
-/// endpoint owes, and a clean run finishes in a few dozen.
+/// endpoint has to send, and a clean run finishes in a few dozen.
 pub const quic_rounds_max: u32 = 10_000;
 
 /// The instant the QUIC check advances by each round. It is the check's own time, never the

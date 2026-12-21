@@ -132,11 +132,11 @@ pub fn token_address(address: udp.Address, into: *[token_address_len_max]u8) []c
     return into[0 .. address_len + @sizeOf(u16)];
 }
 
-/// The Version Negotiation packet a server owes a datagram that asks for a version it does not
-/// speak, written into `output`, or null when it owes none. RFC 9000 §6.1: a server "SHOULD send
-/// a Version Negotiation packet" when the packet "is large enough to initiate a new connection
-/// for any supported version", which §14.1 makes 1,200 bytes, and §5.2.2 has it drop a smaller
-/// one.
+/// The Version Negotiation packet a server sends in answer to a datagram that asks for a version it
+/// does not speak, written into `output`, or null when it sends none. RFC 9000 §6.1: a server
+/// "SHOULD send a Version Negotiation packet" when the packet "is large enough to initiate a new
+/// connection for any supported version", which §14.1 makes 1,200 bytes, and §5.2.2 has it drop a
+/// smaller one.
 pub fn version_negotiation(datagram: []const u8, output: []u8) ?[]const u8 {
     const invariant = quic.packet.invariant;
     const long = invariant.read_long(datagram) catch return null;
@@ -231,7 +231,7 @@ pub const Peer = struct {
         );
     }
 
-    /// Builds the next datagram into `output` and returns it, or null when nothing is owed.
+    /// Builds the next datagram into `output` and returns it, or null when it has nothing to send.
     pub fn send(peer: *Peer, stream_provider: StreamProvider, output: []u8, now_ns: u64) Error!?Outgoing {
         const sent = try quic.Connection.send(
             &peer.connection,

@@ -4,9 +4,9 @@
 //!
 //! Each turn waits in Rotor's `tick` until a datagram arrives or a connection's next deadline
 //! passes, then reads the instant that tick read (decision 63). It hands each datagram to the
-//! connection its Destination Connection ID names (RFC 9000 §5.2), in Rotor's own buffer, which
-//! the suite opens in place. Then every live connection fires its deadlines, lets hq-interop read
-//! and answer, and sends what colibri owes. A sent datagram's bytes belong to Rotor until its
+//! connection its Destination Connection ID names (RFC 9000 §5.2), in Rotor's own buffer, which the
+//! suite opens in place. Then every live connection fires its deadlines, lets hq-interop read and
+//! answer, and sends colibri's queued datagrams. A sent datagram's bytes belong to Rotor until its
 //! send's event (Rotor's rule 3), so each is built in a slot of its own, and a datagram Rotor has
 //! no room for is one lost on the way, which RFC 9002 recovers.
 //!
@@ -137,7 +137,7 @@ fn run() void {
     fail("ran out of ticks", .{});
 }
 
-/// One connection's part of a turn: its deadlines, its streams, and what it owes.
+/// One connection's part of a turn: its deadlines, its streams, and the datagrams it has to send.
 fn turn(connection: *Connection, now_ns: u64) void {
     connection.peer.on_instant(now_ns) catch |failure| fail("a deadline failed: {t}", .{failure});
     if (arguments == .client and arguments.client.key_update) udp_run_client.update_keys_once(connection, now_ns);
@@ -180,8 +180,8 @@ fn on_datagram(delivery: udp.Delivery, now_ns: u64) void {
         udp_identity.write_keylog();
         return;
     };
-    // Decision 72: the client's address changed and colibri followed it, so it owes PATH_CHALLENGE
-    // frames whose data is drawn here.
+    // Decision 72: the client's address changed and colibri followed it, so it has PATH_CHALLENGE
+    // frames to send, whose data is drawn here.
     if (received.migrated) quic.Connection.challenge_path(&connection.peer.connection, udp_identity.challenge_data());
     issue_spare_ids(connection);
     if (arguments == .client) udp_run_client.on_received(connection, now_ns);
@@ -368,7 +368,7 @@ fn application_of(connection: *Connection) Application {
     return if (std.mem.eql(u8, selected, &h2.tls_provider.constants.protocol.alpn_h3)) .h3 else .hq;
 }
 
-/// Sends every datagram `connection` owes now, each from a free slot.
+/// Sends every datagram `connection` has to send now, each from a free slot.
 fn flush(connection: *Connection, now_ns: u64) void {
     const provider = stream_provider(connection);
     for (&slots, 0..) |*slot, index| {

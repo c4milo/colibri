@@ -123,7 +123,7 @@ pub const Endpoint = struct {
         if (endpoint.connection.role == .server) try endpoint.read_transfer();
     }
 
-    /// Builds the next datagram into `output`, or answers null when nothing is owed.
+    /// Builds the next datagram into `output`, or answers null when it has nothing to send.
     pub fn send(endpoint: *Endpoint, now_ns: u64) Error!?[]const u8 {
         try endpoint.start_transfer();
         const sent = try quic.Connection.send(

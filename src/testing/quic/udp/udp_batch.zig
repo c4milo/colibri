@@ -1,8 +1,8 @@
 //! The segmented sends of the UDP server's `h3` mode (UDP_SEGMENT, design §8 step 13f.6). Each
-//! turn, the server takes every datagram the endpoint owes and adds it to a batch for its peer and
-//! its codepoint. The endpoint takes its connections in turn, so two datagrams in a row seldom go
-//! to one peer, and a batch for each peer collects them. Each open batch then goes to the kernel
-//! as one send, which cuts it into datagrams of the batch's first length.
+//! turn, the server takes every datagram the endpoint has to send and adds it to a batch for its
+//! peer and its codepoint. The endpoint takes its connections in turn, so two datagrams in a row
+//! seldom go to one peer, and a batch for each peer collects them. Each open batch then goes to the
+//! kernel as one send, which cuts it into datagrams of the batch's first length.
 //!
 //! The kernel requires each segment but the last to have one length, so a datagram longer than
 //! the first one starts a new batch, and a shorter one closes its batch. On macOS, which has no

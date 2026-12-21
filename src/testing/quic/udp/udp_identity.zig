@@ -77,7 +77,7 @@ pub fn keylog() *keylog_module.Keylog {
     return &log;
 }
 
-/// The PATH_CHALLENGE data a move owes (decision 72), drawn at random: RFC 9000 §8.2.1 wants it
+/// The PATH_CHALLENGE data a move needs (decision 72), drawn at random: RFC 9000 §8.2.1 wants it
 /// unpredictable.
 pub fn challenge_data() quic.Connection.ChallengeData {
     var data: quic.Connection.ChallengeData = undefined;

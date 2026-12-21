@@ -39,7 +39,7 @@ var spki_storage: [spki_len_max]u8 = undefined;
 /// The root's Subject Name DER, which the anchor carries beside the key.
 var name_storage: [spki_len_max]u8 = undefined;
 /// What this run reads from the socket, the plaintext it opens it into, and the room chapulin
-/// writes what it owes the server into.
+/// writes its bytes for the server into.
 var input: check_socket.Input align(@alignOf(check_socket.Input)) = .{};
 var plaintext_storage: [constants.tls_record_buffer_len]u8 = undefined;
 var output_storage: [constants.tls_record_buffer_len]u8 = undefined;
@@ -147,9 +147,9 @@ pub fn main(init: std.process.Init.Minimal) !void {
     try read_until_data(socket);
 }
 
-/// Writes what the client owes the server and hands it what the server sends, until the handshake
-/// completes. The socket blocks, which decision 46 permits here: this check serves one connection
-/// and exits, and is not one of design §9's endpoints.
+/// Writes what the client has to send the server and hands it what the server sends, until the
+/// handshake completes. The socket blocks, which decision 46 permits here: this check serves one
+/// connection and exits, and is not one of design §9's endpoints.
 fn run_handshake(socket: std.c.fd_t) !void {
     // Bounded: each pass reads at least one byte after it writes, and a handshake is a few
     // records.

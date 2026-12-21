@@ -199,7 +199,7 @@ fn on_event(live: []Connection, event: rotor.Event) void {
 fn on_happened(connection: *Connection, slot: u32, happened: pool_tcp.Happened) void {
     switch (happened) {
         .none => {},
-        // A start chapulin refuses ends the attempt, and the pool owes no `close` event for a
+        // A start chapulin refuses ends the attempt, and the pool reports no `close` event for a
         // connection that never started, so the socket closes here.
         .connected => if (!connection.session.started(slot)) connection.sockets[slot].close(&loop),
         .failed => socket_ended(connection, slot, .failed),
@@ -229,7 +229,8 @@ fn step_session(connection: *Connection) void {
 /// Returns whether anything moved.
 fn step_once(connection: *Connection) bool {
     var none: [0]u8 = .{};
-    // What the pool owes of its own: its first `open`, and what a socket's event changed.
+    // The events the pool has to report on its own: its first `open`, and what a socket's event
+    // changed.
     _ = connection.session.step(null, none[0..], none[0..]);
     var moved = false;
     for (0..connection.sockets.len) |slot| moved = step_slot(connection, @intCast(slot)) or moved;

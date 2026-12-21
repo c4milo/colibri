@@ -115,7 +115,7 @@ fn received_len() u64 {
 }
 
 /// Whether the run is over: the connection's close has gone out (RFC 9000 §10.2 lets a client
-/// stop there) and no second connection is owed. The first connection of a resumption that
+/// stop there) and no second connection is needed. The first connection of a resumption that
 /// fetched its path starts the second instead.
 pub fn finished(connection: *Connection, asked: udp_arguments.Client, now_ns: u64) bool {
     if (connection.peer.connection.termination.state == .active) return false;

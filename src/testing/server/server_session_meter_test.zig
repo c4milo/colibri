@@ -68,16 +68,16 @@ test "decision 110 as amended: an h2 stream whose window opens an octet a second
     sent_len = 0;
     step_at(preface_no_window, 0);
     step_at(get_frame, 0);
-    try testing.expectEqual(1, test_session.entries[0].answers.owed_count);
+    try testing.expectEqual(1, test_session.entries[0].answers.unanswered_count);
     for (1..seconds_max) |second| {
         const now_ns = second * server.constants.nanoseconds_per_second;
         test_session.on_instant(now_ns);
         step_at("", now_ns);
-        if (test_session.entries[0].answers.owed_count == 0) break;
+        if (test_session.entries[0].answers.unanswered_count == 0) break;
         step_at(window_update, now_ns);
     }
     // The engine reset the stream, and the session forgot its answer.
-    try testing.expectEqual(0, test_session.entries[0].answers.owed_count);
+    try testing.expectEqual(0, test_session.entries[0].answers.unanswered_count);
     try testing.expect(std.mem.indexOf(u8, test_sent[0..sent_len], reset_cancel) != null);
 }
 
@@ -257,20 +257,20 @@ const two_events = [_]server.Event{ reported_event(1), reported_event(1 + 1) };
 /// The `finished` of a response the stand-in's connection wrote whole. Test-only.
 const finished_event = [_]server.Event{.{ .finished = .{ .id = .{ .connection = counted_connection, .number = 1 }, .user_data = 0, .result = .sent } }};
 
-/// A session over the stand-in engine, whose entry holds a cleartext connection and owes a
-/// response to each of the requests 1 to `owed`. Test-only.
-fn counted_session(owed: u32) !*CountingSession {
-    return counted_session_over(owed, false);
+/// A session over the stand-in engine, whose entry holds a cleartext connection and has a response
+/// to write to each of the requests 1 to `unanswered`. Test-only.
+fn counted_session(unanswered: u32) !*CountingSession {
+    return counted_session_over(unanswered, false);
 }
 
 /// The same session, whose connection runs TLS when `tls` says so. Test-only.
-fn counted_session_over(owed: u32, tls: bool) !*CountingSession {
+fn counted_session_over(unanswered: u32, tls: bool) !*CountingSession {
     counted = .{};
     counted.entries[0].attached = false;
     try testing.expect(session_module.accept_into(&counted, 0, tls, null, 0));
     const answers = &counted.entries[0].answers;
-    for (0..owed) |index| answers.owed[index] = .{ .number = index + 1, .answer = .content };
-    answers.owed_count = owed;
+    for (0..unanswered) |index| answers.unanswered[index] = .{ .number = index + 1, .answer = .content };
+    answers.unanswered_count = unanswered;
     return &counted;
 }
 
@@ -299,7 +299,7 @@ test "design §8 step 80: a step begins a send of the response it wrote before i
 test "design §8 step 80: each part of a response that the engine took goes in flight in its step" {
     // A response to HEAD is its head alone.
     const head_only = try counted_session(1);
-    head_only.entries[0].answers.owed[0].answer = .no_content;
+    head_only.entries[0].answers.unanswered[0].answer = .no_content;
     head_only.engine.queued = &one_event;
     _ = session_module.step_entry(head_only, 0, test_input[0..input_len], true, 0);
     try testing.expectEqualStrings("rwbe", head_only.calls()[0..4]);
@@ -309,11 +309,11 @@ test "design §8 step 80: each part of a response that the engine took goes in f
     session.engine.body_room = 1;
     _ = session_module.step_entry(session, 0, test_input[0..input_len], true, 0);
     try testing.expectEqual(1, session.engine.begun);
-    try testing.expectEqual(1, session.entries[0].answers.owed_count);
+    try testing.expectEqual(1, session.entries[0].answers.unanswered_count);
     // The next step writes content alone, and begins its send too.
     session.engine.body_room = std.math.maxInt(usize);
     _ = session_module.step_entry(session, 0, test_input[0..0], true, 0);
-    try testing.expectEqual(0, session.entries[0].answers.owed_count);
+    try testing.expectEqual(0, session.entries[0].answers.unanswered_count);
     try testing.expectEqual(1 + 1, session.engine.begun);
 }
 
@@ -441,6 +441,6 @@ test "a request that a step's read of the engine's events reports is answered in
     _ = session_module.step_entry(session, 0, test_input[0..0], true, 0);
     try testing.expectEqual(0, session.engine.stream_reads);
     // The response waited for the event, and the pass after the read wrote it.
-    try testing.expectEqual(0, session.entries[0].answers.owed_count);
+    try testing.expectEqual(0, session.entries[0].answers.unanswered_count);
     try testing.expect(!session.pending.isSet(0));
 }

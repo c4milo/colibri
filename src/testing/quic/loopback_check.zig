@@ -194,7 +194,7 @@ fn fire(endpoint: *Endpoint, now_ns: u64, name: []const u8) void {
     endpoint.on_instant(now_ns) catch |failure| fail("{s}: a timer failed: {t}", .{ name, failure });
 }
 
-/// Sends every datagram `from` owes now and hands each to `to`, counting them in `sent`.
+/// Sends every datagram `from` has to send now and hands each to `to`, counting them in `sent`.
 fn deliver(from: *Endpoint, to: *Endpoint, now_ns: u64, sent: *Sent, name: []const u8) void {
     // Bounded: a round sends at most what the congestion window allows.
     for (0..constants.quic_rounds_max) |_| {

@@ -117,8 +117,8 @@ pub const Session = struct {
 
     /// Consumes what it can of `input`, the bytes `slot`'s socket read and the caller still
     /// holds, and writes what it can into `output`. A null `slot` passes no bytes and writes
-    /// none, and reports what the pool owes of its own. Over TLS the pool opens records in place
-    /// in `input`.
+    /// none, and returns the events the pool has to report on its own. Over TLS the pool opens
+    /// records in place in `input`.
     pub fn step(session: *Session, slot: ?u32, input: []u8, output: []u8) Step {
         session.now_ns += constants.tick_ns;
         const carried = slot orelse {
@@ -128,7 +128,7 @@ pub const Session = struct {
         };
         assert(carried < session.slots);
         var consumed = session.read(carried, input);
-        // The step writes what the connection owes each time, so it needs no `send` event.
+        // The step writes the connection's unsent bytes each time, so it needs no `send` event.
         const written = session.pool.send_stream(session.connections[carried], output, session.now_ns);
         // After a send the pool reads again, with the bytes the caller still holds: h11 reads
         // a held byte only once the response before it ends (decision 119).
@@ -146,7 +146,7 @@ pub const Session = struct {
 
     /// The socket the pool asked for in `slot` connected, so the pool starts its connection on
     /// it. False when chapulin refused the start: the attempt ends, and the caller closes the
-    /// socket, since the pool owes no `close` for a connection that never started.
+    /// socket, since the pool reports no `close` for a connection that never started.
     pub fn started(session: *Session, slot: u32) bool {
         assert(slot < session.slots);
         session.pool.start_tcp(session.connections[slot], session.now_seconds, null) catch return false;
