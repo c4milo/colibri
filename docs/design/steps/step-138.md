@@ -73,7 +73,7 @@ breaks: `encode_then_decode`, `gives`, `minimal` or `request_head`. Each one mad
 ## Checks met
 
 2026-12-20, on a virtual machine of 4 cores of an Intel Xeon at 2.10 GHz, x86-64, Linux 6.18,
-with Zig 0.16.0 and the bundle's CBMC 6.11.0.
+with Zig 0.16.0 and CBMC 6.11.0 from the path, `/usr/bin/cbmc`.
 
 - `zig build verify`: the four proofs print `PROVED`, in 28 s with the build cached.
 
@@ -86,6 +86,20 @@ with Zig 0.16.0 and the bundle's CBMC 6.11.0.
 
 - `zig build verify -- minimal`: one proof, and the line `no proof of spec/sapo/h11_proofs.zig
   matches minimal`. The step exits 0.
+- `tools/ci.sh (x86-64 Linux)` of the workflow `CI`, run 50689112345, on main at `46e0565`, on
+  GitHub's `ubuntu-26.04` runner: the section `sapo proofs` passed in 1:10 of wall time, the
+  compile included. The workflow installs no cbmc, so sapo's build took the CBMC
+  6.11.0 of its bundle.
+
+  ```text
+  sapo: proof_encode_then_decode_gives_the_value: PROVED in 1.26 s, 321 checks, 61 MiB
+  sapo: proof_decode_then_encode_gives_the_bytes: PROVED in 1.13 s, 372 checks, 60 MiB
+  sapo: proof_encoded_len_minimal_gives_the_fewest_bytes: PROVED in 0.35 s, 8 checks, 39 MiB
+  sapo: 3 of 3 proofs gave the result they expect
+  sapo: proof_a_request_head_ends_at_an_empty_line: PROVED in 28.25 s, 676 checks, 375 MiB
+  sapo: 1 of 1 proofs gave the result they expect
+  ```
+
 - `zig build lint` and `zig build fmt`: pass. A file of 520 lines in `spec/sapo/` got no finding
   until file-length read the folder.
 - `zig build test --summary all`, on main at `f3ce618` with this step: 495 of 495 steps succeed,
