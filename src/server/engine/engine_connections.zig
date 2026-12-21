@@ -1,7 +1,7 @@
-//! The QUIC connections of the server's engine (`engine.zig`), and what the engine does with
-//! each datagram: the routing, the start of a connection from a client's first Initial in a free
-//! QUIC slot, and the Version Negotiation and Retry packets it owes (decision 103). It holds slices
-//! of the arrays `Engine` places, so it takes no size of its own. Split out of `engine.zig`
+//! The QUIC connections of the server's engine (`engine.zig`), and what the engine does with each
+//! datagram: the routing, the start of a connection from a client's first Initial in a free QUIC
+//! slot, and the Version Negotiation and Retry packets it has to send (decision 103). It holds
+//! slices of the arrays `Engine` places, so it takes no size of its own. Split out of `engine.zig`
 //! for length.
 const std = @import("std");
 const assert = std.debug.assert;
@@ -131,7 +131,7 @@ pub const Connections = struct {
         // size of 1200 bytes."
         if (datagram.len < quic.constants.protocol.datagram_len_min) return null;
         // RFC 9000 §7.2: a client's first Destination Connection ID "MUST be at least 8 bytes
-        // in length". The Initial keys come from it, so a shorter one starts nothing and owes no
+        // in length". The Initial keys come from it, so a shorter one starts nothing and queues no
         // Retry (INV-24: it never reaches the start's assertion).
         if (long.dcid.len < quic.constants.protocol.initial_destination_len_min) return null;
         const slot = held.accept(long, from, now_ns) orelse return null;
@@ -163,7 +163,7 @@ pub const Connections = struct {
         return null;
     }
 
-    /// Owes a Version Negotiation packet for a datagram that asks for another version, and
+    /// Queues a Version Negotiation packet for a datagram that asks for another version, and
     /// says whether it did.
     fn answer_version(held: *Connections, datagram: []const u8, from: PeerAddress) bool {
         var answer: [quic.constants.protocol.datagram_len_min]u8 = undefined;
@@ -180,8 +180,8 @@ pub const Connections = struct {
         const address = engine_stateless.token_address(from, &address_storage);
         return switch (quic.retry.verify_token(retry.suite(), long.version, address, long.token, long.dcid, now_ns)) {
             .absent => blk: {
-                if (!held.retry_owed()) break :blk held.start(long.version, long.dcid, long.scid, null, from, now_ns);
-                held.owe_retry(retry, long, address, from, now_ns);
+                if (!held.should_send_retry()) break :blk held.start(long.version, long.dcid, long.scid, null, from, now_ns);
+                held.queue_retry(retry, long, address, from, now_ns);
                 break :blk null;
             },
             // RFC 9000 §8.1.2: a server "can discard such a packet and allow the client to
@@ -195,16 +195,16 @@ pub const Connections = struct {
     /// `retry_from_percent` of the QUIC slots hold a connection (decision 110 as amended). RFC
     /// 9000 §8.1.2: a Retry defers "the state and processing costs of connection establishment",
     /// which a spoofed Initial would put on the server.
-    fn retry_owed(held: *const Connections) bool {
+    fn should_send_retry(held: *const Connections) bool {
         const count: u64 = held.connections.len;
         const holding: u64 = held.slots.holding_quic();
         assert(count > 0 and holding <= count);
         return holding * constants.limits.retry_from_percent_max >= held.config.retry_from_percent * count;
     }
 
-    /// Owes a Retry for a client's first Initial (RFC 9000 §17.2.5.1), from a Source
+    /// Queues a Retry for a client's first Initial (RFC 9000 §17.2.5.1), from a Source
     /// Connection ID drawn at random, which the client addresses next.
-    fn owe_retry(held: *Connections, retry: *const tls.quic.Retry, long: quic.packet.header.Long, address: []const u8, from: PeerAddress, now_ns: u64) void {
+    fn queue_retry(held: *Connections, retry: *const tls.quic.Retry, long: quic.packet.header.Long, address: []const u8, from: PeerAddress, now_ns: u64) void {
         var source: [constants.policy.quic_id_len]u8 = undefined;
         held.random().bytes(&source);
         var pseudo: [quic.constants.limits.retry_pseudo_packet_len_max]u8 = undefined;
@@ -307,8 +307,8 @@ pub const Connections = struct {
     }
 };
 
-/// The Version Negotiation and Retry packets the engine owes, oldest first, with where each
-/// goes. A reply that finds the queue full is dropped, and its client sends again.
+/// The Version Negotiation and Retry packets the engine has to send, oldest first, with where
+/// each goes. A reply that finds the queue full is dropped, and its client sends again.
 pub const Replies = struct {
     packets: [constants.limits.quic_replies_max][quic.constants.protocol.datagram_len_min]u8 = undefined,
     lens: [constants.limits.quic_replies_max]usize = undefined,
@@ -326,7 +326,7 @@ pub const Replies = struct {
         replies.len += 1;
     }
 
-    /// Copies the oldest reply into `output`, or returns null when none is owed.
+    /// Copies the oldest reply into `output`, or returns null when none is queued.
     pub fn take(replies: *Replies, output: []u8) ?Sent {
         if (replies.len == 0) return null;
         const index = replies.first;

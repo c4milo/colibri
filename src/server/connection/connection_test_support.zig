@@ -186,7 +186,7 @@ pub fn expect_done(id: u64) !void {
     try std.testing.expectEqual(id, received.event.?.done.id.number);
 }
 
-/// Everything the connection owes, sent in one call.
+/// The connection's unsent bytes, sent in one call.
 pub fn drain() []const u8 {
     const written = connection.send(&output, now_ns);
     std.debug.assert(connection.output_len == 0);
@@ -321,7 +321,7 @@ pub fn receive_sealed(plaintext: []const u8) !ConnectionResult {
     return connection.receive(input[0..sealed_len], now_ns);
 }
 
-/// Sends what the connection owes to the client, and opens every whole record of it.
+/// Sends the connection's unsent bytes to the client, and opens every whole record of them.
 pub fn open_sent() ![]const u8 {
     to_client_len += connection.send(to_client[to_client_len..], now_ns);
     const provider = client.provider();

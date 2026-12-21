@@ -1,6 +1,6 @@
 //! The 100-continue expectation (RFC 9110 §10.1.1): whether a request asks for a 100 (Continue)
-//! before it sends its content. The connection owes one for such a request once `receive` reports
-//! it, and writes it unless the caller answers with a final status first.
+//! before it sends its content. The connection queues one for such a request once `receive`
+//! reports it, and writes it unless the caller answers with a final status first.
 const std = @import("std");
 const assert = std.debug.assert;
 const http = @import("http");

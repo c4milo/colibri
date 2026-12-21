@@ -1,7 +1,7 @@
 //! The bytes a server connection over TCP gives its socket to send from where they are
-//! (decision 176, design §8 step 79). `begin_send` returns what the connection owes, where the
-//! connection holds it. Those bytes are in flight until `end_send` drops what the socket's send
-//! took. They are the front of `output`: the protocol's bytes in cleartext, and over TLS the
+//! (decision 176, design §8 step 79). `begin_send` returns the connection's unsent bytes, where
+//! the connection holds them. Those bytes are in flight until `end_send` drops what the socket's
+//! send took. They are the front of `output`: the protocol's bytes in cleartext, and over TLS the
 //! records sealed where the protocol wrote them (decision 182). Split off `connection.zig`, which
 //! stays under 500 lines.
 //!
@@ -21,31 +21,31 @@ const internal = @import("connection_internal.zig");
 
 const Connection = connection_module.Connection;
 
-/// Begins a send of what the connection owes its socket at `now_ns`, and returns those bytes.
-/// What the protocol owes is written first, as `send` writes it. Over TLS it is sealed after the
+/// Begins a send of the bytes the connection has for its socket at `now_ns`, and returns them. What
+/// the protocol has to send is written first, as `send` writes it. Over TLS it is sealed after the
 /// records that an earlier send left. The bytes are in flight: they stay where they are until
-/// `end_send`, and the connection writes only after them. A second call before `end_send`
-/// returns the same bytes from the same front, and those written since, for a socket that has
-/// not started its send.
+/// `end_send`, and the connection writes only after them. A second call before `end_send` returns
+/// the same bytes from the same front, and those written since, for a socket that has not started
+/// its send.
 pub fn begin_send(connection: *Connection, now_ns: u64) []const u8 {
     const in_flight_before = connection.in_flight_len;
     _ = connection_deadline.fire(connection, now_ns);
     _ = connection_continue.write(connection);
     _ = internal.write_pending(connection, now_ns);
     connection_coding.drain(connection);
-    const owed = owed_octets(connection, now_ns);
+    const unsent = unsent_bytes(connection, now_ns);
     // Decision 176: a call never moves or drops the bytes that an earlier call put in flight.
-    assert(owed.len >= in_flight_before);
-    connection.in_flight_len = owed.len;
+    assert(unsent.len >= in_flight_before);
+    connection.in_flight_len = unsent.len;
     connection_deadline.observe(connection, now_ns);
-    return owed;
+    return unsent;
 }
 
 /// The bytes the socket sends next: the output, and over TLS the records sealed where the
 /// protocol wrote them, after those a send left.
-fn owed_octets(connection: *Connection, now_ns: u64) []const u8 {
+fn unsent_bytes(connection: *Connection, now_ns: u64) []const u8 {
     if (connection.config.tls != null) {
-        connection_tls.seal_owed(connection, now_ns);
+        connection_tls.seal_output(connection, now_ns);
         // Decision 182: once sealed, the output holds records alone.
         assert(connection.output_len == connection.records_len);
     }

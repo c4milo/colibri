@@ -52,7 +52,7 @@ fn start(settings: duplex.App) !event.ConnectionHandle {
     return engine.accept(.{ .tls = false }, support.now_ns).?;
 }
 
-/// Writes what the connection owes to its socket until the route wrote `target` bytes.
+/// Writes the connection's unsent bytes to its socket until the route wrote `target` bytes.
 fn drain_h11(handle: event.ConnectionHandle, target: usize) void {
     // Bounded: each round empties the connection's output, which reports `writable`.
     for (0..rounds_max) |_| {

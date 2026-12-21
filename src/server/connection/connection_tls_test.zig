@@ -177,7 +177,7 @@ fn expect_forged_record_refused(client_protocols: []const []const u8) !void {
     try support.start_tls(&support.protocols_both, client_protocols);
     @memcpy(support.input[0..forged_record.len], forged_record);
     try testing.expectError(error.ConnectionFailed, connection.receive(support.input[0..forged_record.len], support.now_ns));
-    // The alert chapulin owes goes out before the caller closes, one record and nothing after it.
+    // chapulin's unsent alert goes out before the caller closes, one record and nothing after it.
     try testing.expect(!connection.should_close());
     const sent = connection.send(support.to_client[support.to_client_len..], support.now_ns);
     try testing.expectEqual(tls.record.alert_record_len, sent);
@@ -306,7 +306,7 @@ test "RFC 9113 §6.8: a shutdown asked for during the handshake reaches the prot
     connection.shutdown();
     try support.run_handshake();
     try testing.expectEqual(.h2, connection.protocol().?);
-    // h2 owes its GOAWAY, naming no stream, since the peer opened none.
+    // h2 queues its GOAWAY, naming no stream, since the peer opened none.
     try testing.expectEqual(0, connection.session.h2.streams.goaway_sent_last_id.?);
     // RFC 9112 §9.6: h11, with no request open, ends at once.
     try support.begin_tls(&support.protocols_h11, &support.protocols_h11);

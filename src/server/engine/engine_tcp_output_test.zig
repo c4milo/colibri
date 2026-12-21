@@ -58,7 +58,8 @@ fn sends() usize {
 }
 
 /// A cleartext h2 connection that read the client's preface and an open request on stream 1, with
-/// every byte it owed before the request sent. An `output_stream` then returns no byte by itself.
+/// every byte it had to send before the request already sent. An `output_stream` then returns no
+/// byte by itself.
 fn start_h2() !event.ConnectionHandle {
     try support.start(null, .{});
     const handle = engine.accept(.{ .tls = false }, support.now_ns).?;
@@ -239,7 +240,7 @@ test "decision 101: the response whose last coded bytes an output_stream writes 
 /// whole, and so does an h2 stream's first window.
 const coded_past_len: usize = 4_096;
 
-test "decision 101: a coded h2 response past the output owes a send once a send freed its room" {
+test "decision 101: a coded h2 response past the output brings a send once a send freed its room" {
     try support.start(null, .{});
     tcp_support.fill_incompressible();
     tcp_support.pool.init();
@@ -260,7 +261,7 @@ test "decision 101: a coded h2 response past the output owes a send once a send 
     support.collect();
     const before = sends();
     try testing.expectEqual(null, support.nth(.done, 0));
-    // The send frees the output. h2 frames content only into room, so the ring's next bytes owe
+    // The send frees the output. h2 frames content only into room, so the ring's next bytes bring
     // their `send` now, and no response waits that would ask for the poll.
     send_whole(handle, first);
     support.collect();
@@ -308,7 +309,7 @@ test "design §8 step 80: the poll that ends a closed connection with no request
 }
 
 /// An h11 connection over TLS whose handshake completed and whose request is open, with every
-/// record it owed before the request sent.
+/// record it had to send before the request already sent.
 fn start_tls(request: []const u8) !event.ConnectionHandle {
     try support.start(support.identity(), .{ .h2 = false });
     const handle = engine.accept(.{}, support.now_ns).?;

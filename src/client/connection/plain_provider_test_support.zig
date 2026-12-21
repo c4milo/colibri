@@ -45,7 +45,7 @@ pub const PlainProvider = struct {
     key_updates: u32 = 0,
     /// Whether a KeyUpdate asked for an answer that `encrypt_record` has not written yet (RFC 9846
     /// §4.7.3). One answer serves every request read before it, as chapulin's does.
-    answer_owed: bool = false,
+    key_update_answer_unsent: bool = false,
     /// The peer's close_notify, or the alert this side sent past a run of KeyUpdates, which
     /// `take_alert` reports once.
     pending_alert: ?tls_provider.AlertReport = null,
@@ -95,11 +95,11 @@ pub const PlainProvider = struct {
         if (plaintext_len == 0) return 0;
         // RFC 9846 §5.2: the output holds the answer and the record, or nothing moves.
         if (plaintext_len > writable_len(context, output.len)) return error.NoSpaceLeft;
-        const answer_len: usize = if (plain.answer_owed) header_len + key_update_not_requested.len else 0;
+        const answer_len: usize = if (plain.key_update_answer_unsent) header_len + key_update_not_requested.len else 0;
         @memmove(output[answer_len + header_len ..][0..plaintext_len], output[header_len..][0..plaintext_len]);
         // RFC 9846 §4.7.3: the provider writes the answer first, under the keys it replaces.
-        if (plain.answer_owed) _ = seal(content_handshake, &key_update_not_requested, output) catch unreachable;
-        plain.answer_owed = false;
+        if (plain.key_update_answer_unsent) _ = seal(content_handshake, &key_update_not_requested, output) catch unreachable;
+        plain.key_update_answer_unsent = false;
         var writer = core.Writer.init(output[answer_len..][0..header_len]);
         writer.write_byte(content_application_data) catch unreachable;
         writer.write_int_big(u16, legacy_record_version) catch unreachable;
@@ -109,7 +109,7 @@ pub const PlainProvider = struct {
 
     /// The plaintext of one record after the answer the provider owes: the parts go out in one.
     fn writable_len(context: *const anyopaque, output_len: usize) usize {
-        const answer_len: usize = if (held_const(context).answer_owed) header_len + key_update_not_requested.len else 0;
+        const answer_len: usize = if (held_const(context).key_update_answer_unsent) header_len + key_update_not_requested.len else 0;
         return @min(output_len -| (answer_len + header_len), tls_provider.constants.protocol.record_plaintext_len_max);
     }
 
@@ -120,10 +120,10 @@ pub const PlainProvider = struct {
         // RFC 9846 §6: a provider that failed protects no more records.
         if (plain.refuse_seal) return error.TlsFailed;
         if (head.len + data.len > writable_len(context, output.len)) return error.NoSpaceLeft;
-        const answer_len: usize = if (plain.answer_owed) header_len + key_update_not_requested.len else 0;
+        const answer_len: usize = if (plain.key_update_answer_unsent) header_len + key_update_not_requested.len else 0;
         // RFC 9846 §4.7.3: the provider writes the answer first, under the keys it replaces.
-        if (plain.answer_owed) _ = seal(content_handshake, &key_update_not_requested, output) catch unreachable;
-        plain.answer_owed = false;
+        if (plain.key_update_answer_unsent) _ = seal(content_handshake, &key_update_not_requested, output) catch unreachable;
+        plain.key_update_answer_unsent = false;
         var writer = core.Writer.init(output[answer_len..]);
         writer.write_byte(content_application_data) catch unreachable;
         writer.write_int_big(u16, legacy_record_version) catch unreachable;
@@ -175,7 +175,7 @@ pub const PlainProvider = struct {
             // RFC 9846 §6.2: the error alert ends the connection, and the error names the limit.
             return error.KeyUpdates;
         }
-        if (requested) plain.answer_owed = true;
+        if (requested) plain.key_update_answer_unsent = true;
         return .{ .consumed = consumed, .plaintext_len = 0, .content = .without_data };
     }
 

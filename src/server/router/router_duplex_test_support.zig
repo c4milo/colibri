@@ -1,7 +1,7 @@
 //! What the tests of a stream route that answers while its client still sends share (decision 127
-//! as amended, design §8 step 46). The route owes `App.reply_len` bytes for each request byte,
-//! and writes them from `on_data` and `next`. The route table names it beside a function route,
-//! which answers once the body ended (decision 163 ruling 4). Test-only.
+//! as amended, design §8 step 46). The route must write `App.reply_len` bytes for each request
+//! byte, and writes them from `on_data` and `next`. The route table names it beside a function
+//! route, which answers once the body ended (decision 163 ruling 4). Test-only.
 const std = @import("std");
 const http = @import("http");
 const event = @import("../event.zig");
@@ -38,7 +38,7 @@ pub fn is_reply(bytes: []const u8, len: usize) bool {
 
 /// What a test sets for its route, and what the route did.
 pub const App = struct {
-    /// Bytes the route owes for each request byte, and at the request's head.
+    /// Bytes the route must write for each request byte, and at the request's head.
     reply_len: usize,
     head_len: usize = 0,
     /// Bytes the route wrote through `body()`, the calls of `next` while the request body was
@@ -53,63 +53,64 @@ pub const App = struct {
     body_len: usize = 0,
 };
 
-/// Owes `App.head_len` bytes at the head and `App.reply_len` for each request byte, writes what
-/// it owes from each of its calls, and ends the response once the request body ended and it owes nothing.
+/// A route that must write `App.head_len` bytes at the head and `App.reply_len` for each request
+/// byte. It writes its unsent bytes from each of its calls, and ends the response once the request
+/// body ended and no byte is unsent.
 pub const Duplex = struct {
-    pub const State = struct { owed: usize = 0, body_ended: bool = false };
+    pub const State = struct { unsent_len: usize = 0, body_ended: bool = false };
 
     pub fn on_request(app: *App, _: *RequestContext, state: *State, _: *const event.Request, response: *Response) !void {
         try response.header("content-type", "application/octet-stream");
-        state.owed = app.head_len;
-        try write_owed(app, state, response);
+        state.unsent_len = app.head_len;
+        try write_unsent(app, state, response);
     }
 
     pub fn on_data(app: *App, _: *RequestContext, state: *State, body: *RequestBodyStream, response: *Response) !void {
         // Bounded: each pass takes one piece of the bytes that arrived.
         for (0..writes_max) |_| {
             const piece = body.next() orelse break;
-            state.owed += piece.len * app.reply_len;
+            state.unsent_len += piece.len * app.reply_len;
         }
         // The stream ends once `next` found the request's end.
         state.body_ended = body.ended();
-        try write_owed(app, state, response);
+        try write_unsent(app, state, response);
     }
 
     pub fn next(app: *App, _: *RequestContext, state: *State, response: *Response) !void {
         if (!state.body_ended) app.open_calls += 1;
         const before = app.written;
-        try write_owed(app, state, response);
+        try write_unsent(app, state, response);
         if (!state.body_ended and app.written == before) app.idle_calls += 1;
     }
 };
 
-/// Reads the whole body in its one call, and owes `App.head_len` bytes, which it writes before it
-/// ends the response. The engine takes a part of them, and the router writes the rest once the
+/// Reads the whole body in its one call, and writes `App.head_len` bytes before it ends the
+/// response. The engine takes a part of them, and the router writes the rest once the
 /// engine has room.
 pub fn whole(app: *App, _: *RequestContext, request: *const event.Request, response: *Response) !void {
     app.whole_calls += 1;
     var bytes: [request_body_bytes]u8 = undefined;
     app.body_len = try request.body.readSliceShort(&bytes);
-    var state: Duplex.State = .{ .owed = app.head_len, .body_ended = true };
-    try write_owed(app, &state, response);
+    var state: Duplex.State = .{ .unsent_len = app.head_len, .body_ended = true };
+    try write_unsent(app, &state, response);
 }
 
-/// Writes what the route owes, one message at a time, each flushed. A message that does not fit
-/// waits for the next call. Ends the response once the body ended and nothing is owed.
-fn write_owed(app: *App, state: *Duplex.State, response: *Response) !void {
+/// Writes the route's unsent bytes, one message at a time, each flushed. A message that does not
+/// fit waits for the next call. Ends the response once the body ended and no byte is unsent.
+fn write_unsent(app: *App, state: *Duplex.State, response: *Response) !void {
     const writer = response.body();
     var message: [message_len]u8 = undefined;
     // Bounded: each pass writes one message.
     for (0..writes_max) |_| {
-        if (state.owed == 0) break;
-        const len = @min(message_len, state.owed);
+        if (state.unsent_len == 0) break;
+        const len = @min(message_len, state.unsent_len);
         for (message[0..len], app.written..) |*octet, offset| octet.* = octet_at(offset);
         writer.writeAll(message[0..len]) catch return;
         try writer.flush();
         app.written += len;
-        state.owed -= len;
+        state.unsent_len -= len;
     }
-    if (state.owed == 0 and state.body_ended and !app.ended) {
+    if (state.unsent_len == 0 and state.body_ended and !app.ended) {
         app.ended = true;
         try response.end();
     }

@@ -141,14 +141,14 @@ pub const QuicConnection = struct {
     body_readers: event.BodyReaders = .{},
     body: [constants.limits.quic_read_len]u8,
     requests: quic_request.Requests,
-    owed: quic_request.Owed,
+    unreported_endings: quic_request.UnreportedEndings,
     /// Whether h3 runs: the handshake completed.
     started: bool,
     /// The caller asked the connection to end once its requests are answered.
     shutting_down: bool,
-    /// Whether a request may be owed a 100 (Continue) (RFC 9110 §10.1.1), so the next `send`
-    /// settles the requests before it writes a datagram (`quic_continue.zig`).
-    continue_owed: bool,
+    /// Whether a request may wait for an unsent 100 (Continue) (RFC 9110 §10.1.1), so the next
+    /// `send` settles the requests before it writes a datagram (`quic_continue.zig`).
+    continue_unsent: bool,
     /// The instant of the last `fire` and `settle`, or null when `set_timeouts` ran since. A
     /// `receive` at that instant fires no deadline and settles only the requests whose response
     /// the caller changed (`Requests.changed`, design §8 steps 29d.6 and 29d.7).
@@ -156,7 +156,7 @@ pub const QuicConnection = struct {
     /// The connection failed or is ending, so it reads no request, and the next `receive` says
     /// so once.
     stopped: bool,
-    failure_owed: bool,
+    failure_unreported: bool,
     /// The caller's transport is gone, so nothing more is read or written.
     closed: bool,
     /// The latest instant a call passed, which the qlog events of the writes that take none carry
@@ -212,19 +212,19 @@ pub const QuicConnection = struct {
     }
 
     fn receive_event(connection: *QuicConnection, now_ns: u64, settled: bool) Error!ConnectionResult {
-        if (connection.failure_owed) {
-            connection.failure_owed = false;
+        if (connection.failure_unreported) {
+            connection.failure_unreported = false;
             // RFC 9000 §10.2: a connection that failed reads nothing more from its peer.
             return error.ConnectionFailed;
         }
-        // RFC 9110 §10.1.1: a head that the last event read can owe a 100 (Continue).
-        if (!settled or connection.continue_owed) {
+        // RFC 9110 §10.1.1: a head that the last event read can ask for a 100 (Continue).
+        if (!settled or connection.continue_unsent) {
             quic_connection_h3_settle.settle(connection);
         } else {
             quic_connection_h3_settle.settle_changed(connection);
         }
         connection.settled_ns = now_ns;
-        if (connection.owed.take()) |owed| return .{ .consumed = 0, .event = owed };
+        if (connection.unreported_endings.take()) |ending| return .{ .consumed = 0, .event = ending };
         if (!connection.started or connection.stopped) return .{ .consumed = 0, .event = null };
         return .{ .consumed = 0, .event = try quic_connection_h3.read_event(connection, now_ns) };
     }

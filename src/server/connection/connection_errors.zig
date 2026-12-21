@@ -1,8 +1,8 @@
 //! The errors of a server connection over TCP (decision 100), which the QUIC connection shares.
 //! `server.zig` exports `StartError` and `SendError`, which the engine's calls return.
 /// Why `receive` stopped reading for good: the peer broke the protocol, or TLS failed (RFC 9846
-/// §6). What the connection owes the peer, such as a GOAWAY, an error response or an alert, waits
-/// for `send`, and the caller closes once `should_close` says so.
+/// §6). What the connection has to send the peer, such as a GOAWAY, an error response or an
+/// alert, waits for `send`, and the caller closes once `should_close` says so.
 pub const Error = error{ConnectionFailed};
 
 /// What `Engine.init` returns (decision 121).

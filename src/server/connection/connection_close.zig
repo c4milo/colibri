@@ -16,7 +16,7 @@ const Limit = close_reason_module.Limit;
 /// Whether the caller closes the transport now: the connection has finished and `send` has written
 /// everything, over TLS the `close_notify` too (RFC 9846 §6.1), or the alert of a failure.
 pub fn should_close(connection: *const Connection) bool {
-    // Decision 110: once its linger has passed, a connection closes with bytes still owed.
+    // Decision 110: once its linger has passed, a connection closes with bytes still unsent.
     if (connection.clock.lingered) return true;
     // Decision 176 as amended: bytes in flight are out, as a copy's were. The close waits for
     // the queued bytes, and the program's socket sends the ones in flight before it closes.
@@ -69,7 +69,7 @@ pub fn finished(connection: *const Connection) bool {
     const closed = protocol_closed(connection);
     // Most calls find a connection that nothing has ended, and read nothing more of it.
     if (!connection.stopped and !asked and !closed) return false;
-    // What the protocol owes, such as h11's error response or h2's GOAWAY, goes out first.
+    // What the protocol has to send, such as h11's error response or h2's GOAWAY, goes out first.
     if (protocol_pending(connection)) return false;
     if (connection.stopped) return true;
     if (asked and protocol_idle(connection)) return true;
@@ -106,7 +106,7 @@ fn protocol_pending(connection: *const Connection) bool {
     };
 }
 
-/// Whether the record layer failed and `send` has written the alert the provider owed.
+/// Whether the record layer failed and `send` has written the alert the provider had to send.
 fn failure_sent(connection: *const Connection) bool {
     return switch (connection.session) {
         // RFC 9846 §5.2 and §6.2: the connection ends with the alert, so it closes once the alert

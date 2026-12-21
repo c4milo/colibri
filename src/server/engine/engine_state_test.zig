@@ -1,4 +1,4 @@
-//! The tests of what the engine owes its program (`engine_state.zig`, decision 119): each
+//! The tests of the events the engine has for its program (`engine_state.zig`, decision 119): each
 //! request's word on its later events, the program's own cancel, the one ending of every request
 //! even when its connection stops first (INV-30), and the connection's `ended` after them.
 const std = @import("std");
@@ -75,7 +75,7 @@ test "INV-30: requests open when their connection fails end with cancelled, and 
     try engine.set_user_data(first_id, first_word);
     try engine.set_user_data(engine_support.id_of(second.id), second_word);
     try testing.expectEqualStrings("localhost", engine.server_name(first_id.connection).?);
-    // colibri fails the connection, which owes the program the end of each request it held.
+    // colibri fails the connection, which then reports the end of each request it held.
     engine_support.fail_live();
     // RFC 9000 §10.2: the closing state lasts three PTOs, which these rounds pass.
     try support.pump(support.rounds_default * 8);
@@ -109,7 +109,7 @@ test "INV-30: a response acknowledged before its connection failed still ends wi
     // The response goes out, and the client's acknowledgment of it reaches the connection unread.
     try support.pump(1);
     try support.deliver_unread();
-    try testing.expectEqual(1, support.served.owed.len);
+    try testing.expectEqual(1, support.served.unreported_endings.len);
     engine_support.fail_live();
     support.collect();
     try testing.expectEqual(first_word, support.nth(.done, 0).?.user_data);

@@ -16,7 +16,7 @@ const grace_ns = server_constants.policy.rate_grace_ns;
 const window_ns = server_constants.policy.rate_window_ns;
 const idle_ns = server_constants.policy.idle_timeout_ns;
 const first_end_ns = early_ns + grace_ns + window_ns;
-/// The bytes each window owes at the default send rate.
+/// The bytes the peer must take each window at the default send rate.
 const quota: usize = server_constants.policy.send_rate_min * (window_ns / server_constants.nanoseconds_per_second);
 /// An answer of `answer_windows` windows of quota, past what the test's peer takes, with its
 /// status: 200 (OK), RFC 9110 §15.3.1.
@@ -24,7 +24,7 @@ const content: [answer_windows * quota]u8 = @splat('a');
 const answer_windows: usize = 3;
 const ok_status: http.Status = .ok;
 
-/// The socket's send begins at `now_ns`, and takes `len` bytes of what the connection owes.
+/// The socket's send begins at `now_ns`, and takes `len` of the connection's unsent bytes.
 fn take(len: usize, now_ns: u64) void {
     const to_send = connection_output.begin_send(connection, now_ns);
     connection_output.end_send(connection, @min(len, to_send.len), now_ns);

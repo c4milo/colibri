@@ -22,7 +22,7 @@ const grace_ns = server_constants.policy.rate_grace_ns;
 const window_ns = server_constants.policy.rate_window_ns;
 const linger_ns = server_constants.policy.close_linger_ns;
 const first_end_ns = early_ns + grace_ns + window_ns;
-/// The bytes each window owes at the default send rate.
+/// The bytes the peer must take each window at the default send rate.
 const quota: usize = server_constants.policy.send_rate_min * (window_ns / server_constants.nanoseconds_per_second);
 
 const whole_request = "GET / HTTP/1.1\r\nHost: h\r\n\r\n";
@@ -189,8 +189,8 @@ test "decision 110: a stream the connection's window holds ends the connection w
     try testing.expectEqual(h2.constants.protocol.error_enhance_your_calm, try deadline_support.goaway_code(send_at(first_end_ns)));
 }
 
-/// Whether `receive` owes nothing more at `now_ns`.
-fn nothing_owed(now_ns: u64) !bool {
+/// Whether `receive` has nothing more to report at `now_ns`.
+fn reports_nothing(now_ns: u64) !bool {
     return (try connection.receive(&.{}, now_ns)).event == null;
 }
 
@@ -201,7 +201,7 @@ test "decision 110: a stream held by its window that ends, or is cancelled, runs
     _ = send_at(early_ns);
     try testing.expectEqual(1, (try connection.receive(&.{}, early_ns)).event.?.done.id.number);
     connection.on_instant(first_end_ns);
-    try testing.expect(try nothing_owed(first_end_ns));
+    try testing.expect(try reports_nothing(first_end_ns));
     // The peer resets the stream.
     try answer_blocked(0);
     _ = send_at(early_ns);
@@ -210,13 +210,13 @@ test "decision 110: a stream held by its window that ends, or is cancelled, runs
     try h2.frame.write_rst_stream(&writer, 1, h2.constants.protocol.error_cancel);
     try testing.expect((try receive_at(writer.written(), early_ns + 1)).event.?.cancelled.reason == .peer_reset);
     connection.on_instant(first_end_ns);
-    try testing.expect(try nothing_owed(first_end_ns));
+    try testing.expect(try reports_nothing(first_end_ns));
     // The caller cancels the request.
     try answer_blocked(0);
     _ = send_at(early_ns);
     connection.cancel(1);
     connection.on_instant(first_end_ns);
-    try testing.expect(try nothing_owed(first_end_ns));
+    try testing.expect(try reports_nothing(first_end_ns));
 }
 
 /// An h2 connection with streams of window 0, and an upload on stream 1 whose answer began and
@@ -233,21 +233,21 @@ fn upload_blocked() !void {
     _ = send_at(early_ns);
 }
 
-test "decision 110: a stream a body deadline ends owes one cancelled, not a second for its send" {
+test "decision 110: a stream a body deadline ends gets one cancelled, not a second for its send" {
     try upload_blocked();
     connection.on_instant(first_end_ns);
     try testing.expectEqual(Timeout.body_rate, (try connection.receive(&.{}, first_end_ns)).event.?.cancelled.reason.timeout);
-    try testing.expect(try nothing_owed(first_end_ns));
+    try testing.expect(try reports_nothing(first_end_ns));
 }
 
-test "decision 110: a stream a send deadline ends owes one cancelled, not a second for its body" {
+test "decision 110: a stream a send deadline ends gets one cancelled, not a second for its body" {
     try upload_blocked();
     // The body keeps its rate for a window, so the send deadline passes first.
     _ = try receive_at(try deadline_support.data_frame(1, content[0..quota], false, 0), early_ns + 1);
     connection.on_instant(first_end_ns);
     try testing.expectEqual(Timeout.send_rate, (try connection.receive(&.{}, first_end_ns)).event.?.cancelled.reason.timeout);
     connection.on_instant(first_end_ns + window_ns);
-    try testing.expect(try nothing_owed(first_end_ns + window_ns));
+    try testing.expect(try reports_nothing(first_end_ns + window_ns));
 }
 
 /// A WINDOW_UPDATE frame for `stream_id` adding `increment` bytes.
@@ -276,7 +276,7 @@ test "decision 110: a stream whose window opens a floor at a time, at the rate, 
     }
     connection.on_instant(first_end_ns + window_ns);
     try testing.expectEqual(null, connection.close_reason());
-    try testing.expect(try nothing_owed(first_end_ns + window_ns));
+    try testing.expect(try reports_nothing(first_end_ns + window_ns));
 }
 
 test "decision 110: a stream whose window lets a write through is held no more" {
@@ -288,7 +288,7 @@ test "decision 110: a stream whose window lets a write through is held no more" 
     try testing.expectEqual(frame_octets.len, try connection.write_body(1, .{ .bytes = frame_octets, .end = false }));
     _ = send_at(early_ns + 1);
     connection.on_instant(first_end_ns + window_ns);
-    try testing.expect(try nothing_owed(first_end_ns + window_ns));
+    try testing.expect(try reports_nothing(first_end_ns + window_ns));
 }
 
 test "decision 110: a stream's window meter does not run while another stream's octets fill the output" {
@@ -308,7 +308,7 @@ test "decision 110: a stream's window meter does not run while another stream's 
     try testing.expectEqual(null, connection.close_reason());
     // Stream 3's answer is done, and stream 1 is not cut.
     try testing.expectEqual(3, (try connection.receive(&.{}, first_end_ns)).event.?.done.id.number);
-    try testing.expect(try nothing_owed(first_end_ns));
+    try testing.expect(try reports_nothing(first_end_ns));
 }
 
 test "decision 110: a held stream takes a freed entry before it writes a new one, so a long connection keeps one" {
@@ -347,6 +347,6 @@ test "decision 110: init forgets the entries the slot's last connection wrote" {
     _ = send_at(early_ns + 1);
     try testing.expectEqual(1, connection.sends.written);
     connection.on_instant(first_end_ns);
-    try testing.expect(try nothing_owed(first_end_ns));
+    try testing.expect(try reports_nothing(first_end_ns));
     try testing.expectEqual(first_end_ns + 1, connection.deadline_ns().?);
 }

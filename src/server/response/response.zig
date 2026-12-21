@@ -29,7 +29,7 @@
 //!
 //! A middleware's `wrap_response` may wrap the body's writer (design §8 step 25.6). `body` then
 //! returns the wrapper, and `end` and `trailers` only record that the response ends: the router
-//! ends it once each wrapper wrote what it owes.
+//! ends it once each wrapper wrote the bytes it still holds.
 //!
 //! When the engine takes less than the response offers, the rest waits in the response. The router
 //! sends it on the request's `writable`, so a call that queues returns with no error.
@@ -73,13 +73,13 @@ pub const Response = struct {
     release_waited: bool = false,
     /// A cut found a run in every slot, and none took its bytes: they stay in the writer, and the
     /// next `writable` cuts again (the owner's ruling of 2026-11-09).
-    cut_owed: bool = false,
+    cut_pending: bool = false,
     /// The Content-Length value `end` adds to a head that carries the whole body.
     length_digits: [internal.length_digits_max]u8 = undefined,
     body_started: bool = false,
     head_out: bool = false,
     ended: bool = false,
-    trailers_owed: bool = false,
+    trailers_unsent: bool = false,
     complete: bool = false,
     /// The bytes of the room that `place` gave, until `placed` gives it back (decision 195).
     place_len: usize = 0,

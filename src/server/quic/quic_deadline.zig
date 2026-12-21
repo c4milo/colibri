@@ -96,9 +96,9 @@ pub fn observe_sent(connection: *QuicConnection, now_ns: u64) void {
 fn observe_credit(connection: *QuicConnection, now_ns: u64) void {
     const clock = &connection.clock;
     // Design §8 step 29d.7: the streams are walked once, for data credit.
-    const data_owed = quic.Connection.has_unsent_data_credit(&connection.transport);
-    quic_body.observe(connection, data_owed, now_ns);
-    const held = data_owed or quic.Connection.has_unsent_count_credit(&connection.transport);
+    const data_credit_unsent = quic.Connection.has_unsent_data_credit(&connection.transport);
+    quic_body.observe(connection, data_credit_unsent, now_ns);
+    const held = data_credit_unsent or quic.Connection.has_unsent_count_credit(&connection.transport);
     if (held) {
         if (clock.credit_held_since_ns == null) clock.credit_held_since_ns = now_ns;
         return;

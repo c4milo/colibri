@@ -26,14 +26,14 @@ pub fn should_send(connection: *Connection) bool {
     if (connection.records_len > connection.in_flight_len) return true;
     // Before a protocol serves the connection, and after it closed, `send` writes the flight alone.
     if (connection.phase != .open) return false;
-    // RFC 9846 §6: after the record layer failed, the alert the provider owes is all that goes out.
-    if (record_failed(connection)) return handshake_owed(connection);
+    // RFC 9846 §6: after the record layer failed, the provider's unsent alert is all that goes out.
+    if (record_failed(connection)) return has_unsent_alert(connection);
     // RFC 9110 §10.1.1: the 100 a request expects is in the output already, because the engine
     // asks after a `receive`, which writes it.
-    // Decision 176: bytes in flight are no debt of a new `send`.
+    // Decision 176: bytes in flight are not bytes a new `send` has to write.
     if (connection_output.queued_len(connection) > 0) return true;
     if (protocol_pending(connection)) return true;
-    if (connection_coding.ring_owed(connection)) return true;
+    if (connection_coding.drain_would_write(connection)) return true;
     // RFC 9846 §6.1: "Each party MUST send a "close_notify" alert before closing its write side".
     return connection.config.tls != null and !connection.close_sent and connection_close.finished(connection);
 }
@@ -59,9 +59,9 @@ pub fn reads_with_no_input(connection: *const Connection) bool {
     // earlier calls left, so they read again. The test comes first, so h2 pays one compare.
     if (connection.session != .h11 or connection.config.tls != null) return true;
     // RFC 9110 §10.1.1: the 100 a request expects goes out on a call.
-    if (connection.continue_owed != null) return true;
+    if (connection.continue_unsent != null) return true;
     // Decision 103: a response made whole since the last call is reported first.
-    if (connection.done_owed.len > 0) return true;
+    if (connection.done_unreported.len > 0) return true;
     return h11_reads_with_no_input(connection, &connection.session.h11);
 }
 
@@ -69,7 +69,7 @@ pub fn reads_with_no_input(connection: *const Connection) bool {
 /// With none, a head, a body, a discarded body and a tunnel read nothing: a body's decoder takes
 /// only the bytes of the call, and gives back what it could not decode, which then waits unread.
 fn h11_reads_with_no_input(connection: *const Connection, session: *const h11.Connection) bool {
-    // Decision 110: h2 alone ends a request on a body or send deadline and owes its `cancelled`
+    // Decision 110: h2 alone ends a request on a body or send deadline and queues its `cancelled`
     // (`connection_bodies.cancel_stream`, `connection_sends.cancel_stream`).
     assert(connection.bodies.cancelled_len == 0);
     // A cleartext connection names h11 once its first bytes chose it, and a closed one reads
@@ -77,7 +77,7 @@ fn h11_reads_with_no_input(connection: *const Connection, session: *const h11.Co
     assert(connection.phase == .open or connection.phase == .closed);
     // Decision 119 as amended: while bytes wait unread, a call with none reads nothing.
     if (connection.unread_len > 0) return false;
-    // The `end` of a body h11 read whole is owed with no byte.
+    // An unreported `end` of a body h11 read whole needs no byte.
     return session.end_unreported;
 }
 
@@ -102,10 +102,10 @@ pub fn record_failed(connection: *const Connection) bool {
     };
 }
 
-/// Whether the TLS provider owes handshake bytes: the alert of a failure (RFC 9846 §6). The
+/// Whether the TLS provider has handshake bytes to send: the alert of a failure (RFC 9846 §6). The
 /// provider writes the answer to a KeyUpdate only in front of the next record of data (RFC 9846
 /// §4.7.3).
-fn handshake_owed(connection: *const Connection) bool {
+fn has_unsent_alert(connection: *const Connection) bool {
     return switch (connection.session) {
         .h2 => connection.session.h2.alert_unsent,
         .h11 => connection.session.h11.alert_unsent,
@@ -113,8 +113,8 @@ fn handshake_owed(connection: *const Connection) bool {
     };
 }
 
-/// Whether the protocol owes bytes `send` writes on its own: h2's preface and replies, or h11's
-/// error response.
+/// Whether the protocol has pending bytes, which `send` writes on its own: h2's preface and
+/// replies, or h11's error response.
 fn protocol_pending(connection: *const Connection) bool {
     return switch (connection.session) {
         .h2 => connection.session.h2.has_pending(),

@@ -123,8 +123,8 @@ pub fn wrap(
     }
 }
 
-/// Lets each wrapper of the response write what it owes, from the route's side outward: its
-/// middleware's `finish_response`, or a flush of its writer when it declares none.
+/// Lets each wrapper of the response write the bytes it still holds, from the route's side outward:
+/// its middleware's `finish_response`, or a flush of its writer when it declares none.
 pub fn finish(comptime chain: anytype, context: anytype, ctx: *RequestContext, states: [*]u8, held: anytype) anyerror!void {
     inline for (0..chain.len) |reverse| {
         const index = chain.len - 1 - reverse;

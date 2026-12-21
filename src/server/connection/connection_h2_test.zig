@@ -319,7 +319,7 @@ test "RFC 9113 §4.3: a section past what colibri sends in one field block is re
     try connection.respond(1, .{ .status = .ok, .end = true });
 }
 
-test "RFC 9113 §6.7: the PING acknowledgments h2 owes go out, and the request after them is read" {
+test "RFC 9113 §6.7: h2's pending PING acknowledgments go out, and the request after them is read" {
     try start();
     var writer = h2.core.Writer.init(frames);
     // One more PING than h2 holds acknowledgments for, so it stops reading until they are written.
@@ -333,7 +333,7 @@ test "RFC 9113 §6.7: the PING acknowledgments h2 owes go out, and the request a
     try testing.expectEqual(1, received.event.?.request.id.number);
 }
 
-test "RFC 9113 §6.8: nothing h2 owes goes out once the transport closed" {
+test "RFC 9113 §6.8: nothing h2 has to send goes out once the transport closed" {
     try start();
     _ = try support.receive_copy(try request_frame(1, "/", true));
     connection.shutdown();
@@ -373,13 +373,13 @@ test "RFC 9110 §10.1.1: an h2 request expecting 100-continue gets a 100 HEADERS
     try testing.expectEqualStrings("100", (try lines.next()).?.value);
 }
 
-/// A PING frame, whose acknowledgment the server owes once it reads it (RFC 9113 §6.7).
+/// A PING frame, which the server must acknowledge once it reads it (RFC 9113 §6.7).
 const ping = "\x00\x00\x08\x06\x00\x00\x00\x00\x00" ++ "\x00" ** constants.protocol.ping_len;
 const expect_continue = [_]support.Field{.{ .name = "expect", .value = "100-continue" }};
 const response_trailers = [_]support.Field{.{ .name = "grpc-status", .value = "0" }};
 
 /// Has the server read a PING, then a `method` request on `stream_id`, in one call. The call
-/// returns the request's event while the PING's acknowledgment is still owed. Test-only.
+/// returns the request's event while the PING's acknowledgment is still unsent. Test-only.
 fn read_ping_then_request(stream_id: u32, method: []const u8, fields: []const support.Field, end: bool) !void {
     const request = try h2_support.request_frame_with(stream_id, method, "/", fields, end);
     var flight: [ping.len + request_len_max]u8 = undefined;
@@ -396,14 +396,14 @@ fn expect_ack_then(sent: []const u8, frame_type: u8) !void {
     try testing.expectEqual(frame_type, sent[frame_len(sent)..][type_index]);
 }
 
-test "decision 39 as amended: a response's head goes out after the replies h2 owes" {
+test "decision 39 as amended: a response's head goes out after h2's pending replies" {
     try start();
     try read_ping_then_request(1, "GET", &.{}, true);
     try connection.respond(1, .{ .status = .ok, .end = true });
     try expect_ack_then(support.drain(), constants.protocol.frame_type_headers);
 }
 
-test "decision 39 as amended: DATA and a trailer section go out after the replies h2 owes" {
+test "decision 39 as amended: DATA and a trailer section go out after h2's pending replies" {
     try start();
     _ = try support.receive_copy(try request_frame(1, "/", true));
     try connection.respond(1, .{ .status = .ok, .end = false });
@@ -416,9 +416,9 @@ test "decision 39 as amended: DATA and a trailer section go out after the replie
     try expect_ack_then(support.drain(), constants.protocol.frame_type_headers);
 }
 
-test "decision 39 as amended: a 100 (Continue) goes out after the replies h2 owes" {
+test "decision 39 as amended: a 100 (Continue) goes out after h2's pending replies" {
     try start();
-    // RFC 9110 §10.1.1: a request that expects 100-continue is owed a 100 before its content.
+    // RFC 9110 §10.1.1: a request that expects 100-continue gets a 100 before its content.
     try read_ping_then_request(1, "PUT", &expect_continue, false);
     try expect_ack_then(support.drain(), constants.protocol.frame_type_headers);
 }

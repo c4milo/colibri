@@ -219,19 +219,19 @@ pub fn coded_of(connection: *Connection, id: Number) ?*const Coded {
 /// Whether `drain` would write bytes now: a coded response whose ring holds bytes the protocol
 /// takes, h11 at once and h2 as far as the stream's windows allow (RFC 9113 §6.9.1), or one whose
 /// encoder has its last bytes to write. The output is empty when the engine asks.
-pub fn ring_owed(connection: *Connection) bool {
+pub fn drain_would_write(connection: *Connection) bool {
     const table = &connection.coding;
     // RFC 9113 §5.4.1, RFC 9112 §9.6: a connection that failed or was stopped sends no more
     // content, and `drain` writes none.
     if (table.used == 0 or connection.stopped) return false;
     for (&table.entries) |*entry| {
-        if (entry.id != 0 and entry_owed(connection, entry)) return true;
+        if (entry.id != 0 and drain_would_write_entry(connection, entry)) return true;
     }
     return false;
 }
 
 /// Whether `drain` would write bytes of `entry`'s coded response now.
-fn entry_owed(connection: *Connection, entry: *const Entry) bool {
+fn drain_would_write_entry(connection: *Connection, entry: *const Entry) bool {
     const coded = if (entry.coded) |*coded| coded else return false;
     const held = coded.ring.oldest(connection.config.encoders.?.ring(coded.slot));
     // An encoder whose content ended writes its last bytes at the next `drain`.

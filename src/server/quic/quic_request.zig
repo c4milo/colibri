@@ -1,7 +1,7 @@
 //! The requests one QUIC connection of the server holds (design §8 step 17b): a record for each
 //! request stream the client opened, with the response it carries until the stream closes, and
-//! the `done` and `cancelled` events the connection owes the caller. A request's id is its
-//! stream's (decision 103).
+//! the `done` and `cancelled` events the connection has not reported to the caller. A request's id
+//! is its stream's (decision 103).
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("../constants.zig");
@@ -25,12 +25,12 @@ pub const Request = struct {
     /// The final response's head went out, and the stream's last byte is supplied, its FIN.
     answered: bool,
     finished: bool,
-    /// The request ended for the caller: its `done` or `cancelled` event is owed or went out,
+    /// The request ended for the caller: its `done` or `cancelled` event is unreported or went out,
     /// or the caller cancelled it. Nothing more is reported of it.
     over: bool,
     /// The request expects a 100 (Continue) the connection has not written (RFC 9110 §10.1.1,
     /// `quic_continue.zig`).
-    continue_owed: bool,
+    continue_unsent: bool,
     /// The response's frames and the runs of the caller's bytes, until the peer acknowledges
     /// them.
     response: quic_response.Pieces,
@@ -122,7 +122,7 @@ pub const Requests = struct {
             .answered = false,
             .finished = false,
             .over = false,
-            .continue_owed = false,
+            .continue_unsent = false,
             .response = undefined,
             .asked = .{},
             .coded = null,
@@ -163,41 +163,41 @@ pub const Requests = struct {
     }
 };
 
-/// An event the connection owes the caller for a request that ended: its response is done, or it
-/// was cancelled.
+/// An event the connection has to report to the caller for a request that ended: its response is
+/// done, or it was cancelled.
 pub const Ending = struct {
     kind: union(enum) { done, cancelled: event.CancelReason },
     id: Number,
 };
 
-/// The events owed, oldest first. Each request owes one at most, so the ring has room for every
-/// request the connection holds.
-pub const Owed = struct {
+/// The unreported events, oldest first. Each request gets one at most, so the ring has room for
+/// every request the connection holds.
+pub const UnreportedEndings = struct {
     endings: [constants.limits.quic_requests_max]Ending = undefined,
     first: usize = 0,
     len: usize = 0,
 
-    pub fn push(owed: *Owed, ending: Ending) void {
-        assert(owed.len < owed.endings.len);
-        owed.endings[(owed.first + owed.len) % owed.endings.len] = ending;
-        owed.len += 1;
+    pub fn push(unreported: *UnreportedEndings, ending: Ending) void {
+        assert(unreported.len < unreported.endings.len);
+        unreported.endings[(unreported.first + unreported.len) % unreported.endings.len] = ending;
+        unreported.len += 1;
     }
 
-    /// The oldest event owed, as the caller reads it, or null.
-    pub fn take(owed: *Owed) ?event.ConnectionEvent {
-        if (owed.len == 0) return null;
-        const ending = owed.endings[owed.first];
-        owed.first = (owed.first + 1) % owed.endings.len;
-        owed.len -= 1;
+    /// The oldest unreported event, as the caller reads it, or null.
+    pub fn take(unreported: *UnreportedEndings) ?event.ConnectionEvent {
+        if (unreported.len == 0) return null;
+        const ending = unreported.endings[unreported.first];
+        unreported.first = (unreported.first + 1) % unreported.endings.len;
+        unreported.len -= 1;
         return switch (ending.kind) {
             .done => .{ .done = .{ .id = event.id_of(ending.id) } },
             .cancelled => |reason| .{ .cancelled = .{ .id = event.id_of(ending.id), .reason = reason } },
         };
     }
 
-    pub fn clear(owed: *Owed) void {
-        owed.first = 0;
-        owed.len = 0;
+    pub fn clear(unreported: *UnreportedEndings) void {
+        unreported.first = 0;
+        unreported.len = 0;
     }
 };
 
@@ -225,17 +225,17 @@ test "a record is taken for each request stream, found by its stream, and freed 
     try testing.expectEqual(1, requests.index_of(requests.of(1000).?));
 }
 
-test "decision 103: the endings owed come out in order, as the events the caller reads" {
-    var owed: Owed = .{};
-    try testing.expectEqual(null, owed.take());
-    owed.push(.{ .kind = .done, .id = 8 });
-    owed.push(.{ .kind = .{ .cancelled = .{ .timeout = .body } }, .id = 4 });
-    try testing.expectEqual(8, owed.take().?.done.id.number);
-    const cancelled = owed.take().?.cancelled;
+test "decision 103: the unreported endings come out in order, as the events the caller reads" {
+    var unreported: UnreportedEndings = .{};
+    try testing.expectEqual(null, unreported.take());
+    unreported.push(.{ .kind = .done, .id = 8 });
+    unreported.push(.{ .kind = .{ .cancelled = .{ .timeout = .body } }, .id = 4 });
+    try testing.expectEqual(8, unreported.take().?.done.id.number);
+    const cancelled = unreported.take().?.cancelled;
     try testing.expectEqual(4, cancelled.id.number);
     try testing.expectEqual(deadline.Timeout.body, cancelled.reason.timeout);
-    try testing.expectEqual(null, owed.take());
+    try testing.expectEqual(null, unreported.take());
     // A ring that starts partway round wraps past its end.
-    for (0..constants.limits.quic_requests_max) |index| owed.push(.{ .kind = .done, .id = index });
-    for (0..constants.limits.quic_requests_max) |index| try testing.expectEqual(index, owed.take().?.done.id.number);
+    for (0..constants.limits.quic_requests_max) |index| unreported.push(.{ .kind = .done, .id = index });
+    for (0..constants.limits.quic_requests_max) |index| try testing.expectEqual(index, unreported.take().?.done.id.number);
 }

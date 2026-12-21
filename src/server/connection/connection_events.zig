@@ -1,6 +1,6 @@
 //! What a server connection over TCP notes of each event it reports, split off `connection.zig`
 //! because a hand-written source file stays at or under 500 lines (CLAUDE.md): the 100 (Continue)
-//! a request is owed, whether its response may be coded, and where its deadlines stand.
+//! a request waits for, whether its response may be coded, and where its deadlines stand.
 const expect = @import("../expect.zig");
 const event = @import("../event.zig");
 const connection_module = @import("connection.zig");
@@ -14,7 +14,7 @@ const Connection = connection_module.Connection;
 pub fn note(connection: *Connection, reported: event.ConnectionEvent) void {
     switch (reported) {
         .request => |request| {
-            if (expect.expects_continue(request)) connection.continue_owed = request.id.number;
+            if (expect.expects_continue(request)) connection.continue_unsent = request.id.number;
             connection_coding.on_request(connection, request);
             connection_deadline.on_request(connection);
             if (!request.end) connection_bodies.add(connection, request.id.number);

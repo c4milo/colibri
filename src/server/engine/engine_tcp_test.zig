@@ -201,7 +201,7 @@ test "decision 119: accept starts nothing with every TCP slot held, after shutdo
     try testing.expectError(error.NoVersion, support.start(null, .{ .h11 = false, .h2 = false }));
 }
 
-test "decision 119: TCP slots owe no datagram, and an engine that serves no QUIC drops datagrams" {
+test "decision 119: TCP slots have no datagram to send, and an engine that serves no QUIC drops datagrams" {
     try support.start(null, .{});
     const handle = engine.accept(.{ .tls = false }, support.now_ns).?;
     _ = support.give(handle, get_h11);
@@ -324,7 +324,7 @@ fn close_follows(handle: @import("../event.zig").ConnectionHandle, octets: []u8)
         const first = input == .stream;
         input = .none;
         switch (reported orelse if (first) continue else return false) {
-            .send => |owing| support.flush(owing),
+            .send => |send_handle| support.flush(send_handle),
             .close => return true,
             else => {},
         }
@@ -401,7 +401,7 @@ test "decision 110 as amended: retry_from_percent is a share of the QUIC slots a
     support.config.retry_from_percent = 50;
     try engine.init(&support.config, .{ .unix_seconds = tcp_support.now_seconds, .monotonic_ns = support.now_ns });
     for (0..support.tcp_slots) |_| _ = engine.accept(.{ .tls = false }, support.now_ns).?;
-    // Both TCP slots hold a connection and the one QUIC slot holds none, so no Retry is owed,
+    // Both TCP slots hold a connection and the one QUIC slot holds none, so no Retry is due,
     // and the Initial takes the QUIC slot.
     try testing.expect(!try answers_with_retry(&initial_id));
     // One QUIC slot of one holds a connection, which reaches 50 percent of the QUIC slots and not

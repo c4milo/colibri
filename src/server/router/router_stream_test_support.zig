@@ -146,9 +146,10 @@ fn flush_message(app: *App, writer: *std.Io.Writer) !void {
 }
 
 /// An engine that takes every body byte, and holds each run in place until `acknowledge` releases
-/// it when `holds` is set. It owes a `writable` once a write found no room, or once the response
-/// asked for one at a release. A write it takes whole ends that wait, as the engine's `write_body`
-/// does: the engine keeps one wait for a request, and a write that found room waits for none.
+/// it when `holds` is set. It has a `writable` to report once a write found no room, or once the
+/// response asked for one at a release. A write it takes whole ends that wait, as the engine's
+/// `write_body` does: the engine keeps one wait for a request, and a write that found room waits
+/// for none.
 pub const Holder = struct {
     holds: bool,
     /// The runs the engine holds at most: `runs_all` for an engine that holds every run it takes.
@@ -167,7 +168,7 @@ pub const Holder = struct {
     /// The bytes of the last `expect_body`, or null before one (decision 179 as amended).
     expected_body: ?u64 = null,
     release_waits: usize = 0,
-    owed: bool = false,
+    writable_unreported: bool = false,
     /// Whether a run the engine held changed before its release.
     overwritten: bool = false,
 
@@ -180,7 +181,7 @@ pub const Holder = struct {
         holder.check();
         if (body.bytes.len > 0) {
             const full = holder.holds and holder.runs_len == holder.runs_max;
-            holder.owed = holder.owed or full;
+            holder.writable_unreported = holder.writable_unreported or full;
             // RFC 9000 §3.1: a run leaves only once the peer acknowledges it.
             if (full) return error.Blocked;
             @memcpy(holder.stream[holder.taken..][0..body.bytes.len], body.bytes);
@@ -188,14 +189,14 @@ pub const Holder = struct {
             holder.taken += body.bytes.len;
         }
         holder.ended = body.end;
-        holder.owed = false;
+        holder.writable_unreported = false;
         return body.bytes.len;
     }
 
     pub fn write_trailers(holder: *Holder, _: event.RequestId, _: []const http.Field) connection_errors.SendError!void {
         holder.trailers += 1;
         holder.ended = true;
-        holder.owed = false;
+        holder.writable_unreported = false;
     }
 
     pub fn set_user_data(holder: *Holder, _: event.RequestId, user_data: usize) error{RequestUnknown}!void {
@@ -217,7 +218,7 @@ pub const Holder = struct {
 
     pub fn wait_release(holder: *Holder, _: event.RequestId) void {
         holder.release_waits += 1;
-        holder.owed = true;
+        holder.writable_unreported = true;
     }
 
     /// Acknowledges `count` more bytes, and drops each run they cover whole.

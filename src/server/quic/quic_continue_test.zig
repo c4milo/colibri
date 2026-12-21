@@ -1,5 +1,5 @@
-//! The tests of the 100 (Continue) a server connection over QUIC owes (`quic_continue.zig`, RFC
-//! 9110 §10.1.1). The connection writes the 100 at the caller's first call after the `receive`
+//! The tests of the 100 (Continue) a server connection over QUIC has to send (`quic_continue.zig`,
+//! RFC 9110 §10.1.1). The connection writes the 100 at the caller's first call after the `receive`
 //! that reports a request, so each test reads the server's events itself, one `receive` at a time.
 const std = @import("std");
 const quic = @import("quic");
@@ -66,10 +66,10 @@ fn send_content(fetch: *support.Fetch, content: []const u8) !void {
 test "RFC 9110 §10.1.1: an h3 request expecting 100-continue gets the 100 at the next receive, once" {
     const fetch = try put(&expect_continue, true);
     const record = connection.requests.of(fetch.id).?;
-    try testing.expect(record.continue_owed and connection.continue_owed);
+    try testing.expect(record.continue_unsent and connection.continue_unsent);
     // The caller reads on, so the 100 goes out.
     try testing.expectEqual(null, (try connection.receive(support.now_ns)).event);
-    try testing.expect(!record.continue_owed and !connection.continue_owed);
+    try testing.expect(!record.continue_unsent and !connection.continue_unsent);
     try support.pump(support.rounds_default);
     try testing.expectEqual(1, fetch.interims);
     try testing.expectEqualStrings("100", last_status());
@@ -97,7 +97,7 @@ test "RFC 9110 §10.1.1: the 100 goes out before the next datagram, with no rece
     var datagram: [quic.constants.protocol.datagram_len_max]u8 = undefined;
     support.now_ns += send_delay_ns;
     try testing.expect(internal.send(connection, &datagram, support.now_ns) != null);
-    try testing.expect(!record.continue_owed and !connection.continue_owed);
+    try testing.expect(!record.continue_unsent and !connection.continue_unsent);
     try testing.expectEqual(1, record.response.runs_len);
     // Decision 102: the write carries the instant of the call that made it.
     try testing.expectEqual(support.now_ns, connection.last_ns);
@@ -107,28 +107,28 @@ test "RFC 9110 §10.1.1: the 100 goes out before the next datagram, with no rece
     try testing.expectEqualStrings("100", last_status());
 }
 
-test "RFC 9110 §10.1.1: a final response before the next call takes the place of the 100 owed" {
+test "RFC 9110 §10.1.1: a final response before the next call takes the place of the unsent 100" {
     const fetch = try put(&expect_continue, true);
     try connection.respond(fetch.id, .{ .status = content_too_large, .end = true });
     try support.pump(support.rounds_default);
     try testing.expectEqual(0, fetch.interims);
     try testing.expectEqual(@intFromEnum(content_too_large), fetch.status);
-    try testing.expect(!connection.requests.of(fetch.id).?.continue_owed and !connection.continue_owed);
+    try testing.expect(!connection.requests.of(fetch.id).?.continue_unsent and !connection.continue_unsent);
 }
 
-test "RFC 9110 §10.1.1: the caller's own 100 takes the place of the 100 owed" {
+test "RFC 9110 §10.1.1: the caller's own 100 takes the place of the unsent 100" {
     const fetch = try put(&expect_continue, true);
     try connection.respond(fetch.id, .{ .status = hundred, .end = false });
-    try testing.expect(!connection.requests.of(fetch.id).?.continue_owed);
+    try testing.expect(!connection.requests.of(fetch.id).?.continue_unsent);
     try support.pump(support.rounds_default);
     try testing.expectEqual(1, fetch.interims);
     try testing.expectEqualStrings("100", last_status());
 }
 
-test "RFC 9110 §10.1.1: an interim response other than 100 leaves the 100 owed" {
+test "RFC 9110 §10.1.1: an interim response other than 100 leaves the 100 unsent" {
     const fetch = try put(&expect_continue, true);
     try connection.respond(fetch.id, .{ .status = early_hints, .end = false });
-    try testing.expect(connection.requests.of(fetch.id).?.continue_owed);
+    try testing.expect(connection.requests.of(fetch.id).?.continue_unsent);
     try support.pump(support.rounds_default);
     try testing.expectEqual(2, fetch.interims);
     // RFC 9114 §4.1: the stream carries the heads in the order they were written.
@@ -141,13 +141,13 @@ test "RFC 9110 §10.1.1: an h3 request cancelled before its 100 gets none" {
     try support.pump(support.rounds_default);
     try testing.expectEqual(0, fetch.interims);
     try testing.expectEqual(h3.constants.protocol.error_request_cancelled, fetch.reset.?);
-    try testing.expect(!connection.continue_owed);
+    try testing.expect(!connection.continue_unsent);
 }
 
 test "RFC 9110 §10.1.1: an h3 request that expects no 100 gets none, and a send settles nothing" {
     const fetch = try put(&.{}, true);
-    try testing.expect(!connection.requests.of(fetch.id).?.continue_owed and !connection.continue_owed);
-    // With no 100 owed, `send` walks no request, so it leaves the instant of the last call.
+    try testing.expect(!connection.requests.of(fetch.id).?.continue_unsent and !connection.continue_unsent);
+    // With no unsent 100, `send` walks no request, so it leaves the instant of the last call.
     const read_at_ns = connection.last_ns;
     var datagram: [quic.constants.protocol.datagram_len_max]u8 = undefined;
     support.now_ns += send_delay_ns;
@@ -160,8 +160,8 @@ test "RFC 9110 §10.1.1: an h3 request that expects no 100 gets none, and a send
 test "decision 116 as amended: an h3 request whose stream ended with its head gets no 100" {
     const fetch = try put(&expect_continue, false);
     const record = connection.requests.of(fetch.id).?;
-    // RFC 9110 §10.1.1: the head says that no content follows, so no 100 is owed.
-    try testing.expect(!record.continue_owed and !connection.continue_owed);
+    // RFC 9110 §10.1.1: the head says that no content follows, so the request waits for no 100.
+    try testing.expect(!record.continue_unsent and !connection.continue_unsent);
     // No body event follows a head that ended the request.
     try testing.expectEqual(null, (try connection.receive(support.now_ns)).event);
     try support.pump(support.rounds_default);
@@ -176,12 +176,12 @@ test "decision 116: an h3 request that ends with no content before its 100 is wr
     try deliver();
     const end = (try connection.receive(support.now_ns)).event.?.body;
     try testing.expect(end.end and end.bytes.len == 0);
-    try testing.expect(!connection.requests.of(fetch.id).?.continue_owed);
+    try testing.expect(!connection.requests.of(fetch.id).?.continue_unsent);
     try support.pump(support.rounds_default);
     try testing.expectEqual(0, fetch.interims);
 }
 
-test "decision 116: content that arrived whole with the head leaves the 100 owed, as over h2" {
+test "decision 116: content that arrived whole with the head leaves the 100 unsent, as over h2" {
     try support.start();
     try support.connect();
     const fetch = try support.request_open_with_fields("PUT", "/f", &expect_continue);
@@ -205,9 +205,9 @@ test "RFC 9000 §3.1: the 100 waits for a run of the response, and goes out once
         try connection.respond(fetch.id, .{ .status = early_hints, .end = false });
     }
     try testing.expectEqual(null, (try connection.receive(support.now_ns)).event);
-    try testing.expect(record.continue_owed and connection.continue_owed);
+    try testing.expect(record.continue_unsent and connection.continue_unsent);
     try support.pump(support.rounds_default);
-    try testing.expect(!record.continue_owed and !connection.continue_owed);
+    try testing.expect(!record.continue_unsent and !connection.continue_unsent);
     try testing.expectEqual(constants.limits.quic_response_pieces_max + 1, fetch.interims);
     try testing.expectEqualStrings("100", last_status());
 }
@@ -219,9 +219,9 @@ const start_pool_len: usize = 32_768;
 const StartPool = quic.ReceivePool(.{ .capacity = start_pool_len });
 threadlocal var start_pool: StartPool align(@alignOf(StartPool)) = undefined;
 
-test "RFC 9110 §10.1.1: a connection starts with no 100 owed" {
+test "RFC 9110 §10.1.1: a connection starts with no unsent 100" {
     try support.start();
-    connection.continue_owed = true;
+    connection.continue_unsent = true;
     try internal.start(connection, &support.config, start_pool.storage(), .{
         .local_id = start_id,
         .original_destination = &start_id,
@@ -229,5 +229,5 @@ test "RFC 9110 §10.1.1: a connection starts with no 100 owed" {
         .grease = 0,
         .peer = support.client_address(),
     }, 0, support.now_ns);
-    try testing.expect(!connection.continue_owed);
+    try testing.expect(!connection.continue_unsent);
 }

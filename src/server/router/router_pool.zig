@@ -474,14 +474,14 @@ fn run_chain(comptime P: type, pool: *P, comptime index: usize, entry: *P.Entry,
 }
 
 /// Ends a response the program left open, or a wrapped one the program ended, once each wrapper
-/// wrote what it owes (design §8 step 25.6). An error of a wrapper or of the engine cancels the
-/// request.
+/// wrote the bytes it still holds (design §8 step 25.6). An error of a wrapper or of the engine
+/// cancels the request.
 pub fn finish(comptime P: type, entry: *P.Entry, context: *P.Context, engine: anytype) void {
     @setEvalBranchQuota(P.branch_quota);
     const response = &entry.response;
     if (response.ended) return;
     if (response.wrapped == null) return response.end() catch engine.cancel(response.id);
-    // The headers close before a wrapper writes what it owes.
+    // The headers close before a wrapper writes the bytes it still holds.
     if (!response.body_started) response_internal.start_body(response);
     switch (entry.route) {
         inline else => |tag| {

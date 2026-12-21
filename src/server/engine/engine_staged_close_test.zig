@@ -126,7 +126,7 @@ test "decision 160: over TLS, the close_notify goes out before half_close, and r
 }
 
 /// Takes the sealed response into room that holds its one record and no close_notify after it,
-/// and requires the engine to owe no `half_close` yet (RFC 9846 §6.1).
+/// and requires that the engine has no `half_close` to report yet (RFC 9846 §6.1).
 fn take_response_alone(handle: anytype) !void {
     const slot = handle.slot;
     const record_len = engine.tcp[slot].output_len + record_overhead_len;

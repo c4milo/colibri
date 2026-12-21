@@ -45,8 +45,8 @@ pub fn place_body(state: *State, id: RequestId, len_min: usize) ?[]u8 {
 }
 
 /// Counts the `len` bytes that the program wrote at the start of the room `place_body` gave, as
-/// content of the response to request `id`. The slot then owes its `send` event, as after
-/// `write_body`.
+/// content of the response to request `id`. The slot then has its `send` event to report, as
+/// after `write_body`.
 pub fn placed_body(state: *State, id: RequestId, len: usize) connection_errors.SendError!void {
     // RFC 9110 §3.4: a response answers a request that its connection still holds.
     const slot = state.open_slot(id) orelse return error.RequestUnknown;

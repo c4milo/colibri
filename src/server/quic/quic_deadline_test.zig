@@ -37,7 +37,7 @@ fn is_no_error(code: u64) bool {
     return code == h3.constants.protocol.error_no_error or h3.constants.protocol.is_reserved(code);
 }
 
-/// Whether the connection owes an application close with H3_NO_ERROR. Test-only.
+/// Whether the connection has an application close with H3_NO_ERROR to send. Test-only.
 fn closing_with_no_error() bool {
     const close = connection.transport.pending_close orelse return false;
     return close.layer == .application and is_no_error(close.error_code);
@@ -226,7 +226,7 @@ test "RFC 9114 §4.1.1: a late head with no record free for a response is reject
         connection.requests.held.set(index);
         connection.requests.stream_ids[index] = open.id;
         const record = &connection.requests.records[index];
-        record.* = .{ .stream_id = open.id, .stream_slot = null, .ended = true, .answered = false, .finished = false, .over = true, .continue_owed = false, .response = undefined, .asked = .{}, .coded = null };
+        record.* = .{ .stream_id = open.id, .stream_slot = null, .ended = true, .answered = false, .finished = false, .over = true, .continue_unsent = false, .response = undefined, .asked = .{}, .coded = null };
         record.response.init();
     }
     server_at(wait.since_ns + constants.policy.head_timeout_ns);

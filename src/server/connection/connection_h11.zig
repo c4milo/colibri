@@ -335,13 +335,13 @@ pub fn idle(connection: *const Connection) bool {
     return session.phase == .head and session.scanner.scanned == 0;
 }
 
-/// Owes the `done` event of request `id` once its response is whole: h11 finished it, and no
-/// `done` is owed for it yet (decision 103). h11 finishes a response with its head when it has no
-/// content, such as a response to HEAD (RFC 9112 §6.3 rule 1).
+/// Queues the `done` event of request `id` to report once its response is whole: h11 finished it,
+/// and no `done` was queued for it yet (decision 103). h11 finishes a response with its head when
+/// it has no content, such as a response to HEAD (RFC 9112 §6.3 rule 1).
 fn note_done(connection: *Connection, id: Number) void {
     if (!connection.session.h11.responded or connection.done_id == id) return;
     connection.done_id = id;
-    connection.done_owed.push(id);
+    connection.done_unreported.push(id);
 }
 
 fn check_current(connection: *const Connection, id: Number) SendError!void {
@@ -367,7 +367,8 @@ fn send_error(connection: *const Connection, failure: h11.Connection.SendError) 
     };
 }
 
-/// Writes the 100 (Continue) the current request is owed (RFC 9110 §10.1.1), an interim response.
+/// Writes the 100 (Continue) the current request waits for (RFC 9110 §10.1.1), an interim
+/// response.
 pub fn write_continue(connection: *Connection) SendError!usize {
     return connection.session.h11.write_response(internal.room(connection), continue_status, reason.of(continue_status), &.{}) catch |failure| {
         return send_error(connection, failure);

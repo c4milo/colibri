@@ -19,7 +19,7 @@ namespace Colibri.Server.RateMeter
 def nanosecondsPerSecond : Nat := 1000000000
 
 /-- `quota` in `deadline.zig`: the bytes `rate` bytes a second bring over `window` nanoseconds,
-rounded up so a window always owes one at least. -/
+rounded up so the quota of a window is always one byte at least. -/
 def quota (rate window : Nat) : Nat :=
   (rate * window + nanosecondsPerSecond - 1) / nanosecondsPerSecond
 
@@ -282,7 +282,7 @@ theorem never_short (rate window grace unit peerRate peerStart t0 k : Nat) (hu :
     _ ≤ brought peerRate unit peerStart t0 grace window k :=
         brought_ge peerRate unit peerStart t0 grace window k hs hk
 
-/-- A window owes one byte at least. -/
+/-- The quota of a window is one byte at least. -/
 theorem quota_pos (rate window : Nat) (hr : 0 < rate) (hw : 0 < window) :
     0 < quota rate window := by
   have := Nat.mul_pos hr hw
@@ -341,8 +341,8 @@ theorem fitsUnit_iff (rate window grace unit t0 : Nat) (hr : 0 < rate) (hw : 0 <
   simp [fitsUnit]
 
 /-- A quota that rounds up to half a unit is not enough. At 8,192 bytes a second over windows of
-999,999,999 nanoseconds a window owes 8,192 bytes, half of 16,384, yet a peer at twice the rate
-can bring its first window nothing. -/
+999,999,999 nanoseconds the quota of a window is 8,192 bytes, half of 16,384, yet a peer at twice
+the rate can bring its first window nothing. -/
 theorem half_unit_quota_short :
     2 * quota 8192 999999999 = 16384 ∧
       brought (2 * 8192) 16384 (0 + 1 - 1) 0 1 999999999 1 < quota 8192 999999999 :=

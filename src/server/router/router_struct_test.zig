@@ -270,7 +270,7 @@ test "RFC 9110 §15.5.1: a stream route whose query lacks a required pair gets 4
     try testing.expectEqual(0, fixture.app.bodies);
 }
 
-/// Reports the `writable` the recorder owes once it takes every byte again.
+/// Reports the recorder's unreported `writable` once it takes every byte again.
 fn writable_after_room(fixture: *Fixture) void {
     fixture.recorder.room = std.math.maxInt(usize);
     fixture.handle(.{ .writable = .{ .id = @bitCast(@as(u128, 1)), .user_data = fixture.recorder.user_data } });

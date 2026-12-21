@@ -1,7 +1,7 @@
 //! One connection of the server over TCP (decision 100, design §8 step 17a). The bytes the caller
 //! read go in through `receive`, which returns at most one event a call, and the bytes the
-//! connection owes the peer come out through `send`. The caller answers a request by its id with
-//! `respond`, `write_body` and `write_trailers`, in h11 and h2 alike.
+//! connection has to send the peer come out through `send`. The caller answers a request by its id
+//! with `respond`, `write_body` and `write_trailers`, in h11 and h2 alike.
 //!
 //! Over TLS, `receive` runs the handshake through `tls.record.Server`, and the protocol ALPN
 //! selected serves the connection: h2 for "h2" (RFC 9113 §3.2), and h11 for "http/1.1", or for no
@@ -18,7 +18,7 @@
 //! The caller loops over `receive` until it returns nothing consumed and no event, keeping the
 //! bytes an event points into until the next call. After each `send` it loops over `receive`
 //! again, even with no new bytes: while the output was full, h2 read no frame past the replies it
-//! owed (RFC 9113 §6.5.3), and those frames are read then. It closes the transport once
+//! had to send (RFC 9113 §6.5.3), and those frames are read then. It closes the transport once
 //! `should_close` says so, after `send` has written everything. The caller owns the struct and
 //! colibri allocates nothing (decision 35).
 //!
@@ -143,9 +143,9 @@ pub const Connection = struct {
     stopped: bool,
     /// The caller asked the connection to end once its requests are answered.
     shutting_down: bool,
-    /// The request a 100 (Continue) is owed to (RFC 9110 §10.1.1), which the next `receive` or
-    /// `send` writes unless the caller answers the request first.
-    continue_owed: ?event.Number,
+    /// The request that waits for an unsent 100 (Continue) (RFC 9110 §10.1.1). The next `receive`
+    /// or `send` writes the 100 unless the caller answers the request first.
+    continue_unsent: ?event.Number,
     /// h11: the id the next request gets, and the id of the request being answered.
     next_id: event.Number,
     current_id: event.Number,
@@ -157,11 +157,11 @@ pub const Connection = struct {
     /// h11: the bytes of the last call's input that h11 did not consume, such as half a head or
     /// half a chunk-size line. h11 needs them again at the start of the next call's input, so a
     /// call with no bytes, as the engine makes to poll a slot, reads nothing from h11 while any
-    /// remain, not even the end of a body it owes.
+    /// remain, not even the end of a body it has not reported.
     unread_len: usize,
     /// The responses made whole whose `done` event `receive` has not reported (decision 103).
-    done_owed: done.Owed,
-    /// h11: the last request whose `done` event is owed, so its response owes no second one.
+    done_unreported: done.Unreported,
+    /// h11: the last request given a `done` event, so its response gets no second one.
     done_id: event.Number,
     /// The Alt-Svc value the connection advertises h3 with, if any.
     advert: alt_svc.Advert,
@@ -209,14 +209,14 @@ pub const Connection = struct {
         connection.close_sent = false;
         connection.stopped = false;
         connection.shutting_down = false;
-        connection.continue_owed = null;
+        connection.continue_unsent = null;
         connection.header_lines = .{ .octets = &.{}, .lines = &.{} };
         connection.body_readers = .{};
         connection.next_id = 1;
         connection.current_id = 0;
         connection.chunked_allowed = false;
         connection.head_request = false;
-        connection.done_owed = .{};
+        connection.done_unreported = .{};
         connection.done_id = 0;
         connection.advert.init(config.tls != null, config.h3_alternative);
         connection.coding.init();
@@ -260,8 +260,8 @@ pub const Connection = struct {
         // RFC 9110 §10.1.1: the 100 goes out before the server waits for the content.
         if (!connection_continue.write(connection)) return .{ .consumed = 0, .event = null };
         // Decision 103: a response made whole since the last call is reported before anything
-        // more is read, so no request arrives while one is owed.
-        if (connection.done_owed.take()) |id| return .{ .consumed = 0, .event = .{ .done = .{ .id = event.id_of(id) } } };
+        // more is read, so no request arrives while one is unreported.
+        if (connection.done_unreported.take()) |id| return .{ .consumed = 0, .event = .{ .done = .{ .id = event.id_of(id) } } };
         // Decision 110: a request an h2 body deadline ended is reported the same way.
         if (connection_bodies.take_cancelled(connection)) |cancelled| return .{ .consumed = 0, .event = .{ .cancelled = cancelled } };
         const received = try switch (connection.phase) {
@@ -282,9 +282,10 @@ pub const Connection = struct {
     /// out as decision 101 has it (`connection_coding.zig`).
     pub fn respond(connection: *Connection, id: Number, response: event.ResponseHeader) SendError!void {
         try connection.check_writable();
-        // RFC 9110 §10.1.1: the caller's own 100 replaces the one owed. A final response replaces
-        // it too: the protocol refuses a 100 after it, and `write_continue` drops the one owed.
-        if (connection.continue_owed == id and response.status == .@"continue") connection.continue_owed = null;
+        // RFC 9110 §10.1.1: the caller's own 100 replaces the unsent one. A final response
+        // replaces it too: the protocol refuses a 100 after it, and `write_continue` drops the
+        // unsent one.
+        if (connection.continue_unsent == id and response.status == .@"continue") connection.continue_unsent = null;
         return connection_coding.respond(connection, id, response);
     }
 
@@ -364,8 +365,8 @@ pub const Connection = struct {
         }
     }
 
-    /// Writes what the connection owes the peer into `output`, sealed over TLS, and returns the
-    /// bytes written. What does not fit waits for the next call. A deadline that has passed at
+    /// Writes what the connection has to send the peer into `output`, sealed over TLS, and returns
+    /// the bytes written. What does not fit waits for the next call. A deadline that has passed at
     /// `now_ns` ends the connection first (decision 110).
     pub fn send(connection: *Connection, output: []u8, now_ns: u64) usize {
         _ = connection_deadline.fire(connection, now_ns);
@@ -385,7 +386,7 @@ pub const Connection = struct {
         assert(connection.in_flight_len == 0);
         // Over TLS the protocol's bytes are sealed where they lie, and the records go out as
         // cleartext bytes do (decision 182). A call with no room takes nothing, so it seals nothing.
-        if (connection.config.tls != null and output.len > 0) connection_tls.seal_owed(connection, now_ns);
+        if (connection.config.tls != null and output.len > 0) connection_tls.seal_output(connection, now_ns);
         const written = @min(output.len, connection.output_len);
         @memcpy(output[0..written], connection.output[0..written]);
         internal.take_output(connection, written);
@@ -398,8 +399,8 @@ pub const Connection = struct {
         return connection_deadline.soonest(connection);
     }
 
-    /// Ends the connection when a deadline has passed at `now_ns` (decision 110). What it then owes
-    /// the peer waits for `send`, and `should_close` says when to close.
+    /// Ends the connection when a deadline has passed at `now_ns` (decision 110). What it then has
+    /// to send the peer waits for `send`, and `should_close` says when to close.
     pub fn on_instant(connection: *Connection, now_ns: u64) void {
         _ = connection_deadline.fire(connection, now_ns);
         connection_deadline.observe(connection, now_ns);
@@ -434,7 +435,7 @@ pub const Connection = struct {
     /// It is idempotent: a second call changes nothing.
     pub fn transport_closed(connection: *Connection) void {
         internal.close_transport(connection);
-        connection.done_owed.clear();
+        connection.done_unreported.clear();
     }
 
     /// The protocol serving the connection, or null while the TLS handshake runs or after it failed,

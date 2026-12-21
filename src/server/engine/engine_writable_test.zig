@@ -236,7 +236,7 @@ test "decision 119: an answer's datagrams go out from send_datagram alone, every
     try engine.respond(id, .{ .status = ok, .end = false });
     _ = try engine.write_body(id, .{ .bytes = &long_value, .end = true });
     // No `receive` comes between: the answer itself queued the slot to send, and a slot that
-    // sent is asked again while it owes more.
+    // sent is asked again while it has more to send.
     var output: [@import("quic").constants.protocol.datagram_len_max]u8 = undefined;
     var datagrams: usize = 0;
     // Bounded: the response fits a few datagrams.

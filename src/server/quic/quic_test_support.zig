@@ -129,7 +129,7 @@ pub var received: [fetches_max][received_len_max]u8 = undefined;
 var datagram: [quic.constants.protocol.datagram_len_max]u8 = undefined;
 var crossing: [quic.constants.protocol.datagram_len_max]u8 = undefined;
 
-/// A client whose first datagram is owed, and a server that starts from it, over TLS for h3.
+/// A client whose first datagram is unsent, and a server that starts from it, over TLS for h3.
 pub fn start() !void {
     try start_with_pool(server_pool.storage());
 }
@@ -318,8 +318,8 @@ pub fn pump(rounds: usize) !void {
     }
 }
 
-/// Moves time on one round and passes each datagram the client owes to the engine's connection,
-/// with no event read: what a test changes the connection between.
+/// Moves time on one round and passes each datagram the client has to send to the engine's
+/// connection, with no event read: what a test changes the connection between.
 pub fn deliver_unread() !void {
     now_ns += round_ns;
     routes_only = true;
@@ -403,7 +403,7 @@ pub fn client_address() quic.PeerAddress {
     return quic.PeerAddress.init(&client_octets_now, client_port_now);
 }
 
-/// Has the server send every datagram it owes, and the client take each one.
+/// Has the server send all its unsent datagrams, and the client take each one.
 pub fn server_to_client() !void {
     for (0..datagrams_per_round_max) |_| {
         const room = datagram[0..server_datagram_len];

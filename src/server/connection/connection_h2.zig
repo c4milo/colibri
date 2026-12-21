@@ -25,7 +25,7 @@ const version: event.Version = .{ .major = version_major, .minor = 0 };
 const version_major: u8 = 2;
 
 /// Reads frames from `plaintext` until one means something to the caller, h2 needs more bytes,
-/// or the replies h2 owes must be written first and `output` has no room for them.
+/// or h2's pending replies must be written first and `output` has no room for them.
 pub fn receive(connection: *Connection, plaintext: []const u8, now_ns: u64) Error!ConnectionResult {
     const session = &connection.session.h2;
     // RFC 9113 §3.4: the server's SETTINGS "MUST be the first frame the server sends", so it goes
@@ -36,8 +36,8 @@ pub fn receive(connection: *Connection, plaintext: []const u8, now_ns: u64) Erro
         const received = session.receive(plaintext[consumed..], now_ns) catch return internal.fail(connection);
         consumed += received.consumed;
         if (received.consumed == 0) {
-            // RFC 9113 §3.4, §6.5.3: h2 reads nothing more until what it owes is written, such as
-            // the server's SETTINGS and the acknowledgment of the peer's.
+            // RFC 9113 §3.4, §6.5.3: h2 reads nothing more until its pending frames are written,
+            // such as the server's SETTINGS and the acknowledgment of the peer's.
             if (!session.has_pending() or !internal.write_pending(connection, now_ns)) return .{ .consumed = consumed, .event = null };
             continue;
         }
@@ -131,7 +131,7 @@ pub fn respond(connection: *Connection, id: Number, status: u16, fields: []const
     };
     internal.wrote(connection, written);
     // RFC 9113 §8.1: a final response's END_STREAM ends it.
-    if (end and !interim) connection.done_owed.push(id);
+    if (end and !interim) connection.done_unreported.push(id);
 }
 
 /// Writes the ALTSVC frame that advertises h3, once per connection, on the stream of its first
@@ -170,7 +170,7 @@ pub fn write_body(connection: *Connection, id: Number, octets: []const u8, end: 
     // RFC 9113 §6.9: no window, or no room for a frame, and nothing moved.
     if (written == 0) return error.Blocked;
     // h2 sets END_STREAM on the frame that carries the last byte, and only then.
-    if (end and consumed == octets.len) connection.done_owed.push(id);
+    if (end and consumed == octets.len) connection.done_unreported.push(id);
     return consumed;
 }
 
@@ -183,7 +183,7 @@ pub fn write_trailers(connection: *Connection, id: Number, fields: []const Field
     };
     internal.wrote(connection, written);
     // RFC 9113 §8.1: a trailer section ends the stream.
-    connection.done_owed.push(id);
+    connection.done_unreported.push(id);
     connection_sends.remove(connection, id);
 }
 
@@ -197,7 +197,7 @@ pub fn cancel(connection: *Connection, id: Number) void {
 }
 
 /// Widens the receive window of request `id`'s stream to `len` bytes (decision 179 as amended).
-/// h2 owes the WINDOW_UPDATE, which the connection's next send writes ahead of any frame.
+/// The WINDOW_UPDATE is then due, and the connection's next send writes it ahead of any frame.
 pub fn expect_body(connection: *Connection, id: Number, len: u64) void {
     const stream_id = stream_of(id) catch return;
     connection.session.h2.widen_stream_window(stream_id, len);
@@ -236,7 +236,7 @@ fn send_error(connection: *const Connection, failure: h2.Connection.SendError) S
     };
 }
 
-/// Writes the 100 (Continue) request `id` is owed (RFC 9110 §10.1.1), an interim response.
+/// Writes the 100 (Continue) request `id` waits for (RFC 9110 §10.1.1), an interim response.
 pub fn write_continue(connection: *Connection, id: Number) SendError!usize {
     const stream_id = try stream_of(id);
     write_pending_first(connection);

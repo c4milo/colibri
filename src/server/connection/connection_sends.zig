@@ -205,7 +205,7 @@ fn cancel_stream(connection: *Connection, id: Number) void {
     connection_coding.forget(connection, id);
     connection_bodies.remove(connection, id);
     remove(connection, id);
-    connection_bodies.owe_cancelled(connection, .{ .id = id, .reason = .{ .timeout = .send_rate } });
+    connection_bodies.queue_cancelled(connection, .{ .id = id, .reason = .{ .timeout = .send_rate } });
 }
 
 /// Starts the linger of a connection that has ended with bytes still to send, at `now_ns`, and

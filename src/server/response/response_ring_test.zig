@@ -47,11 +47,11 @@ test "design §8 step 46: once the bytes a cut kept went, a writable cuts no byt
     // No slot is free, and the engine took the newest run, so the flush keeps its bytes.
     try writer.writeAll("efgh");
     try writer.flush();
-    try testing.expect(response.cut_owed);
+    try testing.expect(response.cut_pending);
     // A release frees the slots, and the `writable` cuts the bytes kept into a run.
     fixture.recorder.held = 0;
     try testing.expect(try internal.resume_writes(response) == false);
-    try testing.expect(!response.cut_owed);
+    try testing.expect(!response.cut_pending);
     const calls = fixture.recorder.count;
     try testing.expectEqualStrings("efgh", fixture.recorder.calls[calls - 1].body.bytes);
     // The route writes two bytes and does not flush them. The next `writable` leaves them in
@@ -98,7 +98,7 @@ test "design §8 step 46: a flush that keeps its bytes fails only when no octet 
     const filler: [memory_len]u8 = @splat('e');
     try writer.writeAll(filler[0 .. writer.unusedCapacityLen() - 1]);
     try writer.flush();
-    try testing.expect(response.cut_owed);
+    try testing.expect(response.cut_pending);
     try testing.expectEqual(1, writer.unusedCapacityLen());
     // The last byte fills the region, and the flush fails. It keeps its bytes too.
     try writer.writeAll("f");

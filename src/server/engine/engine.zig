@@ -8,18 +8,18 @@
 //! `receive` too: the engine hands it to the connection its first packet's Destination
 //! Connection ID names (RFC 9000 §5.2), starts a connection from a client's first Initial (§7.2),
 //! and answers Version Negotiation (§6.1) and Retry (§8.1.2) itself. `receive` then reports the
-//! next event any connection owes, its id naming the connection, and the caller answers a request
-//! by its id with `respond`, `write_body` and `write_trailers`.
+//! next unreported event of any connection, its id naming the connection, and the caller answers a
+//! request by its id with `respond`, `write_body` and `write_trailers`.
 //!
 //! Every request ends with one `done` or `cancelled`, and a connection's `ended` comes after its
 //! requests' (INV-30); its slot then takes a later connection, and the slot's generation makes
-//! every id of the ended connection name nothing. `send_stream` writes what a TCP connection owes
-//! its socket, `send_datagram` writes the next datagram any QUIC connection owes, with the address
-//! it goes to, and `deadline_ns` is the soonest deadline of any connection, kept without reading
-//! every connection on each call (INV-31). Every connection ID the engine issues and every value
-//! a handshake draws come from the source of the context in `Config.tls` (invariant 5, decision
-//! 175). colibri makes no system call and reads no clock (non-negotiable 3). The engine keeps
-//! pointers into itself, so it stays where `init` found it.
+//! every id of the ended connection name nothing. `send_stream` writes the bytes a TCP connection
+//! has for its socket, `send_datagram` writes the next datagram any QUIC connection has to send,
+//! with the address it goes to, and `deadline_ns` is the soonest deadline of any connection, kept
+//! without reading every connection on each call (INV-31). Every connection ID the engine issues
+//! and every value a handshake draws come from the source of the context in `Config.tls`
+//! (invariant 5, decision 175). colibri makes no system call and reads no clock
+//! (non-negotiable 3). The engine keeps pointers into itself, so it stays where `init` found it.
 const std = @import("std");
 const assert = std.debug.assert;
 const http = @import("http");
@@ -183,7 +183,7 @@ pub fn Engine(comptime capacity: Capacity) type {
             return engine.state.accept(socket, now_ns);
         }
 
-        /// Takes what `input` brings, then reports the next event any connection owes. The
+        /// Takes what `input` brings, then reports the next unreported event of any connection. The
         /// caller passes the bytes each TCP socket read and each datagram the UDP socket read,
         /// and calls with `.none` after every call that changes a connection, until a call reports
         /// nothing: an answer, `cancel`, `send_stream`, `transport_closed`, `shutdown` and
@@ -266,28 +266,27 @@ pub fn Engine(comptime capacity: Capacity) type {
             engine.state.shutdown(now_ns);
         }
 
-        /// Writes into `output` what the TCP connection `connection` owes its socket, and returns
-        /// the bytes written: 0 for a handle that names no connection, or a QUIC connection, which
-        /// has no socket of its own. The engine reports a
-        /// `send` when a connection owes bytes no call has taken. A program may also call this
-        /// for an open connection at any time, such as straight after it writes a response, which
-        /// sends before the connection is read again. A call that fills `output` leaves more
-        /// owed, and the caller calls again. One that leaves room ends the `send`: the engine
-        /// reports another once the connection owes more, at once when a record's overhead did
-        /// not fit the room left.
+        /// Writes into `output` the bytes the TCP connection `connection` has for its socket, and
+        /// returns the bytes written: 0 for a handle that names no connection, or a QUIC
+        /// connection, which has no socket of its own. The engine reports a `send` when a
+        /// connection has bytes no call has taken. A program may also call this for an open
+        /// connection at any time, such as straight after it writes a response, which sends before
+        /// the connection is read again. A call that fills `output` leaves more unsent, and the
+        /// caller calls again. One that leaves room ends the `send`: the engine reports another
+        /// once the connection has more to send, at once when a record's overhead did not fit the
+        /// room left.
         pub fn send_stream(engine: *Self, connection: ConnectionHandle, output: []u8, now_ns: u64) usize {
             return engine.state.send_stream(connection, output, now_ns);
         }
 
-        /// Returns what the TCP connection `connection` owes its socket, sealed over TLS, where the
-        /// engine holds it (decision 176). The program sends from there, and then calls
+        /// Returns the bytes the TCP connection `connection` has for its socket, sealed over TLS,
+        /// where the engine holds them (decision 176). The program sends from there, and then calls
         /// `sent_stream` with what the send took, so its send copies no byte. Until that call the
         /// engine keeps the bytes in place, takes no `send_stream` of the connection, and reports
         /// no `ended` of it, whatever ended the connection. A call before the send starts returns
         /// the same bytes from the same front, and those written since. Empty for a handle that
         /// names no connection or a QUIC connection, and for a connection whose socket closed. The
-        /// engine reports a
-        /// `send` for bytes no call returned yet.
+        /// engine reports a `send` for bytes no call returned yet.
         ///
         /// A program calls this once for each send. After a call the engine may report a `send`
         /// at once, for bytes that the call had no room for, such as a coded response's bytes
@@ -306,7 +305,7 @@ pub fn Engine(comptime capacity: Capacity) type {
         }
 
         /// The send of what `output_stream` returned for `connection` took its first `sent`
-        /// bytes: 0 for a send that failed or never went. The rest stays owed, and the engine
+        /// bytes: 0 for a send that failed or never went. The rest stays unsent, and the engine
         /// reports another `send`. The program makes this call for each `output_stream` that
         /// returned bytes, also after the socket closed.
         ///
@@ -321,15 +320,15 @@ pub fn Engine(comptime capacity: Capacity) type {
         /// The socket of the TCP connection `connection` closed before the engine reported its
         /// `close`: the peer closed it, or it failed. The `done` of each response written whole,
         /// the `cancelled` of each other request, and the connection's `ended` follow. After a
-        /// `close` the program closes the socket and owes no call: `ended` follows by itself, and
+        /// `close` the program closes the socket and needs no call: `ended` follows by itself, and
         /// this call changes nothing. It changes nothing for the handle of a QUIC connection
         /// either, and so does `sent_stream`.
         pub fn transport_closed(engine: *Self, connection: ConnectionHandle) void {
             engine.state.transport_closed(connection);
         }
 
-        /// Writes into `output` the next datagram the engine owes, and names where it goes. Null
-        /// when it owes none.
+        /// Writes into `output` the next datagram the engine has to send, and names where it goes.
+        /// Null when it has none.
         pub fn send_datagram(engine: *Self, output: []u8, now_ns: u64) ?Sent {
             return engine.state.send_datagram(output, now_ns);
         }

@@ -65,9 +65,9 @@ fn FixtureOf(comptime PoolOf: type) type {
             fixture.handle(.{ .request = support.request_of(1, "GET", "/stream", true) });
         }
 
-        /// Reports the `writable` the engine owes, as a program passes it to the router.
+        /// Reports the engine's unreported `writable`, as a program passes it to the router.
         fn writable(fixture: *Self) void {
-            fixture.holder.owed = false;
+            fixture.holder.writable_unreported = false;
             fixture.handle(.{ .writable = .{ .id = @bitCast(@as(u128, 1)), .user_data = fixture.holder.user_data } });
         }
 
@@ -90,9 +90,9 @@ fn FixtureOf(comptime PoolOf: type) type {
                 const oldest = fixture.holder.oldest_len();
                 if (oldest == 0) return error.TestExpectedHeldRun;
                 fixture.holder.acknowledge(oldest - 1);
-                if (fixture.holder.owed) fixture.writable();
+                if (fixture.holder.writable_unreported) fixture.writable();
                 fixture.holder.acknowledge(1);
-                if (fixture.holder.owed) fixture.writable();
+                if (fixture.holder.writable_unreported) fixture.writable();
             }
             return error.TestExpectedEnd;
         }
@@ -172,7 +172,7 @@ test "design §8 step 46: a route writes after a write that failed, and its resp
     try testing.expectEqual(5 * message_len_odd + 1, fixture.holder.taken);
     try testing.expectEqual(1, fixture.app.octets_after_failure);
     try testing.expectEqual(2, fixture.holder.release_waits);
-    try testing.expect(fixture.holder.owed);
+    try testing.expect(fixture.holder.writable_unreported);
     try testing.expect(response_internal.waiting(fixture.response()));
     try fixture.acknowledge_late();
     try fixture.expect_stream();
@@ -184,10 +184,10 @@ test "design §8 step 46: the test engine ends a wait at a write it takes whole,
     const id: event.RequestId = @bitCast(@as(u128, 1));
     _ = try holder.write_body(id, .{ .bytes = "ab", .end = false });
     holder.wait_release(id);
-    try testing.expect(holder.owed);
+    try testing.expect(holder.writable_unreported);
     // `State.write_body`: a write that found room ends the wait of its request.
     _ = try holder.write_body(id, .{ .bytes = "c", .end = false });
-    try testing.expect(!holder.owed);
+    try testing.expect(!holder.writable_unreported);
 }
 
 test "design §8 step 46: a route flushes 1,000 small messages while the engine holds runs" {
@@ -246,7 +246,7 @@ test "decision 127: a route that flushed 20 messages ends once the engine releas
         try testing.expectEqual(0, fixture.holder.cancelled);
         // The response waits for a release. Its `writable` cuts the bytes kept into the slot the
         // release freed, and the route's next call ends the response.
-        try testing.expect(fixture.holder.owed);
+        try testing.expect(fixture.holder.writable_unreported);
         try fixture.acknowledge_late();
         try fixture.expect_stream();
         try testing.expectEqual(2, fixture.app.calls);

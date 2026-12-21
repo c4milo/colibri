@@ -102,8 +102,8 @@ pub const Timeouts = struct {
     }
 };
 
-/// The bytes `rate` bytes a second bring over `window_ns`, rounded up so a window always owes
-/// one at least.
+/// The bytes `rate` bytes a second bring over `window_ns`, rounded up so a window's quota is
+/// always one at least.
 pub fn quota(rate: u32, window_ns: u64) u64 {
     assert(rate > 0 and window_ns > 0);
     const round_up = constants.nanoseconds_per_second - 1;
@@ -149,7 +149,7 @@ test "decision 110: the defaults are valid, 0 and a limit past a day are refused
     try (Timeouts{ .send_rate_min = null, .linger_ns = null }).validate();
 }
 
-test "decision 110: a window owes the rate times its length, rounded up" {
+test "decision 110: a window's quota is the rate times its length, rounded up" {
     try testing.expectEqual(10_240, (Timeouts{}).body_quota().?);
     try testing.expectEqual(10_240, (Timeouts{}).send_quota().?);
     try testing.expectEqual(null, (Timeouts{ .body_rate_min = null }).body_quota());

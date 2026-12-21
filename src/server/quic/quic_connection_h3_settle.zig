@@ -20,13 +20,13 @@ const end = quic_connection_h3.end;
 const finish_if_drained = quic_connection_h3.finish_if_drained;
 
 /// Brings each request up to date with its stream: drops the runs the peer acknowledged, reports
-/// a response that is done or a stream the peer stopped, writes the 100 (Continue) a request is
-/// owed, and frees each record whose stream closed. A connection shut down ends once it holds
+/// a response that is done or a stream the peer stopped, writes the 100 (Continue) a request
+/// waits for, and frees each record whose stream closed. A connection shut down ends once it holds
 /// none.
 pub fn settle(connection: *QuicConnection) void {
     if (connection.closed or connection.stopped) return;
     // A 100 (Continue) that finds no room in this pass sets it again (`quic_continue.zig`).
-    connection.continue_owed = false;
+    connection.continue_unsent = false;
     connection.requests.changed = .initEmpty();
     var held = connection.requests.walk();
     // Bounded by the records in use.

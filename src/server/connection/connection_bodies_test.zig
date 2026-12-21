@@ -20,12 +20,12 @@ const Timeout = @import("../deadline.zig").Timeout;
 const grace_ns = server_constants.policy.rate_grace_ns;
 const window_ns = server_constants.policy.rate_window_ns;
 const idle_ns = server_constants.policy.idle_timeout_ns;
-/// The bytes each window owes at the default rate.
+/// The bytes each window must bring at the default rate.
 const quota: usize = server_constants.policy.body_rate_min * (window_ns / server_constants.nanoseconds_per_second);
 const first_end_ns = early_ns + grace_ns + window_ns;
 
 /// A request whose Content-Length is more than any test sends, one with a body of five bytes,
-/// the same owed a 100 (Continue), and the bytes of the bodies the tests send.
+/// the same that expects a 100 (Continue), and the bytes of the bodies the tests send.
 const upload_head = "POST /u HTTP/1.1\r\nHost: h\r\nContent-Length: 1000000\r\n\r\n";
 const short_head = "POST /u HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\n\r\n";
 const continue_head = "POST /u HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\nExpect: 100-continue\r\n\r\n";
@@ -68,7 +68,7 @@ test "decision 110: an h11 body under the minimum rate gets a 408 when its first
     try testing.expect(connection.should_close());
 }
 
-test "decision 110: each window owes the quota, and octets at a window's end count in the next" {
+test "decision 110: each window must hold the quota, and bytes at a window's end count in the next" {
     try support.start_cleartext(.h11);
     _ = try receive_at(upload_head, early_ns);
     try feed(filler[0..quota], early_ns + 1);
@@ -129,7 +129,7 @@ test "RFC 9112 §9.3: no deadline runs once h11 closes after a response to a req
     try testing.expectEqual(null, connection.close_reason());
 }
 
-test "RFC 9110 §10.1.1: a body owed a 100 (Continue) starts its wait when the 100 is written" {
+test "RFC 9110 §10.1.1: a body whose 100 (Continue) is unsent starts its wait when the 100 is written" {
     try support.start_cleartext(.h11);
     _ = try receive_at(continue_head, early_ns);
     try testing.expectEqual(null, connection.deadline_ns());
@@ -241,12 +241,12 @@ fn trailers_frame(stream_id: u32, fields: []const support.Field) ![]const u8 {
     return writer.written();
 }
 
-/// DATA frames of the largest size that bring enough of a body for colibri to owe a WINDOW_UPDATE
+/// DATA frames of the largest size that bring enough of a body to make a WINDOW_UPDATE due
 /// (RFC 9113 §6.9).
 const update_frames: usize = h2.constants.policy.window_update_threshold / h2.constants.limits.frame_size_max + 1;
 
-/// Opens an h2 upload at `early_ns` and reads enough of its body, a nanosecond later, for colibri
-/// to owe a WINDOW_UPDATE on the stream and on the connection. Test-only.
+/// Opens an h2 upload at `early_ns` and reads enough of its body, a nanosecond later, to make a
+/// WINDOW_UPDATE due on the stream and on the connection. Test-only.
 fn upload_until_update() !void {
     try h2_support.start();
     try open_upload(1, early_ns);
@@ -256,7 +256,7 @@ fn upload_until_update() !void {
     try testing.expect(connection.session.h2.window_update_due());
 }
 
-test "decision 110 as amended: a body's rate waits while colibri owes a WINDOW_UPDATE, and its cap does not" {
+test "decision 110 as amended: a body's rate waits while a WINDOW_UPDATE is due, and its cap does not" {
     try upload_until_update();
     // The rate waits, so only the cap runs.
     try testing.expectEqual(early_ns + server_constants.policy.body_timeout_ns, connection.deadline_ns().?);

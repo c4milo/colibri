@@ -115,7 +115,7 @@ test "decision 192: a request that the program cancelled reports no timer" {
     try engine.set_timer(id, span_ns);
     support.collect();
     engine.cancel(id);
-    // The cancel's `finished` is owed, and the request takes no timer from here.
+    // The cancel's `finished` is unreported, and the request takes no timer from here.
     try testing.expectError(error.RequestUnknown, engine.set_timer(id, span_ns));
     move_to(support.now_ns + span_ns);
     try testing.expect(support.nth(.cancelled, 0) != null);

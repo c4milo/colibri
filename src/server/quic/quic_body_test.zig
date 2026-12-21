@@ -21,7 +21,7 @@ const ok: http.Status = .ok;
 const request_timeout: u16 = 408;
 /// Rounds that carry a request to the server, and its answer back.
 const rounds_few: usize = 2;
-/// What a window owes at the default rate, and content for four windows.
+/// What a window must bring at the default rate, and content for four windows.
 const quota: usize = 10_240;
 const windows: usize = 4;
 const content: [windows * quota]u8 = @splat('c');
@@ -116,7 +116,7 @@ test "decision 110: a body that brings its quota each window is not cut, and one
     try support.pump(rounds_few);
     server_at(first_end_ns + constants.policy.rate_window_ns);
     try testing.expectEqual(null, cancelled_for(0));
-    // The third window brings one byte less than it owes.
+    // The third window brings one byte less than its quota.
     try send_content(fetch, 3 * quota - 1);
     try support.pump(rounds_few);
     const third_end_ns = first_end_ns + 2 * constants.policy.rate_window_ns;

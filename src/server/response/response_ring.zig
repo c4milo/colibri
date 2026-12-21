@@ -91,11 +91,11 @@ pub fn cut_full(response: *Response) error{Full}!void {
         response.pieces[response.piece_count] = response.writer.buffer[0..written];
         response.piece_count += 1;
     } else if (!extend_newest(response, written)) {
-        response.cut_owed = true;
+        response.cut_pending = true;
         wait_for_release(response);
         return error.Full;
     }
-    response.cut_owed = false;
+    response.cut_pending = false;
     response.writer.buffer = response.writer.buffer[written..];
     response.writer.end = 0;
 }

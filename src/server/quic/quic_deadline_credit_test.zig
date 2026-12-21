@@ -25,7 +25,7 @@ const pool_len: usize = 32_768;
 const Pool = quic.ReceivePool(.{ .capacity = pool_len });
 threadlocal var pool: Pool align(@alignOf(Pool)) = undefined;
 /// Content past half the window, so reading it earns credit (`flow_credit_fraction`), and twice
-/// what a window of the body rate owes.
+/// what a window of the body rate must bring.
 const content_len: usize = 20_480;
 const content: [content_len]u8 = @splat('c');
 /// An idle limit shorter than QUIC's own idle timeout, so the two are told apart.
@@ -67,7 +67,7 @@ fn fill_window() !u64 {
 }
 
 /// Gives the server's congestion window back, and returns the instant the credit went out at,
-/// which the send itself notes. The client then acknowledges the credit, so no loss owes it again
+/// which the send itself notes. The client then acknowledges the credit, so no loss queues it again
 /// while a test moves time on.
 fn empty_window(window: u64) !u64 {
     connection.transport.recovery.congestion.window = window;
@@ -181,7 +181,7 @@ test "decision 110 as amended: a body's rate waits while the server holds credit
     try testing.expectEqual(Timeout.body_rate, support.nth(.cancelled, 0).?.reason.?.timeout);
 }
 
-test "decision 110 as amended: a MAX_STREAMS frame the server owes holds the idle deadline, as data credit does" {
+test "decision 110 as amended: a MAX_STREAMS frame the server has to send holds the idle deadline, as data credit does" {
     try connected(idle_short_ns);
     const fetch = try support.request("GET", "/", "");
     try support.pump(rounds_few);
@@ -189,8 +189,8 @@ test "decision 110 as amended: a MAX_STREAMS frame the server owes holds the idl
     try support.pump(support.rounds_default);
     try testing.expect(connection.clock.idle_since_ns != null);
     _ = try fill_window();
-    // RFC 9000 §13.3: a MAX_STREAMS frame that was lost is owed again, and the full window holds
-    // it back.
+    // RFC 9000 §13.3: a MAX_STREAMS frame that was lost is queued again, and the full window
+    // holds it back.
     connection.transport.streams.max_streams[0].queued = true;
     try testing.expect(!quic.Connection.has_unsent_data_credit(&connection.transport));
     support.now_ns += support.round_ns;

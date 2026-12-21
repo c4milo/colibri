@@ -39,7 +39,7 @@ pub fn init(response: *Response, sink: Sink, id: event.RequestId, memory: []u8) 
 pub fn resume_writes(response: *Response) Error!bool {
     response.release_waited = false;
     try push(response);
-    if (response.cut_owed) _ = try send(response);
+    if (response.cut_pending) _ = try send(response);
     return response.complete;
 }
 
@@ -155,8 +155,8 @@ pub fn add_piece(response: *Response, bytes: []const u8) Error!void {
 
 /// The slow path of `add_piece`, with a run in every slot. The runs the engine released free
 /// their slots. With none free, it sends what waits, the run that `write_kept` cut too (design
-/// §8 step 46h). So the engine owes a `writable`, or it holds every run and the response waits for
-/// a release. Then it returns `error.Full`, unless that push freed a slot.
+/// §8 step 46h). So the engine has a `writable` to report, or it holds every run and the response
+/// waits for a release. Then it returns `error.Full`, unless that push freed a slot.
 fn free_slot(response: *Response) Error!void {
     ring.free_pieces(response);
     if (response.piece_count < constants.limits.response_pieces_max) return;
@@ -192,8 +192,8 @@ pub fn copy_trailers(response: *Response, headers: []const http.Field) Error!voi
     response.writer.buffer = response.writer.buffer[total..];
 }
 
-/// The slow path of `copy_trailers`: it sends the run `trailers` cut, so the engine owes a
-/// `writable` or releases it, then takes back the released memory.
+/// The slow path of `copy_trailers`: it sends the run `trailers` cut, so the engine has a
+/// `writable` to report or releases it, then takes back the released memory.
 fn make_room(response: *Response, need: usize) Error!void {
     try push(response);
     if (!ring.refill(response, need)) return error.NoSpaceLeft;
@@ -217,12 +217,12 @@ pub fn end_now(response: *Response) Error!void {
 /// Ends the body with the trailers that `lines` holds after the headers, and sends what waits.
 pub fn trailers_now(response: *Response) Error!void {
     close_body(response);
-    response.trailers_owed = true;
+    response.trailers_unsent = true;
     try push(response);
 }
 
-/// Ends a wrapped response the way the program asked, once each wrapper wrote what it owes. A
-/// response the program left open ends as `end` ends it.
+/// Ends a wrapped response the way the program asked, once each wrapper wrote the bytes it still
+/// holds. A response the program left open ends as `end` ends it.
 pub fn end_wrapped(response: *Response) Error!void {
     assert(response.wrapped != null and !response.ended and response.body_started);
     if (response.end_asked != .trailers) return end_now(response);
@@ -304,7 +304,7 @@ pub fn push(response: *Response) Error!void {
     }
     if (!try push_pieces(response)) return;
     if (!response.ended) return;
-    if (response.trailers_owed) return push_trailers(response);
+    if (response.trailers_unsent) return push_trailers(response);
     // Each run went before the end: an empty run ends the body.
     const last: event.ResponseBody = .{ .bytes = &.{}, .end = true };
     _ = response.sink.write_body(response.sink.context, response.id, last) catch |failure| {
@@ -315,7 +315,7 @@ pub fn push(response: *Response) Error!void {
 }
 
 fn push_head(response: *Response) Error!bool {
-    const ends = response.ended and response.piece_count == 0 and !response.trailers_owed;
+    const ends = response.ended and response.piece_count == 0 and !response.trailers_unsent;
     // Decision 160 ruling 5 as amended: a route whose response is open when its head goes out
     // still gets the request body, and one that ended its response reads no more of it.
     const reads_on = !response.ended and response.end_asked == .none;
@@ -336,7 +336,7 @@ fn push_pieces(response: *Response) Error!bool {
     // Bounded: each pass takes one run, or returns.
     while (response.piece_sent < response.piece_count) {
         const piece = response.pieces[response.piece_sent][response.piece_offset..];
-        const last = response.piece_sent + 1 == response.piece_count and response.ended and !response.trailers_owed;
+        const last = response.piece_sent + 1 == response.piece_count and response.ended and !response.trailers_unsent;
         const body: event.ResponseBody = .{ .bytes = piece, .end = last };
         const taken = response.sink.write_body(response.sink.context, response.id, body) catch |failure| return wait_or(failure);
         response.taken_len += taken;
@@ -360,7 +360,7 @@ fn push_trailers(response: *Response) Error!void {
         _ = try wait_or(failure);
         return;
     };
-    response.trailers_owed = false;
+    response.trailers_unsent = false;
     response.complete = true;
 }
 

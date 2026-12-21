@@ -21,9 +21,9 @@ const Protocol = event.Protocol;
 const ConnectionResult = event.ConnectionResult;
 
 /// The transport closed: nothing more is read or written, and over TLS the session's secrets are
-/// wiped. The `done` of each response written whole stays owed, which a server's engine reports
-/// before the connection's `ended` (INV-30); `Connection.transport_closed` drops them too. A
-/// second call changes nothing.
+/// wiped. The `done` of each response written whole stays unreported, which a server's engine
+/// reports before the connection's `ended` (INV-30); `Connection.transport_closed` drops them too.
+/// A second call changes nothing.
 pub fn close_transport(connection: *Connection) void {
     if (connection.phase == .open and connection.session == .h11) _ = connection.session.h11.transport_closed();
     connection.phase = .closed;
@@ -144,11 +144,11 @@ pub fn note_pending_write(connection: *Connection, written: usize, update_due: b
     if (update_due and written > 0) connection.update_held_len = connection.output_len;
 }
 
-/// Ends the connection on a failure: nothing more is read, and what it owes goes out.
+/// Ends the connection on a failure: nothing more is read, and what it has to send goes out.
 pub fn fail(connection: *Connection) Error {
     connection.stopped = true;
     // RFC 9113 §5.4.1, RFC 9112 §9.6 and RFC 9846 §6: after a connection error nothing more is
-    // read, and the connection closes once what it owes is out.
+    // read, and the connection closes once its unsent bytes are out.
     return error.ConnectionFailed;
 }
 

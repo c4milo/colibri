@@ -223,9 +223,9 @@ pub fn complete_all(handle: ConnectionHandle) void {
     }
 }
 
-/// Writes what the connection `handle` names owes into its slot's buffer, as a program writes to
-/// the socket, until a call leaves room. With `sending` other than `.copy`, it completes the
-/// slot's send in flight and begins one of what the connection owes now.
+/// Writes the unsent bytes of the connection `handle` names into its slot's buffer, as a program
+/// writes to the socket, until a call leaves room. With `sending` other than `.copy`, it completes
+/// the slot's send in flight and begins one of the connection's unsent bytes now.
 pub fn flush(handle: ConnectionHandle) void {
     switch (sending) {
         .copy => {},

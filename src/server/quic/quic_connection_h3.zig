@@ -46,7 +46,7 @@ pub fn end(connection: *QuicConnection, record: *Request, kind: @FieldType(quic_
     assert(!record.over);
     record.over = true;
     quic_coding.give_back(connection, record);
-    connection.owed.push(.{ .kind = kind, .id = record.stream_id });
+    connection.unreported_endings.push(.{ .kind = kind, .id = record.stream_id });
 }
 
 /// Reads h3's events until one means something to the caller, and returns it, or null.
@@ -55,8 +55,8 @@ pub fn read_event(connection: *QuicConnection, now_ns: u64) quic_connection.Erro
     for (0..constants.limits.quic_events_per_read_max) |_| {
         const read = connection.h3.receive(&connection.transport, &connection.body, now_ns) catch {
             internal.fail(connection);
-            connection.failure_owed = false;
-            // RFC 9114 §8: h3 failed the connection, and QUIC owes the CONNECTION_CLOSE.
+            connection.failure_unreported = false;
+            // RFC 9114 §8: h3 failed the connection, and QUIC has the CONNECTION_CLOSE to send.
             return error.ConnectionFailed;
         };
         const h3_event = read orelse return null;
@@ -213,7 +213,7 @@ fn respond_planned(connection: *QuicConnection, record: *Request, response: even
     return send_head(connection, record, response, try quic_coding.plan_head(connection, record, response, &rewritten));
 }
 
-/// Writes `head` as the response's HEADERS frame, and records what the response owes next.
+/// Writes `head` as the response's HEADERS frame, and records what the response must send next.
 fn send_head(connection: *QuicConnection, record: *Request, response: event.ResponseHeader, head: coding_response.Head) SendError!void {
     const status = @intFromEnum(response.status);
     errdefer if (head.slot) |slot| connection.config.encoders.?.give_back(slot);
@@ -331,13 +331,13 @@ fn reject_unread(connection: *QuicConnection) void {
 pub fn finish_if_drained(connection: *QuicConnection) void {
     if (!connection.shutting_down or connection.stopped or !connection.requests.idle()) return;
     // RFC 9114 §5.2: the GOAWAY tells the client which requests the server did not take. QUIC
-    // writes a CONNECTION_CLOSE alone once it owes one, so the close waits until the client
+    // writes a CONNECTION_CLOSE alone once it has one to send, so the close waits until the client
     // acknowledged the GOAWAY, and the drain deadline bounds that wait (decision 110 as amended).
     // A connection whose h3 never started has no stream to send one on.
     if (connection.started and !connection.h3.goaway_acknowledged(&connection.transport)) return;
     // RFC 9114 §4.1.1: the client may send a rejected request again, which it learns only from
-    // the RESET_STREAM, and QUIC sends nothing but the close once it owes one. So the close also
-    // waits until the client acknowledged every reset (decision 110 as amended).
+    // the RESET_STREAM, and QUIC sends nothing but the close once it has one to send. So the close
+    // also waits until the client acknowledged every reset (decision 110 as amended).
     if (!quic.Connection.resets_acknowledged(&connection.transport)) return;
     connection.stopped = true;
     if (connection.transport.termination.state != .active) return;

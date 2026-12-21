@@ -43,10 +43,10 @@ pub fn first_initial(datagram: []const u8) ?quic.packet.header.Long {
     return long;
 }
 
-/// The Version Negotiation packet a server owes a datagram that asks for a version it does not
-/// speak, written into `output`, or null when it owes none. RFC 9000 §6.1: a server "SHOULD send
-/// a Version Negotiation packet" when the packet "is large enough to initiate a new connection
-/// for any supported version", which §14.1 makes 1,200 bytes.
+/// The Version Negotiation packet that answers a datagram which asks for a version the server does
+/// not speak, written into `output`, or null when none is due. RFC 9000 §6.1: a server "SHOULD send
+/// a Version Negotiation packet" when the packet "is large enough to initiate a new connection for
+/// any supported version", which §14.1 makes 1,200 bytes.
 pub fn version_negotiation(datagram: []const u8, output: []u8) ?[]const u8 {
     const invariant = quic.packet.invariant;
     const long = invariant.read_long(datagram) catch return null;

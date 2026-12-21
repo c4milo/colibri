@@ -235,8 +235,8 @@ fn h2_settings_deadline_ns(connection: *const Connection) ?u64 {
     };
 }
 
-/// The instant h2's SETTINGS acknowledgment is overdue, the pauses added, or null while none is
-/// owed or a body arrives (RFC 9113 §6.5.3).
+/// The instant h2's SETTINGS acknowledgment is overdue, the pauses added, or null while colibri
+/// waits for none or a body arrives (RFC 9113 §6.5.3).
 fn settings_deadline_ns(connection: *const Connection) ?u64 {
     if (connection.clock.settings_pause_since_ns != null) return null;
     const deadline_ns = h2_settings_deadline_ns(connection) orelse return null;

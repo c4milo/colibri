@@ -1,7 +1,7 @@
 //! The QUIC slots of the server's engine (`engine_state.zig`, decision 119): what the engine
-//! does with a datagram, the event a QUIC slot owes the program and in what order, how a QUIC
-//! connection ends, and the datagrams the slots owe. Split out of `engine_state.zig` for length;
-//! `server.zig` does not export this file.
+//! does with a datagram, the event a QUIC slot has for the program and in what order, how a QUIC
+//! connection ends, and the datagrams the slots have to send. Split out of `engine_state.zig` for
+//! length; `server.zig` does not export this file.
 const std = @import("std");
 const assert = std.debug.assert;
 const quic = @import("quic");
@@ -47,17 +47,17 @@ pub fn take_datagram(state: *State, datagram: Datagram, now_ns: u64) usize {
     return datagram.bytes.len;
 }
 
-/// Writes the next event QUIC slot `slot` owes the program into the engine's `event`, and returns
-/// whether it owes one: the program's own cancels first, then what its connection reports, then a
-/// `cancelled` for each request a stopped connection left open, then a `timer`, then a
+/// Writes the next event QUIC slot `slot` has for the program into the engine's `event`, and
+/// returns whether it has one: the program's own cancels first, then what its connection reports,
+/// then a `cancelled` for each request a stopped connection left open, then a `timer`, then a
 /// `writable`, and last its `ended`.
 pub fn poll(state: *State, slot: u32, now_ns: u64) bool {
     // INV-31: the connection's `receive` fires and observes its deadlines (decision 110), which
-    // can move them, and a read can owe the peer more credit.
+    // can move them, and a read can give the connection more credit to send.
     engine_state.changed(state, slot);
     const handle = state.slots.handle_of(slot);
     const table = table_of(state, slot);
-    if (engine_state_events.owed_cancel(table)) |number| {
+    if (engine_state_events.next_unreported_cancelled(table)) |number| {
         state.event = engine_state_events.ending(handle, table, number, .program);
         return true;
     }
@@ -116,8 +116,8 @@ fn end(state: *State, slot: u32, connection: *QuicConnection, now_ns: u64) Event
     return .{ .ended = ended };
 }
 
-/// Writes into `output` the next datagram the engine owes: a Version Negotiation or Retry
-/// packet first, then those of the connections a call changed, in turn. Null when it owes none.
+/// Writes into `output` the next datagram the engine has to send: a Version Negotiation or Retry
+/// packet first, then those of the connections a call changed, in turn. Null when it has none.
 pub fn send_datagram(state: *State, output: []u8, now_ns: u64) ?Sent {
     if (state.connections.replies.take(output)) |reply| return reply;
     // Bounded: each slot queued now is asked once.
@@ -127,12 +127,12 @@ pub fn send_datagram(state: *State, output: []u8, now_ns: u64) ?Sent {
         assert(state.slots.live[slot]);
         const connection = state.connections.at(slot);
         const sent = internal.send(connection, output, now_ns);
-        // INV-31: a send moves the connection's timers, and may write a 100 (Continue) it owed
-        // even when it sends nothing. One that failed owes the program its endings.
+        // INV-31: a send moves the connection's timers, and may write an unsent 100 (Continue)
+        // even when it sends nothing. One that failed has its endings to report.
         state.heap.mark_stale(slot);
         if (connection.stopped) state.ready.touch(slot);
         const datagram = sent orelse continue;
-        // A connection that sent may owe more: it is asked again after the others.
+        // A connection that sent may have more to send: it is asked again after the others.
         state.sendable.touch(slot);
         return datagram;
     }

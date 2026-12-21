@@ -51,8 +51,8 @@ fn one_exchange() !void {
     try testing.expect(fetch.ended);
 }
 
-/// Whether the connection owes or sent an application close with H3_NO_ERROR, or the reserved
-/// code h3 sends in its place now and then (RFC 9114 §8.1).
+/// Whether the connection has sent or has to send an application close with H3_NO_ERROR, or the
+/// reserved code h3 sends in its place now and then (RFC 9114 §8.1).
 fn closing_with_no_error() bool {
     const close = connection.transport.pending_close orelse return false;
     if (close.layer != .application) return false;

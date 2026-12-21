@@ -47,7 +47,7 @@ test "decision 103: an interim response ends no h2 request, and a final one with
     try expect_nothing();
 }
 
-test "decision 103: content the output took in part owes no done until its last octet" {
+test "decision 103: content the output took in part gets no done until its last byte" {
     try h2_support.start();
     _ = try support.receive_copy(try h2_support.request_frame(1, "/", true));
     try connection.respond(1, .{ .status = ok, .end = false });
@@ -87,7 +87,7 @@ test "decision 103: a request the caller or the peer cancelled is never done" {
     try expect_nothing();
 }
 
-test "decision 103: the transport's close drops the done events owed" {
+test "decision 103: the transport's close drops the unreported done events" {
     try h2_support.start();
     _ = try support.receive_copy(try h2_support.request_frame(1, "/", true));
     try connection.respond(1, .{ .status = ok, .end = true });
@@ -102,7 +102,7 @@ test "decision 103: an h11 response is done once, whatever the calls after it" {
     try connection.respond(1, .{ .status = ok, .end = false });
     try expect_nothing();
     try testing.expectEqual(5, try connection.write_body(1, .{ .bytes = "hello", .end = true }));
-    // The response is whole, so more content is out of order, and owes no second `done`.
+    // The response is whole, so more content is out of order, and gets no second `done`.
     try testing.expectError(error.SectionOutOfOrder, connection.write_body(1, .{ .bytes = "x", .end = true }));
     try support.expect_done(1);
     try expect_nothing();

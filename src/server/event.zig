@@ -1,10 +1,9 @@
 //! What `receive` reports, the same for h11, h2 and h3 (decision 100): a request's head, its
 //! content, its trailer section, its end by cancellation, or that its response is done; and, from
-//! the engine (decision 119), that a response can take more, that a TCP connection owes bytes or
-//! is to be closed, in stages or at once (decision 160), that a connection ended, or that every
-//! connection did. Every slice points into
-//! storage the connection or the caller holds, and stays valid until the engine's next call that
-//! the comment on `Engine.receive` lists.
+//! the engine (decision 119), that a response can take more, that a TCP connection has bytes to
+//! send or is to be closed, in stages or at once (decision 160), that a connection ended, or that
+//! every connection did. Every slice points into storage the connection or the caller holds, and
+//! stays valid until the engine's next call that the comment on `Engine.receive` lists.
 const std = @import("std");
 const assert = std.debug.assert;
 const http = @import("http");
@@ -363,7 +362,7 @@ pub const Event = union(enum) {
     writable: Writable,
     /// A request's timer has passed (decision 192).
     timer: Timer,
-    /// A TCP connection owes bytes: the program calls `send_stream` for it (decision 119).
+    /// A TCP connection has bytes to send: the program calls `send_stream` for it (decision 119).
     send: ConnectionHandle,
     /// The program closes only the write side of this TCP connection's socket, and passes on what
     /// the socket reads, which colibri discards (RFC 9112 §9.6, decision 160). A `close` follows,

@@ -1,9 +1,9 @@
 //! The TCP slots of the server's engine (`engine_state.zig`, decision 119): a connection the
-//! program accepted, the bytes its socket read, the event a TCP slot owes the program and in what
-//! order, the bytes its connection owes the socket, and how it closes and ends. The program owns
-//! each socket: the engine names the slot in a `send` event when its connection owes bytes, and
-//! in a `close` event when the program closes the socket. Split out of `engine_state.zig` for
-//! length; `server.zig` does not export this file.
+//! program accepted, the bytes its socket read, the event a TCP slot has for the program and in
+//! what order, the bytes its connection has for the socket, and how it closes and ends. The program
+//! owns each socket: the engine names the slot in a `send` event when its connection has bytes to
+//! send, and in a `close` event when the program closes the socket. Split out of `engine_state.zig`
+//! for length; `server.zig` does not export this file.
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("../constants.zig");
@@ -92,7 +92,7 @@ pub fn take_stream(state: *State, input: StreamBytes, now_ns: u64) Taken {
     const table = table_of(state, slot);
     // INV-30: the program's own cancel is reported before the input that might name its request
     // again, and the input waits for the next call.
-    if (engine_state_events.owed_cancel(table)) |number| {
+    if (engine_state_events.next_unreported_cancelled(table)) |number| {
         engine_state.touch(state, slot);
         state.event = engine_state_events.ending(input.connection, table, number, .program);
         return .{ .consumed = 0, .reported = true };
@@ -125,11 +125,10 @@ inline fn holds_tunnel(table: *const TcpTable, connection: *const Connection) bo
     return table.waiting > 0 and connection_queries.tunnels(connection);
 }
 
-/// Writes the next event TCP slot `slot` owes the program into the engine's `event`, and returns
-/// whether it owes one: the program's own cancels first, then the `send` of bytes its output
-/// holds, then what its connection reports, then a `cancelled` for each request a stopped
-/// connection left open, then a `timer`, then a `writable`, then `send` or `close`, and last its
-/// `ended`.
+/// Writes the next event TCP slot `slot` has for the program into the engine's `event`, and returns
+/// whether it has one: the program's own cancels first, then the `send` of bytes its output holds,
+/// then what its connection reports, then a `cancelled` for each request a stopped connection left
+/// open, then a `timer`, then a `writable`, then `send` or `close`, and last its `ended`.
 pub fn poll(state: *State, slot: u32, now_ns: u64) bool {
     // Decision 176 as amended a second time: `output_stream` found at this instant that the
     // poll would report nothing, and no call changed the connection since.
@@ -138,7 +137,7 @@ pub fn poll(state: *State, slot: u32, now_ns: u64) bool {
     engine_state.changed(state, slot);
     const handle = state.slots.handle_of(slot);
     const table = table_of(state, slot);
-    if (engine_state_events.owed_cancel(table)) |number| {
+    if (engine_state_events.next_unreported_cancelled(table)) |number| {
         state.event = engine_state_events.ending(handle, table, number, .program);
         return true;
     }
@@ -188,16 +187,16 @@ fn connection_event(state: *State, slot: u32, connection: *Connection, table: *T
 /// grace period, and a peer that opens its window a byte at a time would never be cut.
 fn send_first(state: *State, slot: u32) bool {
     if (state.transports[slot] != .open or state.send_outstanding[slot]) return false;
-    // Decision 176: bytes in flight are no debt of a new `send`.
+    // Decision 176: bytes in flight are not bytes a new `send` has to write.
     if (connection_output.queued_len(&state.tcp[slot]) == 0) return false;
     state.send_outstanding[slot] = true;
     state.event = .{ .send = state.slots.handle_of(slot) };
     return true;
 }
 
-/// The slot's `send`, once for each debt, while the socket is open; its `half_close` at `now_ns`
-/// once the response of a staged close is out; its `close` once the connection has finished; and
-/// its `ended` once the socket closed and every request ended.
+/// The slot's `send`, once each time its connection has unsent bytes, while the socket is open; its
+/// `half_close` at `now_ns` once the response of a staged close is out; its `close` once the
+/// connection has finished; and its `ended` once the socket closed and every request ended.
 fn transport_event(state: *State, slot: u32, connection: *Connection, now_ns: u64) bool {
     const handle = state.slots.handle_of(slot);
     if (state.transports[slot] != .open) {
@@ -247,9 +246,9 @@ fn end(state: *State, slot: u32, connection: *Connection) Event {
     return .{ .ended = .{ .connection = handle, .reason = reason, .failed = failed } };
 }
 
-/// Writes into `output` what the connection `handle` names owes its socket, and returns the bytes
+/// Writes into `output` the unsent bytes of the connection `handle` names, and returns the bytes
 /// written: 0 for a handle that names none, or a socket that closed. A call that leaves room in
-/// `output` ends the `send`, and the next poll reports another while the connection owes more.
+/// `output` ends the `send`, and the next poll reports another while more is unsent.
 pub fn send_stream(state: *State, handle: ConnectionHandle, output: []u8, now_ns: u64) usize {
     if (handle.slot >= state.slots.tcp_count) return 0;
     const slot = state.slots.resolve(handle) orelse return 0;
@@ -265,11 +264,11 @@ pub fn send_stream(state: *State, handle: ConnectionHandle, output: []u8, now_ns
     return written;
 }
 
-/// Returns what the connection `handle` names owes its socket, where the connection holds it,
-/// for a send from there (decision 176): empty for a handle that names none, or a socket that
-/// closed. The bytes are in flight, and stay in place until `sent_stream`. Every byte owed is
-/// in flight now, so the next poll reports a `send` for the bytes written after this call, as
-/// for a `send_stream` that left room.
+/// Returns the unsent bytes of the connection `handle` names, where the connection holds them, for
+/// a send from there (decision 176): empty for a handle that names none, or a socket that closed.
+/// The bytes are in flight, and stay in place until `sent_stream`. Every unsent byte is in flight
+/// now, so the next poll reports a `send` for the bytes written after this call, as for a
+/// `send_stream` that left room.
 pub fn output_stream(state: *State, handle: ConnectionHandle, now_ns: u64) []const u8 {
     if (handle.slot >= state.slots.tcp_count) return &.{};
     const slot = state.slots.resolve(handle) orelse return &.{};
@@ -277,7 +276,7 @@ pub fn output_stream(state: *State, handle: ConnectionHandle, now_ns: u64) []con
     const connection = &state.tcp[slot];
     const coded = connection.coding.used > 0;
     const held_len = connection.output_len;
-    const owed = connection_output.begin_send(connection, now_ns);
+    const output = connection_output.begin_send(connection, now_ns);
     state.send_outstanding[slot] = false;
     engine_state.changed(state, slot);
     // A call that wrote a coded response's bytes out, or sealed the output into records, freed
@@ -296,7 +295,7 @@ pub fn output_stream(state: *State, handle: ConnectionHandle, now_ns: u64) []con
     // A note from an earlier call at this instant holds: a call that changed the connection
     // since dropped it.
     if (poll_finds_nothing(state, slot, connection, now_ns)) state.empty_poll_ns[slot] = now_ns;
-    return owed;
+    return output;
 }
 
 /// Whether `poll` would report nothing for the connection in `slot` at `now_ns`, straight after
@@ -316,10 +315,11 @@ fn poll_finds_nothing(state: *State, slot: u32, connection: *Connection, now_ns:
     // Decision 176: bytes that no call returned bring a `send`, here as in `send_first`, since
     // the connection is open.
     if (connection_queries.should_send(connection)) return false;
-    // A cancel that the program owes stopped the current request, or names one whose `done` is
-    // owed. A linger runs only once the connection stopped, closed or finished. Each leaves the
-    // connection finished, or with bytes its protocol has yet to write, or with a `done` owed.
-    assert(table.cancels_owed == 0 and !connection.clock.lingered);
+    // An unreported `cancelled` of the program's own `cancel` stopped the current request, or
+    // names one whose `done` is unreported. A linger runs only once the connection stopped, closed
+    // or finished. Each leaves the connection finished, or with bytes its protocol has yet to
+    // write, or with an unreported `done`.
+    assert(table.unreported_cancelled_count == 0 and !connection.clock.lingered);
     return true;
 }
 
@@ -337,8 +337,8 @@ fn room_brings_event(state: *State, slot: u32, connection: *const Connection) bo
     return connection_queries.reads_with_no_input(connection) or table_of(state, slot).waiting > 0;
 }
 
-/// The send of the bytes in flight took their first `sent` bytes. The rest stays owed, and the
-/// next poll reports a `send` while the connection owes bytes. After the socket closed, the
+/// The send of the bytes in flight took their first `sent` bytes. The rest stays unsent, and the
+/// next poll reports a `send` while the connection has unsent bytes. After the socket closed, the
 /// slot frees once this call came (decision 176).
 pub fn sent_stream(state: *State, handle: ConnectionHandle, sent: usize, now_ns: u64) void {
     // `output_stream` returned nothing for the handle of a QUIC connection, so nothing was sent.

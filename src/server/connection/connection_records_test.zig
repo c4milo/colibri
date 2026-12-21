@@ -82,15 +82,15 @@ fn expect_answer_first(sent: []const u8) !void {
     try testing.expect(std.mem.startsWith(u8, response.content, "HTTP/1.1 200"));
 }
 
-test "RFC 9846 §4.7.3: a record opens while a KeyUpdate's answer is owed, and the answer comes first" {
+test "RFC 9846 §4.7.3: a record opens while a KeyUpdate's answer is unsent, and the answer comes first" {
     try attach_plain();
     const update_len = try record_at(0, plain_support.content_handshake, &plain_support.key_update_requested);
     const request_len = try record_at(update_len, plain_support.content_application_data, request);
-    // The request behind the KeyUpdate opens in the same call, with the answer still owed.
+    // The request behind the KeyUpdate opens in the same call, with the answer still unsent.
     const received = try connection.receive(support.input[0 .. update_len + request_len], support.now_ns);
     try testing.expectEqual(update_len + request_len, received.consumed);
     try testing.expectEqual(1, received.event.?.request.id.number);
-    // Decision 119: the answer alone does not make `send` owe a byte. The provider writes it in
+    // Decision 119: the answer alone gives `send` no byte to write. The provider writes it in
     // front of the next record of data.
     try testing.expect(!connection_queries.should_send(connection));
     // RFC 9846 §4.7.3: the answer is sent "prior to sending its next Application Data record".
@@ -99,7 +99,7 @@ test "RFC 9846 §4.7.3: a record opens while a KeyUpdate's answer is owed, and t
     try testing.expect(!connection_queries.should_send(connection));
 }
 
-test "RFC 9846 §4.7.3: the connection reads a second KeyUpdate that asks while the answer is owed, and one answer serves both" {
+test "RFC 9846 §4.7.3: the connection reads a second KeyUpdate that asks while the answer is unsent, and one answer serves both" {
     try attach_plain();
     const first_len = try record_at(0, plain_support.content_handshake, &plain_support.key_update_requested);
     const second_len = try record_at(first_len, plain_support.content_handshake, &plain_support.key_update_requested);
@@ -316,8 +316,8 @@ test "decision 182: a KeyUpdate read after the protocol's bytes filled the room 
     connection.update_held_len = connection.output_len;
     // RFC 9846 §4.7.3: a KeyUpdate that asks for an answer arrives before the seal, and the
     // provider writes the answer in front of the records.
-    plain.answer_owed = true;
-    connection_tls.seal_owed(connection, support.now_ns);
+    plain.key_update_answer_unsent = true;
+    connection_tls.seal_output(connection, support.now_ns);
     try testing.expectEqual(connection.records_len, connection.output_len);
     // Decision 110 as amended: the WINDOW_UPDATE is out once every record of the run is.
     try testing.expectEqual(connection.records_len, connection.update_held_len);

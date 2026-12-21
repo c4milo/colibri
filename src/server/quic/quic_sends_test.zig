@@ -19,7 +19,8 @@ const ok: http.Status = .ok;
 const rounds_few: usize = 2;
 /// Rounds that carry a reset to the client and its acknowledgment back, with no `receive`.
 const rounds_unread: usize = 3;
-/// What a window owes at the default rate, and a response's content for four windows.
+/// What the peer must take each window at the default rate, and a response's content for four
+/// windows.
 const quota: usize = 10_240;
 const windows: usize = 4;
 const content: [windows * quota]u8 = @splat('r');

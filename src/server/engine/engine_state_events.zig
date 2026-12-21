@@ -113,13 +113,14 @@ pub fn sooner(connection_ns: ?u64, table: anytype) ?u64 {
     return soonest;
 }
 
-/// The number of a request whose cancelled `finished` the program's own `cancel` owes, or null.
-pub fn owed_cancel(table: anytype) ?event.Number {
-    if (table.cancels_owed == 0) return null;
+/// The number of a request with an unreported cancelled `finished` from the program's own
+/// `cancel`, or null.
+pub fn next_unreported_cancelled(table: anytype) ?event.Number {
+    if (table.unreported_cancelled_count == 0) return null;
     var open = table.in_use.iterator(.{});
     // Bounded by the table's capacity.
     while (open.next()) |index| {
-        if (table.entries[index].cancel_owed) return table.entries[index].number;
+        if (table.entries[index].cancelled_unreported) return table.entries[index].number;
     }
     return null;
 }

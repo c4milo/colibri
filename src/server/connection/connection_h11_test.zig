@@ -378,13 +378,13 @@ test "RFC 9110 §10.1.1: a request expecting 100-continue gets the 100 before it
     try testing.expectEqualStrings("", support.drain());
 }
 
-test "RFC 9110 §10.1.1: a final response, or the caller's own 100, replaces the 100 owed" {
+test "RFC 9110 §10.1.1: a final response, or the caller's own 100, replaces the unsent 100" {
     try support.start_cleartext(.h11);
     _ = try expect_request(expecting_request, 1);
     const content_too_large: http.Status = .content_too_large;
     try connection.respond(1, .{ .status = content_too_large, .end = true });
     try testing.expectEqualStrings("HTTP/1.1 413 Content Too Large\r\ncontent-length: 0\r\n\r\n", support.drain());
-    try testing.expectEqual(null, connection.continue_owed);
+    try testing.expectEqual(null, connection.continue_unsent);
     try support.start_cleartext(.h11);
     _ = try expect_request(expecting_request, 1);
     const hundred: http.Status = .@"continue";
@@ -392,7 +392,7 @@ test "RFC 9110 §10.1.1: a final response, or the caller's own 100, replaces the
     try testing.expectEqualStrings("HTTP/1.1 100 Continue\r\n\r\n", support.drain());
 }
 
-test "RFC 9110 §10.1.1: an interim response other than 100 leaves the 100 owed" {
+test "RFC 9110 §10.1.1: an interim response other than 100 leaves the 100 unsent" {
     try support.start_cleartext(.h11);
     _ = try expect_request(expecting_request, 1);
     try connection.respond(1, .{ .status = early_hints, .end = false });
@@ -405,7 +405,7 @@ test "RFC 9110 §10.1.1: the 100 waits for room, and goes out once there is some
     const short_room: usize = 4;
     connection.output_len = support.server_constants.limits.output_len - short_room;
     try testing.expectEqual(0, (try connection.receive(&.{}, support.now_ns)).consumed);
-    try testing.expectEqual(1, connection.continue_owed.?);
+    try testing.expectEqual(1, connection.continue_unsent.?);
     connection.output_len = 0;
     try testing.expectEqualStrings("HTTP/1.1 100 Continue\r\n\r\n", support.drain());
 }
@@ -415,7 +415,7 @@ test "RFC 9110 §10.1.1: a request cancelled before its 100 gets none" {
     _ = try expect_request(expecting_request, 1);
     connection.cancel(1);
     try testing.expectEqualStrings("", support.drain());
-    try testing.expectEqual(null, connection.continue_owed);
+    try testing.expectEqual(null, connection.continue_unsent);
 }
 
 /// What the array of lines holds before `complete`: zeros, ones, the 0xAA ReleaseSafe writes for
@@ -448,7 +448,7 @@ test "a response's section holds the lines complete wrote, whatever its array he
     }
 }
 
-test "RFC 9112 §6.2: a respond that ends with a Content-Length above 0 writes the head, and the content is still owed" {
+test "RFC 9112 §6.2: a respond that ends with a Content-Length above 0 writes the head, and still takes the content" {
     try support.start_cleartext(.h11);
     _ = try expect_request(get_request, 1);
     const length = [_]support.Field{.{ .name = "content-length", .value = "5" }};

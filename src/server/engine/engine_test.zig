@@ -134,7 +134,7 @@ test "RFC 9368 §2: a client's first Initial in version 2 starts a connection th
     try testing.expectEqual(.v2, support.served.transport.versions.original);
     try testing.expectEqual(.v2, support.client.versions.negotiated);
     // RFC 9369 §4.1: a packet of version 1 reaches the connection, which drops it, and the server
-    // owes no Version Negotiation packet for a version it speaks (RFC 9000 §6.1).
+    // sends no Version Negotiation packet for a version it speaks (RFC 9000 §6.1).
     @memset(&probe, 0);
     var writer = quic.core.Writer.init(&probe);
     try quic.packet.header_write.write_long(&writer, .{
@@ -268,7 +268,7 @@ test "RFC 9000 §7.2: a first Initial whose Destination Connection ID is under 8
             @memset(padded_initial[writer.written().len..len], 0);
             try testing.expectEqual(null, give(padded_initial[0..len], support.client_address()));
             try testing.expect(engine_support.live_connection() == null);
-            // With Retry set, no Retry is owed for it either.
+            // With Retry set, no Retry is due for it either.
             var output: [quic.constants.protocol.datagram_len_max]u8 = undefined;
             try testing.expectEqual(null, engine.state.connections.replies.take(&output));
         }

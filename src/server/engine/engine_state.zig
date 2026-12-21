@@ -1,4 +1,4 @@
-//! What the engine holds and what it owes its program (decision 119): the slots and their
+//! What the engine holds and the events it has for its program (decision 119): the slots and their
 //! connections, the slots a call changed, the soonest deadline, and each open request's word.
 //! `receive` asks the slots in the ready ring for one event at a time, and each call by id finds
 //! its connection through the slot's generation and its request through the slot's table. Every
@@ -48,8 +48,8 @@ pub const Transport = engine_state_tcp.Transport;
 pub const Accepted = engine_state_tcp.Accepted;
 pub const StreamBytes = engine_state_tcp.StreamBytes;
 
-/// What `receive` takes: nothing new, to read what the engine owes, bytes a TCP connection's
-/// socket read, or a datagram.
+/// What `receive` takes: nothing new, to read what the engine has to report, bytes a TCP
+/// connection's socket read, or a datagram.
 pub const Input = union(enum) {
     none,
     stream: StreamBytes,
@@ -92,8 +92,8 @@ pub const State = struct {
     connections: engine_connections.Connections,
     slots: engine_slots.Slots,
     ready: engine_ready.Ready,
-    /// The slots a call changed since `send_datagram` last found them owing no datagram: only a
-    /// call changes what a connection owes.
+    /// The slots a call changed since `send_datagram` last found them with no datagram to send:
+    /// only a call changes what a connection has to send.
     sendable: engine_ready.Ready,
     heap: engine_deadline_heap.DeadlineHeap,
     /// Each TCP slot's connection, open requests, socket, and whether its `send` waits for the
@@ -175,8 +175,8 @@ pub const State = struct {
     }
 
     /// Takes what `input` brings, then writes into `result` the bytes it took and the next
-    /// event any connection owes, or null (decision 165). Each field is written in place, so a
-    /// call that reports nothing writes no event.
+    /// unreported event of any connection, or null (decision 165). Each field is written in
+    /// place, so a call that reports nothing writes no event.
     pub fn receive(state: *State, input: Input, now_ns: u64, result: *event.ReceiveResult) void {
         state.received_ns = now_ns;
         result.consumed = switch (input) {
@@ -205,12 +205,12 @@ pub const State = struct {
         return engine_state_tcp.accept(state, socket, now_ns);
     }
 
-    /// Writes what a TCP connection owes its socket into `output`.
+    /// Writes the bytes a TCP connection has for its socket into `output`.
     pub fn send_stream(state: *State, connection: ConnectionHandle, output: []u8, now_ns: u64) usize {
         return engine_state_tcp.send_stream(state, connection, output, now_ns);
     }
 
-    /// Returns what a TCP connection owes its socket, for a send from where it is (decision 176).
+    /// Returns a TCP connection's unsent bytes, for a send from where they are (decision 176).
     pub fn output_stream(state: *State, connection: ConnectionHandle, now_ns: u64) []const u8 {
         return engine_state_tcp.output_stream(state, connection, now_ns);
     }
@@ -249,8 +249,8 @@ pub const State = struct {
         return true;
     }
 
-    /// Writes the next event slot `slot` owes the program into `event`, asked of its kind of
-    /// slot, and returns whether it owes one.
+    /// Writes the next event slot `slot` has for the program into `event`, asked of its kind of
+    /// slot, and returns whether it has one.
     fn poll(state: *State, slot: u32, now_ns: u64) bool {
         assert(state.slots.live[slot]);
         if (state.is_tcp(slot)) return engine_state_tcp.poll(state, slot, now_ns);
@@ -344,7 +344,7 @@ pub const State = struct {
     pub fn cancel(state: *State, id: RequestId) void {
         const slot = state.request_slot(id) catch return;
         if (state.is_tcp(slot)) state.tcp[slot].cancel(id.number) else state.connections.at(slot).cancel(id.number);
-        if (state.is_tcp(slot)) engine_state_tcp.table_of(state, slot).owe_cancel(id.number) else engine_state_quic.table_of(state, slot).owe_cancel(id.number);
+        if (state.is_tcp(slot)) engine_state_tcp.table_of(state, slot).queue_cancelled(id.number) else engine_state_quic.table_of(state, slot).queue_cancelled(id.number);
         touch(state, slot);
     }
 
@@ -355,7 +355,7 @@ pub const State = struct {
         const slot = state.request_slot(id) catch return;
         if (!state.is_tcp(slot)) return;
         state.tcp[slot].expect_body(id.number, len);
-        // h2 owes the WINDOW_UPDATE, so the engine reports the connection's send: the client may
+        // The WINDOW_UPDATE is due, so the engine reports the connection's send: the client may
         // wait for this credit, and send nothing more until it comes.
         touch(state, slot);
     }
@@ -411,7 +411,7 @@ pub const State = struct {
         }
     }
 
-    /// Writes into `output` the next datagram the engine owes, and names where it goes.
+    /// Writes into `output` the next datagram the engine has to send, and names where it goes.
     pub fn send_datagram(state: *State, output: []u8, now_ns: u64) ?Sent {
         return engine_state_quic.send_datagram(state, output, now_ns);
     }
@@ -456,7 +456,7 @@ pub const State = struct {
     pub fn open_slot(state: *State, id: RequestId) ?u32 {
         const slot = state.slots.resolve(id.connection) orelse return null;
         const entry = state.entry_of(slot, id.number) orelse return null;
-        if (entry.cancel_owed) return null;
+        if (entry.cancelled_unreported) return null;
         return slot;
     }
 
@@ -471,8 +471,8 @@ pub const State = struct {
     }
 };
 
-/// Notes that a call changed `slot`: it may owe the program an event, it may owe a datagram,
-/// and its deadline may have moved. A TCP connection's `receive` and poll may find something again.
+/// Notes that a call changed `slot`: it may have an event to report or a datagram to send, and its
+/// deadline may have moved. A TCP connection's `receive` and poll may find something again.
 pub fn touch(state: *State, slot: u32) void {
     state.ready.touch(slot);
     changed(state, slot);
@@ -481,8 +481,8 @@ pub fn touch(state: *State, slot: u32) void {
     state.empty_poll_ns[slot] = null;
 }
 
-/// Notes that the connection in `slot` may owe bytes, and that its deadline may have moved. A
-/// QUIC slot goes in the ring `send_datagram` asks; a TCP slot's bytes bring a `send` event.
+/// Notes that the connection in `slot` may have unsent bytes, and that its deadline may have moved.
+/// A QUIC slot goes in the ring `send_datagram` asks; a TCP slot's bytes bring a `send` event.
 pub fn changed(state: *State, slot: u32) void {
     state.heap.mark_stale(slot);
     if (state.slots.kind_of(slot) == .quic) state.sendable.touch(slot);

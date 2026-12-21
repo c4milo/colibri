@@ -143,9 +143,9 @@ test "RFC 9113 §5.1.1: an id that names no stream is refused before its lines a
     try testing.expectError(error.RequestUnknown, connection.write_trailers(0, &lines));
 }
 
-test "a section refused for its count leaves the reply h2 owes unwritten, and the next response follows it" {
+test "a section refused for its count leaves h2's pending reply unwritten, and the next response follows it" {
     try h2_support.start();
-    // A PING, which h2 owes an acknowledgment for (RFC 9113 §6.7), and then a request.
+    // A PING, which h2 must acknowledge (RFC 9113 §6.7), and then a request.
     var writer = h2.core.Writer.init(&h2_support.frames);
     try h2.frame.write_ping(&writer, @splat(0), false);
     const ping_len = writer.written().len;

@@ -19,9 +19,9 @@ pub const Wait = enum { head, content, trailers, empty, release };
 pub const Entry = struct {
     number: Number,
     user_data: usize = 0,
-    /// The `cancelled` owed for the program's own `cancel`, reported before anything else of this
-    /// request.
-    cancel_owed: bool = false,
+    /// The unreported `cancelled` of the program's own `cancel`, reported before anything else of
+    /// this request.
+    cancelled_unreported: bool = false,
     /// The value of the slot's room counter when the last write found no room, or null when the
     /// request waits for no room (`writable`), and what that write was.
     waiting_since: ?u32 = null,
@@ -59,9 +59,9 @@ pub fn Table(comptime capacity: usize, comptime step: Number) type {
         /// The open requests that hold no place: another request held theirs when they opened.
         /// While there is none, a number is open only at its place, and no lookup scans.
         placeless: u32,
-        /// The open requests whose `cancel_owed` is set, those that wait for room, and those
-        /// with a timer. A poll reads the table for each only while it counts one.
-        cancels_owed: u32,
+        /// The open requests whose `cancelled_unreported` is set, those that wait for room, and
+        /// those with a timer. A poll reads the table for each only while it counts one.
+        unreported_cancelled_count: u32,
         waiting: u32,
         timers: u32,
 
@@ -69,7 +69,7 @@ pub fn Table(comptime capacity: usize, comptime step: Number) type {
             table.in_use = .initEmpty();
             table.places = @splat(none);
             table.placeless = 0;
-            table.cancels_owed = 0;
+            table.unreported_cancelled_count = 0;
             table.waiting = 0;
             table.timers = 0;
         }
@@ -90,11 +90,12 @@ pub fn Table(comptime capacity: usize, comptime step: Number) type {
             entry.timer_ns = no_timer;
         }
 
-        /// The program cancelled request `number`, which is open: its `cancelled` is owed.
-        pub fn owe_cancel(table: *Self, number: Number) void {
+        /// The program cancelled request `number`, which is open: its `cancelled` waits to be
+        /// reported.
+        pub fn queue_cancelled(table: *Self, number: Number) void {
             const entry = table.find(number).?;
-            table.cancels_owed += @intFromBool(!entry.cancel_owed);
-            entry.cancel_owed = true;
+            table.unreported_cancelled_count += @intFromBool(!entry.cancelled_unreported);
+            entry.cancelled_unreported = true;
         }
 
         /// A write of request `number`, which is open, found no room when the slot's room counter
@@ -158,8 +159,8 @@ pub fn Table(comptime capacity: usize, comptime step: Number) type {
             assert(table.in_use.isSet(index));
             table.in_use.unset(index);
             const entry = &table.entries[index];
-            assert(table.cancels_owed >= @intFromBool(entry.cancel_owed));
-            table.cancels_owed -= @intFromBool(entry.cancel_owed);
+            assert(table.unreported_cancelled_count >= @intFromBool(entry.cancelled_unreported));
+            table.unreported_cancelled_count -= @intFromBool(entry.cancelled_unreported);
             table.stop_waiting(entry);
             table.drop_timer(entry);
             leave_place(table, place_of(number), index);
@@ -330,15 +331,15 @@ test "the table holds each request where a table that scans holds it, over many 
     try testing.expect(visits_full > 0);
 }
 
-test "the table counts the cancels it owes and the requests that wait, until each ends" {
+test "the table counts its unreported cancels and the requests that wait, until each ends" {
     var table: Table(test_capacity, test_step) = undefined;
     table.init();
     _ = table.add(1).?;
     _ = table.add(2).?;
     // A second cancel of one request, and a second wait, count once.
-    table.owe_cancel(1);
-    table.owe_cancel(1);
-    try testing.expectEqual(1, table.cancels_owed);
+    table.queue_cancelled(1);
+    table.queue_cancelled(1);
+    try testing.expectEqual(1, table.unreported_cancelled_count);
     table.wait(2, 5, .content, 9);
     table.wait(2, 6, .head, 0);
     try testing.expectEqual(1, table.waiting);
@@ -354,10 +355,10 @@ test "the table counts the cancels it owes and the requests that wait, until eac
     table.remove(2);
     table.remove(1);
     try testing.expectEqual(0, table.waiting);
-    try testing.expectEqual(0, table.cancels_owed);
+    try testing.expectEqual(0, table.unreported_cancelled_count);
     // The entries a later request takes start with neither.
     _ = table.add(3).?;
-    try testing.expect(!table.find(3).?.cancel_owed and table.find(3).?.waiting_since == null);
+    try testing.expect(!table.find(3).?.cancelled_unreported and table.find(3).?.waiting_since == null);
 }
 
 test "decision 192: the table counts the requests with a timer, until each is dropped or ends" {

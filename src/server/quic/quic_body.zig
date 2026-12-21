@@ -194,5 +194,5 @@ fn end_request(connection: *QuicConnection, index: usize, passed: Timeout) void 
     }
     record.over = true;
     quic_coding.give_back(connection, record);
-    connection.owed.push(.{ .kind = .{ .cancelled = .{ .timeout = passed } }, .id = stream_id });
+    connection.unreported_endings.push(.{ .kind = .{ .cancelled = .{ .timeout = passed } }, .id = stream_id });
 }

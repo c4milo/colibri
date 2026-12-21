@@ -1,11 +1,11 @@
 //! The request bodies a server connection over TCP waits on its peer for (decision 110, design §8
 //! step 20b): each body's rate meter and cap, and in h2 the meter of all of them together. A
-//! body's wait starts at the first call after its head is read that sees no 100 (Continue) owed
-//! to it, and ends with the body or with its request.
+//! body's wait starts at the first call after its head is read that sees no unsent 100 (Continue)
+//! for it, and ends with the body or with its request.
 //!
 //! Only a body's own bytes count: in h11 the bytes h11 reads while it reads the body, its
 //! framing included, and in h2 the bytes of its DATA frames' data, without padding. In h2 the
-//! rate waits while colibri holds a WINDOW_UPDATE the peer has not been handed, owed or in the
+//! rate waits while colibri holds a WINDOW_UPDATE the peer has not been handed, due or in the
 //! output: the peer's upload then waits on its reading, which the send deadline judges, and the
 //! rate starts again with a grace period once the update is out (decision 110 as amended). The
 //! cap does not wait.
@@ -39,7 +39,8 @@ const request_timeout: u16 = @intFromEnum(http.Status.request_timeout);
 const Body = struct {
     /// The request, or 0 for a free entry.
     id: Number = 0,
-    /// Whether the wait has started, at `since_ns`: a body owed a 100 (Continue) waits for it.
+    /// Whether the wait has started, at `since_ns`: a body whose 100 (Continue) is unsent waits
+    /// for it.
     started: bool = false,
     since_ns: u64 = 0,
     meter: rate.Meter = .{},
@@ -61,7 +62,7 @@ pub const Bodies = struct {
     together: rate.Meter,
     /// The requests an h2 body deadline ended, oldest first, which `receive` reports before it
     /// reads more.
-    cancelled: [constants.limits.bodies_max]Owed,
+    cancelled: [constants.limits.bodies_max]UnreportedCancelled,
     cancelled_first: u32,
     cancelled_len: u32,
 
@@ -139,7 +140,7 @@ pub fn count(connection: *Connection, id: Number, octets: usize) void {
     bodies.together.count(octets);
 }
 
-/// Starts the wait of every body whose head was read and which owes no 100 (Continue), and
+/// Starts the wait of every body whose head was read and which has no unsent 100 (Continue), and
 /// pauses or resumes the rates, at `now_ns`.
 pub fn observe(connection: *Connection, now_ns: u64) void {
     const bodies = &connection.bodies;
@@ -155,14 +156,14 @@ pub fn observe(connection: *Connection, now_ns: u64) void {
     if (connection.session == .h2) connection_sends.start_or_stop(&bodies.together, rates_run, now_ns, limits);
 }
 
-/// Starts the wait of each body that has none and owes no 100 (Continue), at `now_ns`.
+/// Starts the wait of each body that has none, unless its 100 (Continue) is unsent, at `now_ns`.
 fn start_waits(connection: *Connection, now_ns: u64) void {
     const bodies = &connection.bodies;
     for (bodies.written_entries()) |*body| {
         if (body.id == 0 or body.started) continue;
         // RFC 9110 §10.1.1: a client that expects 100 (Continue) waits for it before it sends the
         // content, so the wait starts once the 100 is written.
-        if (connection.continue_owed == body.id) continue;
+        if (connection.continue_unsent == body.id) continue;
         body.started = true;
         body.since_ns = now_ns;
         bodies.waiting += 1;
@@ -170,7 +171,7 @@ fn start_waits(connection: *Connection, now_ns: u64) void {
     assert(bodies.waiting <= bodies.used);
 }
 
-/// Whether colibri holds a WINDOW_UPDATE its h2 peer has not been handed: owed, or in the output
+/// Whether colibri holds a WINDOW_UPDATE its h2 peer has not been handed: due, or in the output
 /// among the queued bytes (decision 176 as amended).
 fn update_held(connection: *const Connection) bool {
     if (connection.session != .h2) return false;
@@ -234,7 +235,7 @@ fn passed_of(connection: *const Connection, body: *Body, now_ns: u64) ?Timeout {
     return if (body.meter.short(now_ns, quota, limits.rate_window_ns)) .body_rate else null;
 }
 
-/// Ends request `id`'s h2 stream for `passed`, and owes the caller its `cancelled` event.
+/// Ends request `id`'s h2 stream for `passed`, and queues its `cancelled` event to report.
 fn cancel_stream(connection: *Connection, id: Number, passed: Timeout) void {
     const session = &connection.session.h2;
     const stream_id: u32 = @intCast(id);
@@ -249,7 +250,7 @@ fn cancel_stream(connection: *Connection, id: Number, passed: Timeout) void {
     connection_coding.forget(connection, id);
     connection_sends.remove(connection, id);
     remove(connection, id);
-    owe_cancelled(connection, .{ .id = id, .reason = .{ .timeout = passed } });
+    queue_cancelled(connection, .{ .id = id, .reason = .{ .timeout = passed } });
 }
 
 /// Writes a 408 that ends the stream, and returns whether it went into the output. h2 refuses one
@@ -262,15 +263,15 @@ fn write_timeout(connection: *Connection, stream_id: u32) bool {
     return true;
 }
 
-/// A `cancelled` event a deadline owes: the request's number, so the ring stays the size it was
-/// before ids named their connection (decision 119), and why.
-pub const Owed = struct {
+/// A deadline's `cancelled` event that has not been reported: the request's number, so the ring
+/// stays the size it was before ids named their connection (decision 119), and why.
+pub const UnreportedCancelled = struct {
     id: Number,
     reason: event.CancelReason,
 };
 
-/// Owes the caller `cancelled`, for a request a deadline ended.
-pub fn owe_cancelled(connection: *Connection, cancelled: Owed) void {
+/// Queues a `cancelled` event to report, for a request a deadline ended.
+pub fn queue_cancelled(connection: *Connection, cancelled: UnreportedCancelled) void {
     const bodies = &connection.bodies;
     // Each request is cancelled once, and the ring holds one for each h2 stream.
     assert(bodies.cancelled_len < bodies.cancelled.len);
@@ -279,12 +280,12 @@ pub fn owe_cancelled(connection: *Connection, cancelled: Owed) void {
     bodies.cancelled_len += 1;
 }
 
-/// The oldest `cancelled` event a body deadline owes, which the call takes, or null.
+/// The oldest unreported `cancelled` event of a body deadline, which the call takes, or null.
 pub fn take_cancelled(connection: *Connection) ?event.Cancelled {
     const bodies = &connection.bodies;
     if (bodies.cancelled_len == 0) return null;
-    const owed = bodies.cancelled[bodies.cancelled_first];
+    const cancelled = bodies.cancelled[bodies.cancelled_first];
     bodies.cancelled_first = @intCast((bodies.cancelled_first + 1) % bodies.cancelled.len);
     bodies.cancelled_len -= 1;
-    return .{ .id = event.id_of(owed.id), .reason = owed.reason };
+    return .{ .id = event.id_of(cancelled.id), .reason = cancelled.reason };
 }

@@ -75,7 +75,7 @@ fn read_head(payload: []const u8, keep: bool, gathered: *Gathered) !void {
 /// Where a frame header's stream identifier starts: its last four bytes (RFC 9113 §4.1).
 const stream_id_at: usize = constants.protocol.frame_header_len - @sizeOf(u32);
 
-/// Everything the connection owes, sent after what `test_sent` holds from `sent_len`.
+/// Sends the connection's unsent bytes after what `test_sent` holds from `sent_len`.
 fn send_more(sent_len: *usize) void {
     sent_len.* += connection.send(test_sent[sent_len.*..], support.now_ns);
 }

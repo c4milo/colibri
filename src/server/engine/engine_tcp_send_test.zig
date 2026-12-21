@@ -1,7 +1,7 @@
-//! The tests of what a TCP slot owes its socket and how it ends (`engine_state_tcp.zig`, decision
-//! 119): one `send` for each debt, again only after a `send_stream` that left room; a `close` once
-//! the connection has finished; and every request's one ending before the connection's `ended`,
-//! whoever closed the socket (INV-30).
+//! The tests of the bytes a TCP slot has for its socket and how it ends (`engine_state_tcp.zig`,
+//! decision 119): one `send` each time its connection has unsent bytes, again only after a
+//! `send_stream` that left room; a `close` once the connection has finished; and every request's
+//! one ending before the connection's `ended`, whoever closed the socket (INV-30).
 const std = @import("std");
 const h2 = @import("h2");
 const http = @import("http");
@@ -36,7 +36,7 @@ fn sends() usize {
     return count;
 }
 
-test "decision 119: a send comes once for each debt, and again only after a send_stream leaves room" {
+test "decision 119: a send comes once for unsent bytes, and again only after a send_stream leaves room" {
     const handle = try start_h2(true);
     support.flushing = false;
     const id = support.id_of(handle, 1);
@@ -44,16 +44,16 @@ test "decision 119: a send comes once for each debt, and again only after a send
     try engine.respond(id, .{ .status = ok, .end = false });
     support.collect();
     try testing.expectEqual(before + 1, sends());
-    // More is owed while the send waits: no second one.
+    // More is unsent while the send waits: no second one.
     _ = try engine.write_body(id, .{ .bytes = "first", .end = false });
     support.collect();
     try testing.expectEqual(before + 1, sends());
-    // A send_stream that fills its buffer leaves more owed, and the send still waits.
+    // A send_stream that fills its buffer leaves more unsent, and the send still waits.
     var small: [4]u8 = undefined;
     try testing.expectEqual(small.len, engine.send_stream(handle, &small, support.now_ns));
     support.collect();
     try testing.expectEqual(before + 1, sends());
-    // One that leaves room wrote all, and the next debt brings a new send.
+    // One that leaves room wrote all, and the next unsent bytes bring a new send.
     support.flush(handle);
     support.collect();
     try testing.expectEqual(before + 1, sends());
@@ -128,7 +128,7 @@ test "RFC 9113 §5.4.1: an h2 connection error ends open requests, sends the GOA
     try testing.expect(support.nth(.ended, 0).?.failed);
 }
 
-test "decision 101: a coded response's ring owes octets, which a send writes out" {
+test "decision 101: a coded response's ring holds unsent bytes, which a send writes out" {
     try support.start(null, .{});
     tcp_support.pool.init();
     support.config.codings = &tcp_support.codings;
@@ -159,7 +159,7 @@ test "RFC 9112 §9.6: input after h11 closed is consumed and dropped" {
 const preface_small_window = h2.constants.protocol.client_preface ++ "\x00\x00\x06\x04\x00\x00\x00\x00\x00" ++
     "\x00\x04\x00\x00\x00\x64" ++ h2_support.settings_ack;
 
-test "decision 101: a coded ring an h2 window holds owes a send once a WINDOW_UPDATE opens it" {
+test "decision 101: a coded ring an h2 window holds brings a send once a WINDOW_UPDATE opens it" {
     try support.start(null, .{});
     tcp_support.pool.init();
     tcp_support.fill_incompressible();

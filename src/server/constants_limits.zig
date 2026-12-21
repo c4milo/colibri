@@ -1,6 +1,6 @@
 //! The bounds colibri chose for server, which size memory or bound a loop or a queue. Ask the
-//! owner before changing one (CLAUDE.md): the test at the end pins each value.
-//! Decision 137 groups them, and `constants.zig` exports this file as `limits`.
+//! owner before changing one (CLAUDE.md): a test at the end pins each value, and the last test
+//! lists each name. Decision 137 groups them, and `constants.zig` exports this file as `limits`.
 const std = @import("std");
 const assert = std.debug.assert;
 const core = @import("core");
@@ -55,10 +55,10 @@ pub const frames_per_receive_max: usize = plaintext_in_len / h2.constants.protoc
 /// the last carries that much, and all of them fit the output.
 pub const data_frames_per_write_max: usize = output_len / h2.constants.protocol.max_frame_size_min + 1;
 
-/// The `done` events one connection owes at most (decision 103): one for each request it holds
-/// at once, which h2's limit on the peer's streams bounds (RFC 9113 §5.1.2), and h11 answers one
-/// request at a time. `receive` reports each before it reads another request.
-pub const done_owed_max: usize = h2.constants.limits.concurrent_streams_max;
+/// The `done` events one connection has to report at most (decision 103): one for each request it
+/// holds at once, which h2's limit on the peer's streams bounds (RFC 9113 §5.1.2), and h11 answers
+/// one request at a time. `receive` reports each before it reads another request.
+pub const done_unreported_max: usize = h2.constants.limits.concurrent_streams_max;
 
 /// Bytes of the chunked coding around one chunk's data: a size line of at most one hex digit per
 /// four bits of a `usize`, and two CRLFs (RFC 9112 §7.1).
@@ -117,11 +117,11 @@ pub const router_requests_default: u32 = tcp_connections_default + quic_connecti
 pub const tcp_requests_max: usize = h2.constants.limits.concurrent_streams_max;
 
 /// Events one poll of a TCP slot reads at most before it asks the slot again: the endings the
-/// connection owes, and one event for each frame its plaintext holds.
-pub const tcp_events_per_poll_max: usize = done_owed_max + bodies_max + frames_per_receive_max + 1;
+/// connection has not reported, and one event for each frame its plaintext holds.
+pub const tcp_events_per_poll_max: usize = done_unreported_max + bodies_max + frames_per_receive_max + 1;
 
-/// Version Negotiation and Retry packets an engine owes at once. One more is dropped, and its
-/// client sends again.
+/// Unsent Version Negotiation and Retry packets an engine holds at once. One more is dropped, and
+/// its client sends again.
 pub const quic_replies_max: usize = 8;
 
 /// Events one `receive` of a QUIC connection reads past at most: one for each byte the receive
@@ -131,7 +131,7 @@ pub const quic_events_per_read_max: usize = quic.constants.limits.receive_pool_l
 const quic_events_per_request_max: usize = 3;
 
 /// The requests one TCP connection keeps coding state for (decision 101): one for each request it
-/// holds at once, as `done_owed_max` counts them.
+/// holds at once, as `done_unreported_max` counts them.
 pub const coding_requests_max: usize = h2.constants.limits.concurrent_streams_max;
 
 /// Bytes of coded content an encoder holds before its response sends them: the ring each slot of
@@ -190,8 +190,8 @@ comptime {
     // A response's head, the longest field section h3 encodes behind a frame header, fits.
     assert(quic_response_kept_len >= h3.constants.protocol.frame_header_len_max + h3.constants.protocol.section_prefix_len_max);
     assert(quic_connections_default > 0 and quic_replies_max > 0);
-    // Each request owes one `done` at most, and the ring that holds them has room for all.
-    assert(done_owed_max >= quic_requests_max);
+    // Each request gets one `done` at most, and the ring that holds them has room for all.
+    assert(done_unreported_max >= quic_requests_max);
     // A unit that waits for its last bytes never stops the next record from opening: an h11 head
     // (RFC 9112 §2.1) or an h2 frame (RFC 9113 §4.1), each one byte short of its limit, then room
     // for the most that follows a record's header (RFC 9846 §5.2).
@@ -202,7 +202,7 @@ comptime {
     // The output holds a whole flight, and a whole field block with a frame after it.
     assert(output_len >= flight_len_max);
     assert(output_len >= h2.constants.limits.send_block_len_max + frame_len_max);
-    assert(done_owed_max > 0);
+    assert(done_unreported_max > 0);
     assert(tcp_connections_default > 0 and tcp_requests_max >= requests_max);
     assert(router_requests_default > 0);
     assert(requests_max > 0 and requests_max <= h2.constants.limits.concurrent_streams_max);
@@ -230,7 +230,7 @@ test "decision 137: each limit holds the value the owner ruled" {
     try expectEqual(49161, output_len);
     try expectEqual(4581, frames_per_receive_max);
     try expectEqual(4, data_frames_per_write_max);
-    try expectEqual(128, done_owed_max);
+    try expectEqual(128, done_unreported_max);
     try expectEqual(20, chunk_framing_len_max);
     try expectEqual(100, quic_requests_max);
     try expectEqual(8192, quic_response_kept_len);
@@ -258,4 +258,47 @@ test "decision 137: each limit holds the value the owner ruled" {
     try expectEqual(8, path_parameters_max);
     try expectEqual(10, route_methods_max);
     try expectEqual(8192, path_len_max);
+}
+
+test "decision 115: a program reads these limits by name, and no other" {
+    // A name added or renamed fails here, as a root's list does.
+    try core.public_names.expect(@This(), &.{
+        "frame_len_max",
+        "plaintext_in_len",
+        "certificate_len_max",
+        "chain_certificates_max",
+        "flight_rest_len",
+        "flight_len_max",
+        "output_len",
+        "frames_per_receive_max",
+        "data_frames_per_write_max",
+        "done_unreported_max",
+        "chunk_framing_len_max",
+        "quic_requests_max",
+        "quic_response_kept_len",
+        "quic_response_pieces_max",
+        "response_headers_max",
+        "response_pieces_max",
+        "quic_read_len",
+        "quic_transport_parameters_len_max",
+        "retry_from_percent_max",
+        "quic_connections_default",
+        "tcp_connections_default",
+        "router_requests_default",
+        "tcp_requests_max",
+        "tcp_events_per_poll_max",
+        "quic_replies_max",
+        "quic_events_per_read_max",
+        "coding_requests_max",
+        "encoder_ring_len",
+        "encoders_default",
+        "requests_max",
+        "timeout_ns_max",
+        "bodies_max",
+        "discard_len_max",
+        "half_close_ns",
+        "path_parameters_max",
+        "route_methods_max",
+        "path_len_max",
+    });
 }

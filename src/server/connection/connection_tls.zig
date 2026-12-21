@@ -3,7 +3,7 @@
 //! through h11's or h2's `connection_tls`, which apply each protocol's rules to its records.
 //!
 //! A handshake that fails ends the connection with what chapulin wrote, the alert that says why
-//! last (RFC 9846 §6.2). A record that fails ends it with the alert the provider owes, which
+//! last (RFC 9846 §6.2). A record that fails ends it with the provider's unsent alert, which
 //! `send` writes, and no data after it (RFC 9846 §6). A connection that finishes sends its
 //! `close_notify` after its last record (RFC 9846 §6.1).
 const std = @import("std");
@@ -96,7 +96,7 @@ fn open_records(connection: *Connection, input: []u8, now_ns: u64) Error!usize {
     for (0..input.len + 1) |_| {
         // RFC 9846 §6.1: nothing after the peer's close_notify is read. RFC 9846 §4.7.3 asks for a
         // KeyUpdate's answer "prior to sending its next Application Data record". The provider
-        // writes the answer in front of that record, so this loop opens records while it is owed.
+        // writes the answer in front of that record, so this loop opens records while it is unsent.
         // RFC 9112 §9.6: an h11 connection that closed reads no more either. The engine drops
         // the bytes of a connection that reads no input, which can cut a record, so the bytes
         // of a later call can start inside a record and are not opened.
@@ -107,7 +107,7 @@ fn open_records(connection: *Connection, input: []u8, now_ns: u64) Error!usize {
             error.NoSpaceLeft => return consumed,
             // An h2 connection error with its GOAWAY queued.
             error.ConnectionFailed => return internal.fail(connection),
-            // TLS failed with its alert owed. RFC 9846 §6: no data goes out after the failure, so
+            // TLS failed with its alert unsent. RFC 9846 §6: no data goes out after the failure, so
             // the protocol's bytes queued behind the flight's records are dropped.
             error.TlsFailed => {
                 connection.output_len = connection.records_len;
@@ -129,7 +129,7 @@ fn open_records(connection: *Connection, input: []u8, now_ns: u64) Error!usize {
 /// `close_notify` once the connection has finished (decision 182). The records join the others
 /// at the front of the output, where the socket sends them. Nothing is sealed before the protocol
 /// opens or after the connection closed.
-pub fn seal_owed(connection: *Connection, now_ns: u64) void {
+pub fn seal_output(connection: *Connection, now_ns: u64) void {
     if (connection.phase != .open) return;
     seal_run(connection, now_ns);
     if (connection.close_sent or connection.output_len > connection.records_len or !connection_close.finished(connection)) return;
@@ -144,7 +144,7 @@ pub fn seal_owed(connection: *Connection, now_ns: u64) void {
 /// The passes `seal_run` makes at most: the run's, and after a failure the alert's.
 const seal_passes_max: usize = 2;
 
-/// Seals the run of the protocol's bytes after the records. A provider that owes the answer to a
+/// Seals the run of the protocol's bytes after the records. A provider with an unsent answer to a
 /// KeyUpdate writes it in front of them. After a failure, it writes only its alert.
 fn seal_run(connection: *Connection, now_ns: u64) void {
     // Bounded: a pass seals the run, or fails it and the next pass writes the alert.
@@ -153,13 +153,13 @@ fn seal_run(connection: *Connection, now_ns: u64) void {
         const plaintext_len = internal.run_len(connection);
         const written = encrypt(connection, connection.output[start..], plaintext_len, now_ns) catch |failure| switch (failure) {
             error.NoSpaceLeft => {
-                // `room` kept the room of the run's records, so only the alert the provider owes
+                // `room` kept the room of the run's records, so only the provider's unsent alert
                 // after a failure waits for the next call.
                 assert(plaintext_len == 0);
                 return;
             },
-            // RFC 9846 §6: no data goes out after a failure, and the next pass writes the alert
-            // the provider owes.
+            // RFC 9846 §6: no data goes out after a failure, and the next pass writes the
+            // provider's unsent alert.
             error.TlsFailed => {
                 connection.output_len = start;
                 connection.stopped = true;

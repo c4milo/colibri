@@ -289,7 +289,7 @@ test "design §8 step 46: a flush with a run in every slot adds its bytes to the
     try writer.flush();
     try testing.expectEqual(0, writer.end);
     try testing.expectEqual(slots, response.piece_count);
-    try testing.expect(!response.cut_owed);
+    try testing.expect(!response.cut_pending);
     // The engine takes the run before the newest, and one byte of the newest. The run still
     // takes bytes at its end, and the byte the engine took stays where it was.
     fixture.recorder.room = 2;

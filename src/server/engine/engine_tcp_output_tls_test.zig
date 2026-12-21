@@ -24,7 +24,7 @@ const receives_max: usize = 8;
 const long_content: [@import("../constants.zig").limits.output_len + 1]u8 = @splat('c');
 
 /// An h11 connection over TLS whose handshake completed and whose request is open, with every
-/// record it owed before the request sent.
+/// record it had to send before the request already sent.
 fn start_tls() !event.ConnectionHandle {
     try support.start(support.identity(), .{ .h2 = false });
     const handle = engine.accept(.{}, support.now_ns).?;
@@ -138,7 +138,7 @@ test "decision 101: over TLS a coded response past the output leaves in sends, e
         if (to_send.len == 0) break;
         begun += 1;
         send_whole(handle, to_send);
-        // The send freed the output, so the ring's next bytes owe their `send`.
+        // The send freed the output, so the ring's next bytes bring their `send`.
         support.collect();
         const told = sends() > sends_before;
         // A program begins a send again only for a `send` that it read. So the engine told it

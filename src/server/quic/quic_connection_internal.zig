@@ -57,15 +57,15 @@ pub fn start(connection: *QuicConnection, config: *const Config, receive_pool: R
     connection.bodies.init();
     connection.sends.init();
     connection.requests.init();
-    connection.owed = .{};
+    connection.unreported_endings = .{};
     connection.header_lines = .{ .octets = &.{}, .lines = &.{} };
     connection.body_readers = .{};
     connection.started = false;
     connection.shutting_down = false;
-    connection.continue_owed = false;
+    connection.continue_unsent = false;
     connection.settled_ns = null;
     connection.stopped = false;
-    connection.failure_owed = false;
+    connection.failure_unreported = false;
     connection.closed = false;
     connection.last_ns = now_ns;
     connection.peer_resets = 0;
@@ -141,14 +141,14 @@ pub fn take(connection: *QuicConnection, datagram: []u8, ecn: quic.connection_re
         .{ .octets = datagram, .now_ns = now_ns, .ecn = ecn, .from = from },
         &connection.scratch,
     ) catch return fail(connection);
-    // Decision 72: the client's address changed and colibri followed it, so it owes
-    // PATH_CHALLENGE frames, whose data RFC 9000 §8.2.1 wants unpredictable.
+    // Decision 72: the client's address changed and colibri followed it, so it has
+    // PATH_CHALLENGE frames to send, whose data RFC 9000 §8.2.1 wants unpredictable.
     if (received.migrated) quic.Connection.challenge_path(&connection.transport, challenge_data(connection));
     after_change(connection, now_ns);
 }
 
-/// Writes the next datagram the connection owes into `output`, or null when it owes none. A 100
-/// (Continue) a request is owed goes into its stream first (RFC 9110 §10.1.1).
+/// Writes the next datagram the connection has to send into `output`, or null when it has none. A
+/// 100 (Continue) a request waits for goes into its stream first (RFC 9110 §10.1.1).
 pub fn send(connection: *QuicConnection, output: []u8, now_ns: u64) ?Sent {
     if (connection.closed) return null;
     quic_continue.write_before_send(connection, now_ns);
@@ -221,7 +221,7 @@ pub fn transport_closed(connection: *QuicConnection) void {
     if (connection.closed) return;
     connection.closed = true;
     connection.stopped = true;
-    connection.owed.clear();
+    connection.unreported_endings.clear();
     quic_coding.give_back_all(connection);
     connection.session.close();
 }
@@ -292,9 +292,9 @@ fn start_h3(connection: *QuicConnection, now_ns: u64) void {
 }
 
 /// Stops the connection: no request is read or answered from here on, and no stream reads the
-/// caller's bytes again, because a connection that is not active sends none (RFC 9000
-/// §10.2.1). The endings it already owes stay owed, so a response the peer acknowledged before
-/// the stop still ends with `done` (INV-30); an engine ends the rest with `cancelled`.
+/// caller's bytes again, because a connection that is not active sends none (RFC 9000 §10.2.1). The
+/// endings it has not reported yet stay unreported, so a response the peer acknowledged before the
+/// stop still ends with `done` (INV-30); an engine ends the rest with `cancelled`.
 pub fn stop(connection: *QuicConnection) void {
     connection.stopped = true;
     connection.bodies.init();
@@ -308,10 +308,10 @@ pub fn stop(connection: *QuicConnection) void {
 pub fn fail(connection: *QuicConnection) void {
     if (connection.stopped) return;
     stop(connection);
-    connection.failure_owed = true;
+    connection.failure_unreported = true;
     const transport = &connection.transport;
-    // RFC 9000 §10.2: an active connection that ends owes its CONNECTION_CLOSE, unless h3 or
-    // QUIC already owes one. RFC 9000 §20.1: with no more specific code, INTERNAL_ERROR.
+    // RFC 9000 §10.2: an active connection that ends must send a CONNECTION_CLOSE, unless h3 or
+    // QUIC already made one due. RFC 9000 §20.1: with no more specific code, INTERNAL_ERROR.
     if (transport.termination.state == .active and !quic.Connection.close_due(transport)) {
         quic.Connection.initiate_close(transport, quic.ConnectionClose.transport(quic.error_code.internal_error, null));
     }
@@ -325,8 +325,9 @@ fn parameters(config: *const Config, capacity: u64) Parameters {
     // pool is all the server holds (decision 61), so no window grants more than it.
     held.initial_max_data = capacity;
     // RFC 9000 §18.2: one request stream starts with one stream's window. Decision 49 as amended
-    // grows it up to the pool less its reserve, that one window, and owes MAX_DATA once the credit
-    // left is below it. A request whose content the application holds thus leaves the others credit.
+    // grows it up to the pool less its reserve, that one window, and makes MAX_DATA due once the
+    // credit left is below it. A request whose content the application holds thus leaves the others
+    // credit.
     held.initial_max_stream_data_bidi_remote = @min(constants.policy.quic_stream_window, capacity);
     held.initial_max_stream_data_uni = @min(constants.policy.quic_stream_window, capacity);
     // RFC 9000 §4.6: the client opens no more request streams at once than the server allows,

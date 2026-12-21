@@ -1,7 +1,7 @@
-//! The tests of content that a program writes where a TCP connection's next bytes go, through
-//! the engine's state (decision 195, design §8 step 135): the state finds the request's
-//! connection, and the slot owes its `send` once the bytes are counted. `engine_state_test.zig`
-//! holds the test of a request over QUIC, which gets no room.
+//! The tests of content that a program writes where a TCP connection's next bytes go, through the
+//! engine's state (decision 195, design §8 step 135): the state finds the request's connection, and
+//! the slot has a `send` to report once the bytes are counted. `engine_state_test.zig` holds the
+//! test of a request over QUIC, which gets no room.
 const std = @import("std");
 const http = @import("http");
 const support = @import("engine_tcp_test_support.zig");
@@ -30,7 +30,7 @@ test "decision 195: the state gives a request the room of its TCP connection, an
     try testing.expectEqual(engine.state.tcp[handle.slot].output.len, room.len);
     @memcpy(room[0..5], "hello");
     try engine.state.placed_body(id, 5);
-    // The slot owes its `send`, as after `write_body`.
+    // The slot has a `send` to report, as after `write_body`.
     support.collect();
     try testing.expectEqual(sends_before + 1, sends());
     support.flush(handle);
