@@ -668,6 +668,7 @@ library.
 | <a id="step-139"></a>[139](design/steps/step-139.md) | Step 139 — a judge run counts the hardware events it is asked for, and in cleartext a step begins its send after each part of a body, which cuts a small WebSocket echo's user instructions by 6%; the WebSocket inputs are judged by user instructions too, 2026-12-21 |
 | <a id="step-140"></a>[140](design/steps/step-140.md) | Step 140 — `output_stream` notes the instant at which a cleartext h11 connection's poll would report nothing, and the poll at that instant returns at once, which cuts a small WebSocket echo's user instructions by 3% to 4% on the judge, with no event changed, 2026-12-21 |
 | <a id="step-141"></a>[141](design/steps/step-141.md) | Step 141 — a pool gives no exchange to a connection that holds a request asking the websocket upgrade, so in a pool of one TCP connection a request after two upgrades is answered and not refused, which the nightly pool hostile check found at seed 0x6b292f6a, 2026-12-21 |
+| <a id="step-142"></a>[142](design/steps/step-142.md) | Step 142 — `websocket.Connection.owes` becomes `has_unsent_frames`, the name the owner chose, as the server's `has_unsent` reads, and the helpers and comments around it say what the connection holds unsent, 2026-12-21 |
 
 ## 9. Test-only entry points
 
