@@ -135,8 +135,10 @@ Run on the session's Linux container, on fa7a3d6c with the change:
 - `zig build lint`, which `zig build test` runs: it passes, with 15,532 functions scored and
   the highest at 15.
 - `zig build fmt` and `bash tools/doc_snippets.sh`: both pass on each commit.
-- `zig build examples`: 17 of 17 steps. No example calls a name of the first table, so each one
-  still builds at the colibri it pins.
+- `zig build examples`: 17 of 17 steps. No example calls a name of the first table.
+- `tools/examples_fetch_check.sh`: it failed in CI from step 142 on, since the websocket example
+  calls `has_unsent_frames` and the examples pinned 80b0bdb4, which lacks it. The pin of every
+  example moved to 3ef66878, which holds the call, and each project then fetched it and passed.
 - `zig build tla` on the 93 configurations of the twelve models whose names changed: 39 hold and 54
   are violated, each as its first line expects.
 - The seven trace checks: 32 of 32 traces for `tools/deadline_trace.sh` and
