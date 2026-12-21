@@ -89,6 +89,12 @@ Performance section states the rules, and design §11 holds the method's numbers
   profile. With `--websocket`, the profile samples the WebSocket inputs, and with `--competitors`
   each alternative under them too. Each section gives the share of its samples that the kernel
   took (design §8 step 135).
+- The workflow's `events` input, `BENCH_EVENTS` of `bench/run.sh`, names hardware events that a
+  judge run counts beside its own, such as `l1d_cache_refill,stall_backend:u`
+  (`bench/run_events.sh`, design §8 step 139). The report gives each per unit. Such a count says
+  why the cycles moved, and a change still takes its price from the instructions. The judge's
+  virtual machine counts `l1d_cache_refill` and `stall_backend`, and 0 for the refills of L2 and
+  of the last level, so the report names the sizes of the server core's caches.
 - A laptop run is a filter: it orders candidates and never lands in a document.
   `bench/run.sh --filter` needs neither perf nor taskset, and reads the server's CPU time from
   each thread's `/proc` schedstat.

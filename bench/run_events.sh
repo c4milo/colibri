@@ -3,8 +3,8 @@
 # The hardware events that bench/run.sh counts beside the judge's six, from BENCH_EVENTS (design
 # §8 step 139): l2d_cache_refill, for one. perf stat counts each in the same rounds as the judge's
 # events, and bench/report.py gives each per unit, as it gives the others. The judge's verdict
-# still reads the user instructions alone. The report also names the caches of the server's core,
-# whose sizes tell the judge's processors apart.
+# does not read them. The report also names the caches of the server's core, whose sizes tell the
+# judge's processors apart.
 #
 # run.sh assigns the variables that this file reads, as run_h3.sh does. Check the files with
 # `shellcheck bench/run.sh`.
