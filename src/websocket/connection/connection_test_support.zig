@@ -74,8 +74,8 @@ pub fn connection_of(role: Role, agreed: bool, message_len_max: u64) Connection 
     return connection;
 }
 
-/// The frame a connection owes, or no byte.
-pub fn owed_of(connection: *Connection, output: *[frame_room]u8) []const u8 {
+/// The unsent frame of a connection, or no byte.
+pub fn unsent_frame_of(connection: *Connection, output: *[frame_room]u8) []const u8 {
     const key: ?frame.MaskKey = if (connection.role == .client) example_key else null;
     return output[0..connection.write_pending(output, key)];
 }
@@ -156,13 +156,13 @@ pub fn expect_events(first: *Connection, second: *Connection, bytes: []const u8,
     try std.testing.expectEqualStrings(expected, cut.text());
 }
 
-/// Feeds `bytes`, and requires the connection to fail with `failure` and to owe the Close frame
-/// with `code`.
+/// Feeds `bytes`, and requires the connection to fail with `failure` and to hold the Close frame
+/// with `code` unsent.
 pub fn expect_failure(connection: *Connection, bytes: []const u8, failure: Connection.Failure, code: u16) !void {
     var log: Log = .{};
     try std.testing.expectError(error.ConnectionFailed, feed(connection, bytes, bytes.len + 1, &log));
     try std.testing.expectEqual(@as(?Connection.Failure, failure), connection.failure);
-    try std.testing.expect(connection.owes());
+    try std.testing.expect(connection.has_unsent_frames());
     var output: [frame_room]u8 = undefined;
     const key: ?frame.MaskKey = if (connection.role == .client) example_key else null;
     const written = connection.write_pending(&output, key);

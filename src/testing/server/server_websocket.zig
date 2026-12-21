@@ -43,7 +43,7 @@ const protocol = websocket.constants.protocol;
 const Tunnel = tunnels.Tunnel;
 const echo_room = tunnels.echo_room;
 const count_direct = tunnels.count_direct;
-const write_owed = tunnels.write_owed;
+const write_unsent_frames = tunnels.write_unsent_frames;
 
 /// The subprotocol each route selects when a handshake offers it (RFC 6455 §4.2.2 item 5).
 pub const subprotocol = upgrade.subprotocol;
@@ -129,7 +129,8 @@ fn Route(comptime mode: Mode) type {
     };
 }
 
-/// Reads each piece of the tunnel's bytes that arrived, and writes what the connection owes.
+/// Reads each piece of the tunnel's bytes that arrived, and writes the connection's
+/// unsent frames.
 fn read_tunnel(comptime mode: Mode, state: *Tunnel, body: *server.RequestBodyStream, response: *server.Response) !void {
     // Bounded: each pass takes one piece.
     for (0..pieces_per_event_max) |_| {
@@ -139,7 +140,7 @@ fn read_tunnel(comptime mode: Mode, state: *Tunnel, body: *server.RequestBodyStr
         assert(state.direct.len == 0);
     }
     state.direct_refused = false;
-    try write_owed(state, response);
+    try write_unsent_frames(state, response);
     try response.body().flush();
     // RFC 6455 §7.1.1: once both Close frames passed, the server closes the transport. A failed
     // connection closes after the Close frame that names the failure (§7.1.7).
@@ -239,14 +240,14 @@ fn read_frames(comptime mode: Mode, state: *Tunnel, input: []const u8, response:
 fn echo_whole(state: *Tunnel, input: []const u8, response: *server.Response) !?usize {
     const message = state.connection.peek_message(input) orelse return null;
     if (!echoes_as_came(state, message.len)) return null;
-    // A frame that the connection owes goes before the echo.
-    if (state.connection.owes()) try write_owed(state, response);
+    // An unsent frame goes before the echo.
+    if (state.connection.has_unsent_frames()) try write_unsent_frames(state, response);
     const header_len = websocket.frame.header_len(message.len, false);
     const echo_len: usize = @intCast(header_len + message.len);
     const room = try echo_room(state, response, echo_len);
     if (room.len < echo_len) return null;
     // RFC 6455 §8.1: text that is not UTF-8 fails the connection, and the next read says so.
-    // The room's bytes then count for nothing, and the connection owes its Close frame.
+    // The room's bytes then count for nothing, and the connection holds its Close frame unsent.
     state.connection.take_message(input, message, room[header_len..][0..message.len]) catch return message.frame_len;
     const written = try state.connection.write_data_header(room[0..header_len], message.len, .{ .kind = message.kind });
     assert(written == header_len);
@@ -264,9 +265,9 @@ fn echoes_as_came(state: *const Tunnel, len: u64) bool {
 }
 
 /// The client's bytes broke a rule of RFC 6455 or RFC 7692, which `connection.failure` names.
-/// The connection gives no event more (RFC 6455 §7.1.7), and owes the Close frame with the
-/// rule's status code. That frame goes where the route was placing a message, whose bytes the
-/// route drops.
+/// The connection gives no event more (RFC 6455 §7.1.7), and the Close frame with the
+/// rule's status code waits unsent. That frame goes where the route was placing a message, whose
+/// bytes the route drops.
 fn fail(state: *Tunnel) void {
     state.failed = true;
     state.placing = false;
@@ -304,10 +305,11 @@ fn take_event(comptime mode: Mode, state: *Tunnel, event: websocket.Connection.E
             state.message_len = 0;
             try answer_message(mode, state, message, response);
         },
-        // The connection owes the Pong itself, which `write_owed` writes.
+        // The connection now holds an unsent Pong, which `write_unsent_frames` writes.
         .ping => {},
         .pong => |payload| try answer_pong(mode, state, payload, response),
-        // The connection owes the Close frame that answers this one, and reads nothing after it.
+        // The Close frame that answers this one waits unsent, and the connection reads
+        // nothing after it.
         .close => |close| state.peer_code = if (close.code) |code| @intFromEnum(code) else 0,
     }
 }
@@ -319,8 +321,8 @@ fn start_placing(state: *Tunnel, response: *server.Response) !void {
     // A message in fragments, and a compressed one, state no length at their start.
     const len = state.connection.message_len() orelse return;
     if (!echoes_as_came(state, len)) return;
-    // A frame that the connection owes goes before the echo, and so before the bytes placed.
-    try write_owed(state, response);
+    // An unsent frame goes before the echo, and so before the bytes placed.
+    try write_unsent_frames(state, response);
     if (response.body().unusedCapacitySlice().len < websocket.frame.header_len(len, false) + len) return;
     state.placing = true;
     state.placing_len = @intCast(len);

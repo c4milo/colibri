@@ -2209,8 +2209,8 @@ event at most.
 ```zig
 const received = state.connection.receive(state.input[offset..state.input_len], &decoded) catch {
     // The client's bytes broke a rule of RFC 6455 or RFC 7692, which `connection.failure`
-    // names. The connection owes the Close frame with the rule's status code, and reads
-    // nothing more.
+    // names. The Close frame with the rule's status code waits unsent, and the connection
+    // reads nothing more.
     state.failed = true;
     offset = state.input_len;
     break;
@@ -2242,10 +2242,11 @@ switch (event) {
         state.message_len += bytes.len;
     },
     .end => try echo(app, state, response),
-    // The connection owes the Pong itself, which `write_owed` writes.
+    // The connection now holds an unsent Pong, which `write_unsent_frames` writes.
     .ping => {},
     .pong => |payload| app.pongs += @intFromBool(std.mem.eql(u8, payload, ping_payload)),
-    // The connection owes the Close frame that answers this one, and reads nothing after it.
+    // The Close frame that answers this one waits unsent, and the connection reads
+    // nothing after it.
     .close => |close| app.close_code = close.code,
 }
 ```
@@ -2277,12 +2278,13 @@ for (0..frames_per_message_max) |_| {
   serves many connections: a connection takes a decoder only while it reads a compressed message.
 - A text message's bytes are your UTF-8. `receive` checks the peer's.
 
-The connection owes two frames by itself: the Pong of a Ping, and the Close frame that answers
-the peer's or names a failure. Write them after each read:
+The connection can hold two frames of its own unsent: the Pong of a Ping, and the Close frame
+that answers the peer's or names a failure. `has_unsent_frames()` says whether it holds one.
+Write them after each read:
 
 ```zig
-for (0..owed_frames_max) |_| {
-    if (!state.connection.owes()) return;
+for (0..unsent_frames_max) |_| {
+    if (!state.connection.has_unsent_frames()) return;
     const written = state.connection.write_pending(&frame, null);
     try write(response, frame[0..written]);
 }
@@ -2341,7 +2343,7 @@ pub fn on_timer(app: *App, _: *server.RequestContext, state: *State, response: *
 ### Close
 
 `write_close` writes your Close frame, and the connection writes no data frame after it. A Close
-frame that arrives is the `close` event, and the connection then owes the answer. Once both
+frame that arrives is the `close` event, and the connection then holds its answer unsent. Once both
 passed, `closed()` is true, and the server closes the transport first (RFC 6455 §7.1.1): the
 route ends its response, and the end of a tunnel's bytes closes its connection.
 

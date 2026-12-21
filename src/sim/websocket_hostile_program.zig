@@ -39,7 +39,7 @@ pub const Kind = enum(u8) {
     pong,
     /// The program's Close frame.
     close,
-    /// The frame the connection owes.
+    /// The connection's unsent frame.
     pending,
     /// The reads that change nothing.
     query,
@@ -234,7 +234,7 @@ fn control(world: *World, kind: Kind) Violation!void {
 }
 
 /// The program's Close frame once in a few draws, and the close of the transport once in
-/// `ending_one_in`. The other draws write the frame that the connection owes.
+/// `ending_one_in`. The other draws write the connection's unsent frame.
 fn closing(world: *World) Violation!Kind {
     if (world.one_in(limits.ending_one_in)) {
         try world.close_transport();
@@ -289,24 +289,24 @@ fn close(world: *World) Violation!void {
 }
 const odd_closes: u64 = 3;
 
-/// One call of `write_pending`: the Pong or the Close frame that the connection owes, or none.
+/// One call of `write_pending`: the unsent Pong or Close frame, or none.
 fn pending(world: *World) Violation!void {
     const room_len = world.pick(usize, &limits.write_rooms);
-    const owed = world.connection.owes();
+    const has_unsent = world.connection.has_unsent_frames();
     const len = (try world.written(world.connection.write_pending(world.room(room_len), world.subject_key()), room_len)).?;
-    // A connection that owes nothing writes nothing.
-    if (len > 0 and !owed) return error.StateDiffers;
+    // A connection with no unsent frame writes nothing.
+    if (len > 0 and !has_unsent) return error.StateDiffers;
     if (len > 0) try websocket_hostile_mirror.read_pending(world, len);
 }
 
-/// The reads that change nothing: `owes`, `message_len`, and `closed`, which is held to the
-/// frames that passed (RFC 6455 §7.1.4).
+/// The reads that change nothing: `has_unsent_frames`, `message_len`, and `closed`, which is
+/// held to the frames that passed (RFC 6455 §7.1.4).
 fn query(world: *World) Violation!void {
     const closed = world.connection.closed();
     if (closed != (world.transport_closed or (world.out_closed and world.close_in.seen))) return error.StateDiffers;
     // A length is stated inside a message alone, and by a connection that still reads.
     const stated = world.connection.message_len();
     if (stated != null and (!world.reading.open or world.ended())) return error.StateDiffers;
-    world.fold_query(@as(u64, @intFromBool(world.connection.owes())) << 1 | @intFromBool(closed));
+    world.fold_query(@as(u64, @intFromBool(world.connection.has_unsent_frames())) << 1 | @intFromBool(closed));
     world.fold_query(stated orelse std.math.maxInt(u64));
 }

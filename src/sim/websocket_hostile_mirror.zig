@@ -62,7 +62,7 @@ pub fn close_written(world: *World, body: []const u8) void {
     world.out_offset = 0;
 }
 
-/// The subject wrote a frame that it owed, of `len` bytes: the Pong of the last Ping, or its
+/// The subject wrote an unsent frame, of `len` bytes: the Pong of the last Ping, or its
 /// Close frame. Adds the record of what the frame must hold, and gives it to the mirror.
 pub fn read_pending(world: *World, len: usize) Violation!void {
     const read = (frame.read_header(world.output[0..len]) catch return error.WrittenUnreadable) orelse return error.WrittenUnreadable;
@@ -76,7 +76,7 @@ pub fn read_pending(world: *World, len: usize) Violation!void {
     try read_frame(world, len);
 }
 
-/// The body that the Close frame the subject owed must hold, in `code` when it has one. RFC
+/// The body that the subject's unsent Close frame must hold, in `code` when it has one. RFC
 /// 6455 §5.5.1: the answer to the peer's Close frame echoes its status code. A failed
 /// connection reports a code of its own with no reason, which is the one the frame holds.
 fn close_body(world: *World, read: frame.Read, len: usize, code: *[protocol.close_code_len]u8) Violation![]const u8 {

@@ -3,8 +3,9 @@
 //!
 //! The connection does no I/O. `receive` reads the bytes the caller's transport read, and
 //! returns at most one event: a message's start, bytes of it, its end, a Ping, a Pong or the
-//! peer's Close. Each write call writes one frame into the caller's buffer. The connection owes
-//! a Pong for each Ping and a Close for the peer's Close, which `write_pending` writes.
+//! peer's Close. Each write call writes one frame into the caller's buffer. After a Ping the
+//! connection holds an unsent Pong, and after the peer's Close an unsent Close, which
+//! `write_pending` writes.
 //!
 //! A peer's bytes that break a rule fail the connection (RFC 6455 §7.1.7): `receive` returns
 //! `error.ConnectionFailed`, `failure` names the rule, `write_pending` writes the Close frame
@@ -89,12 +90,12 @@ pub const Connection = struct {
     /// The peer's Close frame arrived, and this side's left (RFC 6455 §7.1.2, §7.1.3).
     close_received: bool,
     close_sent: bool,
-    /// The Close frame this side owes, with its status code: the answer to the peer's Close,
-    /// or the report of a failure.
-    close_owed: bool,
-    close_owed_code: ?CloseCode,
-    /// The Pong this side owes, with the payload of the last Ping (RFC 6455 §5.5.3).
-    pong_owed: bool,
+    /// The Close frame this side has not sent, with its status code: the answer to the peer's
+    /// Close, or the report of a failure.
+    close_unsent: bool,
+    close_unsent_code: ?CloseCode,
+    /// The Pong this side has not sent, with the payload of the last Ping (RFC 6455 §5.5.3).
+    pong_unsent: bool,
     pong_len: u8,
     pong: [protocol.control_payload_len_max]u8,
     /// The payload of the control frame that `receive_into` read last, which its event names.
@@ -165,14 +166,14 @@ pub const Connection = struct {
         data: []const u8,
         /// The message ended.
         end,
-        /// A Ping, with its payload. The connection owes the Pong itself. `receive` gives a
+        /// A Ping, with its payload. The connection then holds an unsent Pong. `receive` gives a
         /// control frame's payload in the caller's input, and `receive_into` in memory of the
         /// connection. Valid until the next call.
         ping: []const u8,
         /// A Pong, with its payload.
         pong: []const u8,
-        /// The peer's Close frame. The connection owes the Close that answers it, and reads
-        /// nothing after it.
+        /// The peer's Close frame. The connection then holds the unsent Close that answers it,
+        /// and reads nothing after it.
         close: Close,
     };
 
@@ -239,9 +240,9 @@ pub const Connection = struct {
         connection.inflating = .{};
         connection.close_received = false;
         connection.close_sent = false;
-        connection.close_owed = false;
-        connection.close_owed_code = null;
-        connection.pong_owed = false;
+        connection.close_unsent = false;
+        connection.close_unsent_code = null;
+        connection.pong_unsent = false;
         connection.pong_len = 0;
         connection.failure = null;
         connection.sending = null;
@@ -349,13 +350,14 @@ pub const Connection = struct {
         return connection_send.write_close(connection, output, close, mask_key);
     }
 
-    /// Whether the connection owes a frame, which `write_pending` writes.
-    pub fn owes(connection: *const Connection) bool {
-        return connection.pong_owed or connection.close_owed;
+    /// Whether the connection holds a frame of its own that it has not sent: the Pong of the
+    /// last Ping, or a Close frame. `write_pending` writes it.
+    pub fn has_unsent_frames(connection: *const Connection) bool {
+        return connection.pong_unsent or connection.close_unsent;
     }
 
-    /// Writes one frame that the connection owes: the Pong of the last Ping, or the Close that
-    /// answers the peer's or reports a failure. It returns 0 when the connection owes none, or
+    /// Writes one unsent frame: the Pong of the last Ping, or the Close that answers the
+    /// peer's or reports a failure. It returns 0 when no frame waits unsent, or
     /// when `output` does not hold the frame.
     pub fn write_pending(connection: *Connection, output: []u8, mask_key: ?frame.MaskKey) usize {
         return connection_send.write_pending(connection, output, mask_key);
@@ -372,8 +374,8 @@ pub const Connection = struct {
     pub fn transport_closed(connection: *Connection) Closed {
         connection.inflating.release(connection.decoders);
         connection.deflating.reset();
-        connection.pong_owed = false;
-        connection.close_owed = false;
+        connection.pong_unsent = false;
+        connection.close_unsent = false;
         const clean = connection.closed();
         // The Close frames may no longer pass: the connection is as one that sent its own.
         connection.close_sent = true;

@@ -99,13 +99,15 @@ test "decision 115: a connection's public functions are a program's calls" {
     // Design §8 step 132 adds `receive_into`, `message_len` and `write_data_header`, for a
     // caller that keeps a message's bytes in memory of its own. It adds `Message`,
     // `peek_message` and `take_message`, which read a message of one frame in one call.
+    // Design §8 step 142 renames `owes` to `has_unsent_frames`, the name the owner
+    // chose on 2026-12-21. The list fails when `owes` comes back.
     try core.public_names.expect(Connection, &.{
         "Options",          "Error",             "Failure",       "Event",
         "Received",         "Message",           "SendError",     "Data",
         "Sent",             "Closed",            "init",          "receive",
         "receive_into",     "message_len",       "peek_message",  "take_message",
         "write_data",       "write_data_header", "write_ping",    "write_pong",
-        "write_close",      "owes",              "write_pending", "closed",
+        "write_close",      "has_unsent_frames", "write_pending", "closed",
         "transport_closed",
     });
     try core.public_names.expect(CloseCode, &.{"is_sendable"});
