@@ -34,7 +34,7 @@ pub const Format = enum {
     h11_response,
     /// A stream of HTTP/1.1 requests, read by an h11 server connection that answers each with a
     /// 204 (`corpus_h11.zig`, design §8 step 15b). Its verdict is the error response the
-    /// connection owes, named for its status, or `Truncated`.
+    /// connection has to send, named for its status, or `Truncated`.
     h11_server,
 };
 

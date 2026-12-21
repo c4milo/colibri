@@ -9,9 +9,9 @@
 //!
 //! A server case (design §8 step 15b) is a stream of requests read by an h11 server connection,
 //! which answers each with a 204 once it is read whole. Its verdict is the error response the
-//! connection owes, named for its status (decision 92), or `Truncated` when the stream ends inside
-//! a request. A 414 and a 431 need a head longer than `case_len_max`, so the connection's tests
-//! hold those two.
+//! connection has to send, named for its status (decision 92), or `Truncated` when the stream ends
+//! inside a request. A 414 and a 431 need a head longer than `case_len_max`, so the connection's
+//! tests hold those two.
 const std = @import("std");
 const assert = std.debug.assert;
 const core = @import("core");
@@ -30,7 +30,7 @@ pub const Error = h11.message.Error || h11.chunked.Error || ServerError || error
     TrailingOctets,
 };
 
-/// The error response a server case's connection owes, named for its status (decision 92).
+/// The error response a server case's connection has to send, named for its status (decision 92).
 pub const ServerError = error{
     /// 400 (RFC 9110 §15.5.1).
     BadRequest,
@@ -193,7 +193,7 @@ fn serve(reader: *core.Reader) h11.Connection.Error!void {
         const received = try connection.receive(reader.peek_rest(), &.{});
         _ = reader.take(received.consumed) catch unreachable;
         const event = received.event orelse return;
-        // The request is read whole once the server waits, and its `end` is not still owed.
+        // The request is read whole once the server waits, and the connection reported its `end`.
         if (connection.phase == .waiting and event != .data) {
             _ = connection.write_response(&response_octets, @intFromEnum(Code.no_content), "", &.{}) catch unreachable;
         }
