@@ -64,6 +64,7 @@ pub const Storage = struct {
     transports: []Transport,
     send_outstanding: []bool,
     empty_read_ns: []?u64,
+    empty_poll_ns: []?u64,
     /// One entry for each TCP slot: the numbers of the TLS sessions no connection holds.
     tls_free: []u32,
     quic: []QuicConnection,
@@ -106,6 +107,10 @@ pub const State = struct {
     /// that instant reads nothing again, so the engine does not make it. Null once a call
     /// changed the connection (`touch`).
     empty_read_ns: []?u64,
+    /// For each TCP slot, the instant at which `output_stream` found that a poll of the slot
+    /// would report nothing. The poll at that instant is skipped. Null once a call changed the
+    /// connection (`touch`, design §8 step 140).
+    empty_poll_ns: []?u64,
     /// The TLS sessions of the TCP connections over TLS, from the program's buffer (decision 167).
     tls_sessions: engine_tls_sessions.TlsSessions,
     /// The configurations a TCP connection borrows, and the transports the engine serves.
@@ -138,6 +143,7 @@ pub const State = struct {
         assert(storage.quic.len == storage.quic_tables.len and storage.tcp.len == storage.send_outstanding.len);
         assert(storage.generations.len == storage.failed.len and storage.failed.len == storage.room.len);
         assert(storage.tcp.len == storage.empty_read_ns.len and storage.tcp.len == storage.tls_free.len);
+        assert(storage.tcp.len == storage.empty_poll_ns.len);
         // Decision 167: a buffer of TLS sessions with no identity to serve them is a programmer
         // error.
         assert(config.tls != null or config.tls_buffer.len == 0);
@@ -148,6 +154,8 @@ pub const State = struct {
         state.send_outstanding = storage.send_outstanding;
         state.empty_read_ns = storage.empty_read_ns;
         @memset(storage.empty_read_ns, null);
+        state.empty_poll_ns = storage.empty_poll_ns;
+        @memset(storage.empty_poll_ns, null);
         state.tls_sessions.init(config.tls_buffer, storage.tls_free);
         state.tcp_configs = built.tcp;
         state.served = built.served;
@@ -363,7 +371,7 @@ pub const State = struct {
     pub fn set_timer(state: *State, id: RequestId, after_ns: ?u64) error{RequestUnknown}!void {
         const slot = try state.request_slot(id);
         const at_ns: ?u64 = if (after_ns) |span_ns| state.received_ns +| span_ns else null;
-        if (state.is_tcp(slot)) engine_state_tcp.table_of(state, slot).set_timer(id.number, at_ns) else engine_state_quic.table_of(state, slot).set_timer(id.number, at_ns);
+        if (state.is_tcp(slot)) engine_state_tcp.set_timer(state, slot, id.number, at_ns) else engine_state_quic.table_of(state, slot).set_timer(id.number, at_ns);
         state.heap.mark_stale(slot);
     }
 
@@ -464,11 +472,13 @@ pub const State = struct {
 };
 
 /// Notes that a call changed `slot`: it may owe the program an event, it may owe a datagram,
-/// and its deadline may have moved. A TCP connection's `receive` may read something again.
+/// and its deadline may have moved. A TCP connection's `receive` and poll may find something again.
 pub fn touch(state: *State, slot: u32) void {
     state.ready.touch(slot);
     changed(state, slot);
-    if (state.slots.kind_of(slot) == .tcp) state.empty_read_ns[slot] = null;
+    if (state.slots.kind_of(slot) != .tcp) return;
+    state.empty_read_ns[slot] = null;
+    state.empty_poll_ns[slot] = null;
 }
 
 /// Notes that the connection in `slot` may owe bytes, and that its deadline may have moved. A

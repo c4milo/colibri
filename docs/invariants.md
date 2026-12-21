@@ -689,7 +689,9 @@ the build-plan step (design §8) that lands its check.
 - **Mechanism.** A binary min-heap holds each slot's deadline, ordered by the instant and then by
   the slot. Every call that can change a slot marks it stale: an `accept`, input routed to it, an
   answer, a cancel, `set_deadlines`, `send_stream`, `transport_closed`, `shutdown`, a slot
-  `receive` polls, each slot `send_datagram` asks, and a deadline it fires.
+  `receive` polls, each slot `send_datagram` asks, and a deadline it fires. A poll that
+  `output_stream` noted as empty returns before it marks the slot, and changes nothing (design §8
+  step 140).
   `deadline_ns` and `on_instant` first read each stale slot's deadline from that slot's
   connection alone. A connection's deadlines move only inside a call to it, so a slot no call
   changed keeps the deadline the heap holds.
