@@ -666,6 +666,7 @@ library.
 | <a id="step-137"></a>[137](design/steps/step-137.md) | Step 137 — a compressed message's payload is held to the message limit: each frame's header adds its payload to the message's count, a frame that takes it past `message_len_max` and zlib's margin for bytes that do not compress fails the connection with 1009 before a byte of its payload, and the bound after decompression holds as before, 2026-12-20 |
 | <a id="step-138"></a>[138](design/steps/step-138.md) | Step 138 — sapo proves `wire.varint` and the h11 head scanner under CBMC, from `spec/sapo/`, and `tools/ci.sh` runs `zig build verify` on each push, 2026-12-20 |
 | <a id="step-139"></a>[139](design/steps/step-139.md) | Step 139 — a judge run counts the hardware events it is asked for, and in cleartext a step begins its send after each part of a body, which cuts a small WebSocket echo's user instructions by 6%; the WebSocket inputs are judged by user instructions too, 2026-12-21 |
+| <a id="step-140"></a>[140](design/steps/step-140.md) | Step 140 — `output_stream` notes the instant at which a cleartext h11 connection's poll would report nothing, and the poll at that instant returns at once, which cuts a small WebSocket echo's user instructions by 3% to 4% on the judge, with no event changed, 2026-12-21 |
 
 ## 9. Test-only entry points
 
