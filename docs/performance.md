@@ -612,8 +612,8 @@ With chapulin's host objects:
   bytes after each send. Such a call fires the connection's deadlines, observes them and touches
   its slot, so the next read of the engine's events polls the connection again. Rule: a loop
   passes the engine bytes only when a socket holds unread ones, calls `output_stream` only when its
-  entry may owe bytes, and reads everything else with `receive(.none)`. Design §8 step 79 has
-  the counts.
+  entry may have unsent bytes, and reads everything else with `receive(.none)`. Design §8 step 79
+  has the counts.
 - **An event that comes one turn late.** Symptom: with step 79's fixes h11-one still lost 6.9%
   of its user instructions on the judge, while the counts of the fixes showed a gain. Cause:
   the engine reported `close` only after `sent_stream`, so a socket armed a receive that its

@@ -524,12 +524,12 @@ the build-plan step (design §8) that lands its check.
   kinds, are together `streams_per_connection_max` at most. So a peer's stream inside the count
   this endpoint advertised always finds a slot (RFC 9000 §3.2, §4.6).
 - **Mechanism.** `Streams.init` holds the two advertised counts to the table together, the
-  bidirectional count first. Each kind then owes its count, less the peer's streams of that
-  kind that are open: a closed stream's slot stays owed, because a MAX_STREAMS frame gives it
+  bidirectional count first. Each kind then promises its count, less the peer's streams of that
+  kind that are open: a closed stream's slot stays promised, because a MAX_STREAMS frame gives it
   back ([decision 130](decisions/0130-a-quic-connections-client-may-hold.md)). `open_local`
-  returns `error.Full` when the free slots are the owed slots alone
+  returns `error.Full` when the free slots are the promised slots alone
   ([decision 189](decisions/0189-an-advertised-stream-count-keeps-its-slots.md)). A peer's
-  open takes one owed slot, and a close of either side's stream frees one.
+  open takes one promised slot, and a close of either side's stream frees one.
 - **Check.** Runtime assertion: `Streams.promised` asserts the sum on each `open_local`. Tests
   in `src/quic/stream/stream_table_test.zig` fill the table with this endpoint's own streams,
   then open each stream the peer was promised, before and after a close of each side's stream.
@@ -599,7 +599,7 @@ the build-plan step (design §8) that lands its check.
     (`src/server/quic/quic_connection_internal.zig`), and the client installs its keys outside
     `quic`.
   - After a Retry, `quic` reports a refusal as `InitialKeysRefused`, which
-    `connection_error_code` gives the code INTERNAL_ERROR, as if a CONNECTION_CLOSE were owed
+    `connection_error_code` gives the code INTERNAL_ERROR, as if a CONNECTION_CLOSE were due
     (`src/quic/connection/connection_datagram.zig`).
 - **Violation.** Reporting the refusal as a handshake failure, which sends the peer a
   CONNECTION_CLOSE for the caller's own misconfiguration and looks like an attack in the log.
@@ -663,10 +663,11 @@ the build-plan step (design §8) that lands its check.
   the ending of every request it carried, and no event of the connection follows `ended`.
 - **Mechanism.** Each slot keeps a table of its open requests, from the `request` event to the
   ending. An entry leaves the table only when its ending is reported, and the engine drops
-  every event of a number the table does not hold. The program's `cancel` owes a cancelled `finished`
-  with the reason `program`. A connection that stops with requests open owes one with the reason
-  `closed` for each, after the endings it already owed: QUIC's `stop` keeps its ring of owed
-  endings, so a response the peer acknowledged before the stop still ends `sent`.
+  every event of a number the table does not hold. After the program's `cancel`, the engine has a
+  cancelled `finished` with the reason `program` to report. A connection that stops with requests
+  open has one with the reason `closed` to report for each, after the endings it has not reported
+  yet: QUIC's `stop` keeps its ring of unreported endings, so a response the peer acknowledged
+  before the stop still ends `sent`.
   `ended` comes once the table is empty, and the slot's generation then advances, so every id of
   the connection names nothing ([decision 119](decisions/0119-how-one-endpoint-serves-tcp-and.md)).
 - **Check.** Runtime assertion: `end` in `src/server/engine/engine_state_quic.zig` and in
@@ -676,10 +677,10 @@ the build-plan step (design §8) that lands its check.
   ends. The tests in `engine_state_test.zig` cover a word carried to the ending,
   the program's own cancel, a failure, a failed send and an acknowledged response that outlives a
   stop. Step 21b.3 for QUIC, 21b.4 for TCP, and 21b.5's check over seeds.
-- **Violation.** A stop that drops the endings its connection owed, so a program that frees a
-  request's state on `finished` holds it forever, and keeps bytes QUIC no longer reads. Or an event
-  of a request after its `finished`, which a program that freed the request's state reads after
-  it freed it.
+- **Violation.** A stop that drops the endings its connection had not reported, so a program that
+  frees a request's state on `finished` holds it forever, and keeps bytes QUIC no longer reads. Or
+  an event of a request after its `finished`, which a program that freed the request's state reads
+  after it freed it.
 
 ### <a id="inv-31"></a>INV-31 — the engine's deadline is the soonest of its connections'
 

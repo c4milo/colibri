@@ -466,7 +466,7 @@ plus one frame, decision 40) · `send_block_len_max` (two frames' worth of field
 sends, cut into a HEADERS frame and the CONTINUATION frames it needs) · `settings_ack_pending_max`
 · `ping_ack_pending_max` · `stream_replies_max` (the reply queues of decision 39: a full queue
 stops the reading, and no reply is ever dropped; a RST_STREAM the caller asks for takes no slot,
-because the stream's record owes it, decision 113).
+because a mark on the stream's record holds it until it is written, decision 113).
 
 **wire** (`wire`): `varint_value_max` (2^62 − 1, RFC 9000 §16) · `integer_value_max` (2^62 − 1, the
 62 bits RFC 9204 §4.1.1 requires) · `integer_len_max` (10 bytes, the length those 62 bits need
@@ -669,6 +669,7 @@ library.
 | <a id="step-140"></a>[140](design/steps/step-140.md) | Step 140 — `output_stream` notes the instant at which a cleartext h11 connection's poll would report nothing, and the poll at that instant returns at once, which cuts a small WebSocket echo's user instructions by 3% to 4% on the judge, with no event changed, 2026-12-21 |
 | <a id="step-141"></a>[141](design/steps/step-141.md) | Step 141 — a pool gives no exchange to a connection that holds a request asking the websocket upgrade, so in a pool of one TCP connection a request after two upgrades is answered and not refused, which the nightly pool hostile check found at seed 0x6b292f6a, 2026-12-21 |
 | <a id="step-142"></a>[142](design/steps/step-142.md) | Step 142 — `websocket.Connection.owes` becomes `has_unsent_frames`, the name the owner chose, as the server's `has_unsent` reads, and the helpers and comments around it say what the connection holds unsent, 2026-12-21 |
+| <a id="step-143"></a>[143](design/steps/step-143.md) | Step 143 — every name with "owe" takes one of five forms, so `quic.Connection.owe_close` becomes `initiate_close` and five more of its calls and two limits take new names, and the comments say what colibri has to send, has to report or must do, 2026-12-21 |
 
 ## 9. Test-only entry points
 
