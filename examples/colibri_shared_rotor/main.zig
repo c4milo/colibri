@@ -33,6 +33,13 @@ const client = colibri.client;
 const tls = colibri.tls;
 const stdx = @import("stdx");
 const platform = stdx.platform;
+
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
+
 const Server = colibri.Server(.{ .tcp_connections = 2, .quic_connections = 0 }, .hosted);
 const Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = 1 }, .hosted);
 var hosted_server: Server align(@alignOf(Server)) = undefined;

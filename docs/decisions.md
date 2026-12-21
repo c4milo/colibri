@@ -89,6 +89,7 @@ middleware, was reversed by decision 127 and stays here as a record.
 | <a id="decision-32"></a>[32](decisions/0032-real-numbers-come-from-linux-and.md) | Real numbers come from Linux, and the machine is written down beside them. |
 | <a id="decision-33"></a>[33](decisions/0033-the-method-is-fixed-before-the.md) | The method is fixed before the first measurement, so the numbers cannot be shaped later. |
 | <a id="decision-34"></a>[34](decisions/0034-the-regression-check-has-two-layers.md) | The regression check has two layers. |
+| <a id="decision-198"></a>[198](decisions/0198-each-program-exports-stdxs-memset.md) | Each program whose build links stdx exports stdx's vector `memset` from its root file, the examples among them, and colibri deletes `src/testing/memset.zig`. The lint rule `memset-export` checks each root. The owner ruled it on 2026-12-21. |
 
 ## Memory
 

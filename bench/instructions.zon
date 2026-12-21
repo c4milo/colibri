@@ -8,7 +8,7 @@
         .{ .name = "echo-64", .rounds = 10000, .instructions = 9730000 },
         .{ .name = "echo-16k", .rounds = 1000, .instructions = 13767000 },
         .{ .name = "echo-text-1k", .rounds = 1000, .instructions = 2163000 },
-        .{ .name = "echo-deflate-1k", .rounds = 1000, .instructions = 104458000 },
+        .{ .name = "echo-deflate-1k", .rounds = 1000, .instructions = 57970000 },
         .{ .name = "echo-into-64", .rounds = 10000, .instructions = 6820000 },
         .{ .name = "echo-into-16k", .rounds = 1000, .instructions = 4298000 },
         .{ .name = "echo-whole-64", .rounds = 10000, .instructions = 2390000 },

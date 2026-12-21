@@ -41,12 +41,16 @@ pub fn build(b: *std.Build) void {
 
     const target = b.standardTargetOptions(.{});
     const colibri = b.dependency("colibri", .{ .target = target, .release = true });
+    // stdx with the options colibri gives it, so Zig gives both requests one stdx. The program
+    // exports its vector `memset` (stdx's decision 41 as amended).
+    const stdx = b.dependency("stdx", .{ .target = target, .release = true, .crypto = true });
     const probe_module = b.createModule(.{
         .root_source_file = b.path("run_time.zig"),
         .target = target,
         .optimize = .ReleaseSafe,
     });
     probe_module.addImport("colibri", colibri.module("colibri"));
+    probe_module.addImport("stdx", stdx.module("stdx"));
     const probe = b.addExecutable(.{ .name = "probe", .root_module = probe_module });
     b.step("probe", "Install the run-time probe").dependOn(&b.addInstallArtifact(probe, .{}).step);
 }

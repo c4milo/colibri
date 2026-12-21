@@ -8,15 +8,8 @@
 //! (design §8 steps 4 and 15d).
 const std = @import("std");
 
-pub const memset = @import("memset.zig");
 pub const server_identity = @import("tls/server_identity.zig");
 pub const constants = @import("constants.zig");
-
-comptime {
-    // Zig analyses a file only when something references it. This reference keeps `memset.zig`'s
-    // export in the program `bench/run.sh` measures.
-    _ = memset;
-}
 
 pub const alpn = @import("alpn.zig");
 pub const h11_echo = @import("h11/h11_echo.zig");
@@ -30,7 +23,6 @@ pub const main = server.main;
 
 test {
     std.testing.refAllDecls(@This());
-    _ = memset;
     _ = server_identity;
     _ = constants;
     _ = alpn;

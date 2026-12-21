@@ -34,6 +34,13 @@ const client = @import("client");
 const tls = @import("tls");
 const stdx = @import("stdx");
 const case = @import("loop_case").case;
+const platform = stdx.platform;
+
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
 
 /// The smallest objects of each kind: one TCP connection, no QUIC.
 const HostedServer = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .hosted);

@@ -10,6 +10,12 @@ const tls = colibri.tls;
 const stdx = @import("stdx");
 const platform = stdx.platform;
 
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
+
 var connection: h11.Connection align(@alignOf(h11.Connection)) = undefined;
 var output: [256]u8 = undefined;
 

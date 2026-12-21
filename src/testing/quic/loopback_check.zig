@@ -21,6 +21,13 @@ const entropy = @import("../entropy.zig");
 const cpu = @import("../cpu.zig");
 const keylog_module = @import("keylog.zig");
 const loopback_endpoint = @import("loopback_endpoint.zig");
+const platform = @import("stdx").platform;
+
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
 
 const Endpoint = loopback_endpoint.Endpoint;
 const exit_usage = check_file.exit_usage;

@@ -23,6 +23,9 @@ pub fn add(
     module.addImport("h3", graph.h3);
     module.addImport("quic", graph.quic);
     module.addImport("tls", graph.tls);
+    // The program exports stdx's vector `memset`, from the stdx the modules above link (stdx's
+    // decision 41 as amended, decision 198).
+    module.addImport("stdx", graph.stdx.module("stdx"));
     module.addAnonymousImport("performance_md", .{ .root_source_file = b.path("docs/performance.md") });
     // Decision 97 as amended: whether chapulin builds its host object for the target or its device
     // object, which sizes every struct that holds a session.

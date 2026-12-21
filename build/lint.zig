@@ -37,6 +37,7 @@ const canary_rules = [_][]const u8{
     "type-function-suffix",
     "kept-options-pointer",
     "slow-std",
+    "memset-export",
 };
 
 /// The most lines a hand-written file may hold (tools/lint/file_length.zig).
@@ -111,6 +112,13 @@ const canary_rotor_build =
     \\pub fn add() void {
     \\    quic.addImport("rotor", rotor);
     \\}
+    \\
+;
+
+/// A program root with no export of stdx's `memset`, which the memset-export rule refuses
+/// (decision 198).
+const canary_program =
+    \\pub fn main() void {}
     \\
 ;
 
@@ -233,6 +241,7 @@ fn add_canary_tree(b: *std.Build) std.Build.LazyPath {
     _ = tree.add("build/rotor.zig", canary_rotor_build);
     _ = tree.add("src/server/canary_rotor.zig", canary_rotor_source);
     _ = tree.add("src/colibri/client.zig", canary_rotor_source);
+    _ = tree.add("bench/canary_main.zig", canary_program);
     return tree.getDirectory();
 }
 

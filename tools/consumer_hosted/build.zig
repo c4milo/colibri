@@ -26,6 +26,8 @@ pub fn build(b: *std.Build) void {
     // used.
     const private = b.addExecutable(.{ .name = "consumer-private", .root_module = program(b, "private.zig", target) });
     private.root_module.addImport("colibri", colibri.module("colibri"));
+    // Each program exports stdx's vector `memset` (stdx's decision 41 as amended).
+    private.root_module.addImport("stdx", stdx.module("stdx"));
     b.step("private", "Compile a program that names .private with no Rotor").dependOn(&b.addInstallArtifact(private, .{}).step);
 }
 

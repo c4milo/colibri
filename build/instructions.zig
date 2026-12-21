@@ -34,6 +34,9 @@ pub fn add(b: *std.Build, build_target: std.Build.ResolvedTarget, pepegrillo: *s
         .optimize = .ReleaseSafe,
     });
     program_module.addImport("websocket", websocket);
+    // The program exports stdx's vector `memset`, from the stdx `websocket` links (stdx's decision
+    // 41 as amended, decision 198).
+    program_module.addImport("stdx", stdx.module("stdx"));
     const program = b.addExecutable(.{ .name = "websocket_count", .root_module = program_module });
     const tool = b.createModule(.{
         .root_source_file = b.path("tools/instructions.zig"),

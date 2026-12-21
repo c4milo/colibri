@@ -19,6 +19,13 @@ const tls_provider = @import("tls_provider");
 const constants = @import("../constants.zig");
 const check_file = @import("check_file.zig");
 const check_socket = @import("check_socket.zig");
+const platform = @import("stdx").platform;
+
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
 
 /// The largest SubjectPublicKeyInfo the check reads. An RSA-4096 SPKI is about 550 bytes, so
 /// this holds any key the peer is likely to mint.

@@ -28,6 +28,13 @@ const h2 = @import("h2");
 const h3 = @import("h3");
 const udp_run_client = @import("udp_run_client.zig");
 const udp_run_h3 = @import("udp_run_h3.zig");
+const platform = @import("stdx").platform;
+
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
 
 const Parameters = quic.transport_parameters.Parameters;
 const StreamProvider = quic.StreamProvider;

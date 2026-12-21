@@ -44,6 +44,13 @@ const h3_trace_check = @import("h3_trace_check.zig");
 const h3_trace_state = @import("h3_trace_state.zig");
 const h3_trace_tla = @import("h3_trace_tla.zig");
 const quic = @import("quic");
+const platform = @import("stdx").platform;
+
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
 
 const constants = sim.constants;
 

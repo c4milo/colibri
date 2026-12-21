@@ -49,6 +49,12 @@ const link_module = @import("harness").link;
 const datagram_module = @import("harness").link_datagram;
 const resumes = @import("resume.zig");
 
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
+
 const Link = link_module.Link;
 const DatagramLink = datagram_module.DatagramLink;
 

@@ -33,6 +33,13 @@ const stdx = @import("stdx");
 const platform = stdx.platform;
 const identity = @import("identity");
 const link_module = @import("harness").link;
+
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
+
 const Side = link_module.Side;
 const sides = std.enums.values(Side).len;
 

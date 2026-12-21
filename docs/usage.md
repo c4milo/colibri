@@ -177,6 +177,22 @@ The package exports nothing of stdx ([decision
 170](decisions/0170-the-package-exports-one-module-colibri.md)). A program that codes content itself
 takes `stdx.compress.gzip`, `zlib`, `zstd` or `brotli` from the same stdx.
 
+On Linux, Zig 0.16's `memset` stores one byte at a time, and it serves every `memset` of your
+program, colibri's among them. Export stdx's vector `memset` from the root file of each program,
+as each example does ([decision 198](decisions/0198-each-program-exports-stdxs-memset.md)). From
+[`examples/colibri_server/main.zig`](../examples/colibri_server/main.zig):
+
+```zig
+comptime {
+    // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
+    // vector memset in its place (stdx's decision 41 as amended).
+    if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
+}
+```
+
+`memset_applies` holds on Linux under Zig 0.16 alone, so the block exports nothing elsewhere. A
+library that exports `memset` collides with its program's, so colibri exports none.
+
 ## The TLS stack and the CPU
 
 ```zig

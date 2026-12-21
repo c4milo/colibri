@@ -3,8 +3,10 @@
 Each example is a Zig project of its own that a project depending on colibri could be. Its
 `build.zig.zon` names colibri by URL and hash, as `zig fetch --save` writes it, so a copy of its
 folder builds anywhere ([decision 181](../docs/decisions/0181-each-example-is-a-project-that-fetches-colibri.md)).
-It imports `colibri` alone, the one module a dependent reaches, and checks what arrived byte for
-byte. Most run a colibri client against a colibri server.
+It imports `colibri`, the one module a dependent reaches, and checks what arrived byte for byte.
+It also imports stdx, at the commit colibri pins, and exports stdx's vector `memset` from each
+program ([decision 198](../docs/decisions/0198-each-program-exports-stdxs-memset.md)). Most run a
+colibri client against a colibri server.
 
 Run one in its folder, as a user's project runs:
 
