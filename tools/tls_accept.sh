@@ -53,7 +53,7 @@ if ! "$scratch/tls_client" "$port" "$scratch/identity" "$hostname" | tee "$scrat
   exit 1
 fi
 
-# The server half must also have finished: it owes the echo and the clean close.
+# The server half must also have finished: it must send the echo and the clean close.
 wait "$server_pid" || {
   echo "tls_accept: colibri's server failed:" >&2
   cat "$scratch/server.log" >&2

@@ -156,7 +156,7 @@ pub fn main(init: std.process.Init) !void {
     try asked.init(&asked_memory, &client_config, &.{ .addresses = &server_addresses, .port = server_port }, null);
     _ = try asked.request(&get, &get_response);
     // The pool asks for a socket. A program connects one, then starts the connection on it, and
-    // reads what the connection then owes: in cleartext, that it is connected. A connection in
+    // reads what the connection then reports: in cleartext, that it is connected. A connection in
     // cleartext draws nothing, so the pool's configuration holds no context.
     const open = asked.receive(.none, 0).event orelse return error.ExchangeWrong;
     if (open != .open) return error.ExchangeWrong;
@@ -229,8 +229,8 @@ fn check_tls(crypto: stdx.crypto.Context) !void {
 }
 
 /// The server reads the first `len` bytes of `wire`, which the socket of `accepted` read. It
-/// answers each request with 204, by the request's id, and sends what its connection owes at each
-/// `send` event.
+/// answers each request with 204, by the request's id, and sends its connection's unsent bytes at
+/// each `send` event.
 fn serve(accepted: server_module.ConnectionHandle, len: usize) !void {
     var consumed: usize = 0;
     for (0..events_per_round_max) |_| {
@@ -250,9 +250,9 @@ fn serve(accepted: server_module.ConnectionHandle, len: usize) !void {
     }
 }
 
-/// Writes what `connection` owes its socket into `server_output`, which the client then reads.
-/// One call takes all this exchange owes. A call that filled the buffer would leave more owed,
-/// and a program then calls again.
+/// Writes the bytes `connection` has for its socket into `server_output`, which the client then
+/// reads. One call takes every unsent byte of this exchange. A call that filled the buffer would
+/// leave more unsent, and a program then calls again.
 fn send(connection: server_module.ConnectionHandle) !void {
     const written = engine.send_stream(connection, &server_output, 0);
     if (written == server_output.len) return error.ExchangeWrong;

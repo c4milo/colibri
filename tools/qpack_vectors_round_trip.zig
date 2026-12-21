@@ -40,7 +40,7 @@ var encoder: qpack.Encoder align(@alignOf(qpack.Encoder)) = undefined;
 var section: FieldSection align(@alignOf(FieldSection)) = undefined;
 var section_octets: [encoded_room]u8 = undefined;
 var stream_octets: [encoded_room]u8 = undefined;
-var owed_octets: [encoded_room]u8 = undefined;
+var decoder_stream_octets: [encoded_room]u8 = undefined;
 
 const Mode = enum { immediate, none };
 
@@ -120,7 +120,7 @@ fn exchange(arena: Allocator, stream_id: u64, written: Written, set: []const Lin
     var instructions = Reader.init(written.stream);
     try vectors.decoder.read_encoder_stream(&instructions);
     if (instructions.remaining_len() != 0) return error.EncoderStreamLeftOver;
-    const lines = (try decode_owing(arena, stream_id, written.section)) orelse return error.Blocked;
+    const lines = (try decode_and_acknowledge(arena, stream_id, written.section)) orelse return error.Blocked;
     if (lines.len != set.len) return error.LineCountDiffers;
     for (lines, set) |got, want| {
         if (!std.mem.eql(u8, got.name, want.name) or !std.mem.eql(u8, got.value, want.value)) return error.LineDiffers;
@@ -129,9 +129,9 @@ fn exchange(arena: Allocator, stream_id: u64, written: Written, set: []const Lin
 
 /// Decodes the section and sends the decoder's instructions back to the encoder. The queue is
 /// emptied after every section, so `vectors.decode` never finds it full and drops nothing.
-fn decode_owing(arena: Allocator, stream_id: u64, octets: []const u8) !?[]const Line {
+fn decode_and_acknowledge(arena: Allocator, stream_id: u64, octets: []const u8) !?[]const Line {
     const lines = try vectors.decode(arena, stream_id, octets);
-    var writer = Writer.init(&owed_octets);
+    var writer = Writer.init(&decoder_stream_octets);
     vectors.decoder.write_decoder_stream(&writer);
     var reader = Reader.init(writer.written());
     try encoder.read_decoder_stream(&reader);

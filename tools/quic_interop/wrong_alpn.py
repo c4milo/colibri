@@ -1,6 +1,6 @@
 """An aioquic client that offers only an ALPN colibri's server does not serve, to check the close a
-failed handshake owes (RFC 9001 §4.8, https://github.com/c4milo/colibri/issues/59).
-tools/quic_aioquic.sh runs it.
+server sends after a failed handshake (RFC 9001 §4.8,
+https://github.com/c4milo/colibri/issues/59). tools/quic_aioquic.sh runs it.
 
     wrong_alpn.py <host> <port> <identity-prefix> <server-name>
 

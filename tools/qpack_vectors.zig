@@ -58,7 +58,7 @@ const file_bytes_max = 16 << 20;
 /// The encoder stream's ID in the offline format.
 pub const encoder_stream_id: u64 = 0;
 
-/// Room for every instruction the decoder may owe at once, each a few bytes.
+/// Room for every instruction the decoder may have to send at once, each a few bytes.
 const decoder_stream_room: usize = 4096;
 
 const exit_mismatch: u8 = 1;
@@ -298,8 +298,8 @@ const Run = struct {
     }
 };
 
-/// Decodes one section, or answers null when its stream blocks. A decoder that owes a full queue
-/// of instructions has them written and dropped, and is asked again.
+/// Decodes one section, or answers null when its stream blocks. A decoder with a full queue of
+/// unsent instructions has them written and dropped, and is asked again.
 pub fn decode(arena: Allocator, stream_id: u64, octets: []const u8) !?[]const Line {
     // Bounded: once the queue is written the next call decodes or blocks.
     for (0..2) |_| {

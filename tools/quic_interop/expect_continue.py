@@ -1,6 +1,6 @@
 """An aioquic h3 client that sends a request's head with `expect: 100-continue` and no content, to
-check that colibri's server writes the 100 (Continue) it owes (RFC 9110 §10.1.1, design §8 step
-17i). tools/quic_aioquic.sh runs it.
+check that colibri's server writes the 100 (Continue) the request waits for (RFC 9110 §10.1.1,
+design §8 step 17i). tools/quic_aioquic.sh runs it.
 
     expect_continue.py <host> <port> <identity-prefix> <server-name>
 
