@@ -67,7 +67,7 @@ const frames_per_message_max = 8;
 const send_stream_calls_max = 4;
 
 pub const Error = error{
-    /// What arrived is not what the server owes.
+    /// What arrived is not the echo of what the client sent.
     ExchangeWrong,
     /// The 101 does not answer the handshake the client sent.
     HandshakeWrong,
@@ -122,8 +122,8 @@ var deflate: bool = false;
 /// The bytes of the tunnel that wait for `receive`.
 var input: [input_len]u8 = undefined;
 var input_used: usize = 0;
-/// The frames the client owes the server. The first `frames_handed` bytes are with the pool,
-/// which reads them in place until `body_taken`.
+/// The frames the client has yet to send the server. The first `frames_handed` bytes are
+/// with the pool, which reads them in place until `body_taken`.
 var frames: [frames_len]u8 = undefined;
 var frames_used: usize = 0;
 var frames_handed: usize = 0;
@@ -320,7 +320,7 @@ fn on_piece(held: client.Event.Piece) !void {
     input_used += held.len;
     pool.release_body(held.id);
     try read_frames();
-    try write_owed();
+    try write_due_frames();
     try close_when_done();
     try hand_frames();
 }
@@ -332,7 +332,7 @@ fn read_frames() !void {
     // Bounded: each pass reads a byte, or one of the events at a message's two ends.
     for (0..events_per_piece_max) |_| {
         // A failure is a rule of RFC 6455 or RFC 7692 that the server's bytes broke, which
-        // `connection.failure` names. A program then sends the Close frame the connection owes.
+        // `connection.failure` names. A program then sends the Close frame that is due.
         const received = connection.receive(input[offset..input_used], &decoded) catch return error.ExchangeWrong;
         offset += received.consumed;
         const event = received.event orelse {
@@ -356,15 +356,15 @@ fn take_event(event: websocket.Connection.Event) !void {
         },
         // The bytes are valid until the next `receive`.
         .data => |bytes| {
-            const owed = messages[echoes].bytes[echo_len..];
-            if (bytes.len > owed.len or !std.mem.eql(u8, bytes, owed[0..bytes.len])) return error.ExchangeWrong;
+            const expected = messages[echoes].bytes[echo_len..];
+            if (bytes.len > expected.len or !std.mem.eql(u8, bytes, expected[0..bytes.len])) return error.ExchangeWrong;
             echo_len += bytes.len;
         },
         .end => {
             if (echo_kind != messages[echoes].kind or echo_len != messages[echoes].bytes.len) return error.ExchangeWrong;
             echoes += 1;
         },
-        // The connection owes the Pong itself, which `write_owed` writes.
+        // The Pong is now due, and `write_due_frames` writes it.
         .ping => |payload| {
             if (!std.mem.eql(u8, payload, echo.ping_payload)) return error.ExchangeWrong;
             pings += 1;
@@ -379,9 +379,9 @@ fn take_event(event: websocket.Connection.Event) !void {
     }
 }
 
-/// Writes the Pong that the connection owes for the last Ping.
-fn write_owed() !void {
-    if (!connection.owes()) return;
+/// Writes the Pong due for the last Ping.
+fn write_due_frames() !void {
+    if (!connection.frame_due()) return;
     const written = connection.write_pending(frames[frames_used..], mask_key());
     if (written == 0) return error.FramesFull;
     frames_used += written;

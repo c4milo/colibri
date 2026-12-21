@@ -47,7 +47,7 @@ test "RFC 6455 §5.4: a control frame between the fragments of a message is read
     var second = support.init(.client);
     const bytes = hello_fragments[0..5] ++ ping_unmasked ++ hello_fragments[5..];
     try support.expect_events(&first, &second, bytes, "text:Helping(Hello);lo;");
-    try testing.expect(first.owes());
+    try testing.expect(first.frame_due());
 }
 
 test "RFC 6455 §5.5.3: the Pong carries the Ping's payload, masked by a client" {
@@ -58,7 +58,7 @@ test "RFC 6455 §5.5.3: the Pong carries the Ping's payload, masked by a client"
     var output: [room]u8 = undefined;
     const written = connection.write_pending(&output, support.example_key);
     try testing.expectEqualSlices(u8, pong_masked, output[0..written]);
-    try testing.expect(!connection.owes());
+    try testing.expect(!connection.frame_due());
     try testing.expectEqual(@as(usize, 0), connection.write_pending(&output, support.example_key));
 }
 
@@ -74,15 +74,15 @@ test "RFC 6455 §5.5.3: a Pong answers the most recent Ping alone" {
     var output: [room]u8 = undefined;
     const written = connection.write_pending(&output, null);
     try testing.expectEqualSlices(u8, &.{ 0x8a, 0x03, 't', 'w', 'o' }, output[0..written]);
-    try testing.expect(!connection.owes());
+    try testing.expect(!connection.frame_due());
 }
 
-test "RFC 6455 §5.5.3: an unsolicited Pong is an event and owes nothing" {
+test "RFC 6455 §5.5.3: an unsolicited Pong is an event and makes nothing due" {
     var connection = support.init(.server);
     var log: Log = .{};
     try support.feed(&connection, pong_masked, 1, &log);
     try testing.expectEqualStrings("pong(Hello);", log.text());
-    try testing.expect(!connection.owes());
+    try testing.expect(!connection.frame_due());
 }
 
 test "RFC 6455 §5.1: a server fails an unmasked frame, and a client a masked one" {

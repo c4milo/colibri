@@ -14,12 +14,12 @@ const room = support.frame_room;
 /// An unmasked Close frame with the status 1000 and the reason "bye".
 const close_normal = "\x88\x05\x03\xe8bye";
 
-test "RFC 6455 §5.5.1: a Close frame is an event, and the connection owes its echo" {
+test "RFC 6455 §5.5.1: a Close frame is an event, and makes its echo due" {
     var connection = support.init(.client);
     var log: Log = .{};
     try support.feed(&connection, close_normal, 1, &log);
     try testing.expectEqualStrings("close(1000,bye);", log.text());
-    try testing.expect(connection.owes() and !connection.closed());
+    try testing.expect(connection.frame_due() and !connection.closed());
 
     var output: [room]u8 = undefined;
     const written = connection.write_pending(&output, support.example_key);
@@ -27,7 +27,7 @@ test "RFC 6455 §5.5.1: a Close frame is an event, and the connection owes its e
     var expected = [_]u8{ 0x88, 0x82, 0x37, 0xfa, 0x21, 0x3d, 0x03, 0xe8 };
     frame.mask(expected[6..], support.example_key, 0);
     try testing.expectEqualSlices(u8, &expected, output[0..written]);
-    try testing.expect(connection.closed() and !connection.owes());
+    try testing.expect(connection.closed() and !connection.frame_due());
     try testing.expectEqual(true, connection.transport_closed().clean);
 }
 
@@ -62,7 +62,7 @@ test "RFC 6455 §7.1.2: this side's Close frame ends its data, and the peer's an
     try testing.expectError(error.Closing, connection.write_ping(&output, "", null));
     try testing.expectError(error.Closing, connection.write_close(&output, .{}, null));
 
-    // The peer's data that was on its way is still read, and a Ping then owes no Pong.
+    // The peer's data that was on its way is still read, and a Ping then makes no Pong due.
     var client = support.init(.client);
     var frames: [room]u8 = undefined;
     var len = (try client.write_data(&frames, "late", .{ .kind = .text, .mask_key = support.example_key })).written;
@@ -71,7 +71,7 @@ test "RFC 6455 §7.1.2: this side's Close frame ends its data, and the peer's an
     var log: Log = .{};
     try support.feed(&connection, frames[0..len], 1, &log);
     try testing.expectEqualStrings("text:late;ping(p);close(1000,);", log.text());
-    try testing.expect(connection.closed() and !connection.owes());
+    try testing.expect(connection.closed() and !connection.frame_due());
 }
 
 test "RFC 6455 §7.4: a Close frame carries no code that an endpoint may not send" {
@@ -89,7 +89,7 @@ test "RFC 6455 §7.4: a Close frame carries no code that an endpoint may not sen
         var connection = support.init(.client);
         var log: Log = .{};
         try support.feed(&connection, &.{ 0x88, 0x02, @intCast(code >> 8), @truncate(code) }, 1, &log);
-        try testing.expect(connection.owes());
+        try testing.expect(connection.frame_due());
         // The echo carries the peer's code.
         var output: [room]u8 = undefined;
         const written = connection.write_pending(&output, support.example_key);
@@ -119,35 +119,35 @@ test "RFC 6455 §5.5.1: the Close frame a program writes is held to the same rul
     try testing.expectEqual(false, connection.transport_closed().clean);
 }
 
-test "RFC 6455 §7.1.7: a failed connection owes one Close frame and writes no data" {
+test "RFC 6455 §7.1.7: a failed connection has one Close frame due and writes no data" {
     var connection = support.init(.server);
     var output: [room]u8 = undefined;
     _ = try connection.write_data(&output, "part", .{ .kind = .text, .last = false });
     try support.expect_failure(&connection, &.{ 0x81, 0x00 }, error.FrameUnmasked, 1002);
-    try testing.expect(!connection.owes());
+    try testing.expect(!connection.frame_due());
     try testing.expectError(error.Closing, connection.write_data(&output, "x", .{ .kind = .text }));
     try testing.expectError(error.Closing, connection.write_close(&output, .{}, null));
     try testing.expectEqual(false, connection.transport_closed().clean);
 }
 
-test "RFC 6455 §7.1.7: a connection that sent its Close frame owes none for a failure" {
+test "RFC 6455 §7.1.7: a connection that sent its Close frame has none due for a failure" {
     var connection = support.init(.client);
     var output: [room]u8 = undefined;
     _ = try connection.write_close(&output, .{ .code = .normal }, support.example_key);
     var log: Log = .{};
     try testing.expectError(error.ConnectionFailed, support.feed(&connection, &.{ 0x81, 0x80, 0, 0, 0, 0 }, 1, &log));
     try testing.expectEqual(@as(?Connection.Failure, error.FrameMasked), connection.failure);
-    try testing.expect(!connection.owes());
+    try testing.expect(!connection.frame_due());
 }
 
-test "a frame the output does not hold stays owed" {
+test "a frame the output does not hold stays due" {
     var connection = support.init(.client);
     var log: Log = .{};
     try support.feed(&connection, &.{ 0x89, 0x01, 'p' }, 1, &log);
     var output: [room]u8 = undefined;
     // A masked Pong of one byte takes seven bytes.
     try testing.expectEqual(@as(usize, 0), connection.write_pending(output[0..6], support.example_key));
-    try testing.expect(connection.owes());
+    try testing.expect(connection.frame_due());
     try testing.expectEqual(@as(usize, 7), connection.write_pending(output[0..7], support.example_key));
     // The Pong leaves before the Close that answers the peer's.
     try support.feed(&connection, &.{ 0x89, 0x01, 'q', 0x88, 0x00 }, 1, &log);
@@ -159,14 +159,14 @@ test "a frame the output does not hold stays owed" {
     try testing.expect(connection.closed());
 }
 
-test "RFC 6455 §5.5.1: a Ping after this side's Close frame owes no Pong" {
+test "RFC 6455 §5.5.1: a Ping after this side's Close frame makes no Pong due" {
     var connection = support.init(.client);
     var output: [room]u8 = undefined;
     _ = try connection.write_close(&output, .{ .code = .normal }, support.example_key);
     var log: Log = .{};
     try support.feed(&connection, &.{ 0x89, 0x01, 'p' }, 1, &log);
     try testing.expectEqualStrings("ping(p);", log.text());
-    try testing.expect(!connection.owes());
+    try testing.expect(!connection.frame_due());
     try testing.expectEqual(@as(usize, 0), connection.write_pending(&output, support.example_key));
 }
 
@@ -175,12 +175,12 @@ test "RFC 6455 §7.1.7: a failed connection writes the Close frame of its failur
     var log: Log = .{};
     try testing.expectError(error.ConnectionFailed, support.feed(&connection, &.{ 0x81, 0x80, 0, 0, 0, 0 }, 1, &log));
     // The Close frame that reports the failure did not leave yet.
-    try testing.expect(connection.owes());
+    try testing.expect(connection.frame_due());
     var output: [room]u8 = undefined;
     try testing.expectError(error.Closing, connection.write_data(&output, "x", .{ .kind = .text, .mask_key = support.example_key }));
     try testing.expectError(error.Closing, connection.write_ping(&output, "", support.example_key));
     try testing.expectError(error.Closing, connection.write_close(&output, .{ .code = .normal }, support.example_key));
-    try testing.expect(connection.owes());
+    try testing.expect(connection.frame_due());
 }
 
 test "RFC 6455 §5.5.1: after the peer's Close frame, a Close frame is all that leaves" {
@@ -193,16 +193,16 @@ test "RFC 6455 §5.5.1: after the peer's Close frame, a Close frame is all that 
     // The program may write the Close frame itself, with a code of its own.
     const written = try connection.write_close(&output, .{ .code = .going_away }, null);
     try testing.expectEqualSlices(u8, &.{ 0x88, 0x02, 0x03, 0xe9 }, output[0..written]);
-    try testing.expect(connection.closed() and !connection.owes());
+    try testing.expect(connection.closed() and !connection.frame_due());
 }
 
-test "RFC 6455 §7.1.4: the transport's close ends what the connection owes, reads and writes" {
+test "RFC 6455 §7.1.4: the transport's close ends the frames due, the reads and the writes" {
     var connection = support.init(.server);
     var log: Log = .{};
     try support.feed(&connection, &.{ 0x89, 0x80, 1, 2, 3, 4 }, 1, &log);
-    try testing.expect(connection.owes());
+    try testing.expect(connection.frame_due());
     try testing.expectEqual(false, connection.transport_closed().clean);
-    try testing.expect(!connection.owes());
+    try testing.expect(!connection.frame_due());
     var output: [room]u8 = undefined;
     try testing.expectEqual(@as(usize, 0), connection.write_pending(&output, null));
     try testing.expectError(error.Closing, connection.write_data(&output, "x", .{ .kind = .text }));

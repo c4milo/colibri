@@ -1,7 +1,7 @@
 //! `Connection.peek_message` and `take_message` (design §8 step 132): a message that one frame
 //! holds whole, read in one call. The two are held to `receive`: a caller that takes each
 //! message `peek_message` finds, and reads each other byte through `receive_into`, gets the
-//! same events, the same failure and the same frames owed.
+//! same events, the same failure and the same frames due.
 const std = @import("std");
 const testing = std.testing;
 const core = @import("core");
@@ -82,7 +82,7 @@ const Feed = struct {
 };
 
 /// Reads `bytes` through `receive`, and through the two calls with `receive_into` for the
-/// rest, and requires the same of both: the events, the failure, and the frame owed. Returns
+/// rest, and requires the same of both: the events, the failure, and the frame due. Returns
 /// the messages the two calls took.
 fn expect_same(bytes: []const u8, role: Role, agreed: bool, piece_len: usize) !usize {
     support.pool.init();
@@ -109,9 +109,9 @@ fn expect_same(bytes: []const u8, role: Role, agreed: bool, piece_len: usize) !u
         if (expected != actual) return subject_feed.taken;
     }
     try testing.expectEqual(reference.closed(), subject.closed());
-    var reference_owed: [support.frame_room]u8 = undefined;
-    var subject_owed: [support.frame_room]u8 = undefined;
-    try testing.expectEqualSlices(u8, support.owed_of(&reference, &reference_owed), support.owed_of(&subject, &subject_owed));
+    var reference_due: [support.frame_room]u8 = undefined;
+    var subject_due: [support.frame_room]u8 = undefined;
+    try testing.expectEqualSlices(u8, support.due_frame_of(&reference, &reference_due), support.due_frame_of(&subject, &subject_due));
     _ = reference.transport_closed();
     _ = subject.transport_closed();
     try testing.expectEqual(@as(usize, support.pool_count), support.pool.storage().free_count());
@@ -322,8 +322,8 @@ test "design §8 step 132: take_message writes no byte of its input, and unmasks
     try testing.expectEqualStrings("Hello", output[0..message.len]);
     try testing.expectEqual(@as(u8, 0xee), output[message.len]);
     try testing.expectEqualSlices(u8, hello_masked ++ "x", &input);
-    // The connection owes nothing, and reads the next frame as its first.
-    try testing.expect(!connection.owes());
+    // No frame is due, and the connection reads the next frame as its first.
+    try testing.expect(!connection.frame_due());
     try testing.expect(connection.peek_message(&input) != null);
     // A client's frames carry no mask, so the bytes are copied as they came.
     var client = support.init(.client);
@@ -340,11 +340,11 @@ test "RFC 6455 §8.1: take_message fails the connection at a text message that i
     try testing.expectError(error.ConnectionFailed, connection.take_message(invalid, message, output[0..message.len]));
     try testing.expectEqual(@as(?Connection.Failure, error.TextInvalid), connection.failure);
     // RFC 6455 §7.4.1: 1007, data that is not consistent with the type of the message.
-    const owed = output[0..connection.write_pending(&output, support.example_key)];
-    const read = (try frame.read_header(owed)).?;
+    const due = output[0..connection.write_pending(&output, support.example_key)];
+    const read = (try frame.read_header(due)).?;
     try testing.expectEqual(frame.Opcode.close, read.header.opcode);
-    frame.mask(owed[read.len..], read.header.mask_key.?, 0);
-    try testing.expectEqualSlices(u8, &.{ 0x03, 0xef }, owed[read.len..]);
+    frame.mask(due[read.len..], read.header.mask_key.?, 0);
+    try testing.expectEqualSlices(u8, &.{ 0x03, 0xef }, due[read.len..]);
     // A text message that ends inside a character fails too (RFC 6455 §5.6).
     const cut = "\x81\x01\xc3";
     var cut_connection = support.init(.client);

@@ -100,8 +100,8 @@ pub const Error = error{
 /// Calls of `write_data` for one part of a message, at most: one that takes the part, and the
 /// ones that write what an encoder held.
 const calls_per_part_max = 4;
-/// The frames a connection owes at once, at most: a Pong and a Close frame.
-const owed_frames_max = 2;
+/// The frames due on a connection at once, at most: a Pong and a Close frame.
+const frames_due_max = 2;
 /// The bytes of the tunnel the pool gives at a time, and the bytes the client holds until it
 /// read them: one piece, after a frame that the pieces before cut (RFC 6455 §5.2, §5.5).
 const piece_len = constants.websocket.client_piece_len;
@@ -137,8 +137,8 @@ var encoder: websocket.deflate.Encoder align(@alignOf(websocket.deflate.Encoder)
 /// The bytes of the tunnel that wait for `receive`.
 var input: [input_len]u8 = undefined;
 var input_used: usize = 0;
-/// The frames the client owes the server. The first `frames_handed` bytes are with the pool,
-/// which reads them in place until `body_taken`.
+/// The frames the client has yet to send the server. The first `frames_handed` bytes are
+/// with the pool, which reads them in place until `body_taken`.
 var frames: [constants.websocket.client_frames_len]u8 = undefined;
 var frames_used: usize = 0;
 var frames_handed: usize = 0;
@@ -232,7 +232,7 @@ pub fn on_piece(held: client.Event.Piece) !void {
     input_used += held.len;
     pool.release_body(held.id);
     try read_frames();
-    try write_owed();
+    try write_due_frames();
     try hand_frames();
 }
 
@@ -333,7 +333,7 @@ fn read_frames() !void {
     for (0..constants.websocket.passes_max) |_| {
         const received = connection.receive(input[offset..input_used], &decoded) catch {
             // The server's bytes broke a rule of RFC 6455 or RFC 7692, which `connection.failure`
-            // names. The connection owes the Close frame with the rule's status code.
+            // names. The Close frame with the rule's status code is due.
             failed = true;
             offset = input_used;
             break;
@@ -364,7 +364,7 @@ fn take_event(event: websocket.Connection.Event) !void {
             answer_len += bytes.len;
         },
         .end => try on_answer(),
-        // The connection owes the Pong itself, which `write_owed` writes.
+        // The Pong is now due, and `write_due_frames` writes it.
         .ping => |payload| {
             if (steps[step] != .ask_ping or !std.mem.eql(u8, payload, server_ping_payload)) return error.AnswerWrong;
             server_pings += 1;
@@ -374,7 +374,7 @@ fn take_event(event: websocket.Connection.Event) !void {
             pongs += 1;
             try advance();
         },
-        // The connection owes the Close frame that answers this one, when the client sent none.
+        // The Close frame that answers this one is due, when the client sent none.
         .close => |close| {
             close_seen = true;
             close_code = if (close.code) |code| @intFromEnum(code) else 0;
@@ -402,12 +402,12 @@ fn advance() !void {
     try take_step();
 }
 
-/// Writes each frame that the connection owes: the Pong of the last Ping, and the Close frame
+/// Writes each frame due on the connection: the Pong of the last Ping, and the Close frame
 /// that answers the server's or names a failure.
-fn write_owed() !void {
-    // Bounded: the connection owes a Pong and a Close frame at most.
-    for (0..owed_frames_max) |_| {
-        if (!connection.owes()) return;
+fn write_due_frames() !void {
+    // Bounded: a Pong and a Close frame are due at most.
+    for (0..frames_due_max) |_| {
+        if (!connection.frame_due()) return;
         const written = connection.write_pending(frames[frames_used..], mask_key());
         if (written == 0) return error.WorkUnfinished;
         frames_used += written;

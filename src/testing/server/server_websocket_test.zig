@@ -168,7 +168,8 @@ test "design §8 step 132: a header and a control frame that a run cuts at each 
         try expect_echo(.text, fragments, 1, fragments.len);
         try expect_echo(.binary, whole, 1, whole.len);
         try read_pongs();
-        // RFC 6455 §5.5.3: a Pong answers the most recent Ping, so one run may owe one for two.
+        // RFC 6455 §5.5.3: a Pong answers the most recent Ping, so one run may make one due
+        // for two.
         try testing.expect(tunnels.pongs >= 1 and tunnels.pongs <= 2);
         try expect_all_read();
     }
@@ -177,8 +178,8 @@ test "design §8 step 132: a header and a control frame that a run cuts at each 
 test "RFC 6455 §5.5.2: the Pong of a Ping before a message of one frame leaves before the echo" {
     defer server_mode.routes_mode = .none;
     const tunnel = try open(false);
-    // One run holds the Ping and the message's first bytes, so the route owes the Pong when
-    // it starts to place the echo. The Pong goes before the bytes placed, and not over them.
+    // One run holds the Ping and the message's first bytes, so the Pong is due when the
+    // route starts to place the echo. The Pong goes before the bytes placed, and not over them.
     const message = bytes_of(1000);
     const run_lens = [_]usize{ run_len_max, 500, 20 };
     for (run_lens) |run_len| {

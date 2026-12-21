@@ -7,7 +7,7 @@
 //!   `websocket.deflate.accept`, and answers 101. It sets the request's timer for the first Ping.
 //! - `on_data` runs at each piece of the tunnel's bytes. It copies the piece into the route's
 //!   own `input`, since `receive` unmasks a payload in place, and reads the events. It echoes
-//!   each message once it is whole, and writes the frames that the connection owes: the Pong
+//!   each message once it is whole, and writes the frames due on the connection: the Pong
 //!   of a Ping, and the Close frame that answers the client's.
 //! - `on_timer` writes a Ping and sets the timer again.
 //! - Once both Close frames passed, the route ends its response, which closes the connection:
@@ -41,8 +41,8 @@ const decoded_len = 256;
 const pieces_per_event_max = 4;
 const events_per_piece_max = 64;
 const frames_per_message_max = 8;
-/// The frames a connection owes at once, at most: a Pong and a Close frame.
-const owed_frames_max = 2;
+/// The frames due on a connection at once, at most: a Pong and a Close frame.
+const frames_due_max = 2;
 
 comptime {
     assert(input_len > websocket.constants.protocol.frame_header_len_max + websocket.constants.protocol.control_payload_len_max);
@@ -86,8 +86,8 @@ pub const Echo = struct {
     pub const State = struct {
         /// The route answered 101, so `connection` is set.
         upgraded: bool = false,
-        /// The connection failed (RFC 6455 §7.1.7): the route sends the Close frame it owes
-        /// and ends.
+        /// The connection failed (RFC 6455 §7.1.7): the route sends the Close frame
+        /// due and ends.
         failed: bool = false,
         /// The handshake agreed permessage-deflate.
         deflate: bool = false,
@@ -148,7 +148,7 @@ pub const Echo = struct {
             const piece = body.next() orelse break;
             try take_piece(app, state, piece, response);
         }
-        try write_owed(state, response);
+        try write_due_frames(state, response);
         // RFC 6455 §7.1.1: once both Close frames passed, the server closes the transport. The
         // end of the route's bytes closes the tunnel's connection. A failed connection closes
         // after the Close frame that names the failure (§7.1.7).
@@ -203,8 +203,8 @@ fn read_frames(app: *App, state: *Echo.State, response: *server.Response) !void 
     for (0..events_per_piece_max) |_| {
         const received = state.connection.receive(state.input[offset..state.input_len], &decoded) catch {
             // The client's bytes broke a rule of RFC 6455 or RFC 7692, which `connection.failure`
-            // names. The connection owes the Close frame with the rule's status code, and reads
-            // nothing more.
+            // names. The Close frame with the rule's status code is due, and the connection
+            // reads nothing more.
             state.failed = true;
             offset = state.input_len;
             break;
@@ -235,10 +235,11 @@ fn take_event(app: *App, state: *Echo.State, event: websocket.Connection.Event, 
             state.message_len += bytes.len;
         },
         .end => try echo(app, state, response),
-        // The connection owes the Pong itself, which `write_owed` writes.
+        // The Pong is now due, and `write_due_frames` writes it.
         .ping => {},
         .pong => |payload| app.pongs += @intFromBool(std.mem.eql(u8, payload, ping_payload)),
-        // The connection owes the Close frame that answers this one, and reads nothing after it.
+        // The Close frame that answers this one is due, and the connection reads nothing after
+        // it.
         .close => |close| app.close_code = close.code,
     }
 }
@@ -263,13 +264,13 @@ fn echo(app: *App, state: *Echo.State, response: *server.Response) !void {
     app.compressed += @intFromBool(encoder != null);
 }
 
-/// Writes each frame that the connection owes: the Pong of the last Ping, and the Close frame
+/// Writes each frame due on the connection: the Pong of the last Ping, and the Close frame
 /// that answers the client's or names a failure.
-fn write_owed(state: *Echo.State, response: *server.Response) !void {
+fn write_due_frames(state: *Echo.State, response: *server.Response) !void {
     var frame: [websocket.constants.protocol.frame_header_len_max + websocket.constants.protocol.control_payload_len_max]u8 = undefined;
-    // Bounded: the connection owes a Pong and a Close frame at most.
-    for (0..owed_frames_max) |_| {
-        if (!state.connection.owes()) return;
+    // Bounded: a Pong and a Close frame are due at most.
+    for (0..frames_due_max) |_| {
+        if (!state.connection.frame_due()) return;
         const written = state.connection.write_pending(&frame, null);
         try write(response, frame[0..written]);
     }

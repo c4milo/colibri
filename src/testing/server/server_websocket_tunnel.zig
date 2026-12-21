@@ -10,8 +10,8 @@ const constants = @import("../constants.zig");
 
 const protocol = websocket.constants.protocol;
 
-/// The frames a connection owes at once, at most: a Pong and a Close frame.
-const owed_frames_max = 2;
+/// The frames due on a connection at once, at most: a Pong and a Close frame.
+const frames_due_max = 2;
 
 /// Bytes of a frame that a tunnel holds between two pieces, at most: a header whole, and a
 /// control frame whole (RFC 6455 §5.2, §5.5). The connection reads each byte of a payload.
@@ -21,7 +21,7 @@ pub const cut_len_max = protocol.frame_header_len_max + protocol.control_payload
 pub const Tunnel = struct {
     /// The route answered 101, so `connection` is set.
     upgraded: bool = false,
-    /// The connection failed (RFC 6455 §7.1.7): the route sends the Close frame it owes and ends.
+    /// The connection failed (RFC 6455 §7.1.7): the route sends the Close frame due and ends.
     failed: bool = false,
     /// The handshake agreed permessage-deflate.
     deflate: bool = false,
@@ -87,17 +87,17 @@ pub fn count_direct(state: *Tunnel, response: *server.Response) !void {
     try response.placed(len);
 }
 
-/// Writes each frame that the connection owes: the Pong of the last Ping, and the Close frame
+/// Writes each frame due on the connection: the Pong of the last Ping, and the Close frame
 /// that answers the client's or names a failure.
-pub fn write_owed(state: *Tunnel, response: *server.Response) !void {
-    // Bounded: the connection owes a Pong and a Close frame at most.
-    for (0..owed_frames_max) |_| {
-        if (!state.connection.owes()) return;
-        // A frame is owed before a message of one frame starts, or once a failure dropped the
+pub fn write_due_frames(state: *Tunnel, response: *server.Response) !void {
+    // Bounded: a Pong and a Close frame are due at most.
+    for (0..frames_due_max) |_| {
+        if (!state.connection.frame_due()) return;
+        // A frame is due before a message of one frame starts, or once a failure dropped the
         // bytes placed: no frame goes over them. `receive_into` read the frame that this one
         // answers, or failed the connection, and the route counted the echoes before that call.
         assert(!state.placing and state.direct.len == 0);
-        // The frame's memory is declared here, so a run of bytes that owes none fills none.
+        // The frame's memory is declared here, so a run of bytes that makes none due fills none.
         var frame: [protocol.frame_header_len_max + protocol.control_payload_len_max]u8 = undefined;
         const written = state.connection.write_pending(&frame, null);
         try response.body().writeAll(frame[0..written]);

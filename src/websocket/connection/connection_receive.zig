@@ -65,16 +65,16 @@ pub fn receive(connection: *Connection, comptime in_place: bool, input: Input(in
     };
 }
 
-/// Fails the connection (RFC 6455 §7.1.7): it reads nothing more, and owes the Close frame that
-/// reports `failure`.
+/// Fails the connection (RFC 6455 §7.1.7): it reads nothing more, and the Close frame that
+/// reports `failure` is due.
 pub fn fail(connection: *Connection, failure: Failure) Error {
     assert(connection.failure == null);
     connection.failure = failure;
     connection.inflating.release(connection.decoders);
-    connection.pong_owed = false;
+    connection.pong_due = false;
     if (!connection.close_sent) {
-        connection.close_owed = true;
-        connection.close_owed_code = close_code_of(failure);
+        connection.close_due = true;
+        connection.close_due_code = close_code_of(failure);
     }
     // RFC 6455 §7.1.7: the connection is failed, and each later `receive` says so.
     return error.ConnectionFailed;
@@ -156,7 +156,7 @@ fn ping(connection: *Connection, payload: []const u8) Event {
     if (!connection.close_sent) {
         @memcpy(connection.pong[0..payload.len], payload);
         connection.pong_len = @intCast(payload.len);
-        connection.pong_owed = true;
+        connection.pong_due = true;
     }
     return .{ .ping = payload };
 }
@@ -178,12 +178,12 @@ fn close(connection: *Connection, payload: []const u8) Error!Close {
     }
     connection.close_received = true;
     connection.inflating.release(connection.decoders);
-    connection.pong_owed = false;
+    connection.pong_due = false;
     // RFC 6455 §5.5.1: an endpoint that receives a Close frame and did not send one MUST send
     // one in response, and typically echoes the status code it received.
     if (!connection.close_sent) {
-        connection.close_owed = true;
-        connection.close_owed_code = body.code;
+        connection.close_due = true;
+        connection.close_due_code = body.code;
     }
     return body;
 }

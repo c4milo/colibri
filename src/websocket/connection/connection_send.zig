@@ -221,8 +221,8 @@ fn write_close_frame(connection: *const Connection, output: []u8, close: Close, 
 /// This side's Close frame left: it writes no data frame after it (RFC 6455 §5.5.1).
 fn sent_close(connection: *Connection) void {
     connection.close_sent = true;
-    connection.close_owed = false;
-    connection.pong_owed = false;
+    connection.close_due = false;
+    connection.pong_due = false;
     connection.sending = null;
     connection.sending_compressed = false;
     connection.sending_started = false;
@@ -231,16 +231,16 @@ fn sent_close(connection: *Connection) void {
 
 pub fn write_pending(connection: *Connection, output: []u8, mask_key: ?frame.MaskKey) usize {
     assert((connection.role == .client) == (mask_key != null));
-    if (connection.pong_owed) {
+    if (connection.pong_due) {
         // RFC 6455 §5.5.3: a Pong carries the payload of the Ping it answers.
         const payload = connection.pong[0..connection.pong_len];
         const written = write_frame(output, .{ .opcode = .pong, .mask_key = mask_key, .payload_len = payload.len }, payload) catch return 0;
-        connection.pong_owed = false;
+        connection.pong_due = false;
         return written;
     }
-    if (connection.close_owed) {
+    if (connection.close_due) {
         // The code is the peer's, which `receive` held to RFC 6455 §7.4, or a failure's.
-        const written = write_close_frame(connection, output, .{ .code = connection.close_owed_code }, mask_key) catch |failure| switch (failure) {
+        const written = write_close_frame(connection, output, .{ .code = connection.close_due_code }, mask_key) catch |failure| switch (failure) {
             error.NoSpaceLeft => return 0,
             else => unreachable,
         };
