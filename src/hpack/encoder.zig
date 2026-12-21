@@ -66,7 +66,7 @@ pub const Encoder = struct {
     /// The block since the last `commit_block` inserted into the mirror.
     inserted_uncommitted: bool,
     /// A block was abandoned after an insert, so the next block empties both tables first.
-    empty_owed: bool,
+    empty_tables_first: bool,
 
     pub const Error = core.Writer.Error;
 
@@ -85,7 +85,7 @@ pub const Encoder = struct {
         encoder.chosen_min = capacity;
         encoder.huffman = huffman;
         encoder.inserted_uncommitted = false;
-        encoder.empty_owed = false;
+        encoder.empty_tables_first = false;
     }
 
     /// The peer changed its limit and this endpoint has acknowledged it.
@@ -96,15 +96,15 @@ pub const Encoder = struct {
         assert(encoder.chosen <= encoder.capacity_limit);
     }
 
-    /// Opens a block: writes the size updates a capacity change owes (RFC 7541 §4.2), or nothing.
-    /// The capacity is not declared until `commit_block`, because a block the caller abandons
-    /// never reaches the peer and owes its updates again. After a block abandoned with an insert,
-    /// it writes the two updates that empty both tables (decision 132).
+    /// Opens a block: writes the size updates that a capacity change requires (RFC 7541 §4.2), or
+    /// nothing. The capacity is not declared until `commit_block`, because a block the caller
+    /// abandons never reaches the peer, and the next block carries its updates again. After a block
+    /// abandoned with an insert, it writes the two updates that empty both tables (decision 132).
     pub fn begin_block(encoder: *Encoder, output: *Writer) Error!void {
         // Decision 132: the block before this one was abandoned after an insert.
-        if (encoder.inserted_uncommitted) encoder.empty_owed = true;
+        if (encoder.inserted_uncommitted) encoder.empty_tables_first = true;
         var cursor = output.*;
-        if (encoder.empty_owed) {
+        if (encoder.empty_tables_first) {
             // RFC 7541 §6.3: a size update to 0 evicts every entry of the peer's table, and the
             // second one sets the capacity. §4.2 allows two updates at a block's start.
             try write_size_update(&cursor, 0);
@@ -117,7 +117,7 @@ pub const Encoder = struct {
             if (encoder.chosen != encoder.declared) try write_size_update(&cursor, encoder.chosen);
         }
         output.* = cursor;
-        if (encoder.empty_owed) encoder.table.resize(0);
+        if (encoder.empty_tables_first) encoder.table.resize(0);
         encoder.table.resize(encoder.chosen_min);
         encoder.table.resize(encoder.chosen);
     }
@@ -130,7 +130,7 @@ pub const Encoder = struct {
         encoder.declared = encoder.chosen;
         encoder.chosen_min = encoder.chosen;
         encoder.inserted_uncommitted = false;
-        encoder.empty_owed = false;
+        encoder.empty_tables_first = false;
         assert(encoder.table.capacity == encoder.declared);
     }
 

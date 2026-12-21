@@ -203,7 +203,7 @@ test "a field that does not fit the output is not written at all, and not insert
     try testing.expectEqual(0, test_encoder.table.len());
 }
 
-test "a block the caller abandons owes its size update again" {
+test "a block the caller abandons leaves its size update unsent" {
     test_encoder.init(4096, .never);
     test_encoder.set_capacity_limit(100);
     var buffer: [test_block_len_max]u8 = @splat(0);
@@ -212,7 +212,7 @@ test "a block the caller abandons owes its size update again" {
     try testing.expectEqualSlices(u8, "\x3f\x45", output.written());
     // The caller found no room for a field line and threw the block away, so the peer never read
     // the update. RFC 7541 §4.2: the decoder's table holds the capacity last declared to it, so
-    // the next block owes the same update.
+    // the next block carries the same update.
     output = Writer.init(&buffer);
     try test_encoder.begin_block(&output);
     test_encoder.commit_block();
@@ -334,12 +334,12 @@ test "decision 132: a block abandoned after an insert makes the next one empty b
     // literal again, since both tables are empty.
     try testing.expectStringStartsWith(next, empty_then_4096);
     try testing.expectEqual(0x40, next[empty_then_4096.len] & 0xc0);
-    // The block after it owes nothing, and finds the line in both tables.
+    // The block after it carries no update, and finds the line in both tables.
     const after = try expect_committed(abandon_lines[0..1], .incremental);
     try testing.expectEqual(1, after.len);
 }
 
-test "decision 132: a block abandoned with no insert, or committed, owes no update" {
+test "decision 132: a block abandoned with no insert, or committed, leaves no update unsent" {
     test_encoder.init(4096, .never);
     peer_decoder.init(4096);
     _ = try expect_committed(abandon_lines[0..2], .incremental);
@@ -376,7 +376,7 @@ fn fuzz_abandon(_: void, smith: *testing.Smith) anyerror!void {
             try abandon(abandon_lines[at .. at + 1], indexing);
         }
     }
-    // A last block reads the same lines whatever the steps left owed.
+    // A last block reads the same lines whatever the steps left unsent.
     _ = try expect_committed(&abandon_lines, .incremental);
 }
 
