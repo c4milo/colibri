@@ -106,13 +106,13 @@ Run it with `zig build example-colibri_server`. [colibri.Server](#colibriserver)
 ## Adding colibri
 
 ```sh
-zig fetch --save git+https://github.com/c4milo/colibri#v0.29.0
+zig fetch --save git+https://github.com/c4milo/colibri#v0.29.1
 zig fetch --save=stdx git+https://github.com/c4milo/stdx#v0.12.0
 ```
 
 Depend on a release tag, or on a commit for a change made since. Depend on stdx at the commit
 that colibri's `build.zig.zon` pins at that tag or commit: tag v0.12.0, commit `7afb4cd0`, for
-v0.29.0.
+v0.29.1.
 
 From [`tools/consumer/build.zig`](../tools/consumer/build.zig), a program that uses `.private`:
 
@@ -2401,6 +2401,9 @@ connection.init(.{
   a new key of four random bytes for each frame (RFC 6455 §5.3).
 - The pool sends no second copy of an upgrade whose connection closed with no answer, since the
   key is yours. That exchange ends `closed`.
+- The connection that carries the upgrade takes no other request until the upgrade's exchange
+  ends. A pool of one TCP connection holds your other requests back until then: after a 101,
+  until the tunnel's end.
 
 `write_body` sends your frames, with no framing of HTTP. The pool copies no piece, so the frames
 stay in place until `body_taken`:

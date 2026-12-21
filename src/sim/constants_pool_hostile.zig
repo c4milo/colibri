@@ -17,8 +17,14 @@ pub const status_under_100_seeds = [_]u64{ seed_status_000_finished, seed_status
 
 /// The seed of the nightly run of 2026-12-20 in which the program hands an empty piece to a
 /// streamed request that waits behind a websocket upgrade, in an honest life of one connection
-/// (design §8 step 133). The 101 refuses the request, which then goes on the next connection.
+/// (design §8 step 133). The request waits for the upgrade's end, and then goes on the next
+/// connection (design §8 step 141).
 pub const seed_empty_piece_behind_upgrade: u64 = 0x6b27c11e;
+
+/// The seed of the nightly run of 2026-12-21 in which a request waits behind two websocket
+/// upgrades in turn, in an honest life of one connection (design §8 step 141). The pool queued it
+/// behind each upgrade, each 101 refused it, and the second refusal ended it `refused`.
+pub const seed_request_behind_two_upgrades: u64 = 0x6b292f6a;
 
 /// The steps of one seed. Each is one step of a server or one call of the program, or a few
 /// calls of one kind.
