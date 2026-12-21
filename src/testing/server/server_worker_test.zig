@@ -165,7 +165,7 @@ test "design §8 step 80: a socket that holds bytes in flight begins no second s
     // engine, and the socket still holds the first response alone.
     deliver(worker, index, get, constants.tick_ns);
     try testing.expectEqualStrings(response, staged(worker, index));
-    try testing.expect(worker.session.entries[index].send_owed);
+    try testing.expect(worker.session.entries[index].has_unsent);
     // The send ends, and the step after it begins a send of the second response.
     send_took(worker, index, response.len);
     try testing.expectEqualStrings(response, staged(worker, index));

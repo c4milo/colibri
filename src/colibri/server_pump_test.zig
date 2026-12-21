@@ -1,8 +1,8 @@
 //! The tests of the calls `server_pump.zig` makes on its engine (decision 176, design §8 steps 79
 //! and 80): a step passes the engine a socket's unread bytes and never a read of none, and it
-//! begins a send before it reads the engine's events, only when its entry may owe and the socket
-//! has no send in flight. The engine here is a stand-in that notes each call, so the tests open
-//! no socket and run no protocol. `fake_host_send_test.zig` runs the same loop over the real
+//! begins a send before it reads the engine's events, only when its entry has unsent bytes and the
+//! socket has no send in flight. The engine here is a stand-in that notes each call, so the tests
+//! open no socket and run no protocol. `fake_host_send_test.zig` runs the same loop over the real
 //! engine.
 const std = @import("std");
 const server = @import("server");
@@ -13,7 +13,7 @@ const testing = std.testing;
 /// The one connection of the tests, in slot 0. Generation 0 names no connection (decision 119).
 const connection: server.ConnectionHandle = .{ .slot = 0, .generation = 1 };
 /// What the stand-in engine's `output_stream` returns.
-const owed = "HTTP/1.1 200 OK\r\n\r\n";
+const output_bytes = "HTTP/1.1 200 OK\r\n\r\n";
 /// The unread bytes of a test's socket, which the stand-in engine consumes whole.
 const unread_len = 4;
 /// The instant of each test's step.
@@ -23,7 +23,7 @@ const now_ns: u64 = 1;
 const calls_max = 32;
 
 /// Stands in for the engine: counts each call and notes their order, reports the events a test
-/// queued, one a call, and returns `owed` to send. Test-only.
+/// queued, one a call, and returns `output_bytes` to send. Test-only.
 const Engine = struct {
     stream_reads: usize = 0,
     event_reads: usize = 0,
@@ -72,7 +72,7 @@ const Engine = struct {
         engine.note('b');
         engine.begun += 1;
         if (engine.queued_after_begin) engine.queued = &send_event;
-        return owed;
+        return output_bytes;
     }
 
     pub fn accept(_: *Engine, _: Accepted, _: u64) ?server.ConnectionHandle {
@@ -118,7 +118,7 @@ const Socket = struct {
 const Run = struct {
     engine: Engine = .{},
     router: Router = .{},
-    entries: [1]pump.Entry = .{.{ .handle = connection, .attached = true, .closing = false, .send_owed = false }},
+    entries: [1]pump.Entry = .{.{ .handle = connection, .attached = true, .closing = false, .has_unsent = false }},
     entry_of: [1]?u32 = .{0},
     sockets: [1]Socket = .{.{}},
     pending: std.bit_set.IntegerBitSet(1) = .initEmpty(),
@@ -158,11 +158,11 @@ test "decision 176: a step passes its unread bytes once, and begins one send for
     // The engine consumed the bytes with its `send`, and no read follows with none left.
     try testing.expectEqual(1, run.engine.stream_reads);
     try testing.expectEqual(0, run.sockets[0].unread_len);
-    // The step gave the socket the bytes, and the entry owes nothing.
+    // The step gave the socket the bytes, and the entry has no unsent bytes.
     try testing.expectEqual(1, run.engine.begun);
-    try testing.expectEqualStrings(owed, run.sockets[0].outgoing);
-    try testing.expect(!run.entries[0].send_owed);
-    // An entry that owes nothing asks the engine for nothing.
+    try testing.expectEqualStrings(output_bytes, run.sockets[0].outgoing);
+    try testing.expect(!run.entries[0].has_unsent);
+    // An entry with no unsent bytes asks the engine for nothing.
     pump.begin_send(&run, 0);
     try testing.expectEqual(1, run.engine.begun);
 }
@@ -175,13 +175,13 @@ test "design §8 step 80: what the router wrote is in flight before the engine's
     // The read reported the request, which the router may answer: the send begins next, and the
     // read of the engine's events comes last.
     try testing.expectEqualStrings("rbe", run.engine.calls()[0..3]);
-    try testing.expectEqualStrings(owed, run.sockets[0].outgoing);
+    try testing.expectEqualStrings(output_bytes, run.sockets[0].outgoing);
     // The send ended. The `finished` of a response brings no bytes, so its step begins no send.
     run.sockets[0].outgoing = "";
     run.engine.queued = &finished_event;
     pump.step(&run, 0, &run.sockets[0], now_ns);
     try testing.expectEqual(1, run.engine.begun);
-    try testing.expect(!run.entries[0].send_owed);
+    try testing.expect(!run.entries[0].has_unsent);
 }
 
 test "design §8 step 80: the router may write at the end of a request and at a writable" {
@@ -207,12 +207,12 @@ test "decision 119 as amended: over TLS a step begins no send, and the driver's 
     pump.step(&run, 0, &run.sockets[0], now_ns);
     // Both requests were routed, and the step began no send.
     try testing.expectEqualStrings("reee", run.engine.calls());
-    try testing.expect(run.sockets[0].outgoing.len == 0 and run.entries[0].send_owed);
+    try testing.expect(run.sockets[0].outgoing.len == 0 and run.entries[0].has_unsent);
     try testing.expect(!run.pending.isSet(0));
     // The driver's one call seals both responses into one record.
     pump.begin_send_sealed(&run, 0);
     try testing.expectEqualStrings("reeeb", run.engine.calls());
-    try testing.expectEqualStrings(owed, run.sockets[0].outgoing);
+    try testing.expectEqualStrings(output_bytes, run.sockets[0].outgoing);
     // In cleartext a response's send begins as soon as it is routed, before the events are read.
     // The second response waits for the send's end: a socket has one send in flight at most.
     var cleartext: Run = .{};
@@ -220,7 +220,7 @@ test "decision 119 as amended: over TLS a step begins no send, and the driver's 
     cleartext.engine.queued = &two_requests;
     pump.step(&cleartext, 0, &cleartext.sockets[0], now_ns);
     try testing.expectEqualStrings("rbeee", cleartext.engine.calls());
-    try testing.expect(cleartext.entries[0].send_owed and !cleartext.pending.isSet(0));
+    try testing.expect(cleartext.entries[0].has_unsent and !cleartext.pending.isSet(0));
     // The send ended. The driver's call takes nothing of an entry in cleartext, and the next
     // step begins a send of the second response.
     cleartext.sockets[0].outgoing = "";
@@ -246,9 +246,9 @@ test "design §8 step 80: an engine that reports a send after each send begins i
         pump.begin_send_sealed(&run, 0);
         try testing.expectEqual(1, run.engine.begun);
         try testing.expect(!run.pending.isSet(0));
-        // The entry owes again, and no step and no call of the driver begins a send before this
-        // one ends.
-        run.entries[0].send_owed = true;
+        // The entry has unsent bytes again, and no step and no call of the driver begins a send
+        // before this one ends.
+        run.entries[0].has_unsent = true;
         pump.step(&run, 0, &run.sockets[0], now_ns);
         pump.begin_send_sealed(&run, 0);
         try testing.expectEqual(1, run.engine.begun);
@@ -263,47 +263,47 @@ test "design §8 step 80: what the router wrote to an event of the engine's is i
     // pass began a send of what the router wrote. It read the events again, for what that brought.
     try testing.expectEqual(0, run.engine.stream_reads);
     try testing.expectEqualStrings("eebe", run.engine.calls());
-    try testing.expectEqualStrings(owed, run.sockets[0].outgoing);
+    try testing.expectEqualStrings(output_bytes, run.sockets[0].outgoing);
     try testing.expect(!run.pending.isSet(0));
 }
 
-test "decision 176: a socket with a send in flight begins no other, and its entry stays owing" {
+test "decision 176: a socket with a send in flight begins no other, and its entry keeps has_unsent" {
     var run: Run = .{};
     run.sockets[0].outgoing = in_flight;
     run.engine.queued = &send_event;
     pump.step(&run, 0, &run.sockets[0], now_ns);
     try testing.expectEqual(0, run.engine.begun);
-    // The entry stays owing, and waits for the send's end with no pass more.
-    try testing.expect(run.entries[0].send_owed and !run.pending.isSet(0));
-    // The send ends, and the next send takes what the entry owes.
+    // The entry keeps `has_unsent`, and waits for the send's end with no pass more.
+    try testing.expect(run.entries[0].has_unsent and !run.pending.isSet(0));
+    // The send ends, and the next send takes the entry's unsent bytes.
     run.sockets[0].outgoing = "";
     pump.begin_send(&run, 0);
     try testing.expectEqual(1, run.engine.begun);
-    try testing.expectEqualStrings(owed, run.sockets[0].outgoing);
+    try testing.expectEqualStrings(output_bytes, run.sockets[0].outgoing);
 }
 
-test "design §8 step 80: a stopped socket begins no send, and its entry stays owing" {
+test "design §8 step 80: a stopped socket begins no send, and its entry keeps has_unsent" {
     for ([_]bool{ false, true }) |tls| {
         var run: Run = .{};
         run.entries[0].tls = tls;
-        run.entries[0].send_owed = true;
+        run.entries[0].has_unsent = true;
         // The socket failed, so it sends no more: neither a step nor the driver asks the engine.
         run.sockets[0].failed = true;
         pump.step(&run, 0, &run.sockets[0], now_ns);
         pump.begin_send_sealed(&run, 0);
         try testing.expectEqual(0, run.engine.begun);
-        try testing.expect(run.entries[0].send_owed and !run.pending.isSet(0));
+        try testing.expect(run.entries[0].has_unsent and !run.pending.isSet(0));
     }
 }
 
-test "an entry that a new socket takes owes nothing of its last connection" {
+test "an entry that a new socket takes has no unsent bytes of its last connection" {
     var run: Run = .{};
-    // The entry's last connection ended while it owed bytes.
-    run.entries[0] = .{ .handle = pump.no_connection, .attached = false, .closing = true, .send_owed = true };
+    // The entry's last connection ended while it had unsent bytes.
+    run.entries[0] = .{ .handle = pump.no_connection, .attached = false, .closing = true, .has_unsent = true };
     run.entry_of[0] = null;
     try testing.expect(pump.accept(&run, 0, true, now_ns));
     try testing.expect(run.entries[0].attached and !run.entries[0].closing);
-    try testing.expect(!run.entries[0].send_owed and run.entries[0].tls);
+    try testing.expect(!run.entries[0].has_unsent and run.entries[0].tls);
     pump.begin_send(&run, 0);
     try testing.expectEqual(0, run.engine.begun);
 }

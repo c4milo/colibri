@@ -18,15 +18,15 @@ test "design §8 step 80: an entry over TLS begins no send in its step, and its 
     entry.tls = true;
     support.deliver(worker, index, support.get, constants.tick_ns);
     // The step wrote the response, and the socket holds nothing yet.
-    try testing.expect(support.staged(worker, index).len == 0 and entry.send_owed);
+    try testing.expect(support.staged(worker, index).len == 0 and entry.has_unsent);
     // The worker begins the send once every entry of the turn was stepped.
     server_worker.begin_send_sealed(worker, index);
     try testing.expectEqualStrings(support.response, support.staged(worker, index));
-    try testing.expect(!entry.send_owed);
-    // The entry owes again. A socket that holds bytes in flight begins no second send.
-    entry.send_owed = true;
+    try testing.expect(!entry.has_unsent);
+    // The entry has unsent bytes again. A socket that holds bytes in flight begins no second send.
+    entry.has_unsent = true;
     server_worker.begin_send_sealed(worker, index);
-    try testing.expect(entry.send_owed);
+    try testing.expect(entry.has_unsent);
 }
 
 test "design §8 step 80: a stopped socket begins no send" {
@@ -38,7 +38,7 @@ test "design §8 step 80: a stopped socket begins no send" {
     // The socket failed, so it sends no more, and the entry's bytes stay with the engine.
     worker.sockets[index].failed = true;
     server_worker.begin_send_sealed(worker, index);
-    try testing.expect(support.staged(worker, index).len == 0 and entry.send_owed);
+    try testing.expect(support.staged(worker, index).len == 0 and entry.has_unsent);
 }
 
 test "design §8 step 80: the turn that answers an entry over TLS begins its send and arms its socket" {

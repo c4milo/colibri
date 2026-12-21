@@ -10,24 +10,25 @@
 //!
 //! `step` serves one socket. It repeats three things until none of them moves:
 //!   1. passes the socket's unread bytes to the engine and routes every event it reports;
-//!   2. in cleartext, begins a send of what the connection owes, which the engine returns where
-//!      it holds it (decision 176), when the entry may owe and the socket has no send in flight;
+//!   2. in cleartext, begins a send of the connection's unsent bytes, which the engine returns
+//!      where it holds them (decision 176), when the entry has unsent bytes and the socket has
+//!      no send in flight;
 //!   3. reads the engine's events until it reports none.
 //! The router writes each response as it takes the request's events. A socket with no unread
 //! bytes passes none, so the engine is not asked to read nothing, and the third thing reads what
 //! its connection reports.
 //!
 //! In cleartext the send begins before the read of the events, as the copy of `send_stream` did
-//! (design §8 step 80). An entry's `send_owed` says that its connection may owe bytes: the
-//! router took the event that ends a request or a `writable`, or the engine reported a `send`.
-//! A response that the first thing wrote is in flight before the engine is asked for an event,
-//! so the engine reports no `send` for it, and an entry that owes nothing asks the engine for
-//! nothing. Bytes in flight are out (decision 176 as amended). So the third thing reads the
-//! `close` of a connection whose last bytes the second thing put in flight, and the driver arms
+//! (design §8 step 80). An entry's `has_unsent` says that its connection may hold bytes that no
+//! send took yet: the router took the event that ends a request or a `writable`, or the engine
+//! reported a `send`. A response that the first thing wrote is in flight before the engine is asked
+//! for an event, so the engine reports no `send` for it, and an entry with no unsent bytes asks the
+//! engine for nothing. Bytes in flight are out (decision 176 as amended). So the third thing reads
+//! the `close` of a connection whose last bytes the second thing put in flight, and the driver arms
 //! no receive on its socket.
 //!
-//! A socket has one send in flight at most. One that holds bytes in flight, in a send or before
-//! it, begins no other until `sent` hands back what the send took, and its entry stays owing.
+//! A socket has one send in flight at most. One that holds bytes in flight, in a send or before it,
+//! begins no other until `sent` hands back what the send took, and its entry keeps `has_unsent`.
 //! After `output_stream` the engine may report a `send` at once, for bytes that the call had no
 //! room for, such as a coded response's bytes that the output did not hold. A second call would
 //! return no more of them before the send ends, and the engine would report its `send` again.
@@ -62,9 +63,9 @@ pub const Entry = struct {
     /// The engine reported the connection's `half_close`: the socket's write side closes once its
     /// bytes are out, and its receives go on (decision 160).
     half_closing: bool = false,
-    /// The connection may owe its socket bytes that are not in flight: the router took an event
-    /// it may write at, or the engine reported a `send`.
-    send_owed: bool,
+    /// The connection may hold bytes for its socket that no send took yet: the router took an
+    /// event it may write at, or the engine reported a `send`.
+    has_unsent: bool,
     /// Whether the connection runs TLS, where `output_stream` seals records: its entry begins a
     /// send when the driver arms its socket, and never in a step.
     tls: bool = false,
@@ -85,7 +86,7 @@ pub fn accept(run: anytype, index: usize, tls: bool, now_ns: u64) bool {
     // A slot the engine hands out is one whose last connection it reported `ended`.
     assert(state.entry_of[handle.slot] == null);
     state.entry_of[handle.slot] = @intCast(index);
-    entry.* = .{ .handle = handle, .attached = true, .closing = false, .send_owed = false, .tls = tls };
+    entry.* = .{ .handle = handle, .attached = true, .closing = false, .has_unsent = false, .tls = tls };
     return true;
 }
 
@@ -103,16 +104,16 @@ pub fn step(run: anytype, index: usize, socket: anytype, now_ns: u64) void {
         if (!entry.tls) begin_send(run, index);
         drain(run);
         // The router may have written to an event that the drain reported.
-        const owes = !entry.tls and entry.send_owed and takes_send(socket);
-        if (taken.moved or owes) continue;
+        const can_send = !entry.tls and entry.has_unsent and takes_send(socket);
+        if (taken.moved or can_send) continue;
         state.pending.unset(index);
         break;
     } else state.pending.set(index);
-    // A pass follows each event that left a cleartext entry owing, so it owes nothing here that
-    // its socket could take. A TLS entry begins its send once the turn's steps are over.
+    // A pass follows each event that left a cleartext entry with unsent bytes, so none is left
+    // here that its socket could take. A TLS entry begins its send once the turn's steps are over.
 }
 
-/// Begins a send of what the TLS connection of entry `index` owes, which the engine seals. The
+/// Begins a send of the unsent bytes of entry `index`'s TLS connection, which the engine seals. The
 /// driver calls it when it arms the socket, once every entry of the turn was stepped. An entry
 /// in cleartext begins its send in its step. See the header.
 pub fn begin_send_sealed(run: anytype, index: usize) void {
@@ -125,17 +126,18 @@ fn takes_send(socket: anytype) bool {
     return !socket.stopped() and socket.outgoing.len == 0;
 }
 
-/// Begins a send of what the connection of entry `index` owes, and gives its socket the bytes
-/// where the engine holds them (decision 176). An entry that owes nothing asks the engine for
-/// nothing. A socket that holds bytes in flight takes nothing, and its entry stays owing. One
+/// Begins a send of the unsent bytes of entry `index`'s connection, and gives its socket the
+/// bytes where the engine holds them (decision 176). An entry with no unsent bytes asks the engine
+/// for nothing. A socket that holds bytes in flight takes nothing, and its entry keeps
+/// `has_unsent`. One
 /// whose connection ended takes nothing, since its handle names none. The socket sends from
 /// there, and `sent` hands back what each send took.
 pub fn begin_send(run: anytype, index: usize) void {
     const state = run;
     const entry = &state.entries[index];
     const socket = &state.sockets[index];
-    if (!entry.send_owed or !takes_send(socket)) return;
-    entry.send_owed = false;
+    if (!entry.has_unsent or !takes_send(socket)) return;
+    entry.has_unsent = false;
     const to_send = state.engine.output_stream(entry.handle, state.now_ns);
     if (to_send.len > 0) socket.give(to_send);
 }
@@ -202,9 +204,9 @@ pub fn drain(run: anytype) void {
 pub fn route(run: anytype, reported: *const server.Event) void {
     if (request_connection(reported)) |handle| {
         if (is_tcp(run, handle)) {
-            // What the router writes, the connection owes its socket.
+            // What the router writes, the connection has not sent yet.
             const entry = named(run, handle);
-            if (router_writes(reported)) entry.send_owed = true;
+            if (router_writes(reported)) entry.has_unsent = true;
         }
     }
     switch (run.router.handle(&run.engine, reported)) {
@@ -241,7 +243,7 @@ fn request_connection(reported: *const server.Event) ?server.ConnectionHandle {
 fn on_connection_event(state: anytype, reported: *const server.Event) void {
     switch (reported.*) {
         // The entry's next send takes the bytes, in this step or once the send in flight ended.
-        .send => |handle| named(state, handle).send_owed = true,
+        .send => |handle| named(state, handle).has_unsent = true,
         .half_close => |handle| named(state, handle).half_closing = true,
         .close => |handle| named(state, handle).closing = true,
         // A QUIC connection has no socket of its own, and its slot frees in the engine.

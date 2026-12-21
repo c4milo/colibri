@@ -130,6 +130,6 @@ test "design §8 step 80: an entry's send over TLS begins when the driver arms i
     // socket.
     const send = find(turn(operations_len), .send) orelse return error.OperationMissing;
     try testing.expect(std.mem.startsWith(u8, send.kind.send.bytes, "HTTP/1.1 200"));
-    try testing.expect(!host_support.test_server.entries[0].send_owed);
+    try testing.expect(!host_support.test_server.entries[0].has_unsent);
     try stop();
 }

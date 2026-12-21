@@ -13,9 +13,9 @@
 //! `step` serves one socket. It repeats four things until none of them moves:
 //!   1. passes the socket's unread bytes to the engine and routes every event it reports;
 //!   2. writes as much of the owed responses as the connection takes, oldest first;
-//!   3. in cleartext, begins a send of what the connection owes its socket, which the engine
-//!      returns where it holds it (decision 176), when the entry may owe and its socket has no
-//!      send in flight;
+//!   3. in cleartext, begins a send of the connection's unsent bytes, which the engine returns
+//!      where it holds them (decision 176), when the entry has unsent bytes and its socket has
+//!      no send in flight;
 //!   4. reads the engine's events until it reports none.
 //! A socket with no unread bytes passes none, so the engine is not asked to read nothing, and
 //! the fourth thing reads what its connection reports. That may be a request, so a pass follows
@@ -24,13 +24,13 @@
 //! reads it.
 //!
 //! In cleartext the send begins before the read of the events, as the copy of `send_stream` did
-//! (design §8 step 80). An entry's `send_owed` says that its connection may owe bytes: the
-//! engine took bytes of a response, the router took the event that ends a request or a
-//! `writable`, or the engine reported a `send`. A response that the step wrote is in flight
-//! before the engine is asked for an event, so the engine reports no `send` for it, and an
-//! entry that owes nothing asks the engine for nothing. Bytes in flight are out (decision 176
-//! as amended). So the fourth thing reads the `close` of a connection whose last bytes the
-//! third thing put in flight, and the caller arms no receive on its socket.
+//! (design §8 step 80). An entry's `has_unsent` says that its connection may hold bytes that no
+//! send took yet: the engine took bytes of a response, the router took the event that ends a
+//! request or a `writable`, or the engine reported a `send`. A response that the step wrote is in
+//! flight before the engine is asked for an event, so the engine reports no `send` for it, and an
+//! entry with no unsent bytes asks the engine for nothing. Bytes in flight are out (decision 176 as
+//! amended). So the fourth thing reads the `close` of a connection whose last bytes the third thing
+//! put in flight, and the caller arms no receive on its socket.
 //!
 //! Over TLS `output_stream` seals what the output holds into records, and the engine may hold
 //! requests of a record after it consumed the record's bytes, which it reports with its events.
@@ -46,12 +46,12 @@
 //! brings is read in the entry's next step.
 //!
 //! An entry begins one send a turn at most, and only for a socket with no bytes in flight: a
-//! socket's send takes what one `output_stream` returned. After the call the engine may report
-//! a `send` at once, for bytes that the call had no room for, such as records that the TLS
-//! session's buffer did not hold. A second call would return no more of them before the send
-//! ends, and the engine would report its `send` again. So the entry stays owing until `sent`,
-//! and begins a send in the turn after it. The step returns the bytes in flight, and the
-//! caller's socket sends them. `sent` hands back what each send took.
+//! socket's send takes what one `output_stream` returned. After the call the engine may report a
+//! `send` at once, for bytes that the call had no room for, such as records that the TLS session's
+//! buffer did not hold. A second call would return no more of them before the send ends, and the
+//! engine would report its `send` again. So the entry keeps `has_unsent` until `sent`, and begins a
+//! send in the turn after it. The step returns the bytes in flight, and the caller's socket sends
+//! them. `sent` hands back what each send took.
 //!
 //! An event may name another connection than the one `step` serves: a deadline fired there, or
 //! its turn came in the engine's ring. The event changes that connection's entry, and `pending`
@@ -91,7 +91,7 @@ pub const Step = struct {
     to_send: []const u8,
 };
 
-/// What the program holds for one socket: its connection in the engine, and what it owes.
+/// What the program holds for one socket: its connection in the engine, and what it has to send.
 pub const Entry = struct {
     /// The connection the entry was given last. The entry keeps it after the connection ended,
     /// when it names nothing, so a late call for the socket reaches no later connection.
@@ -104,9 +104,9 @@ pub const Entry = struct {
     /// The engine reported the connection's `half_close`: the program closes the socket's write
     /// side once the bytes it holds are out, and reads on (decision 160).
     half_closing: bool = false,
-    /// The connection may owe its socket bytes that are not in flight: the engine took bytes of
-    /// a response, the router took an event it may write at, or the engine reported a `send`.
-    send_owed: bool,
+    /// The connection may hold bytes for its socket that no send took yet: the engine took bytes
+    /// of a response, the router took an event it may write at, or the engine reported a `send`.
+    has_unsent: bool,
     /// Whether the connection runs TLS, where `output_stream` seals records: its entry begins
     /// a send when the worker arms its socket, and never in a step.
     tls: bool = false,
@@ -163,7 +163,7 @@ pub fn Session(comptime connections_max: usize) type {
                 entry.attached = false;
                 entry.closing = false;
                 entry.half_closing = false;
-                entry.send_owed = false;
+                entry.has_unsent = false;
                 entry.answers.reset(null);
             }
             session.events_max = events_per_step_max;
@@ -183,15 +183,15 @@ pub fn Session(comptime connections_max: usize) type {
         }
 
         /// Serves the socket of entry `index` at `now_ns`: consumes what it can of `input`, and
-        /// in cleartext begins a send of what its connection owes, when `socket_free` says the
+        /// in cleartext begins a send of its connection's unsent bytes, when `socket_free` says the
         /// socket has no bytes in flight. See the header.
         pub fn step(session: *Self, index: usize, input: []u8, socket_free: bool, now_ns: u64) Step {
             return step_entry(session, index, input, socket_free, now_ns);
         }
 
-        /// Begins a send of what the TLS connection of entry `index` owes its socket, which the
-        /// engine seals and returns in place (decision 176). Empty for an entry that owes
-        /// nothing, and for one in cleartext, whose step begins its send. The caller calls it
+        /// Begins a send of the unsent bytes of entry `index`'s TLS connection, which the engine
+        /// seals and returns in place (decision 176). Empty for an entry with no unsent bytes,
+        /// and for one in cleartext, whose step begins its send. The caller calls it
         /// once every entry of the turn was stepped, for a socket with no bytes in flight.
         pub fn begin_send_sealed(session: *Self, index: usize) []const u8 {
             return begin_send_sealed_entry(session, index);
@@ -256,7 +256,7 @@ pub fn accept_into(session: anytype, index: usize, tls: bool, echo: ?*h11_echo.E
     entry.attached = true;
     entry.closing = false;
     entry.half_closing = false;
-    entry.send_owed = false;
+    entry.has_unsent = false;
     entry.tls = tls;
     entry.answers.reset(echo);
     return true;
@@ -289,8 +289,8 @@ pub fn step_entry(session: anytype, index: usize, input: []u8, socket_free: bool
         session.pending.unset(index);
         break;
     } else session.pending.set(index);
-    // A pass follows each `send` that a drain read, so a cleartext entry owes nothing here
-    // that its socket could take. A TLS entry begins its send once the turn's steps are over.
+    // A pass follows each `send` that a drain read, so a cleartext entry has no unsent bytes
+    // here that its socket could take. A TLS entry begins its send once the turn's steps are over.
     return .{ .consumed = consumed, .done = entry.closing, .to_send = to_send };
 }
 
@@ -326,20 +326,20 @@ fn read(session: anytype, entry: *Entry, input: []u8) Read {
 }
 
 /// Writes what the entry's connection takes of its owed responses, and returns how many it
-/// finished. What the engine took, the connection owes its socket. A connection that ended
+/// finished. What the engine took, the connection has not sent yet. A connection that ended
 /// owes none: each of its requests ended first (INV-30).
 fn answer(session: anytype, entry: *Entry) usize {
     const written = entry.answers.write(&session.engine, entry.handle);
-    if (written.wrote) entry.send_owed = true;
+    if (written.wrote) entry.has_unsent = true;
     return written.finished;
 }
 
-/// Begins a send of what the entry's connection owes its socket, which the engine returns where
-/// it holds it (decision 176). An entry that owes nothing asks the engine for nothing. The
+/// Begins a send of the entry's unsent bytes, which the engine returns where it holds them
+/// (decision 176). An entry with no unsent bytes asks the engine for nothing. The
 /// engine returns no byte for a connection it closed or ended.
 fn begin_send(session: anytype, entry: *Entry) []const u8 {
-    if (!entry.send_owed) return &.{};
-    entry.send_owed = false;
+    if (!entry.has_unsent) return &.{};
+    entry.has_unsent = false;
     return session.engine.output_stream(entry.handle, session.now_ns);
 }
 
@@ -380,7 +380,7 @@ fn on_event(session: anytype, reported: *const server.Event) void {
         // Only a route sets a timer, and the router took its event above (decision 192).
         .timer => unreachable,
         // The entry's next send takes the bytes, in this step or once the send in flight ended.
-        .send => |handle| named(session, handle).send_owed = true,
+        .send => |handle| named(session, handle).has_unsent = true,
         .half_close => |handle| named(session, handle).half_closing = true,
         .close => |handle| named(session, handle).closing = true,
         // The slot takes another connection from here on, and the entry stays its socket's.
@@ -405,9 +405,9 @@ fn routed(session: anytype, pool: anytype, reported: *const server.Event) bool {
         .finished => |finished| finished.id.connection,
         .send, .half_close, .close, .ended, .closed => return false,
     };
-    // What the router writes, the connection owes its socket.
+    // What the router writes, the connection has not sent yet.
     const entry = named(session, connection);
-    if (router_writes(reported)) entry.send_owed = true;
+    if (router_writes(reported)) entry.has_unsent = true;
     var context: void = {};
     const handled = pool.handle(&context, &session.engine, reported);
     assert(handled == .taken);

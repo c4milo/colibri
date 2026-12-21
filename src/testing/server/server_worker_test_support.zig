@@ -105,7 +105,7 @@ pub fn turn_until(worker: *Worker, index: usize, wait: Wait, now_ns: u64) !void 
             .accepted => socket.live,
             .shut_down => socket.live and socket.shutdown_submitted and !socket.shutting_down,
             .read => read > 0,
-            .sent => !socket.sending and socket.outgoing.len == 0 and !worker.session.entries[index].send_owed,
+            .sent => !socket.sending and socket.outgoing.len == 0 and !worker.session.entries[index].has_unsent,
             .ended => !worker.session.entries[index].attached,
             .freed => !socket.live,
         };
