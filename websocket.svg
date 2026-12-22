@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 601" width="840" height="601" role="img" aria-labelledby="t d">
+<title id="t">colibri takes the least CPU time a message in compressed 1 KiB messages, and ties for it in 16 KiB messages; another server is better in 64-byte messages</title>
+<desc id="d">colibri takes the least CPU time a message in compressed 1 KiB messages, and ties for it in 16 KiB messages; another server is better in 64-byte messages. 64-byte messages: colibri 0.43 µs, gorilla 5.46 µs, tungstenite 4.72 µs, uWebSockets 0.40 µs, ws 12.9 µs; 16 KiB messages: colibri 7.41 µs, gorilla 23.4 µs, tungstenite 10.7 µs, uWebSockets 7.27 µs, ws 29.2 µs; compressed 1 KiB messages: colibri 6.50 µs, gorilla 13.7 µs, uWebSockets 7.05 µs, ws 220.6 µs.</desc>
+<style>
+svg { --surface:#fcfcfb; --ink:#0b0b0b; --ink2:#52514e; --muted:#8a8984; --grid:#e4e3df; --other:#a3a29c;
+  --s1:#2a78d6; }
+@media (prefers-color-scheme: dark) {
+  svg { --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --muted:#8f8e86; --grid:#33332f; --other:#6b6a64;
+    --s1:#3987e5; }
+}
+text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+.title { font-size: 16px; font-weight: 600; }
+.sub { font-size: 12.5px; fill: var(--ink2); }
+.panel { font-size: 14px; font-weight: 600; }
+.row { font-size: 12.5px; fill: var(--ink2); }
+.val { font-size: 11px; font-weight: 600; }
+.tick { font-size: 11px; fill: var(--muted); }
+.legend { font-size: 12.5px; fill: var(--ink2); }
+.better { fill: #1a7f37; } .worse { fill: #cf222e; }
+@media (prefers-color-scheme: dark) { .better { fill: #3fb950; } .worse { fill: #f85149; } }
+.was { stroke: var(--ink2); stroke-width: 1.5; stroke-dasharray: 2 2; }
+</style>
+<rect width="840" height="601" rx="8" fill="var(--surface)"/>
+<text class="title" x="24" y="34">colibri takes the least CPU time a message in compressed 1 KiB messages,</text>
+<text class="title" x="24" y="56">and ties for it in 16 KiB messages; another server is better in 64-byte messages</text>
+<text class="sub" x="24" y="78">colibri v0.30.0, commit 2b7a9ec8</text>
+<text class="sub" x="24" y="96">The time the server's threads ran, in user space and in the kernel, over the messages that it echoed. Shorter is better.</text>
+<text class="sub" x="24" y="114">Each server runs on a core of its own, and sends each binary message back. From two other cores, a client of 8</text>
+<text class="sub" x="24" y="132">connections keeps 16 messages on their way on each, and 4 of the 16 KiB ones. The compressed messages run under</text>
+<text class="sub" x="24" y="150">permessage-deflate with no context takeover.</text>
+<text class="sub" x="24" y="168">tungstenite has no permessage-deflate.</text>
+<text class="sub" x="24" y="186">One run of bench.yml measured all: run 50941632413, Neoverse-N2, Linux 7.0.0-1020-azure.</text>
+<text class="panel" x="24" y="234">64-byte messages</text>
+<line x1="128.0" y1="244" x2="128.0" y2="378" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="128.0" y="393" text-anchor="middle">0</text>
+<line x1="181.3" y1="244" x2="181.3" y2="378" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="181.3" y="393" text-anchor="middle">5</text>
+<line x1="234.7" y1="244" x2="234.7" y2="378" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="234.7" y="393" text-anchor="middle">10</text>
+<line x1="288.0" y1="244" x2="288.0" y2="378" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="288.0" y="393" text-anchor="middle">15</text>
+<text class="tick" x="404" y="393" text-anchor="end">µs a message</text>
+<text class="row" x="120" y="261.0" text-anchor="end">colibri</text>
+<path d="M128,248 h2.3 a2.2869333333333333,2.2869333333333333 0 0 1 2.2869333333333333,2.2869333333333333 v13.426133333333333 a2.2869333333333333,2.2869333333333333 0 0 1 -2.2869333333333333,2.2869333333333333 h-2.3 z" fill="var(--s1)"/>
+<line class="was" x1="132.5" y1="246.0" x2="132.5" y2="268.0"/>
+<text class="val" x="138.6" y="261.0">0.43 µs</text>
+<text class="row" x="120" y="288.0" text-anchor="end">uWebSockets</text>
+<path d="M128,275 h2.2 a2.1546666666666665,2.1546666666666665 0 0 1 2.1546666666666665,2.1546666666666665 v13.690666666666667 a2.1546666666666665,2.1546666666666665 0 0 1 -2.1546666666666665,2.1546666666666665 h-2.2 z" fill="var(--other)"/>
+<text class="val" x="138.3" y="288.0">0.40 µs, 0.94× colibri</text>
+<text class="row" x="120" y="315.0" text-anchor="end">tungstenite</text>
+<path d="M128,302 h46.4 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-46.4 z" fill="var(--other)"/>
+<text class="val" x="184.4" y="315.0">4.72 µs, 11.0× colibri</text>
+<text class="row" x="120" y="342.0" text-anchor="end">gorilla</text>
+<path d="M128,329 h54.3 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-54.3 z" fill="var(--other)"/>
+<text class="val" x="192.3" y="342.0">5.46 µs, 12.7× colibri</text>
+<text class="row" x="120" y="369.0" text-anchor="end">ws</text>
+<path d="M128,356 h133.5 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-133.5 z" fill="var(--other)"/>
+<text class="val" x="271.5" y="369.0">12.9 µs, 30.1× colibri</text>
+<text class="panel" x="432" y="234">16 KiB messages</text>
+<line x1="536.0" y1="244" x2="536.0" y2="378" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="536.0" y="393" text-anchor="middle">0</text>
+<line x1="583.1" y1="244" x2="583.1" y2="378" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="583.1" y="393" text-anchor="middle">10</text>
+<line x1="630.2" y1="244" x2="630.2" y2="378" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="630.2" y="393" text-anchor="middle">20</text>
+<line x1="677.3" y1="244" x2="677.3" y2="378" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="677.3" y="393" text-anchor="middle">30</text>
+<text class="tick" x="812" y="393" text-anchor="end">µs a message</text>
+<text class="row" x="528" y="261.0" text-anchor="end">colibri</text>
+<path d="M536,248 h30.9 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-30.9 z" fill="var(--s1)"/>
+<line class="was" x1="569.4" y1="246.0" x2="569.4" y2="268.0"/>
+<text class="val" x="576.9" y="261.0">7.41 µs</text>
+<text class="row" x="528" y="288.0" text-anchor="end">uWebSockets</text>
+<path d="M536,275 h30.3 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-30.3 z" fill="var(--other)"/>
+<text class="val" x="576.3" y="288.0">7.27 µs, 0.98× colibri</text>
+<text class="row" x="528" y="315.0" text-anchor="end">tungstenite</text>
+<path d="M536,302 h46.6 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-46.6 z" fill="var(--other)"/>
+<text class="val" x="592.6" y="315.0">10.7 µs, 1.45× colibri</text>
+<text class="row" x="528" y="342.0" text-anchor="end">gorilla</text>
+<path d="M536,329 h106.0 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-106.0 z" fill="var(--other)"/>
+<text class="val" x="652.0" y="342.0">23.4 µs, 3.15× colibri</text>
+<text class="row" x="528" y="369.0" text-anchor="end">ws</text>
+<path d="M536,356 h133.6 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-133.6 z" fill="var(--other)"/>
+<text class="val" x="679.6" y="369.0">29.2 µs, 3.94× colibri</text>
+<text class="panel" x="24" y="427">compressed 1 KiB messages</text>
+<line x1="128.0" y1="437" x2="128.0" y2="544" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="128.0" y="559" text-anchor="middle">0</text>
+<line x1="181.3" y1="437" x2="181.3" y2="544" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="181.3" y="559" text-anchor="middle">100</text>
+<line x1="234.7" y1="437" x2="234.7" y2="544" stroke="var(--grid)" stroke-width="1"/>
+<text class="tick" x="234.7" y="559" text-anchor="middle">200</text>
+<text class="tick" x="404" y="559" text-anchor="end">µs a message</text>
+<text class="row" x="120" y="454.0" text-anchor="end">colibri</text>
+<path d="M128,441 h1.7 a1.734,1.734 0 0 1 1.734,1.734 v14.532 a1.734,1.734 0 0 1 -1.734,1.734 h-1.7 z" fill="var(--s1)"/>
+<line class="was" x1="131.2" y1="439.0" x2="131.2" y2="461.0"/>
+<text class="val" x="137.5" y="454.0">6.50 µs</text>
+<text class="row" x="120" y="481.0" text-anchor="end">uWebSockets</text>
+<path d="M128,468 h1.9 a1.88104,1.88104 0 0 1 1.88104,1.88104 v14.237919999999999 a1.88104,1.88104 0 0 1 -1.88104,1.88104 h-1.9 z" fill="var(--other)"/>
+<text class="val" x="137.8" y="481.0">7.05 µs, 1.08× colibri</text>
+<text class="row" x="120" y="508.0" text-anchor="end">gorilla</text>
+<path d="M128,495 h3.7 a3.6592000000000002,3.6592000000000002 0 0 1 3.6592000000000002,3.6592000000000002 v10.6816 a3.6592000000000002,3.6592000000000002 0 0 1 -3.6592000000000002,3.6592000000000002 h-3.7 z" fill="var(--other)"/>
+<text class="val" x="141.3" y="508.0">13.7 µs, 2.11× colibri</text>
+<text class="row" x="120" y="535.0" text-anchor="end">ws</text>
+<path d="M128,522 h113.6 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-113.6 z" fill="var(--other)"/>
+<text class="val" x="251.6" y="535.0">220.6 µs, 33.9× colibri</text>
+<text class="sub" x="24" y="589">▲ marks colibri's value in every job 5% or more better than v0.29.1's, ▼ one that much worse, and a dashed line v0.29.1's value.</text>
+</svg>

@@ -1,0 +1,239 @@
+{
+ "version": 1,
+ "chart": "websocket-latency",
+ "machine": "Neoverse-N2",
+ "models": [
+  "Neoverse-N2",
+  "Neoverse-N2"
+ ],
+ "run": "50941632413",
+ "commit": "2b7a9ec8",
+ "release": "v0.30.0",
+ "values": {
+  "websocket-small-many": {
+   "label": "64-byte messages",
+   "value": 1280000,
+   "higher_is_better": true,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000,
+     640000,
+     1280000
+    ],
+    "jobs": 2,
+    "load": "websocket-load, each input's rates as one ladder on 8 connections, 64 messages on their way on each at most, 2 threads on cores 2,3"
+   },
+   "unmarked": true
+  },
+  "websocket-small-many busy": {
+   "label": "64-byte messages busy share",
+   "value": 1.0,
+   "higher_is_better": false,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000,
+     640000,
+     1280000
+    ],
+    "jobs": 2,
+    "load": "websocket-load, each input's rates as one ladder on 8 connections, 64 messages on their way on each at most, 2 threads on cores 2,3"
+   },
+   "busy": {
+    "10000": [
+     0.12,
+     0.13
+    ],
+    "20000": [
+     0.24,
+     0.25
+    ],
+    "40000": [
+     0.45,
+     0.47
+    ],
+    "80000": [
+     0.68,
+     0.69
+    ],
+    "160000": [
+     0.97,
+     0.96
+    ],
+    "320000": [
+     1.0,
+     1.0
+    ],
+    "640000": [
+     1.0,
+     1.0
+    ],
+    "1280000": [
+     1.0,
+     1.0
+    ]
+   }
+  },
+  "websocket-large-many": {
+   "label": "16 KiB messages",
+   "value": 80000,
+   "higher_is_better": true,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000,
+     640000,
+     1280000
+    ],
+    "jobs": 2,
+    "load": "websocket-load, each input's rates as one ladder on 8 connections, 64 messages on their way on each at most, 2 threads on cores 2,3"
+   },
+   "unmarked": true
+  },
+  "websocket-large-many busy": {
+   "label": "16 KiB messages busy share",
+   "value": 0.88,
+   "higher_is_better": false,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000,
+     640000,
+     1280000
+    ],
+    "jobs": 2,
+    "load": "websocket-load, each input's rates as one ladder on 8 connections, 64 messages on their way on each at most, 2 threads on cores 2,3"
+   },
+   "busy": {
+    "2000": [
+     0.04,
+     0.04
+    ],
+    "5000": [
+     0.09,
+     0.1
+    ],
+    "10000": [
+     0.18,
+     0.19
+    ],
+    "20000": [
+     0.33,
+     0.36
+    ],
+    "40000": [
+     0.58,
+     0.61
+    ],
+    "60000": [
+     0.75,
+     0.77
+    ],
+    "80000": [
+     0.88,
+     0.88
+    ]
+   }
+  },
+  "websocket-deflate-many": {
+   "label": "compressed 1 KiB messages",
+   "value": 60000,
+   "higher_is_better": true,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000,
+     640000,
+     1280000
+    ],
+    "jobs": 2,
+    "load": "websocket-load, each input's rates as one ladder on 8 connections, 64 messages on their way on each at most, 2 threads on cores 2,3"
+   },
+   "unmarked": true
+  },
+  "websocket-deflate-many busy": {
+   "label": "compressed 1 KiB messages busy share",
+   "value": 0.86,
+   "higher_is_better": false,
+   "method": {
+    "rates": [
+     2000,
+     5000,
+     10000,
+     20000,
+     40000,
+     60000,
+     80000,
+     160000,
+     320000,
+     640000,
+     1280000
+    ],
+    "jobs": 2,
+    "load": "websocket-load, each input's rates as one ladder on 8 connections, 64 messages on their way on each at most, 2 threads on cores 2,3"
+   },
+   "busy": {
+    "2000": [
+     0.04,
+     0.04
+    ],
+    "5000": [
+     0.1,
+     0.1
+    ],
+    "10000": [
+     0.2,
+     0.18
+    ],
+    "20000": [
+     0.38,
+     0.36
+    ],
+    "40000": [
+     0.67,
+     0.65
+    ],
+    "60000": [
+     0.86,
+     0.83
+    ]
+   }
+  }
+ }
+}

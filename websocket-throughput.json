@@ -1,0 +1,41 @@
+{
+ "version": 1,
+ "chart": "websocket-throughput",
+ "machine": "Neoverse-N2",
+ "models": [
+  "Neoverse-N2",
+  "Neoverse-N2"
+ ],
+ "run": "50941632413",
+ "commit": "2b7a9ec8",
+ "release": "v0.30.0",
+ "values": {
+  "websocket-small-many": {
+   "label": "64-byte messages",
+   "value": 2533368.0,
+   "higher_is_better": true,
+   "jobs": [
+    2533368.0,
+    2433275.2
+   ]
+  },
+  "websocket-large-many": {
+   "label": "16 KiB messages",
+   "value": 141232.9,
+   "higher_is_better": true,
+   "jobs": [
+    141232.9,
+    136498.0
+   ]
+  },
+  "websocket-deflate-many": {
+   "label": "compressed 1 KiB messages",
+   "value": 168283.2,
+   "higher_is_better": true,
+   "jobs": [
+    168283.2,
+    167846.4
+   ]
+  }
+ }
+}
