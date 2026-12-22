@@ -120,8 +120,9 @@ test "decision 115: the root exports the names design §8 steps 37, 42, 44 and 7
         .{ client, @import("client") },             .{ websocket, @import("websocket") },
     };
     inline for (modules) |pair| try testing.expect(pair[0] == pair[1]);
-    // The owner's ruling 7 of 2026-11-10 adds `InitError` (decision 159 as amended).
-    const server_names = &.{ "InitError", "operations_max", "sockets_max", "listener", "datagram", "init", "deinit", "port", "run", "turn", "complete", "set_ticket_key", "shutdown", "stopped" };
+    // The owner's ruling 7 of 2026-11-10 adds `InitError` (decision 159 as amended). Step 144 adds
+    // `wake` (decision 199).
+    const server_names = &.{ "InitError", "operations_max", "sockets_max", "listener", "datagram", "init", "deinit", "port", "run", "turn", "complete", "wake", "set_ticket_key", "shutdown", "stopped" };
     try public_names.expect(Server(.{}, .private), server_names);
     try public_names.expect(Server(.{}, .hosted), server_names);
     // Step 44f adds the second UDP socket, 44g `set_destination`, and 44h `fetch`, `cancel` and

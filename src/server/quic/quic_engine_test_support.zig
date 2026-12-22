@@ -95,6 +95,6 @@ pub fn note(reported: event.Event) void {
         .closed => closed = true,
         // QUIC connections alone: no TCP connection reports a `send` or a close.
         .send, .half_close, .close => unreachable,
-        .request, .body, .trailers, .finished, .writable, .timer => unreachable,
+        .request, .body, .trailers, .finished, .writable, .timer, .wake => unreachable,
     }
 }

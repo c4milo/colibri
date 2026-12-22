@@ -11,7 +11,7 @@ const Event = event.Event;
 
 /// The kind of what the server reported. A request's `finished` counts as `done` when its
 /// response was sent and as `cancelled` when it was not, so a test reads the two apart.
-pub const Kind = enum { request, body, trailers, cancelled, done, writable, timer, send, half_close, close, ended, closed };
+pub const Kind = enum { request, body, trailers, cancelled, done, writable, timer, wake, send, half_close, close, ended, closed };
 
 fn kind_of(reported: Event) Kind {
     return switch (reported) {
@@ -111,6 +111,10 @@ pub fn keep(reported: Event) void {
         .timer => |timer| {
             entry.id = timer.id.number;
             entry.user_data = timer.user_data;
+        },
+        .wake => |woken| {
+            entry.id = woken.id.number;
+            entry.user_data = woken.user_data;
         },
         .send, .half_close, .close, .ended, .closed => engine_support.note(reported),
     }

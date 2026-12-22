@@ -1,6 +1,6 @@
 //! The fake host of a `.hosted` `colibri.Client` and a `.hosted` `colibri.Server` (decision 159,
-//! design §8 step 44h), which `fake_host_pair_test.zig` and `fake_host_wait_test.zig` share. The
-//! test is the host of both objects. It copies the bytes of each send to the receive of the other
+//! design §8 step 44h), which `fake_host_pair_test.zig`, `fake_host_wait_test.zig` and
+//! `fake_host_wake_test.zig` share. The test is the host of both objects. It copies the bytes of each send to the receive of the other
 //! object, and each datagram to the other object's receive of datagrams. It moves its clock only
 //! when neither object has work. Test-only.
 const std = @import("std");
@@ -36,6 +36,7 @@ const routes = .{
         .{ .get, "/greeting", greet },
         .{ .post, "/echo", fixture.echo },
         .{ .get, "/stop", stop_server },
+        .{ .get, "/query", Query },
     },
 };
 const Router = server.Router(void, routes, .{ .requests = fixture.requests_max, .response_buffer_bytes = fixture.response_buffer_bytes, .request_body_bytes = fixture.request_body_bytes, .request_header_bytes = fixture.request_header_bytes });
@@ -45,6 +46,32 @@ fn greet(_: *void, _: *server.RequestContext, _: *const server.Request, response
     try response.body().writeAll(fixture.greeting);
     try response.end();
 }
+
+/// The handle of the request that `Query` holds, which it sets before it waits.
+pub var waiting: server.RequestHandle align(@alignOf(server.RequestHandle)) = .none;
+/// The text that `Query` answers with once the program has it, or null.
+pub var row: ?[]const u8 align(@alignOf(?[]const u8)) = null;
+/// The calls of `Query.next`.
+pub var next_calls: u32 = 0;
+
+/// Holds its response until the program has a row, and answers with its text (decision 199). Its
+/// timer of one minute holds the response.
+const Query = struct {
+    pub const State = struct {};
+
+    pub fn on_request(_: *void, ctx: *server.RequestContext, _: *State, _: *const server.Request, response: *server.Response) !void {
+        waiting = ctx.handle();
+        response.set_timer(query_limit_ns);
+    }
+
+    pub fn next(_: *void, _: *server.RequestContext, _: *State, response: *server.Response) !void {
+        next_calls += 1;
+        try response.body().writeAll(row orelse return);
+        try response.end();
+    }
+};
+const query_limit_ns: u64 = query_limit_seconds * second_ns;
+const query_limit_seconds = 60;
 
 /// Answers a GET of `/stop`, and asks the server to stop from inside its turn (decision 183).
 fn stop_server(_: *void, _: *server.RequestContext, _: *const server.Request, response: *server.Response) !void {
@@ -248,6 +275,19 @@ const Pair = struct {
         host_pair.now_ns = @max(host_pair.now_ns, at_ns);
     }
 
+    /// Runs rounds until neither object has work, and stays at that round's instant. The next turn
+    /// then has no deadline due, and reads the engine's events only if something asked for it.
+    pub fn settle(host_pair: *Pair) !void {
+        for (0..rounds_max) |_| {
+            const now_ns = host_pair.now_ns;
+            try host_pair.round();
+            if (host_pair.completed) continue;
+            host_pair.now_ns = now_ns;
+            return;
+        }
+        return error.RoundsExhausted;
+    }
+
     /// Runs rounds until `ended()` holds.
     pub fn run_until(host_pair: *Pair, comptime ended: fn () bool) !void {
         for (0..rounds_max) |_| {
@@ -316,6 +356,9 @@ pub const second_ns: u64 = 1_000_000_000;
 pub fn start(protocols: client.Protocols) !void {
     counters = @splat(.{});
     router = .{};
+    waiting = .none;
+    row = null;
+    next_calls = 0;
     pair = .{ .now_ns = started.monotonic_ns };
     handler = .{};
     try pair_server.init(&.{

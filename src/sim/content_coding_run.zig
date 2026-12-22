@@ -240,7 +240,7 @@ fn server_read(storage: *Storage) Error!void {
             .finished => |finished| if (finished.result == .cancelled) return error.ExchangeRefused,
             .half_close, .close => return error.ExchangeRefused,
             // The run closes no socket, sets no timer and never shuts the endpoint down.
-            .timer, .ended, .closed => unreachable,
+            .timer, .wake, .ended, .closed => unreachable,
         }
     }
 }

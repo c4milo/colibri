@@ -40,7 +40,7 @@ pub const Violation = engine_hostile_world.Violation || error{
 /// The CRC-32 of the runs of seeds `[0, check_seeds_default)`, in order. It changes when the
 /// engine, a connection, a writer or a draw changes, and is committed with the new value after
 /// both build modes agree.
-pub const census_crc32_expected: u32 = 0x716f726a;
+pub const census_crc32_expected: u32 = 0x67a698fd;
 
 /// The storage one seed runs in, outside any stack frame (decision 35).
 pub const Storage = struct {
@@ -171,6 +171,8 @@ test "engine hostile check: each call returns whatever the peers and the program
     try testing.expect(counts.tunnels > 0 and counts.tunnel_bodies > 0);
     // Decision 192: requests' timers pass.
     try testing.expect(counts.timers > 0);
+    // Decision 199: the program's wakes come.
+    try testing.expect(counts.wakes > 0);
     try testing.expect(counts.calls_refused > 0 and counts.calls > counts.calls_refused);
     try testing.expect(counts.stale_calls > 0 and counts.bytes_out > 0);
     try testing.expectEqual(census_crc32_expected, census.crc32.final());

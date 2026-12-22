@@ -91,16 +91,23 @@ const Waits = struct {
     }
 };
 
-/// A route whose `next` writes a byte at each call, and whose `on_timer` ends its response.
+/// A route whose `next` writes a byte at each of `writes` calls, more than one event makes, and
+/// whose `on_timer` ends its response.
+const writes: usize = pieces_of_events + server_constants.limits.response_pieces_max + writes_left;
+/// The calls of `next` of one whole event, and those of the last one.
+const pieces_of_events = server_constants.limits.response_pieces_max;
+const writes_left = 3;
 const Writes = struct {
-    pub const State = struct {};
+    pub const State = struct { written: usize = 0 };
 
     pub fn on_request(_: *App, _: *RequestContext, _: *State, _: *const event.Request, response: *Response) !void {
         response.set_timer(span_ns);
     }
 
-    pub fn next(seen: *App, _: *RequestContext, _: *State, response: *Response) !void {
+    pub fn next(seen: *App, _: *RequestContext, state: *State, response: *Response) !void {
         seen.next_calls += 1;
+        if (state.written == writes) return;
+        state.written += 1;
         try write(response, "n");
     }
 
@@ -289,8 +296,10 @@ test "decision 192: a route with next that waits for its timer is not cancelled"
 test "decision 192: a route whose next writes while its timer is set is not cancelled" {
     _ = try get("/writes");
     // One event calls `next` a bounded count of times, and the engine took each byte. Decision
-    // 127 cancels such a response once the body ended. This one waits for its timer.
-    try testing.expectEqual(server_constants.limits.response_pieces_max, app.next_calls);
+    // 127 cancels such a response once the body ended. This one waits for its timer, and the
+    // router wakes it to write the rest (decision 199). The call that wrote nothing is the last.
+    try testing.expectEqual(writes + 1, app.next_calls);
+    try testing.expect(support.nth(.wake, 0) != null);
     try testing.expectEqual(null, support.nth(.cancelled, 0));
     move_to(1);
     try testing.expectEqual(1, app.timer_calls);

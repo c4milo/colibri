@@ -15,6 +15,7 @@ pub fn Router(comptime Engine: type) type {
         router: *anyopaque,
         context: *anyopaque,
         handle_fn: *const fn (router: *anyopaque, context: *anyopaque, engine: *Engine, reported: *const server.Event) server.Handled,
+        wake_fn: *const fn (router: *anyopaque, engine: *Engine, handle: server.RequestHandle) bool,
 
         /// Keeps `router`, a pointer to the program's `server.Router`, and `context`, a pointer to
         /// the context that the router's functions take.
@@ -27,13 +28,27 @@ pub fn Router(comptime Engine: type) type {
                     const typed_context: *Context = @ptrCast(@alignCast(erased_context));
                     return typed.handle(typed_context, engine, reported);
                 }
+                fn wake(erased_router: *anyopaque, engine: *Engine, handle_of: server.RequestHandle) bool {
+                    const typed: *RouterType = @ptrCast(@alignCast(erased_router));
+                    return typed.wake(engine, handle_of);
+                }
             };
-            return .{ .router = @ptrCast(router), .context = @ptrCast(context), .handle_fn = Calls.handle };
+            return .{
+                .router = @ptrCast(router),
+                .context = @ptrCast(context),
+                .handle_fn = Calls.handle,
+                .wake_fn = Calls.wake,
+            };
         }
 
         /// Hands one event to the router, which writes the response or hands the event back.
         pub fn handle(self: Self, engine: *Engine, reported: *const server.Event) server.Handled {
             return self.handle_fn(self.router, self.context, engine, reported);
+        }
+
+        /// Asks the router to wake a request, and returns whether it is open.
+        pub fn wake(self: Self, engine: *Engine, handle_of: server.RequestHandle) bool {
+            return self.wake_fn(self.router, engine, handle_of);
         }
     };
 }

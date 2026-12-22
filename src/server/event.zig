@@ -25,6 +25,30 @@ pub const ConnectionHandle = packed struct(u64) {
     generation: u32,
 };
 
+/// A request that a `server.Router` holds: its entry there, and the entry's generation, which
+/// advances when the request finishes (decision 199). So a handle of a request that ended names
+/// nothing, and a program may keep one past its request. Generation 0 names no request.
+pub const RequestHandle = packed struct(u64) {
+    /// The router's entry, from 0. A handle of another router names a request of that router.
+    entry: u32,
+    generation: u32,
+
+    /// The handle that names no request.
+    pub const none: RequestHandle = .{ .entry = 0, .generation = 0 };
+
+    /// The handle as one word, which a program gives to what completes the request later, such as
+    /// a database query. The word 0 names no request.
+    pub fn token(handle: RequestHandle) u64 {
+        return @bitCast(handle);
+    }
+
+    /// The handle whose `token` is `word`. Any word is a handle, and one that no request gave
+    /// names none.
+    pub fn from_token(word: u64) RequestHandle {
+        return @bitCast(word);
+    }
+};
+
 /// A request's number on its connection: the h2 or QUIC stream it arrived on, or for h11 its place
 /// on the connection, counting from 1. A connection never gives two requests one number.
 pub const Number = u64;
@@ -303,6 +327,13 @@ pub const Timer = struct {
     user_data: usize,
 };
 
+/// The program woke a request with `Engine.wake` (decision 199). Several calls before the event
+/// bring one, and the request stays open.
+pub const Wake = struct {
+    id: RequestId,
+    user_data: usize,
+};
+
 /// A connection is over (decision 119). Every request it carried had its `finished` first, and
 /// its handle and every id on it name nothing from here on.
 pub const Ended = struct {
@@ -378,6 +409,8 @@ pub const Event = union(enum) {
     ended: Ended,
     /// After `shutdown`, every connection has ended.
     closed,
+    /// The program woke a request (decision 199). It is last, so no tag before it changes.
+    wake: Wake,
 };
 
 /// What one `receive` call took and reported.

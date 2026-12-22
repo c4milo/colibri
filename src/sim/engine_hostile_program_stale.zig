@@ -17,7 +17,7 @@ const ConnectionHandle = engine_hostile_world.ConnectionHandle;
 const RequestId = engine_hostile_world.RequestId;
 
 /// What one stale call is.
-const Call = enum { send, output, sent, closed, timeouts, name, receive, respond, body, trailers, word, cancel };
+const Call = enum { send, output, sent, closed, timeouts, name, receive, respond, body, trailers, word, wake, cancel };
 
 /// Makes one call by a handle or an id that names nothing.
 pub fn call(world: *World) Violation!void {
@@ -26,7 +26,7 @@ pub fn call(world: *World) Violation!void {
     world.fold(tag_stale, @intFromEnum(drawn));
     switch (drawn) {
         .send, .output, .sent, .closed, .timeouts, .name, .receive => try by_handle(world, drawn),
-        .respond, .body, .trailers, .word, .cancel => try by_id(world, drawn),
+        .respond, .body, .trailers, .word, .wake, .cancel => try by_id(world, drawn),
     }
 }
 
@@ -98,6 +98,7 @@ fn write_for(world: *World, id: RequestId, drawn: Call) anyerror!void {
         .body => _ = try world.engine.write_body(id, .{ .bytes = "late", .end = true }),
         .trailers => try world.engine.write_trailers(id, &.{}),
         .word => try world.engine.set_user_data(id, 1),
+        .wake => try world.engine.wake(id),
         else => unreachable,
     }
 }

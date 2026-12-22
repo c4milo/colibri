@@ -375,6 +375,9 @@ pub const State = struct {
         state.heap.mark_stale(slot);
     }
 
+    /// Decision 199: the program's call for a request that waits.
+    pub const wake = engine_state_events.wake;
+
     /// Replaces one connection's limits (decision 110).
     pub fn set_timeouts(state: *State, connection: ConnectionHandle, deadlines: deadline.Timeouts) error{ TimeoutInvalid, ConnectionUnknown }!void {
         // RFC 9000 §10.2: "Once its closing or draining state ends, an endpoint SHOULD discard all
@@ -448,7 +451,7 @@ pub const State = struct {
 
     /// The slot of the connection that holds request `id`, when the request is open and not
     /// cancelled by the program.
-    fn request_slot(state: *State, id: RequestId) error{RequestUnknown}!u32 {
+    pub fn request_slot(state: *State, id: RequestId) error{RequestUnknown}!u32 {
         // RFC 9110 §3.4: a response answers a request, so `id` names one still open.
         return state.open_slot(id) orelse error.RequestUnknown;
     }

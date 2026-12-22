@@ -341,7 +341,7 @@ fn note_event(storage: *Storage, plan: *const Plan, reported: server.Event, now_
             storage.ended = over;
         },
         // The run never shuts the endpoint down, and sets no timer (decision 192).
-        .closed, .timer => unreachable,
+        .closed, .timer, .wake => unreachable,
         .request, .body, .trailers, .finished => {
             storage.record.app.note_event(reported, now_ms);
             return true;

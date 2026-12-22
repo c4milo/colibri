@@ -124,7 +124,7 @@ fn serve(event: *const server.Event, now_ns: u64) !void {
         .writable => return error.ExchangeWrong,
         // Only a shutdown ends in `closed`, and only a request whose timer the program set
         // reports `timer`.
-        .closed, .timer => unreachable,
+        .closed, .timer, .wake => unreachable,
     }
 }
 

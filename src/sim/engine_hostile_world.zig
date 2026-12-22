@@ -15,6 +15,8 @@ const server = @import("server");
 const engine_hostile_events = @import("engine_hostile_events.zig");
 
 const Random = sim.Random;
+const engine_hostile_counts = @import("engine_hostile_counts.zig");
+
 const limits = sim.constants.engine_hostile;
 
 pub const Engine = server.Engine(.{ .tcp_connections = limits.slots, .quic_connections = limits.datagram_slots });
@@ -73,6 +75,9 @@ pub const Violation = error{
     /// A `timer` came for a request with no timer set, or before its instant, or `deadline_ns`
     /// left out a timer that the program set (decision 192).
     TimerWrong,
+    /// A `wake` came for a request that the program asked none for, or a drain ended with one
+    /// asked for (decision 199).
+    WakeWrong,
     /// `server_name` returned a name in cleartext, or a name no peer sent.
     ServerNameWrong,
     /// In an honest seed a connection failed, was cut for a deadline or a limit, or lost a
@@ -96,48 +101,7 @@ pub const Plan = struct {
     shape: Shape,
 };
 
-/// What a run did, which the census adds up.
-pub const Counts = struct {
-    /// Engines started, and those that reported `closed`.
-    lives: u64 = 0,
-    closed: u64 = 0,
-    /// Connections accepted, `accept` calls that gave none, and connections that ended, of which
-    /// those the engine said failed and those it cut for a deadline or a limit.
-    accepted: u64 = 0,
-    accepts_refused: u64 = 0,
-    ended: u64 = 0,
-    failed: u64 = 0,
-    cut: u64 = 0,
-    /// Slots that took a connection after another ended there.
-    recycled: u64 = 0,
-    /// Events, and those of each kind the census prints.
-    events: u64 = 0,
-    requests: u64 = 0,
-    bodies: u64 = 0,
-    trailers: u64 = 0,
-    sent: u64 = 0,
-    cancelled: u64 = 0,
-    writables: u64 = 0,
-    sends: u64 = 0,
-    half_closes: u64 = 0,
-    closes: u64 = 0,
-    /// The 101 responses that opened a tunnel, and the `body` events of those tunnels.
-    tunnels: u64 = 0,
-    tunnel_bodies: u64 = 0,
-    /// The `timer` events (decision 192).
-    timers: u64 = 0,
-    /// Bytes the peers wrote that the engine consumed, and bytes the engine wrote.
-    bytes_in: u64 = 0,
-    bytes_out: u64 = 0,
-    /// The program's calls that can refuse, those that did, and its stale calls.
-    calls: u64 = 0,
-    calls_refused: u64 = 0,
-    stale_calls: u64 = 0,
-
-    pub fn add(counts: *Counts, other: Counts) void {
-        inline for (std.meta.fields(Counts)) |field| @field(counts, field.name) += @field(other, field.name);
-    }
-};
+pub const Counts = engine_hostile_counts.Counts;
 
 pub const Protocol = enum(u8) { h11, h2 };
 
@@ -224,6 +188,8 @@ pub const Request = struct {
     tunnel: bool = false,
     /// The instant the request's timer passes at, or null with none set (decision 192).
     timer_ns: ?u64 = null,
+    /// The program asked for a `wake` that has not come (decision 199).
+    woken: bool = false,
 };
 
 /// What the engine secure hostile check adds to the driver (`engine_secure_hostile_world.zig`):

@@ -32,6 +32,7 @@ const router_pool_whole = @import("router_pool_whole.zig");
 const router_pool_body = @import("router_pool_body.zig");
 const router_pool_form = @import("router_pool_form.zig");
 const router_pool_stream = @import("router_pool_stream.zig");
+const router_pool_resume = @import("router_pool_resume.zig");
 const router_pool_answer = @import("router_pool_answer.zig");
 const router_pool_init = @import("router_pool_init.zig");
 const router_wrap = @import("router_wrap.zig");
@@ -77,6 +78,9 @@ pub const Handled = union(enum) {
     event: *const event.Event,
 };
 
+/// The generation of an entry's first request (decision 199). 0 names no request.
+const generation_first: u32 = 1;
+
 /// The comptime branches of a switch over the routes: a base, and a share for each route's prong.
 const branch_quota_base = 1000;
 const branch_quota_per_route = 100;
@@ -100,9 +104,9 @@ pub fn Pool(comptime ContextOf: type, comptime table_of: anytype, comptime Route
         route: RouteOf = undefined,
         response: Response = undefined,
         /// The request's own object, and its values, which every callback of the request gets
-        /// (decision 163). It lends nothing between two requests, so `start_context` writes the
-        /// request's id alone.
-        request_context: RequestContext = .{ .request_id = event.id_of(0) },
+        /// (decision 163). It lends nothing between two requests. Its handle's generation advances
+        /// when a request finishes (decision 199).
+        request_context: RequestContext = .{ .request_id = event.id_of(0), .request_handle = .{ .entry = 0, .generation = generation_first } },
         values: ValuesOf = undefined,
         memory: [options_of.response_buffer_bytes]u8 = undefined,
         state: [state_layout.size]u8 align(state_layout.alignment) = undefined,
@@ -164,9 +168,9 @@ pub fn Pool(comptime ContextOf: type, comptime table_of: anytype, comptime Route
         /// Takes one event of `engine`, an `*Engine(capacity)`. It answers a request's head
         /// with the route's function, or with 404, 405, 501 or 503, passes its body to a stream
         /// route, sends what waits on `writable`, calls a stream route's `on_timer` at its
-        /// `timer` (decision 192), and frees the request's entry on `finished`. A 404, 405, 501
-        /// or 503 that the engine has no room for waits for its `writable` too, as long as fewer
-        /// than `requests` of them wait.
+        /// `timer` (decision 192) and its `next` at its `wake` (decision 199), and frees the
+        /// request's entry on `finished`. A 404, 405, 501 or 503 that the engine has no room for
+        /// waits for its `writable` too, as long as fewer than `requests` of them wait.
         ///
         /// A function route of a request with a body gets its call at the head when
         /// `request_header_bytes` is 0. With `request_header_bytes` above 0, the router copies the request's
@@ -179,18 +183,28 @@ pub fn Pool(comptime ContextOf: type, comptime table_of: anytype, comptime Route
                 // A trailer section ends the body (RFC 9110 §6.5).
                 .trailers => |trailers| if (entry_of(Self, router, trailers.user_data)) |entry| on_body(Self, router, entry, context, engine, "", true),
                 .writable => |writable| writable_event(Self, router, context, engine, writable),
-                .timer => |timer| if (entry_of(Self, router, timer.user_data)) |entry| on_timer(Self, router, entry, context, engine),
+                .timer => |timer| if (entry_of(Self, router, timer.user_data)) |entry| router_pool_resume.on_timer(Self, router, entry, context, engine),
+                .wake => |woken| if (entry_of(Self, router, woken.user_data)) |entry| on_writable(Self, router, entry, context, engine),
                 .finished => |finished| finished_event(Self, router, context, finished),
                 .send, .half_close, .close, .ended, .closed => return .{ .event = received },
             }
             return .taken;
         }
 
+        /// Runs the `next` of the stream route of request `handle` again, once the engine reports
+        /// the request's `wake`, and returns whether the request is open (decision 199). Several
+        /// calls before that event run it once. The program calls it when what the route waits
+        /// for changed, and it may call it from a route.
+        pub fn wake(router: *Self, engine: anytype, handle_of: event.RequestHandle) bool {
+            return router_pool_resume.wake(Self, router, engine, handle_of);
+        }
+
         /// The comptime branches a switch over every route takes, in each function that has one:
-        /// `start`, `on_body`, `on_writable`, `on_finished` and `finish`. An `inline else` makes
-        /// one prong for each route, and the default budget of 1,000 does not hold the GitHub
-        /// API's 203 routes in `start` (`src/testing/server/server_routes.zig`), nor a table of
-        /// 256 struct routes in `on_body` (`router_pool_quota_test.zig`).
+        /// `start`, `on_body`, `on_writable`, `on_finished`, `finish` and those of
+        /// `router_pool_resume.zig`. An `inline else` makes one prong for each route, and the default
+        /// budget of 1,000 does not hold the GitHub API's 203 routes in `start`
+        /// (`src/testing/server/server_routes.zig`), nor a table of 256 struct routes in `on_body`
+        /// (`router_pool_quota_test.zig`).
         const branch_quota = branch_quota_base + branch_quota_per_route * table_of.routes.len;
 
         // What the free functions below read of the pool's type.
@@ -217,6 +231,9 @@ pub fn Parts(comptime P: type) type {
         pub const Table = P.Table;
         pub const table = P.table;
         pub const request_header_bytes = P.options.request_header_bytes;
+        pub const request_body_bytes = P.options.request_body_bytes;
+        pub const requests = P.options.requests;
+        pub const branch_quota = P.branch_quota;
     };
 }
 
@@ -246,7 +263,7 @@ fn start(comptime P: type, pool: *P, context: *P.Context, engine: anytype, reque
     entry.body.cursor = .{ .ended = request.end };
     response_internal.init(&entry.response, response_internal.Sink.init(@TypeOf(engine.*), engine), request.id, &entry.memory);
     entry.held = .{ .reader = &entry.body.cursor.reader };
-    start_context(P, entry, request.id);
+    router_pool_init.start_context(P, entry, index, engine, request.id);
     switch (route) {
         inline else => |tag| {
             const handler = P.table.routes[@intFromEnum(tag)][router_call.handler_part];
@@ -254,39 +271,10 @@ fn start(comptime P: type, pool: *P, context: *P.Context, engine: anytype, reque
             if (comptime router_call.State(handler) != void) router_call.reset_to_defaults(router_call.State(handler), state);
             if (!run_chain(P, pool, @intFromEnum(tag), entry, context, engine, request)) return;
             if (!router_pool_form.start(P, @intFromEnum(tag), entry, context, engine, request)) return;
-            if (!admit_body(P, @intFromEnum(tag), entry, context, engine, request)) return;
+            if (!router_pool_body.admit(P, @intFromEnum(tag), entry, context, engine, request)) return;
             if (comptime !router_call.is_struct(handler)) return router_pool_whole.start(P, pool, @intFromEnum(tag), entry, context, engine, request);
             router_pool_stream.start(P, pool, @intFromEnum(tag), entry, context, engine, request);
         },
-    }
-}
-
-/// Refuses a request that states more content than its route takes, and tells the engine the most
-/// the route takes, so an h2 client may send that much with no wait (decision 179 as amended).
-/// Whether the route runs.
-fn admit_body(comptime P: type, comptime tag: usize, entry: *P.Entry, context: *P.Context, engine: anytype, request: *const event.Request) bool {
-    const body_max = comptime route_options(P.table.routes[tag]).request_body_max;
-    // RFC 9110 §15.5.14: a request that states more content than the route takes gets 413 at its
-    // head, with no call of the route (decision 178).
-    if (body_max != null and router_pool_body.stated_len(request) > body_max.?) {
-        refuse(P, entry, context, engine, content_too_large);
-        return false;
-    }
-    // Decision 184: a stream route that reads through `on_data` opens its window once it reads.
-    entry.body.opens_on_read = comptime router_pool_body.opens_on_read(P.table.routes[tag]);
-    const held_max = comptime router_pool_body.held_before_read(P.table.routes[tag], P.options.request_body_bytes);
-    const most = comptime router_pool_body.bound(body_max, held_max);
-    if (comptime !router_pool_body.widens(most)) return true;
-    if (!request.end) engine.expect_body(request.id, most orelse std.math.maxInt(u64));
-    return true;
-}
-
-/// Gives the request its own context, with values that start from `.{}` (decision 163 ruling 2).
-fn start_context(comptime P: type, entry: *P.Entry, id: event.RequestId) void {
-    entry.request_context.request_id = id;
-    if (comptime @hasField(@TypeOf(P.table), router_call.values_field)) {
-        router_call.reset_to_defaults(@TypeOf(entry.values), &entry.values);
-        entry.request_context.values_held = .init(@TypeOf(entry.values), &entry.values);
     }
 }
 
@@ -351,18 +339,6 @@ fn on_writable(comptime P: type, pool: *P, entry: *P.Entry, context: *P.Context,
     }
 }
 
-/// Passes a request's `timer` to its stream route (decision 192): a function route's has ended.
-fn on_timer(comptime P: type, pool: *P, entry: *P.Entry, context: *P.Context, engine: anytype) void {
-    @setEvalBranchQuota(P.branch_quota);
-    switch (entry.route) {
-        inline else => |tag| {
-            const handler = P.table.routes[@intFromEnum(tag)][router_call.handler_part];
-            if (comptime !router_call.is_struct(handler)) return;
-            router_pool_stream.run_timer(P, pool, @intFromEnum(tag), entry, context, engine);
-        },
-    }
-}
-
 fn on_finished(comptime P: type, entry: *P.Entry, context: *P.Context, finished: event.Finished) void {
     @setEvalBranchQuota(P.branch_quota);
     switch (entry.route) {
@@ -374,6 +350,9 @@ fn on_finished(comptime P: type, entry: *P.Entry, context: *P.Context, finished:
         },
     }
     entry.used = false;
+    // Decision 199: each handle of the request names nothing from here on.
+    const generation = &entry.request_context.request_handle.generation;
+    generation.* = @max(generation.* +% 1, generation_first);
 }
 
 /// Acts on a call's outcome, and returns whether the router goes on with the request.

@@ -32,6 +32,8 @@ pub const Entry = struct {
     waiting_len: u32 = 0,
     /// The instant the request's timer passes at (decision 192), or `no_timer`.
     timer_ns: u64 = no_timer,
+    /// The program woke the request, and no `wake` told it yet (decision 199).
+    wake_unreported: bool = false,
 };
 
 /// The `timer_ns` of a request with no timer: the last instant of the clock, which no call
@@ -59,11 +61,13 @@ pub fn Table(comptime capacity: usize, comptime step: Number) type {
         /// The open requests that hold no place: another request held theirs when they opened.
         /// While there is none, a number is open only at its place, and no lookup scans.
         placeless: u32,
-        /// The open requests whose `cancelled_unreported` is set, those that wait for room, and
-        /// those with a timer. A poll reads the table for each only while it counts one.
+        /// The open requests whose `cancelled_unreported` is set, those that wait for room,
+        /// those with a timer, and those whose `wake_unreported` is set. A poll reads the table for
+        /// each only while it counts one.
         unreported_cancelled_count: u32,
         waiting: u32,
         timers: u32,
+        wakes: u32,
 
         pub fn init(table: *Self) void {
             table.in_use = .initEmpty();
@@ -72,6 +76,22 @@ pub fn Table(comptime capacity: usize, comptime step: Number) type {
             table.unreported_cancelled_count = 0;
             table.waiting = 0;
             table.timers = 0;
+            table.wakes = 0;
+        }
+
+        /// The program woke request `number`, which is open (decision 199). A second call before
+        /// the `wake` changes nothing.
+        pub fn queue_wake(table: *Self, number: Number) void {
+            const entry = table.find(number).?;
+            table.wakes += @intFromBool(!entry.wake_unreported);
+            entry.wake_unreported = true;
+        }
+
+        /// The request at `entry` has no `wake` to report.
+        pub fn drop_wake(table: *Self, entry: *Entry) void {
+            assert(table.wakes >= @intFromBool(entry.wake_unreported));
+            table.wakes -= @intFromBool(entry.wake_unreported);
+            entry.wake_unreported = false;
         }
 
         /// Sets the timer of request `number`, which is open, to pass at `at_ns`, or drops it
@@ -163,6 +183,7 @@ pub fn Table(comptime capacity: usize, comptime step: Number) type {
             table.unreported_cancelled_count -= @intFromBool(entry.cancelled_unreported);
             table.stop_waiting(entry);
             table.drop_timer(entry);
+            table.drop_wake(entry);
             leave_place(table, place_of(number), index);
             assert(table.index_of(number) == null);
         }
@@ -387,4 +408,24 @@ test "decision 192: the table counts the requests with a timer, until each is dr
     table.remove(2);
     try testing.expectEqual(0, table.timers);
     try testing.expectEqual(no_timer, table.add(3).?.timer_ns);
+}
+
+test "decision 199: the table counts the requests with a wake, until each is reported or ends" {
+    var table: Table(test_capacity, test_step) = undefined;
+    table.init();
+    _ = table.add(1).?;
+    _ = table.add(2).?;
+    try testing.expectEqual(0, table.wakes);
+    // A second call before the report asks for the same wake, and counts once.
+    table.queue_wake(1);
+    table.queue_wake(1);
+    try testing.expectEqual(1, table.wakes);
+    table.queue_wake(2);
+    try testing.expectEqual(2, table.wakes);
+    table.drop_wake(table.find(1).?);
+    try testing.expectEqual(1, table.wakes);
+    // A request that ends takes its wake with it, and the entry's next request starts with none.
+    table.remove(2);
+    try testing.expectEqual(0, table.wakes);
+    try testing.expect(!table.add(3).?.wake_unreported);
 }

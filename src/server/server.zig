@@ -85,6 +85,7 @@ pub const Ecn = quic.Ecn;
 pub const StartError = files.connection_errors.StartError;
 pub const SendError = files.connection_errors.SendError;
 pub const Header = files.event.Header;
+pub const RequestHandle = files.event.RequestHandle;
 pub const RequestId = files.event.RequestId;
 pub const ConnectionHandle = files.event.ConnectionHandle;
 pub const Version = files.event.Version;
@@ -98,6 +99,7 @@ pub const Finished = files.event.Finished;
 pub const Result = files.event.Result;
 pub const Writable = files.event.Writable;
 pub const Timer = files.event.Timer;
+pub const Wake = files.event.Wake;
 pub const Ended = files.event.Ended;
 pub const ResponseHeader = files.event.ResponseHeader;
 pub const ResponseBody = files.event.ResponseBody;
@@ -171,21 +173,23 @@ test "design §8 step 17f: the root exports its constants and the types a progra
     // (https://github.com/c4milo/colibri/issues/131). 50c adds `RequestContext` (decision 163),
     // and 50d renames `Response` to `ResponseHeader` and `ResponseWriter` to `Response` (decision
     // 163 ruling 7). 50f adds `RequestBodyStream` (decision 163 ruling 6), and 85 `FormFile`
-    // (decision 180). 125 adds `Timer` (decision 192).
+    // (decision 180). 125 adds `Timer` (decision 192), and 144 `Wake` and
+    // `RequestHandle` (decision 199).
     const public_names = @import("core").public_names;
     try public_names.expect(@This(), &.{
-        "constants",        "Config",         "Protocols",          "Limits",         "Timeout",
-        "Timeouts",         "CloseReason",    "Limit",              "Engine",         "Capacity",
-        "Timestamp",        "Input",          "Datagram",           "StreamBytes",    "LogProvider",
-        "ResumeProvider",   "ResumeState",    "ResumeBounds",       "Sent",           "Address",
-        "Ecn",              "StartError",     "SendError",          "Header",         "RequestId",
-        "ConnectionHandle", "Version",        "Headers",            "Event",          "Request",
-        "RequestBody",      "Trailers",       "CancelReason",       "Finished",       "Result",
-        "Writable",         "Timer",          "Ended",              "ResponseHeader", "ResponseBody",
-        "Response",         "RequestContext", "RequestBodyStream",  "FormFile",       "ReceiveResult",
-        "Alternative",      "Status",         "Coding",             "EncoderPool",    "EncoderPoolOptions",
-        "Encoders",         "DecoderPool",    "DecoderPoolOptions", "Decoders",       "CpuFeatures",
-        "PathParameters",   "Handled",        "Router",             "RouterOptions",  "middleware",
+        "constants",      "Config",             "Protocols",      "Limits",         "Timeout",
+        "Timeouts",       "CloseReason",        "Limit",          "Engine",         "Capacity",
+        "Timestamp",      "Input",              "Datagram",       "StreamBytes",    "LogProvider",
+        "ResumeProvider", "ResumeState",        "ResumeBounds",   "Sent",           "Address",
+        "Ecn",            "StartError",         "SendError",      "Header",         "RequestHandle",
+        "RequestId",      "ConnectionHandle",   "Version",        "Headers",        "Event",
+        "Request",        "RequestBody",        "Trailers",       "CancelReason",   "Finished",
+        "Result",         "Writable",           "Timer",          "Wake",           "Ended",
+        "ResponseHeader", "ResponseBody",       "Response",       "RequestContext", "RequestBodyStream",
+        "FormFile",       "ReceiveResult",      "Alternative",    "Status",         "Coding",
+        "EncoderPool",    "EncoderPoolOptions", "Encoders",       "DecoderPool",    "DecoderPoolOptions",
+        "Decoders",       "CpuFeatures",        "PathParameters", "Handled",        "Router",
+        "RouterOptions",  "middleware",
     });
 }
 
@@ -268,6 +272,7 @@ test {
     _ = @import("engine/engine_tcp_output_tls_test.zig");
     _ = @import("engine/engine_tcp_writable_test.zig");
     _ = @import("engine/engine_timer_test.zig");
+    _ = @import("engine/engine_wake_test.zig");
     _ = @import("engine/engine_empty_poll_test.zig");
     _ = @import("quic/quic_connection_h3_room.zig");
     _ = @import("coding/coding_ring.zig");

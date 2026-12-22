@@ -14,9 +14,13 @@
 //!    context: its CPU features, and the operating system's entropy (decision 175).
 //! 2. The program hands the client two GETs, and turns both objects until each exchange ended.
 //!    ALPN selects h2.
-//! 3. The program changes the server's ticket key between two calls. The tickets that the server
+//! 3. A third GET asks for `/report`, whose route waits for something of the program, such as a
+//!    row of a database. The route keeps the request's `server.RequestHandle` and sets a timer,
+//!    which holds the response. The program puts the row where the route reads it and calls
+//!    `wake`, and the route's `next` answers (decision 199).
+//! 4. The program changes the server's ticket key between two calls. The tickets that the server
 //!    already sent still resume, because the server keeps the key before it.
-//! 4. The program calls `shutdown` on the client and turns it until `stopped()`, then does the
+//! 5. The program calls `shutdown` on the client and turns it until `stopped()`, then does the
 //!    same for the server, and calls each `deinit`.
 //!
 //! The rules of the host (decision 159): it calls `turn` and `complete` on one thread, never from
@@ -43,10 +47,10 @@ comptime {
 const Side = link_module.Side;
 const sides = std.enums.values(Side).len;
 
-/// A server of one TCP connection and no QUIC, and a client of one TCP connection and two
+/// A server of one TCP connection and no QUIC, and a client of one TCP connection and three
 /// requests. The host opened no UDP socket, so neither speaks h3.
 const Server = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .hosted);
-const Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = 2 }, .hosted);
+const Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = requests_max }, .hosted);
 var hosted_server: Server align(@alignOf(Server)) = undefined;
 /// Room for the TLS session of the server's one TCP connection (decision 167).
 var tls_buffer: [server.Config.tls_buffer_len(1)]u8 = undefined;
@@ -56,9 +60,10 @@ const routes = .{
     .error_handler = on_error,
     .routes = .{
         .{ .get, "/greeting", greet },
+        .{ .get, "/report", Report },
     },
 };
-const Router = server.Router(void, routes, .{ .requests = 2, .response_buffer_bytes = 256, .request_body_bytes = 0, .request_header_bytes = 0 });
+const Router = server.Router(void, routes, .{ .requests = requests_max, .response_buffer_bytes = 256, .request_body_bytes = 0, .request_header_bytes = 0 });
 var router: Router align(@alignOf(Router)) = undefined;
 var router_context: void = {};
 
@@ -94,9 +99,17 @@ const server_addresses = [_]client.Address{.init(&loopback, 0)};
 const https_port: u16 = 443;
 
 const greeting = "hello from a hosted colibri\n";
+const row = "a row of the program's database\n";
+/// The bodies of the responses, in the order of the requests.
+const bodies_expected = [requests_max][]const u8{ greeting, greeting, row };
 /// RFC 9110 §15.3.1: 200 (OK), and §15.6.1: 500 (Internal Server Error).
 const ok: client.Status = .ok;
 const internal_server_error: server.Status = .internal_server_error;
+
+/// The requests of the run, which all run at once.
+const requests_max = 3;
+/// The longest `/report` waits for its row, in nanoseconds: 5 s.
+const report_wait_ns: u64 = 5_000_000_000;
 
 /// The turns of the run, at most, and the room of each turn.
 const rounds_max = 4096;
@@ -136,15 +149,19 @@ pub fn main(init: std.process.Init) !void {
         },
         .now = .{ .unix_seconds = identity.now_seconds, .monotonic_ns = link.now_ns(.client) },
     }, &exchanges);
-    for (&exchanges.responses, &exchanges.bodies) |*response, *body| {
+    for (&exchanges.requests, &exchanges.responses, &exchanges.bodies) |*request, *response, *body| {
         response.* = .{ .body = body };
-        _ = try hosted_client.request(&exchanges.request, response);
+        _ = try hosted_client.request(request, response);
     }
+    try run_until(report_waits);
+    // The row came, so the program wakes the request that waits for it.
+    report.row = row;
+    if (!hosted_server.wake(report.waiting)) return error.RequestEnded;
     try run_until(each_exchange_ended);
     if (exchanges.protocol != .h2) return error.ProtocolWrong;
-    for (&exchanges.responses) |*response| {
+    for (&exchanges.responses, bodies_expected) |*response, body| {
         if (response.result != .response or response.status != ok) return error.ResponseWrong;
-        if (!std.mem.eql(u8, greeting, response.body_received())) return error.ResponseWrong;
+        if (!std.mem.eql(u8, body, response.body_received())) return error.ResponseWrong;
     }
     // A server that runs for weeks changes its ticket key between two calls (decision 161 as
     // amended). The tickets sealed under the current key still resume until the next change.
@@ -158,14 +175,18 @@ pub fn main(init: std.process.Init) !void {
     hosted_server.shutdown();
     try run_until(server_stopped);
     hosted_server.deinit();
-    std.debug.print("colibri_hosted: two GETs over h2 between a hosted client and a hosted server\n", .{});
+    std.debug.print("colibri_hosted: three GETs over h2 between a hosted client and a hosted server, one of which waited\n", .{});
 }
 
-/// What the program keeps for its two exchanges, and what its handler records.
+/// What the program keeps for its exchanges, and what its handler records.
 const Exchanges = struct {
-    request: client.Request = .{ .method = "GET", .path = "/greeting" },
-    responses: [2]client.Response = undefined,
-    bodies: [2][64]u8 = undefined,
+    requests: [requests_max]client.Request = .{
+        .{ .method = "GET", .path = "/greeting" },
+        .{ .method = "GET", .path = "/greeting" },
+        .{ .method = "GET", .path = "/report" },
+    },
+    responses: [requests_max]client.Response = undefined,
+    bodies: [requests_max][64]u8 = undefined,
     finished: u32 = 0,
     protocol: ?client.Protocol = null,
 
@@ -181,6 +202,10 @@ const Exchanges = struct {
 
 fn each_exchange_ended() bool {
     return exchanges.finished == exchanges.responses.len;
+}
+
+fn report_waits() bool {
+    return report.waiting != server.RequestHandle.none;
 }
 
 fn client_stopped() bool {
@@ -356,6 +381,37 @@ const Host = struct {
         const soonest_ns = wait_ns orelse return error.Stalled;
         if (soonest_ns > wait_ns_max) return error.Stalled;
         try link.wait(.server, soonest_ns);
+    }
+};
+
+/// What the program and the route of `/report` share: the request that waits, and its row.
+const Shared = struct {
+    waiting: server.RequestHandle = .none,
+    row: ?[]const u8 = null,
+};
+var report: Shared align(@alignOf(Shared)) = .{};
+
+/// Answers a GET of `/report` once the program has the row.
+const Report = struct {
+    pub const State = struct {};
+
+    pub fn on_request(_: *void, ctx: *server.RequestContext, _: *State, _: *const server.Request, response: *server.Response) !void {
+        report.waiting = ctx.handle();
+        // The timer holds the response, and bounds the wait.
+        response.set_timer(report_wait_ns);
+    }
+
+    /// Runs once the head was read, and again after each `wake`.
+    pub fn next(_: *void, _: *server.RequestContext, _: *State, response: *server.Response) !void {
+        const found = report.row orelse return;
+        try response.body().writeAll(found);
+        try response.end();
+    }
+
+    /// The row did not come in time.
+    pub fn on_timer(_: *void, _: *server.RequestContext, _: *State, response: *server.Response) !void {
+        response.status = .gateway_timeout;
+        try response.end();
     }
 };
 
