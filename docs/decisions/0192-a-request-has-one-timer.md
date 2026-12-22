@@ -13,6 +13,10 @@ bounds its wait for the peer's Close frame. Decision 191 left each of these to t
 clock. A route of `server.Router` has none: the router passes it no instant, and a program on
 `colibri.Server` holds no loop. So a route could not end a call whose peer sends nothing.
 
+[Decision 199](0199-a-program-wakes-a-request-that-waits.md) changes one part, on 2026-12-22: a
+route whose `next` wrote at each call of one event, under its timer, runs again with no wait for
+the timer.
+
 ## The choices
 
 1. **The engine keeps one timer for each open request.** `server.Engine.set_timer(id, after_ns)`

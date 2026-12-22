@@ -116,7 +116,7 @@ pub const Files = struct {
             // The run reads `ended`. The engine reports no `send` or `close` for a QUIC connection,
             // and the run never shuts the engine down (decision 119), and sets no timer
             // (decision 192).
-            .timer, .send, .half_close, .close, .ended, .closed => unreachable,
+            .timer, .wake, .send, .half_close, .close, .ended, .closed => unreachable,
         }
     }
 

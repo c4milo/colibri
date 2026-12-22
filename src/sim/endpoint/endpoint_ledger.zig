@@ -41,6 +41,8 @@ pub const Violation = error{
     WritableUnasked,
     /// P3: `timer` came for a request, and this program sets no timer (decision 192).
     TimerUnset,
+    /// A `wake` came for a request, and the program woke none.
+    WakeUnasked,
     /// P3: a call by the id of an open request was refused.
     RequestLost,
     /// P4: `ended` came with a request of the connection still open.
@@ -223,6 +225,7 @@ pub const Ledger = struct {
             },
             .writable => |writable| try ledger.note_writable(writable, now_ms),
             .timer => |timer| return ledger.fail(error.TimerUnset, "timer", timer.id.connection, timer.id.number, now_ms),
+            .wake => |woken| return ledger.fail(error.WakeUnasked, "wake", woken.id.connection, woken.id.number, now_ms),
             .finished => |finished| switch (finished.result) {
                 .sent => try ledger.note_done(finished, now_ms),
                 .cancelled => |reason| try ledger.note_cancelled(finished, reason, now_ms),
@@ -458,6 +461,7 @@ test "P1 and P3: an id seen before is refused, and nothing of a request comes af
     const next: server.RequestId = .{ .connection = test_handle, .number = 8 };
     try testing.expectError(error.WritableUnasked, ledger.note(.{ .writable = .{ .id = next, .user_data = 0 } }, 6));
     try testing.expectError(error.TimerUnset, ledger.note(.{ .timer = .{ .id = next, .user_data = 0 } }, 6));
+    try testing.expectError(error.WakeUnasked, ledger.note(.{ .wake = .{ .id = next, .user_data = 0 } }, 6));
     try testing.expectError(error.CancelWrong, ledger.note(.{ .finished = .{ .id = next, .result = .{ .cancelled = .program } } }, 7));
 }
 

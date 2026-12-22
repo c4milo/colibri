@@ -128,7 +128,7 @@ inline fn holds_tunnel(table: *const TcpTable, connection: *const Connection) bo
 /// Writes the next event TCP slot `slot` has for the program into the engine's `event`, and returns
 /// whether it has one: the program's own cancels first, then the `send` of bytes its output holds,
 /// then what its connection reports, then a `cancelled` for each request a stopped connection left
-/// open, then a `timer`, then a `writable`, then `send` or `close`, and last its `ended`.
+/// open, then a `timer`, a `wake` and a `writable`, then `send` or `close`, and last its `ended`.
 pub fn poll(state: *State, slot: u32, now_ns: u64) bool {
     // Decision 176 as amended a second time: `output_stream` found at this instant that the
     // poll would report nothing, and no call changed the connection since.
@@ -155,6 +155,7 @@ pub fn poll(state: *State, slot: u32, now_ns: u64) bool {
         }
     }
     if (engine_state_events.timer_of(state, slot, table, now_ns)) return true;
+    if (engine_state_events.wake_of(state, slot, table)) return true;
     if (engine_state_events.writable_of(state, slot, table, @This())) return true;
     return transport_event(state, slot, connection, now_ns);
 }

@@ -429,7 +429,7 @@ pub const World = struct {
             .send, .writable => {},
             // The endpoint closes in one step once its caller shut it down and no request is open,
             // and the run sets no timer.
-            .half_close, .timer => world.broken = true,
+            .half_close, .timer, .wake => world.broken = true,
             .close => world.broken = world.broken or !world.shut_down,
             .ended => |over| world.broken = world.broken or over.failed or over.reason != null,
             .closed => {},

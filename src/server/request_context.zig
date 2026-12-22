@@ -15,6 +15,10 @@ pub const RequestContext = struct {
     query_held: Held = .{},
     /// The form's fields of a route with `.form`, during its call at the body's end alone.
     form_held: Held = .{},
+    /// The request's handle (decision 199).
+    request_handle: event.RequestHandle = .none,
+    /// Where the engine keeps the instant that the program passed last, or null with no engine.
+    instant: ?*const u64 = null,
 
     /// A context for request `id` that lends `values`, and no path and no query. A test of a
     /// program's code calls it to pass that code a context with no router (the owner's ruling of
@@ -26,6 +30,21 @@ pub const RequestContext = struct {
     /// The request this context belongs to.
     pub fn id(ctx: *const RequestContext) event.RequestId {
         return ctx.request_id;
+    }
+
+    /// The request's handle (decision 199), which stays with the program after the callback. The
+    /// program passes it to `Router.wake`, or to `colibri.Server.wake`, to go on with a request
+    /// that waits. A context that `init` made has the handle `none`.
+    pub fn handle(ctx: *const RequestContext) event.RequestHandle {
+        return ctx.request_handle;
+    }
+
+    /// The instant of the event that the callback handles, as the program passed it to the engine
+    /// (decision 199). A route adds a span to it for a deadline that it gives to something else,
+    /// such as a database query. colibri reads no clock. A context that `init` made gives 0.
+    pub fn now_ns(ctx: *const RequestContext) u64 {
+        const instant = ctx.instant orelse return 0;
+        return instant.*;
     }
 
     /// The request's values, of the type the route table names as `.Values`. Every request starts
@@ -69,9 +88,9 @@ pub const Held = struct {
 
 comptime {
     // A `Held` is a pointer and a name's address. Where an address is 8 bytes, the context is
-    // its id and its four `Held`, with no padding.
+    // its id, its four `Held`, its handle and a pointer, with no padding.
     assert(@sizeOf(Held) == @sizeOf(?*anyopaque) + @sizeOf(?[*:0]const u8));
-    if (@sizeOf(usize) == @sizeOf(u64)) assert(@sizeOf(RequestContext) == @sizeOf(event.RequestId) + @sizeOf([4]Held));
+    if (@sizeOf(usize) == @sizeOf(u64)) assert(@sizeOf(RequestContext) == @sizeOf(event.RequestId) + @sizeOf([4]Held) + @sizeOf(event.RequestHandle) + @sizeOf(?*const u64));
 }
 
 /// `held`'s pointer as a `*T`. Decision 163 ruling 3: a call with a type other than the one the
@@ -99,8 +118,8 @@ const public_names = @import("core").public_names;
 
 test "decision 115: a RequestContext's calls" {
     // The owner's ruling of 2026-11-13 adds `init`, for a test of a program's code. Step 85 adds
-    // `form` (decision 180).
-    try public_names.expect(RequestContext, &.{ "init", "id", "values", "path", "query", "form" });
+    // `form` (decision 180), and step 144 `handle` and `now_ns` (decision 199).
+    try public_names.expect(RequestContext, &.{ "init", "id", "handle", "now_ns", "values", "path", "query", "form" });
 }
 
 test "design §8 step 50c: a context that lends nothing is zero bits past its id" {

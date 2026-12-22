@@ -216,15 +216,23 @@ pub fn route(run: anytype, reported: *const server.Event) void {
     }
 }
 
+/// Wakes request `handle` (decision 199), and returns whether it is open. The drain of this turn
+/// or of the next one reads its `wake`.
+pub fn wake(run: anytype, handle: server.RequestHandle) bool {
+    const open = run.router.wake(&run.engine, handle);
+    if (open) run.undrained = true;
+    return open;
+}
+
 /// Whether the router may write at `reported`, an event of a request: a route answers a request
-/// once it read it whole, and writes more of a response at its `writable` and at its `timer`
-/// (decision 192). The engine's `send` reports the bytes of a route that answers sooner, and
-/// `writes_unsent` adds each part of a body in cleartext.
+/// once it read it whole, and writes more of a response at its `writable`, at its `timer`
+/// (decision 192) and at its `wake` (decision 199). The engine's `send` reports the bytes of a
+/// route that answers sooner, and `writes_unsent` adds each part of a body in cleartext.
 pub fn router_writes(reported: *const server.Event) bool {
     return switch (reported.*) {
         .request => |request| request.end,
         .body => |body| body.end,
-        .trailers, .writable, .timer => true,
+        .trailers, .writable, .timer, .wake => true,
         .finished, .send, .half_close, .close, .ended, .closed => false,
     };
 }
@@ -249,6 +257,7 @@ fn request_connection(reported: *const server.Event) ?server.ConnectionHandle {
         .trailers => |trailers| trailers.id.connection,
         .writable => |writable| writable.id.connection,
         .timer => |timer| timer.id.connection,
+        .wake => |woken| woken.id.connection,
         .finished => |finished| finished.id.connection,
         .send, .half_close, .close, .ended, .closed => null,
     };
@@ -269,7 +278,7 @@ fn on_connection_event(state: anytype, reported: *const server.Event) void {
         // The shut-down engine holds no connection, and `run` returns.
         .closed => state.over = true,
         // The router takes every event of a request.
-        .request, .body, .trailers, .writable, .timer, .finished => {},
+        .request, .body, .trailers, .writable, .timer, .wake, .finished => {},
     }
 }
 

@@ -217,6 +217,15 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
             server_loop.complete(self, completion, now_ns);
         }
 
+        /// Runs the `next` of the route of request `handle` again, and returns whether the request
+        /// is open (decision 199). Several calls before it runs bring one run. The program calls
+        /// it on the server's thread, from a route or a middleware too, when something changed
+        /// that the route waits for. A hosted server's host calls `turn` after a call that a
+        /// route did not make.
+        pub fn wake(self: *Self, handle: server.RequestHandle) bool {
+            return pump.wake(self, handle);
+        }
+
         /// Seals the server's next session tickets under `key`, which it copies. The current key
         /// becomes the previous one, which still opens the tickets it sealed, and the key before
         /// it is gone (decision 161 as amended, https://github.com/c4milo/chapulin/issues/220).
@@ -431,6 +440,7 @@ test {
     _ = @import("server_half_close_test.zig");
     _ = @import("fake_host_pair_test.zig");
     _ = @import("fake_host_wait_test.zig");
+    _ = @import("fake_host_wake_test.zig");
     _ = @import("fake_host_send_test.zig");
     _ = @import("server_pump_test.zig");
     _ = @import("fake_host_meter_test.zig");

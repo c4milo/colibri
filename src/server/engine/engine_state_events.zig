@@ -6,6 +6,8 @@
 //! `engine_state.zig` for length; `server.zig` does not export this file.
 const event = @import("../event.zig");
 const engine_state = @import("engine_state.zig");
+const engine_state_tcp = @import("engine_state_tcp.zig");
+const engine_state_quic = @import("engine_state_quic.zig");
 
 const State = engine_state.State;
 const Event = event.Event;
@@ -95,6 +97,30 @@ pub fn timer_of(state: *State, slot: u32, table: anytype, now_ns: u64) bool {
         return true;
     }
     return false;
+}
+
+/// Writes the `wake` of the first request of `slot` that the program woke into the engine's
+/// `event`, and returns whether one had (decision 199). It comes once for the calls before it.
+pub fn wake_of(state: *State, slot: u32, table: anytype) bool {
+    if (table.wakes == 0) return false;
+    var open = table.in_use.iterator(.{});
+    // Bounded by the table's capacity.
+    while (open.next()) |index| {
+        const entry = &table.entries[index];
+        if (!entry.wake_unreported) continue;
+        table.drop_wake(entry);
+        const id: RequestId = .{ .connection = state.slots.handle_of(slot), .number = entry.number };
+        state.event = .{ .wake = .{ .id = id, .user_data = entry.user_data } };
+        return true;
+    }
+    return false;
+}
+
+/// Wakes request `id`: a later `receive` reports its `wake` (decision 199).
+pub fn wake(state: *State, id: RequestId) error{RequestUnknown}!void {
+    const slot = try state.request_slot(id);
+    if (state.is_tcp(slot)) engine_state_tcp.table_of(state, slot).queue_wake(id.number) else engine_state_quic.table_of(state, slot).queue_wake(id.number);
+    engine_state.touch(state, slot);
 }
 
 /// The sooner of a connection's deadline and the instant the first timer of `table` passes at,

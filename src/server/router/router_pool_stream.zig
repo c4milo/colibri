@@ -15,6 +15,9 @@
 //! waits for its timer: it neither ends nor cancels it once the request body ended. When
 //! `on_timer` returns with no timer set, the router goes on as at the body's end.
 //!
+//! The program goes on with a request that waits: `Router.wake` runs `next` again
+//! (`router_pool_resume.zig`, decision 199).
+//!
 //! A route's `on_request` may answer a request that asks the WebSocket upgrade with the status
 //! 101 (decision 191). The 101 goes out at once, and the request's body is then the tunnel:
 //! `on_data` runs with the peer's bytes, the response's body is the route's bytes, and the end of
@@ -240,10 +243,19 @@ pub fn run_timer(comptime P: type, pool: *P, comptime index: usize, entry: *Part
     settle(P, pool, index, entry, context, engine);
 }
 
+/// Asks for one more event of a request whose `next` wrote at each of `next_calls_max` calls, and
+/// whose response the router holds. The engine took all it was given, so no `writable` follows, and
+/// the route may have more to write (decision 199). A response that waits for room gets its
+/// `writable`. A test's engine may have no `wake`.
+fn go_on_later(entry: anytype, engine: anytype) void {
+    if (entry.response.ended or response_internal.waiting(&entry.response)) return;
+    if (comptime @hasDecl(@TypeOf(engine.*), "wake")) engine.wake(entry.response.id) catch {};
+}
+
 /// Decision 127: a route that neither ends its response nor fills the engine holds the request,
 /// so the router cancels it, once its request body ended. Decision 192: a response that waits
 /// for its timer holds nothing, since `on_timer` comes.
 fn cancel_held(entry: anytype, engine: anytype) void {
-    if (!entry.body.delivered or entry.response.timer_set) return;
+    if (!entry.body.delivered or entry.response.timer_set) return go_on_later(entry, engine);
     if (!entry.response.ended and !response_internal.waiting(&entry.response)) engine.cancel(entry.response.id);
 }

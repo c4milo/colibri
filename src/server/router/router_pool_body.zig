@@ -5,7 +5,10 @@ const http = @import("http");
 const h2 = @import("h2");
 const event = @import("../event.zig");
 const router_call = @import("router_call.zig");
+const router_pool = @import("router_pool.zig");
 const router_pool_form = @import("router_pool_form.zig");
+
+const Parts = router_pool.Parts;
 
 /// The content length that the request's head states, or 0 when it states none (RFC 9110 §8.6).
 /// The engine read the field before the router did. A value that no `u64` holds counts as the
@@ -59,6 +62,26 @@ pub fn held_before_read(comptime route: anytype, comptime request_body_bytes: us
     if (form_route(route)) return null;
     if (router_call.is_struct(handler) and !opens_on_read(route)) return null;
     return request_body_bytes;
+}
+
+/// Refuses a request that states more content than its route takes, and tells the engine the most
+/// the route takes, so an h2 client may send that much with no wait (decision 179 as amended).
+/// Whether the route runs.
+pub fn admit(comptime P: type, comptime tag: usize, entry: *Parts(P).Entry, context: *Parts(P).Context, engine: anytype, request: *const event.Request) bool {
+    const body_max = comptime router_pool.route_options(Parts(P).table.routes[tag]).request_body_max;
+    // RFC 9110 §15.5.14: a request that states more content than the route takes gets 413 at its
+    // head, with no call of the route (decision 178).
+    if (body_max != null and stated_len(request) > body_max.?) {
+        router_pool.refuse(P, entry, context, engine, router_pool.content_too_large);
+        return false;
+    }
+    // Decision 184: a stream route that reads through `on_data` opens its window once it reads.
+    entry.body.opens_on_read = comptime opens_on_read(Parts(P).table.routes[tag]);
+    const held_max = comptime held_before_read(Parts(P).table.routes[tag], Parts(P).request_body_bytes);
+    const most = comptime bound(body_max, held_max);
+    if (comptime !widens(most)) return true;
+    if (!request.end) engine.expect_body(request.id, most orelse std.math.maxInt(u64));
+    return true;
 }
 
 const testing = std.testing;

@@ -44,6 +44,7 @@ pub fn on_event(world: *World, reported: *const server.Event) Violation!void {
             world.counts.writables += 1;
         },
         .timer => |*timer| try on_timer(world, timer),
+        .wake => |*wake| try on_wake(world, wake),
         .finished => |*finished| try on_finished(world, finished),
         .send => |handle| {
             _ = try open_peer(world, handle);
@@ -80,6 +81,14 @@ fn on_timer(world: *World, timer: *const server.Timer) Violation!void {
     if (world.now_ns < at_ns) return error.TimerWrong;
     request.timer_ns = null;
     world.counts.timers += 1;
+}
+
+/// Decision 199: a wake comes once, for a request that the program asked one for.
+fn on_wake(world: *World, wake: *const server.Wake) Violation!void {
+    const request = try live_request(world, wake.id, wake.user_data);
+    if (!request.woken) return error.WakeWrong;
+    request.woken = false;
+    world.counts.wakes += 1;
 }
 
 /// The peer of a `send`, a `half_close` or a `close`, whose socket is open.

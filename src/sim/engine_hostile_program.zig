@@ -51,6 +51,8 @@ pub const Kind = enum(u8) {
     stale,
     /// `set_timer` (decision 192).
     request_timer,
+    /// `wake` (decision 199).
+    wake,
 };
 
 /// The kinds the program draws from, each as often as it is listed.
@@ -58,6 +60,7 @@ const kinds = [_]Kind{
     .poll, .poll, .poll, .drain,    .drain,   .drain,  .drain,    .head,     .head,  .head,  .head,          .body,
     .body, .body, .body, .trailers, .interim, .cancel, .expect,   .word,     .send,  .send,  .send,          .send,
     .send, .sent, .sent, .sent,     .timer,   .query,  .timeouts, .shutdown, .stale, .stale, .request_timer, .request_timer,
+    .wake, .wake,
 };
 
 /// The statuses a final response carries, two of which take no content (RFC 9110 §15.3.5,
@@ -106,6 +109,7 @@ pub fn step(world: *World) Violation!Kind {
         .shutdown => try shutdown(world),
         .stale => try engine_hostile_program_stale.call(world),
         .request_timer => try request_timer(world),
+        .wake => try wake(world),
     }
     return kind;
 }
@@ -113,7 +117,14 @@ pub fn step(world: *World) Violation!Kind {
 fn drain(world: *World) Violation!void {
     for (0..limits.drain_calls_max) |_| {
         _ = try world.receive(.none);
-        if (!world.has_event()) return;
+        if (!world.has_event()) return no_wake_waits(world);
+    }
+}
+
+/// Decision 199: an engine that reports nothing more left no `wake` unreported.
+fn no_wake_waits(world: *const World) Violation!void {
+    for (&world.requests) |*request| {
+        if (request.open and !request.cancelled and request.woken) return error.WakeWrong;
     }
 }
 
@@ -232,6 +243,14 @@ fn request_timer(world: *World) Violation!void {
     const at_ns = request.timer_ns orelse return;
     const deadline = world.engine.deadline_ns() orelse return error.TimerWrong;
     if (deadline > at_ns) return error.TimerWrong;
+}
+
+/// Asks for a request's `wake` (decision 199). Several calls before it comes bring one.
+fn wake(world: *World) Violation!void {
+    const id = target(world);
+    const failure: ?anyerror = if (world.engine.wake(id)) |_| null else |refused| refused;
+    try answered(world, id, failure);
+    if (failure == null) world.request_of(id).?.woken = true;
 }
 
 /// A peer that holds a connection, or null.

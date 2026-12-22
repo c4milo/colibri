@@ -61,6 +61,7 @@ const router_pool_form = @import("router_pool_form.zig");
 /// - `on_data`, which a route may leave out, takes the `*server.RequestBodyStream` of the body
 ///   and the response, at each body event.
 /// - `next`, which a route may leave out, takes the response, while the response has room.
+/// - `on_timer`, which a route may leave out, takes the response, once the request's timer passed.
 /// - `on_finished`, which a route may leave out, takes the request's result.
 ///
 /// A struct that declares `on_body` or `on_writable` does not compile.
@@ -146,9 +147,9 @@ fn ValueOf(comptime Entry: type, comptime Route: type) type {
     return @Tuple(&.{ fields[0].type, fields[1].type, Route });
 }
 
-test "decision 158: a router's type exports Route, Match, match, memory_bytes, init and handle" {
+test "decisions 158 and 199: a router's type exports its types, match, memory_bytes, init, handle and wake" {
     const Sample = Router(void, router_call.sample_table, .{ .requests = 1, .response_buffer_bytes = 0, .request_body_bytes = 0, .request_header_bytes = 0 });
-    try @import("core").public_names.expect(Sample, &.{ "Route", "Match", "match", "memory_bytes", "init", "handle" });
+    try @import("core").public_names.expect(Sample, &.{ "Route", "Match", "match", "memory_bytes", "init", "handle", "wake" });
 }
 
 test "decision 163 ruling 9: a router's options default to 32 requests, and a program names each size" {
@@ -184,6 +185,7 @@ test {
     _ = @import("router_duplex_test.zig");
     _ = @import("router_tunnel_test.zig");
     _ = @import("router_timer_test.zig");
+    _ = @import("router_wake_test.zig");
     _ = @import("router_duplex_h3_test.zig");
     _ = @import("router_whole_test.zig");
     _ = @import("router_whole_head_test.zig");

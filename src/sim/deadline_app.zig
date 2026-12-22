@@ -61,7 +61,7 @@ pub const Application = struct {
             },
             // The run keeps these: the application writes each answer again in every pass, and
             // the rest name the connection and no request. The run sets no timer.
-            .writable, .timer, .send, .half_close, .close, .ended, .closed => unreachable,
+            .writable, .timer, .wake, .send, .half_close, .close, .ended, .closed => unreachable,
         }
     }
 

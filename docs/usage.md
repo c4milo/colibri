@@ -1290,6 +1290,8 @@ The rules:
 - The router holds a response that waits for its timer: it neither ends nor cancels it after the
   body's end. When `on_timer` returns with no timer set, the router goes on as at the body's end.
 - No `on_timer` runs after the response ended, and a route with no `on_timer` gets no call.
+- `wake` runs the route's `next` again when something of your program changed ("A route that waits
+  for the program", below).
 
 Over h11 the next request follows the body ([decision
 160](decisions/0160-the-h11-server-reads-the-rest.md)):
@@ -1299,6 +1301,47 @@ Over h11 the next request follows the body ([decision
 - A route whose response ends while the body is open: the server reads up to 256 KiB of the rest,
   then closes.
 - A route that ends its response after the body's end keeps the connection.
+
+#### A route that waits for the program
+
+A route can hold its response until your program has what it needs, such as a row of a database or
+a change that a live stream reports ([decision
+199](decisions/0199-a-program-wakes-a-request-that-waits.md), which the owner has not ruled yet).
+From [`examples/colibri_hosted/main.zig`](../examples/colibri_hosted/main.zig):
+
+```zig
+pub fn on_request(_: *void, ctx: *server.RequestContext, _: *State, _: *const server.Request, response: *server.Response) !void {
+    report.waiting = ctx.handle();
+    // The timer holds the response, and bounds the wait.
+    response.set_timer(report_wait_ns);
+}
+
+/// Runs once the head was read, and again after each `wake`.
+pub fn next(_: *void, _: *server.RequestContext, _: *State, response: *server.Response) !void {
+    const found = report.row orelse return;
+    try response.body().writeAll(found);
+    try response.end();
+}
+```
+
+The program puts the row where the route reads it, and wakes the request:
+
+```zig
+report.row = row;
+if (!hosted_server.wake(report.waiting)) return error.RequestEnded;
+```
+
+- `wake(handle)` returns false once the request ended, so a late wake needs no check of its own. A
+  handle never names a later request.
+- The route's timer holds the response. With no timer set, the router cancels a response that
+  `next` leaves open after the body's end.
+- Several calls of `wake` before `next` runs bring one run.
+- Call `wake` on the server's thread. A route may call it for another request. A hosted server's
+  host calls `turn` after a call that no route made.
+- A route with no `next` gets no call.
+- `RequestHandle.token()` is the handle as a `u64`, and `from_token` reads it back.
+- A program on `server.Engine` calls `router.wake(&engine, handle)`. One with no router calls
+  `engine.wake(id)`, and the next `receive` reports the request's `wake`.
 
 #### Answers the router writes
 
@@ -1390,6 +1433,8 @@ The route table names the values' type as `.Values = Values`.
 | Call | Returns | Valid |
 | --- | --- | --- |
 | `id()` | The request's `server.RequestId` | Always |
+| `handle()` | The request's `server.RequestHandle`, which `wake` takes | Always, and after the request |
+| `now_ns()` | The instant of the event that the callback handles, on your loop's clock | Always |
 | `values(T)` | A `*T` to the request's values, which start as `.{}` | The whole request |
 | `path(P)` | A `*const P` to the route's `.path` | The route's first call alone |
 | `query(Q)` | A `*const Q` to the route's `.query` | The route's first call alone |

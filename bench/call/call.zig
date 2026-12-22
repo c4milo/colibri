@@ -182,7 +182,7 @@ const Probe = struct {
 
     fn on_event(probe: *Probe, reported: *const server.Event) !void {
         switch (reported.*) {
-            .request, .body, .trailers, .writable, .timer, .finished => {
+            .request, .body, .trailers, .writable, .timer, .wake, .finished => {
                 if (router_writes(reported)) probe.has_unsent = true;
                 var context: void = {};
                 if (probe.router.handle(&context, &probe.engine, reported) != .taken) return error.EventRefused;
@@ -200,7 +200,7 @@ fn router_writes(reported: *const server.Event) bool {
     return switch (reported.*) {
         .request => |request| request.end,
         .body => |body| body.end,
-        .trailers, .writable, .timer => true,
+        .trailers, .writable, .timer, .wake => true,
         .finished, .send, .half_close, .close, .ended, .closed => false,
     };
 }

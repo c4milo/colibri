@@ -2,11 +2,15 @@
 //! https://github.com/c4milo/colibri/issues/148). `router.* = .{}` copies the router's whole
 //! default value from a constant of the program's image, each entry's response, body and state
 //! memory too. `init` writes each field that a request reads before it writes it, and no byte of
-//! an entry's buffers outside Debug.
+//! an entry's buffers outside Debug. `start_context` starts the context of each request.
 const std = @import("std");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
+const event = @import("../event.zig");
 const router_call = @import("router_call.zig");
+const router_pool = @import("router_pool.zig");
+
+const Parts = router_pool.Parts;
 
 /// The fields of a router, in order. A field that `init` does not know fails the compile.
 const router_fields = [_][]const u8{ "entries", "answers", "parameters", "query", "failing_body" };
@@ -52,6 +56,18 @@ inline fn write_fields(
             const default: *const field.type = @ptrCast(@alignCast(field.default_value_ptr.?));
             @field(value, field.name) = default.*;
         }
+    }
+}
+
+/// Gives the request its own context, with values that start from `.{}` (decision 163 ruling 2).
+pub fn start_context(comptime P: type, entry: *Parts(P).Entry, index: u32, engine: anytype, id: event.RequestId) void {
+    entry.request_context.request_id = id;
+    entry.request_context.request_handle.entry = index;
+    // A test's engine may keep no instant, and its contexts then give 0 (decision 199).
+    if (comptime @hasField(@TypeOf(engine.*), "state")) entry.request_context.instant = &engine.state.received_ns;
+    if (comptime @hasField(@TypeOf(Parts(P).table), router_call.values_field)) {
+        router_call.reset_to_defaults(@TypeOf(entry.values), &entry.values);
+        entry.request_context.values_held = .init(@TypeOf(entry.values), &entry.values);
     }
 }
 

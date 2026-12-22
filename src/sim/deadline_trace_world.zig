@@ -350,7 +350,7 @@ pub const World = struct {
             .send, .writable => {},
             // Two honest endpoints cause none of these, and the run never shuts the endpoint down
             // and sets no timer.
-            .trailers, .timer, .half_close, .close, .ended, .closed => world.broken = true,
+            .trailers, .timer, .wake, .half_close, .close, .ended, .closed => world.broken = true,
         }
     }
 

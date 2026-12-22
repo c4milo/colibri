@@ -250,6 +250,14 @@ pub fn Engine(comptime capacity: Capacity) type {
             return engine.state.set_timer(id, after_ns);
         }
 
+        /// Wakes request `id` (decision 199): a later `receive` reports the request's `wake`. The
+        /// calls before that `receive` bring one `wake`. The program calls it when something of
+        /// its own changed that the request waits for, and then calls `receive` with no input
+        /// until it reports null, as after each call that writes.
+        pub fn wake(engine: *Self, id: RequestId) error{RequestUnknown}!void {
+            return engine.state.wake(id);
+        }
+
         /// Says the program takes `len` bytes of the body of request `id`. Over h2 the engine
         /// widens the stream's receive window to them, up to `h2.constants.policy.window_grown_max`
         /// and to the request's Content-Length, so the client sends them with no wait for credit
@@ -362,12 +370,13 @@ test "design §8 step 17f: the engine's public functions are the calls a program
     // Design §8 step 21b.4 adds `accept`, `send_stream` and `transport_closed` (decision 119).
     // Decision 158 ruling 6 adds `Accepted`, the type `accept` takes.
     // Design §8 step 79 adds `output_stream` and `sent_stream` (decision 176), and step 84
-    // `expect_body` (decision 179 as amended). Step 125 adds `set_timer` (decision 192).
+    // `expect_body` (decision 179 as amended). Step 125 adds `set_timer` (decision 192),
+    // and step 144 `wake` (decision 199).
     try public_names.expect(Engine(.{}), &.{
-        "Accepted",         "init",          "accept",         "receive",       "set_user_data",
-        "respond",          "write_body",    "write_trailers", "cancel",        "set_timer",
-        "expect_body",      "shutdown",      "send_stream",    "output_stream", "sent_stream",
-        "transport_closed", "send_datagram", "deadline_ns",    "on_instant",    "set_timeouts",
-        "server_name",
+        "Accepted",     "init",             "accept",         "receive",     "set_user_data",
+        "respond",      "write_body",       "write_trailers", "cancel",      "set_timer",
+        "wake",         "expect_body",      "shutdown",       "send_stream", "output_stream",
+        "sent_stream",  "transport_closed", "send_datagram",  "deadline_ns", "on_instant",
+        "set_timeouts", "server_name",
     });
 }
