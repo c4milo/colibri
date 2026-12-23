@@ -35,8 +35,8 @@
         // when colibri is the root build, like pepegrillo. Its build takes CBMC and Kissat from
         // the path, or fetches the bundle of the host.
         .sapo = .{
-            .url = "git+https://github.com/c4milo/sapo#89f49a0641435ab2b510018285e0801221b949ea",
-            .hash = "sapo-0.1.0-NEIDrVB6EABNfH9idwMmcg0xVOpTa4Gpp5uoNSD0DI-i",
+            .url = "git+https://github.com/c4milo/sapo#8ceac2e255d9bcce6366f6988f12adc3d7c6b14a",
+            .hash = "sapo-0.1.0-NEIDrYDqGAAzRswd6QLUkelJJ6oS8k8GklWoKp6W-8QU",
             .lazy = true,
         },
         // The codecs h11, the server and the client code content with (decisions 90, 91 and 101),
