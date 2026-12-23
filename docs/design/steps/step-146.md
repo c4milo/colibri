@@ -61,5 +61,6 @@ Run in an x86-64 Linux container, on main's cc5c16fe with the change:
 - `zig build lint` and `zig build fmt`: both pass.
 - `bash tools/doc_snippets.sh`: every Zig block is an excerpt of code that runs.
 - `zig build example-s3_object`: passes.
+- A last commit moves each example's pin to 857ca95a, which holds `s3` (decision 181).
 
 The tests did not run on macOS there, and `zig build verify` and the benchmarks did not run.

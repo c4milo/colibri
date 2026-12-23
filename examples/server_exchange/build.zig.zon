@@ -7,8 +7,8 @@
         // `zig fetch --save git+https://github.com/c4milo/colibri` writes this, as it does for any
         // project. Inside colibri's tree, `zig build examples` builds the tree in its place.
         .colibri = .{
-            .url = "git+https://github.com/c4milo/colibri#d15308c77de9cccb519476d7cd5514c7c03e7030",
-            .hash = "colibri-0.30.0-Wo-Avloy3ATtgk2Nnu6aw7WCWKdQ7VQsb-MJbN2_neQR",
+            .url = "git+https://github.com/c4milo/colibri#857ca95adf31072a6517b6795a036eb91784ccbb",
+            .hash = "colibri-0.30.0-Wo-Avqs83QRjpMlXNLYyp3GdKLIdy5MO8hj2vywX5TGm",
         },
         // The in-memory links, which stand in for sockets. A program of your own has sockets.
         .harness = .{ .path = "../harness" },
