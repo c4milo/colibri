@@ -69,5 +69,8 @@ Run in a Linux container, on main's 2b7a9ec8 with the change:
 - `zig build lint` and `zig build fmt`: both pass.
 - `bash tools/doc_snippets.sh`: every Zig block is an excerpt of code that runs.
 - `zig build examples`: each example passes.
+- `tools/examples_fetch_check.sh`: it failed in CI on the first commit, since the examples name
+  `wake` and pinned 1e30346d, which lacks it. A second commit moved each pin to 94725eaa, which
+  holds it, and each project then fetched it and passed.
 
 `zig build verify` was not run.
