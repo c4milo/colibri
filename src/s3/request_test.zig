@@ -1,0 +1,157 @@
+//! `Request` against signatures that a second implementation computed: AWS Signature Version 4 in
+//! Python, from the S3 API Reference, which also gives the signatures of `signature_test.zig`. The
+//! read of a range is AWS's own example.
+const std = @import("std");
+const constants = @import("constants.zig");
+const Endpoint = @import("endpoint.zig").Endpoint;
+const Request = @import("request.zig").Request;
+const support = @import("s3_test_support.zig");
+
+const testing = std.testing;
+const limits = constants.limits;
+const protocol = constants.protocol;
+const now = support.unix_seconds;
+
+/// Checks the head, the names of its fields but `authorization`, and the signature.
+fn expect_request(request: *const Request, method: []const u8, target: []const u8, names: []const []const u8, signature: []const u8) !void {
+    try testing.expectEqualStrings(method, request.method);
+    try testing.expectEqualStrings(target, request.target());
+    const fields = request.fields();
+    try testing.expectEqual(names.len + 1, fields.len);
+    for (names, fields[0..names.len]) |name, field| try testing.expectEqualStrings(name, field.name);
+    const authorization = fields[names.len];
+    try testing.expectEqualStrings("authorization", authorization.name);
+    try testing.expect(std.mem.endsWith(u8, authorization.value, signature));
+}
+
+test "a write signs its length and its condition, and no hash of its content" {
+    var request: Request = undefined;
+    const target = "/a%20b/%C3%A9.txt";
+    try request.put(&support.endpoint(), now, "a b/\xc3\xa9.txt", 7, .absent);
+    try expect_request(&request, "PUT", target, &.{
+        "content-length", "host", "if-none-match", "x-amz-content-sha256", "x-amz-date",
+    }, "Signature=1ab260ce682f0339c8385adf9a9f3fa73334af63cd4dd5f42b62cb343a5f6527");
+    try testing.expectEqualStrings("7", request.fields()[0].value);
+    try testing.expectEqualStrings("*", request.fields()[2].value);
+    try testing.expectEqualStrings("UNSIGNED-PAYLOAD", request.fields()[3].value);
+
+    try request.put(&support.endpoint(), now, "a b/\xc3\xa9.txt", 7, .{ .matches = "\"9b2c\"" });
+    try expect_request(&request, "PUT", target, &.{
+        "content-length", "host", "if-match", "x-amz-content-sha256", "x-amz-date",
+    }, "Signature=c83532fd4c2140c19c8c7f426d26e1b5c73c33c3854cc9041db2c4801031aaa6");
+    try testing.expectEqualStrings("\"9b2c\"", request.fields()[2].value);
+
+    try request.put(&support.endpoint(), now, "test.txt", 0, .none);
+    try expect_request(&request, "PUT", "/test.txt", &.{
+        "content-length", "host", "x-amz-content-sha256", "x-amz-date",
+    }, "Signature=5fee3e4606553a3597b0552f1dca35e225406e53a025187aba2818807d4d16b1");
+}
+
+test "the S3 API Reference: a read signs its range" {
+    var request: Request = undefined;
+    try request.get(&support.endpoint(), now, "test.txt", .{ .offset = 0, .len = 10 });
+    try expect_request(&request, "GET", "/test.txt", &.{
+        "host", "range", "x-amz-content-sha256", "x-amz-date",
+    }, "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41");
+    try testing.expectEqualStrings("bytes=0-9", request.fields()[1].value);
+    try testing.expectEqualStrings(support.host, request.fields()[0].value);
+    try request.get(&support.endpoint(), now, "test.txt", null);
+    try testing.expectEqual(4, request.fields().len);
+}
+
+test "a delete signs the hash of no bytes" {
+    var request: Request = undefined;
+    try request.delete(&support.endpoint(), now, "test.txt");
+    try expect_request(&request, "DELETE", "/test.txt", &.{
+        "host", "x-amz-content-sha256", "x-amz-date",
+    }, "Signature=6c438fd8462d72c52c853c21024341c13138927b9fa4d2863a4f639bc99f25fe");
+    try testing.expectEqualStrings(protocol.empty_payload_hash, request.fields()[1].value);
+    try testing.expectEqualStrings(support.timestamp, request.fields()[2].value);
+}
+
+test "a listing encodes its prefix and its first key" {
+    var request: Request = undefined;
+    try request.list(&support.endpoint(), now, .{ .prefix = "a/", .start_after = "a/b c" });
+    try expect_request(&request, "GET", "/?list-type=2&max-keys=1000&prefix=a%2F&start-after=a%2Fb%20c", &.{
+        "host", "x-amz-content-sha256", "x-amz-date",
+    }, "Signature=7f38560c6b4a747d3728eb8d76a3e5cffe7db53f15850ba5a61671810c0942f7");
+    try request.list(&support.endpoint(), now, .{ .keys_max = 1 });
+    try testing.expectEqualStrings("/?list-type=2&max-keys=1&prefix=", request.target());
+}
+
+test "the longest key and the longest listing fit, and one byte more does not" {
+    var request: Request = undefined;
+    const key = " " ** protocol.key_len_max;
+    try request.get(&support.endpoint(), now, key, null);
+    try testing.expectEqual(1 + 3 * protocol.key_len_max, request.target().len);
+    try testing.expectError(error.InvalidKey, request.get(&support.endpoint(), now, key ++ "a", null));
+
+    const query_start = "list-type=2&max-keys=1000&prefix=";
+    const prefix = "a" ** (limits.query_len_max - query_start.len);
+    try request.list(&support.endpoint(), now, .{ .prefix = prefix });
+    try testing.expectEqual(limits.target_len_max, request.target().len);
+    try testing.expectError(error.NoSpaceLeft, request.list(&support.endpoint(), now, .{ .prefix = prefix ++ "a" }));
+}
+
+test "the longest endpoint and the longest fields fit" {
+    var request: Request = undefined;
+    var endpoint = support.endpoint();
+    endpoint.host = ("a" ** (limits.host_len_max - ":65535".len)) ++ ":65535";
+    endpoint.region = "r" ** limits.region_len_max;
+    endpoint.access_key_id = "k" ** limits.access_key_id_len_max;
+    endpoint.secret_access_key = "s" ** limits.secret_access_key_len_max;
+    const tag = "\"" ++ ("t" ** (limits.entity_tag_len_max - 2)) ++ "\"";
+    try request.put(&endpoint, protocol.unix_seconds_end - 1, "a", std.math.maxInt(u64), .{ .matches = tag });
+    try request.put(&endpoint, now, "a", std.math.maxInt(u64), .absent);
+    try testing.expectEqual(limits.fields_max, request.fields().len);
+}
+
+/// Every refusal leaves a request with no field, so no program sends half of one.
+fn expect_refused(expected: Request.Error, request: *const Request, result: Request.Error!void) !void {
+    try testing.expectError(expected, result);
+    try testing.expectEqual(0, request.fields().len);
+}
+
+test "each value that no request can hold is refused" {
+    var request: Request = undefined;
+    const endpoint = support.endpoint();
+    try expect_refused(error.InvalidKey, &request, request.get(&endpoint, now, "", null));
+    try expect_refused(error.InvalidKey, &request, request.delete(&endpoint, now, ""));
+    try expect_refused(error.InvalidKey, &request, request.put(&endpoint, now, "", 1, .none));
+    try expect_refused(error.InvalidRange, &request, request.get(&endpoint, now, "a", .{ .offset = 0, .len = 0 }));
+    try expect_refused(error.InvalidEntityTag, &request, request.put(&endpoint, now, "a", 1, .{ .matches = "9b2c" }));
+    try expect_refused(error.InvalidTime, &request, request.get(&endpoint, protocol.unix_seconds_end, "a", null));
+    try expect_refused(error.InvalidListing, &request, request.list(&endpoint, now, .{ .keys_max = 0 }));
+    try expect_refused(error.InvalidListing, &request, request.list(&endpoint, now, .{ .keys_max = 1001 }));
+    // A refusal clears the fields of the request before it.
+    try request.get(&endpoint, now, "a", null);
+    try expect_refused(error.InvalidListing, &request, request.list(&endpoint, now, .{ .keys_max = 0 }));
+}
+
+fn expect_endpoint_refused(expected: Request.Error, endpoint: Endpoint) !void {
+    var request: Request = undefined;
+    try expect_refused(expected, &request, request.get(&endpoint, now, "a", null));
+}
+
+test "an endpoint with an empty part, a part too long or a line's end is refused" {
+    for ([_][]const u8{ "", "a b", "a/b", "a\r\nx: y", "user@a", "a" ** (limits.host_len_max + 1) }) |host| {
+        var endpoint = support.endpoint();
+        endpoint.host = host;
+        try expect_endpoint_refused(error.InvalidHost, endpoint);
+    }
+    for ([_][]const u8{ "", "r\r\nx: y", "r" ** (limits.region_len_max + 1) }) |region| {
+        var endpoint = support.endpoint();
+        endpoint.region = region;
+        try expect_endpoint_refused(error.InvalidCredentials, endpoint);
+    }
+    for ([_][]const u8{ "", "k\nx: y", "k" ** (limits.access_key_id_len_max + 1) }) |access_key_id| {
+        var endpoint = support.endpoint();
+        endpoint.access_key_id = access_key_id;
+        try expect_endpoint_refused(error.InvalidCredentials, endpoint);
+    }
+    for ([_][]const u8{ "", "s" ** (limits.secret_access_key_len_max + 1) }) |secret| {
+        var endpoint = support.endpoint();
+        endpoint.secret_access_key = secret;
+        try expect_endpoint_refused(error.InvalidCredentials, endpoint);
+    }
+}

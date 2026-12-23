@@ -27,12 +27,12 @@ const report = lint.report;
 
 pub const name = "root-exports";
 
-/// The sixteen library modules (docs/design.md §3). The root of each is `src/<name>/<name>.zig`.
+/// The seventeen library modules (docs/design.md §3). The root of each is `src/<name>/<name>.zig`.
 const library_modules = [_][]const u8{
     "core",      "wire",         "http", "hpack",  "qpack",
     "crypto",    "tls_provider", "tls",  "qlog",   "h11",
     "h2",        "h3",           "quic", "server", "client",
-    "websocket",
+    "websocket", "s3",
 };
 
 /// A file a root exports whole: in `module` alone, or in every module when it names none.

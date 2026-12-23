@@ -1,0 +1,22 @@
+.{
+    .name = .s3_object,
+    .version = "0.0.0",
+    .fingerprint = 0xe8972c3142e66c29,
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        // `zig fetch --save git+https://github.com/c4milo/colibri` writes this, as it does for any
+        // project. Inside colibri's tree, `zig build examples` builds the tree in its place.
+        .colibri = .{
+            .url = "git+https://github.com/c4milo/colibri#d15308c77de9cccb519476d7cd5514c7c03e7030",
+            .hash = "colibri-0.30.0-Wo-Avloy3ATtgk2Nnu6aw7WCWKdQ7VQsb-MJbN2_neQR",
+        },
+        // The in-memory links, which stand in for sockets. A program of your own has sockets.
+        .harness = .{ .path = "../harness" },
+        // The stdx colibri pins, so Zig gives both requests one package.
+        .stdx = .{
+            .url = "git+https://github.com/c4milo/stdx#942d4fcbbbb03dd8978befae7ef25c055e6b5897",
+            .hash = "stdx-0.13.0-BD60tv6_aQBScV8n4AwO1bOnQQk6f4We0MQ5lOxi376g",
+        },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "README.md", "main.zig" },
+}
