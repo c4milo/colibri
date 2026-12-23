@@ -80,6 +80,9 @@ pub const Violation = error{
     WakeWrong,
     /// `server_name` returned a name in cleartext, or a name no peer sent.
     ServerNameWrong,
+    /// `client_address` gave another address than the client's, or one for a connection that ended
+    /// (decision 200).
+    ClientAddressWrong,
     /// In an honest seed a connection failed, was cut for a deadline or a limit, or lost a
     /// request for another reason than the program's `cancel`.
     HonestFailed,
@@ -126,6 +129,8 @@ pub const PeerStream = struct {
 pub const Peer = struct {
     socket: Socket,
     handle: ConnectionHandle,
+    /// The address that the program gave `accept` for the peer, or null for none.
+    address: ?server.Address,
     protocol: Protocol,
     /// Whether the program takes the connection's output.
     reads: bool,
@@ -152,6 +157,7 @@ pub const Peer = struct {
     fn reset(peer: *Peer) void {
         peer.socket = .none;
         peer.handle = .{ .slot = 0, .generation = 0 };
+        peer.address = null;
         peer.protocol = .h11;
         peer.reads = true;
         peer.in_place = false;

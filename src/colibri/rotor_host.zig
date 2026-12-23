@@ -1,6 +1,6 @@
 //! colibri's own host for `.private` (decision 159): with `rotor_host_submit.zig`,
-//! `rotor_host_udp.zig`, `rotor_host_end.zig` and `rotor_host_entropy.zig`, the files of `colibri`
-//! that import Rotor. It binds, opens and closes the descriptors, runs the loop on the thread that
+//! `rotor_host_udp.zig`, `rotor_host_end.zig`, `rotor_host_address.zig` and
+//! `rotor_host_entropy.zig`, the files of `colibri` that import Rotor or call the system. It binds, opens and closes the descriptors, runs the loop on the thread that
 //! calls `run`, does each operation that the driver writes, and gives back one completion for each
 //! Rotor event. The root exports nothing of it.
 //!
@@ -14,6 +14,7 @@ const constants = @import("constants.zig");
 const host = @import("host.zig");
 const errors = @import("errors.zig");
 const udp = @import("rotor_host_udp.zig");
+const rotor_host_address = @import("rotor_host_address.zig");
 const submit_module = @import("rotor_host_submit.zig");
 const Family = @import("client_loop.zig").Family;
 
@@ -283,11 +284,13 @@ fn result_of(self: anytype, tagged: Tagged, event: rotor.Event) host.Completion.
 }
 
 /// Takes the socket an accept delivered into `socket`. TCP_NODELAY: a small response leaves at
-/// once (design §8 step 13f). A socket that refuses the option is served as it is.
+/// once (design §8 step 13f). A socket that refuses the option is served as it is, and so is one
+/// whose client's address the system does not give (decision 200).
 fn accepted(self: anytype, socket: host.SocketId, taken: rotor.Descriptor) host.Completion.Result {
     rotor.sync.set_no_delay(taken, true) catch {};
     self.opened(socket, taken);
-    return .accepted;
+    const client_address = rotor_host_address.client_address(taken) orelse return .accepted;
+    return .{ .accepted_from = client_address };
 }
 
 /// Records that the close of `socket` ran.

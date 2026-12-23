@@ -4,8 +4,9 @@
 //! its connection through the slot's generation and its request through the slot's table. Every
 //! request ends with one `done` or `cancelled` before its connection's `ended` (INV-30). What a
 //! TCP slot does is in `engine_state_tcp.zig`, what a QUIC slot does in `engine_state_quic.zig`,
-//! and what every slot does with its connection's events in `engine_state_events.zig`. `server.zig` does not export these files. Split out of
-//! `engine.zig` for length.
+//! what every slot does with its connection's events in `engine_state_events.zig`, and which address
+//! a connection's client has in `engine_client_address.zig`. `server.zig` does not export these files.
+//! Split out of `engine.zig` for length.
 const std = @import("std");
 const assert = std.debug.assert;
 const http = @import("http");
@@ -17,6 +18,7 @@ const quic_connection = @import("../quic/quic_connection.zig");
 const connection_module = @import("../connection/connection.zig");
 const internal = @import("../quic/quic_connection_internal.zig");
 const connection_errors = @import("../connection/connection_errors.zig");
+const engine_client_address = @import("engine_client_address.zig");
 const engine_connections = @import("engine_connections.zig");
 const engine_routes = @import("engine_routes.zig");
 const engine_config = @import("engine_config.zig");
@@ -33,7 +35,6 @@ const engine_state_response = @import("engine_state_response.zig");
 const QuicConnection = quic_connection.QuicConnection;
 const Connection = connection_module.Connection;
 const ReceiveStorage = quic_connection.ReceiveStorage;
-const Sent = quic_connection.Sent;
 const Event = event.Event;
 const RequestId = event.RequestId;
 const ConnectionHandle = event.ConnectionHandle;
@@ -65,6 +66,7 @@ pub const Storage = struct {
     send_outstanding: []bool,
     empty_read_ns: []?u64,
     empty_poll_ns: []?u64,
+    client_addresses: []quic.PeerAddress,
     /// One entry for each TCP slot: the numbers of the TLS sessions no connection holds.
     tls_free: []u32,
     quic: []QuicConnection,
@@ -111,6 +113,8 @@ pub const State = struct {
     /// would report nothing. The poll at that instant is skipped. Null once a call changed the
     /// connection (`touch`, design §8 step 140).
     empty_poll_ns: []?u64,
+    /// The address that `accept` got for each TCP slot's client, with no bytes for none (decision 200).
+    client_addresses: []quic.PeerAddress,
     /// The TLS sessions of the TCP connections over TLS, from the program's buffer (decision 167).
     tls_sessions: engine_tls_sessions.TlsSessions,
     /// The configurations a TCP connection borrows, and the transports the engine serves.
@@ -143,7 +147,7 @@ pub const State = struct {
         assert(storage.quic.len == storage.quic_tables.len and storage.tcp.len == storage.send_outstanding.len);
         assert(storage.generations.len == storage.failed.len and storage.failed.len == storage.room.len);
         assert(storage.tcp.len == storage.empty_read_ns.len and storage.tcp.len == storage.tls_free.len);
-        assert(storage.tcp.len == storage.empty_poll_ns.len);
+        assert(storage.tcp.len == storage.empty_poll_ns.len and storage.tcp.len == storage.client_addresses.len);
         // Decision 167: a buffer of TLS sessions with no identity to serve them is a programmer
         // error.
         assert(config.tls != null or config.tls_buffer.len == 0);
@@ -156,6 +160,7 @@ pub const State = struct {
         @memset(storage.empty_read_ns, null);
         state.empty_poll_ns = storage.empty_poll_ns;
         @memset(storage.empty_poll_ns, null);
+        state.client_addresses = storage.client_addresses;
         state.tls_sessions.init(config.tls_buffer, storage.tls_free);
         state.tcp_configs = built.tcp;
         state.served = built.served;
@@ -201,29 +206,19 @@ pub const State = struct {
     }
 
     /// Starts a connection on a TCP socket the program accepted, or returns null.
-    pub fn accept(state: *State, socket: Accepted, now_ns: u64) ?ConnectionHandle {
-        return engine_state_tcp.accept(state, socket, now_ns);
-    }
+    pub const accept = engine_state_tcp.accept;
 
     /// Writes the bytes a TCP connection has for its socket into `output`.
-    pub fn send_stream(state: *State, connection: ConnectionHandle, output: []u8, now_ns: u64) usize {
-        return engine_state_tcp.send_stream(state, connection, output, now_ns);
-    }
+    pub const send_stream = engine_state_tcp.send_stream;
 
     /// Returns a TCP connection's unsent bytes, for a send from where they are (decision 176).
-    pub fn output_stream(state: *State, connection: ConnectionHandle, now_ns: u64) []const u8 {
-        return engine_state_tcp.output_stream(state, connection, now_ns);
-    }
+    pub const output_stream = engine_state_tcp.output_stream;
 
     /// The send of what `output_stream` returned took `sent` bytes.
-    pub fn sent_stream(state: *State, connection: ConnectionHandle, sent: usize, now_ns: u64) void {
-        engine_state_tcp.sent_stream(state, connection, sent, now_ns);
-    }
+    pub const sent_stream = engine_state_tcp.sent_stream;
 
     /// A TCP connection's socket closed.
-    pub fn transport_closed(state: *State, connection: ConnectionHandle) void {
-        engine_state_tcp.transport_closed(state, connection);
-    }
+    pub const transport_closed = engine_state_tcp.transport_closed;
 
     /// Asks each slot in the ready ring for an event, the front first, writes the first one a
     /// slot gives into `event`, and returns whether one did. A slot that gives one goes to the
@@ -395,6 +390,9 @@ pub const State = struct {
         return state.connections.at(slot).server_name();
     }
 
+    /// The address of the connection's client (decision 200), or null.
+    pub const client_address = engine_client_address.client_address;
+
     /// Ends every connection once the requests it holds are answered, and starts no new one.
     /// `closed` follows once every connection has ended.
     pub fn shutdown(state: *State, now_ns: u64) void {
@@ -415,9 +413,7 @@ pub const State = struct {
     }
 
     /// Writes into `output` the next datagram the engine has to send, and names where it goes.
-    pub fn send_datagram(state: *State, output: []u8, now_ns: u64) ?Sent {
-        return engine_state_quic.send_datagram(state, output, now_ns);
-    }
+    pub const send_datagram = engine_state_quic.send_datagram;
 
     /// The soonest instant any connection wants `on_instant` at, or null for none.
     pub fn deadline_ns(state: *State) ?u64 {

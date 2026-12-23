@@ -34,7 +34,13 @@ const routes = .{
 };
 const Router = server.Router(void, routes, .{ .requests = connections, .response_buffer_bytes = response_buffer_bytes, .request_body_bytes = 0, .request_header_bytes = 0 });
 
-fn greet(_: *void, _: *server.RequestContext, _: *const server.Request, response: *server.Response) !void {
+/// The address of the client that `greet` answered last, on the server's thread, and the address
+/// of the last client's own socket. A test reads the first once `run` returned.
+var greeted: ?server.Address align(@alignOf(?server.Address)) = null;
+var connected: ?server.Address align(@alignOf(?server.Address)) = null;
+
+fn greet(_: *void, ctx: *server.RequestContext, _: *const server.Request, response: *server.Response) !void {
+    greeted = ctx.client_address();
     try response.header("content-type", "text/plain");
     try response.body().writeAll(greeting);
     try response.end();
@@ -61,6 +67,8 @@ fn fetch(io: std.Io, request: []const u8, response: []u8) ![]const u8 {
     const address = try std.Io.net.IpAddress.parse("127.0.0.1", test_server.port());
     const stream = try address.connect(io, .{ .mode = .stream });
     defer stream.close(io);
+    const local = stream.socket.address.ip4;
+    connected = .init(&local.bytes, local.port);
     var write_buffer: [client_buffer_len]u8 = undefined;
     var writer = stream.writer(io, &write_buffer);
     try writer.interface.writeAll(request);
@@ -82,6 +90,7 @@ test "decision 150: a server on port 0 answers an h11 request through its router
     // RFC 9112 §9.6: "Connection: close" makes the server close the connection after the
     // response, so the read ends.
     const answer = try fetch(threaded.io(), "GET /greeting HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", &response);
+    const greeted_from = connected;
     try testing.expect(std.mem.startsWith(u8, answer, "HTTP/1.1 200"));
     try testing.expect(std.mem.endsWith(u8, answer, greeting));
     const missing = try fetch(threaded.io(), "GET /missing HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", &response);
@@ -89,6 +98,10 @@ test "decision 150: a server on port 0 answers an h11 request through its router
     test_server.shutdown();
     thread.join();
     try testing.expect(test_server.stopped());
+    // Decision 200: the route read the address of the client's own socket, which the loop asked the
+    // system for. The request of `/missing` came from another port.
+    try testing.expectEqual(greeted_from, greeted);
+    try testing.expect(greeted_from.?.port != connected.?.port);
     // Decision 161: `run` started the engine at the program's Unix seconds, which its tickets
     // carry, and not at 0, which issues none.
     try testing.expectEqual(testdata.now_seconds, test_server.engine.state.connections.base_seconds);

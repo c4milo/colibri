@@ -50,6 +50,7 @@ const files = struct {
     // colibri's own Rotor host, which only a build with Rotor compiles (decision 159). Zig does
     // not analyse the branch that it does not take.
     pub const rotor_host = if (rotor_present) @import("rotor_host.zig") else void;
+    pub const rotor_host_address = if (rotor_present) @import("rotor_host_address.zig") else void;
     pub const rotor_host_end = if (rotor_present) @import("rotor_host_end.zig") else void;
     pub const rotor_host_entropy = if (rotor_present) @import("rotor_host_entropy.zig") else void;
     pub const rotor_host_submit = if (rotor_present) @import("rotor_host_submit.zig") else void;

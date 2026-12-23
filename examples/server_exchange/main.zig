@@ -264,10 +264,11 @@ fn start_server(crypto: stdx.crypto.Context) !void {
     // program owns. `init` checks that the key signs, and every value the engine draws comes from
     // the context's source.
     try engine.init(&engine_config, .{ .unix_seconds = now_seconds, .monotonic_ns = now_ns });
-    // One call for each socket the listener accepts, with whether the socket runs TLS. The handle
-    // names the connection in every later call and event. Null says the engine starts no
-    // connection, and a program then closes the socket.
-    accepted = engine.accept(.{}, now_ns) orelse return error.ExchangeWrong;
+    // One call for each socket the listener accepts, with the client's address, which accept(2)
+    // gives and a route reads (decision 200). The socket runs TLS unless the program passes
+    // `.tls = false`. The handle names the connection in every later call and event. Null says the
+    // engine starts no connection, and a program then closes the socket.
+    accepted = engine.accept(.{ .client_address = client_address }, now_ns) orelse return error.ExchangeWrong;
 }
 
 /// Accepts a second socket, which its peer closes before it sends a byte, as a port scan does.

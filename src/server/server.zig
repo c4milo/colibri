@@ -273,6 +273,7 @@ test {
     _ = @import("engine/engine_tcp_writable_test.zig");
     _ = @import("engine/engine_timer_test.zig");
     _ = @import("engine/engine_wake_test.zig");
+    _ = @import("engine/engine_client_address_test.zig");
     _ = @import("engine/engine_empty_poll_test.zig");
     _ = @import("quic/quic_connection_h3_room.zig");
     _ = @import("coding/coding_ring.zig");

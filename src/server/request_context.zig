@@ -2,7 +2,9 @@
 //! (decision 163). The root exports it as `server.RequestContext`.
 const std = @import("std");
 const assert = std.debug.assert;
+const PeerAddress = @import("quic").PeerAddress;
 const event = @import("event.zig");
+const State = @import("engine/engine_state.zig").State;
 
 /// A view of the router's entry for one request, valid during the callback that receives it. A
 /// program keeps no pointer to it past that callback.
@@ -17,8 +19,9 @@ pub const RequestContext = struct {
     form_held: Held = .{},
     /// The request's handle (decision 199).
     request_handle: event.RequestHandle = .none,
-    /// Where the engine keeps the instant that the program passed last, or null with no engine.
-    instant: ?*const u64 = null,
+    /// The engine's state, which holds the instant that the program passed last and each client's
+    /// address, or null with no engine.
+    engine_state: ?*State = null,
 
     /// A context for request `id` that lends `values`, and no path and no query. A test of a
     /// program's code calls it to pass that code a context with no router (the owner's ruling of
@@ -43,8 +46,17 @@ pub const RequestContext = struct {
     /// (decision 199). A route adds a span to it for a deadline that it gives to something else,
     /// such as a database query. colibri reads no clock. A context that `init` made gives 0.
     pub fn now_ns(ctx: *const RequestContext) u64 {
-        const instant = ctx.instant orelse return 0;
-        return instant.*;
+        const state = ctx.engine_state orelse return 0;
+        return state.received_ns;
+    }
+
+    /// The address and port of the request's client (decision 200), for a limit of requests or
+    /// for a log. Null when the program gave none for the connection, once the connection ended,
+    /// and in a context that `init` made. With a proxy in front, it is the proxy's address.
+    /// `Engine.client_address` says which address a QUIC client that moves has.
+    pub fn client_address(ctx: *const RequestContext) ?PeerAddress {
+        const state = ctx.engine_state orelse return null;
+        return state.client_address(ctx.request_id.connection);
     }
 
     /// The request's values, of the type the route table names as `.Values`. Every request starts
@@ -90,7 +102,7 @@ comptime {
     // A `Held` is a pointer and a name's address. Where an address is 8 bytes, the context is
     // its id, its four `Held`, its handle and a pointer, with no padding.
     assert(@sizeOf(Held) == @sizeOf(?*anyopaque) + @sizeOf(?[*:0]const u8));
-    if (@sizeOf(usize) == @sizeOf(u64)) assert(@sizeOf(RequestContext) == @sizeOf(event.RequestId) + @sizeOf([4]Held) + @sizeOf(event.RequestHandle) + @sizeOf(?*const u64));
+    if (@sizeOf(usize) == @sizeOf(u64)) assert(@sizeOf(RequestContext) == @sizeOf(event.RequestId) + @sizeOf([4]Held) + @sizeOf(event.RequestHandle) + @sizeOf(?*State));
 }
 
 /// `held`'s pointer as a `*T`. Decision 163 ruling 3: a call with a type other than the one the
@@ -118,8 +130,11 @@ const public_names = @import("core").public_names;
 
 test "decision 115: a RequestContext's calls" {
     // The owner's ruling of 2026-11-13 adds `init`, for a test of a program's code. Step 85 adds
-    // `form` (decision 180), and step 144 `handle` and `now_ns` (decision 199).
-    try public_names.expect(RequestContext, &.{ "init", "id", "handle", "now_ns", "values", "path", "query", "form" });
+    // `form` (decision 180), step 144 `handle` and `now_ns` (decision 199), and step 145
+    // `client_address` (decision 200).
+    try public_names.expect(RequestContext, &.{
+        "init", "id", "handle", "now_ns", "client_address", "values", "path", "query", "form",
+    });
 }
 
 test "design §8 step 50c: a context that lends nothing is zero bits past its id" {
@@ -163,4 +178,7 @@ test "decision 163: init gives a test a context that lends its values, and no pa
     try testing.expectEqual(id, ctx.id());
     try testing.expectEqual(null, ctx.path_held.pointer);
     try testing.expectEqual(null, ctx.query_held.pointer);
+    // No engine holds the request, so the context knows no instant and no address.
+    try testing.expectEqual(0, ctx.now_ns());
+    try testing.expectEqual(null, ctx.client_address());
 }

@@ -13,7 +13,8 @@
 //!    the server's destination and a pool over TLS. Both hold the program's one `stdx.crypto`
 //!    context: its CPU features, and the operating system's entropy (decision 175).
 //! 2. The program hands the client two GETs, and turns both objects until each exchange ended.
-//!    ALPN selects h2.
+//!    ALPN selects h2. The host names the client's address when it completes the accept, and the
+//!    route reads it (decision 200).
 //! 3. A third GET asks for `/report`, whose route waits for something of the program, such as a
 //!    row of a database. The route keeps the request's `server.RequestHandle` and sets a timer,
 //!    which holds the response. The program puts the row where the route reads it and calls
@@ -95,6 +96,9 @@ const origin = "localhost";
 const anchors = [_]tls.Anchor{.{ .subject = identity.root_name, .spki = identity.root_spki }};
 const loopback = [_]u8{ 127, 0, 0, 1 };
 const server_addresses = [_]client.Address{.init(&loopback, 0)};
+/// The address of the client's socket, which accept(2) gives a real host.
+const client_address = server.Address.init(&loopback, client_port);
+const client_port: u16 = 50_000;
 /// The port of an "https" origin (RFC 9110 §4.2.2).
 const https_port: u16 = 443;
 
@@ -159,6 +163,8 @@ pub fn main(init: std.process.Init) !void {
     if (!hosted_server.wake(report.waiting)) return error.RequestEnded;
     try run_until(each_exchange_ended);
     if (exchanges.protocol != .h2) return error.ProtocolWrong;
+    const greeted_client = greeted orelse return error.AddressMissing;
+    if (!greeted_client.eql(&client_address)) return error.AddressWrong;
     for (&exchanges.responses, bodies_expected) |*response, body| {
         if (response.result != .response or response.status != ok) return error.ResponseWrong;
         if (!std.mem.eql(u8, body, response.body_received())) return error.ResponseWrong;
@@ -299,7 +305,7 @@ const Host = struct {
         const accept = self.accept orelse return self.complete(.client, .{ .id = id, .result = .{ .failed = .refused } });
         self.accept = null;
         self.sockets = @splat(.{});
-        self.complete(.server, .{ .id = accept, .result = .accepted });
+        self.complete(.server, .{ .id = accept, .result = .{ .accepted_from = client_address } });
         self.complete(.client, .{ .id = id, .result = .connected });
     }
 
@@ -415,8 +421,12 @@ const Report = struct {
     }
 };
 
+/// The address of the client that `/greeting` answered last.
+var greeted: ?server.Address align(@alignOf(?server.Address)) = null;
+
 /// Answers a GET of `/greeting`.
-fn greet(_: *void, _: *server.RequestContext, _: *const server.Request, response: *server.Response) !void {
+fn greet(_: *void, ctx: *server.RequestContext, _: *const server.Request, response: *server.Response) !void {
+    greeted = ctx.client_address();
     try response.header("content-type", "text/plain");
     try response.body().writeAll(greeting);
     try response.end();

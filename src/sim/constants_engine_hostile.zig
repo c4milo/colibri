@@ -58,6 +58,14 @@ pub const hostile_one_in: u64 = 32;
 /// output.
 pub const never_reads_one_in: u64 = 4;
 
+/// The address the program names for the peers, 127.0.0.1, the port of the first peer that
+/// connects, and a later port for each later one. One connection in `unnamed_one_in` has a peer
+/// whose address the program does not name (decision 200).
+pub const peer_host = [_]u8{ peer_host_first, 0, 0, 1 };
+const peer_host_first: u8 = 127;
+pub const peer_port_first: u16 = 20_000;
+pub const unnamed_one_in: u64 = 4;
+
 /// One delivery in this many passes the engine a part of the bytes a peer wrote, and one in this
 /// many passes none.
 pub const deliver_part_one_in: u64 = 4;

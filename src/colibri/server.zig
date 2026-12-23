@@ -441,6 +441,7 @@ test {
     _ = @import("fake_host_pair_test.zig");
     _ = @import("fake_host_wait_test.zig");
     _ = @import("fake_host_wake_test.zig");
+    _ = @import("fake_host_address_test.zig");
     _ = @import("fake_host_send_test.zig");
     _ = @import("server_pump_test.zig");
     _ = @import("fake_host_meter_test.zig");

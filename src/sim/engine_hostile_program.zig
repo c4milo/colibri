@@ -338,6 +338,7 @@ fn timer(world: *World) void {
 fn query(world: *World) Violation!void {
     try world.check_deadline();
     const peer = connected(world) orelse return;
+    if (!std.meta.eql(peer.address, world.engine.client_address(peer.handle))) return error.ClientAddressWrong;
     // RFC 9846 §9.2: a client names the server over TLS alone, and each peer sends one name.
     const name = world.engine.server_name(peer.handle) orelse return;
     const secure = world.secure orelse return error.ServerNameWrong;

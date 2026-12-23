@@ -55,7 +55,10 @@ fn by_handle(world: *World, drawn: Call) Violation!void {
             };
             return error.StaleCallTaken;
         },
-        .name => if (world.engine.server_name(handle) != null) return error.ServerNameWrong,
+        .name => {
+            if (world.engine.server_name(handle) != null) return error.ServerNameWrong;
+            if (world.engine.client_address(handle) != null) return error.ClientAddressWrong;
+        },
         .receive => try receive(world, handle),
         else => unreachable,
     }
