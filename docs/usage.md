@@ -111,7 +111,7 @@ zig fetch --save=stdx git+https://github.com/c4milo/stdx#v0.13.0
 ```
 
 Depend on a release tag, or on a commit for a change made since. Depend on stdx at the commit
-that colibri's `build.zig.zon` pins at that tag or commit: tag v0.13.0, commit `942d4fcb`, for
+that colibri's `build.zig.zon` pins at that tag or commit: commit `e3729a12`, for
 v0.30.0.
 
 From [`tools/consumer/build.zig`](../tools/consumer/build.zig), a program that uses `.private`:

@@ -14,8 +14,8 @@
         .harness = .{ .path = "../harness" },
         // The stdx colibri pins, so Zig gives both requests one package.
         .stdx = .{
-            .url = "git+https://github.com/c4milo/stdx#942d4fcbbbb03dd8978befae7ef25c055e6b5897",
-            .hash = "stdx-0.13.0-BD60tv6_aQBScV8n4AwO1bOnQQk6f4We0MQ5lOxi376g",
+            .url = "git+https://github.com/c4milo/stdx#e3729a1260e76b74dd5e91ccba579dcd8208caaa",
+            .hash = "stdx-0.13.0-BD60tk7PbQBCn4E8bT6zL4U4TR_bdWLIqQaeNXm_CY6I",
         },
     },
     .paths = .{ "build.zig", "build.zig.zon", "README.md", "peer.zig", "server_form.zig", "server_form_fields.zig" },
