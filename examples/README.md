@@ -32,7 +32,7 @@ from the commit it pins.
 | Example | What it shows |
 | --- | --- |
 | [`colibri_server`](colibri_server) | `colibri.Server` and `colibri.Client` on colibri's own Rotor loop (`.private`): a route table on 127.0.0.1, GETs over h11, h2 and h3, `fetch`, `cancel`, `shutdown` and `deinit`. |
-| [`colibri_hosted`](colibri_hosted) | The `.hosted` kind: the program hosts a server and a client in memory, with `turn` and `complete`, rotates the ticket key with `set_ticket_key`, and wakes a route that waits with `wake`. |
+| [`colibri_hosted`](colibri_hosted) | The `.hosted` kind: the program hosts a server and a client in memory, with `turn` and `complete`, rotates the ticket key with `set_ticket_key`, wakes a route that waits with `wake`, and gives a route the client's address. |
 | [`colibri_shared_rotor`](colibri_shared_rotor) | A program's own adapter of `.hosted` objects on one Rotor loop, beside a timer of its own, and `set_destination` to a new address. |
 | [`server_exchange`](server_exchange) | One `server.Engine` over TCP and QUIC, with a `server.Router`: routes, path and query structs, middleware, `output_stream` and `sent_stream`, deadlines, `set_timeouts`, `h3_alternative` and `shutdown`. |
 | [`server_stream`](server_stream) | A stream route that answers a gRPC-shaped POST as its body arrives: `on_request`, `on_data`, `on_finished`, and `next`, `keep` and `ended` on the request body. |

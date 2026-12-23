@@ -94,6 +94,7 @@ pub fn Engine(comptime capacity: Capacity) type {
         send_outstanding: [capacity.tcp_connections]bool,
         empty_read_ns: [capacity.tcp_connections]?u64,
         empty_poll_ns: [capacity.tcp_connections]?u64,
+        client_addresses: [capacity.tcp_connections]quic.PeerAddress,
         tls_free: [capacity.tcp_connections]u32,
         quic: [capacity.quic_connections]QuicConnection,
         pools: [capacity.quic_connections]Pool,
@@ -151,6 +152,7 @@ pub fn Engine(comptime capacity: Capacity) type {
                 .send_outstanding = &engine.send_outstanding,
                 .empty_read_ns = &engine.empty_read_ns,
                 .empty_poll_ns = &engine.empty_poll_ns,
+                .client_addresses = &engine.client_addresses,
                 .tls_free = &engine.tls_free,
                 .quic = &engine.quic,
                 .pools = &engine.storages,
@@ -178,7 +180,8 @@ pub fn Engine(comptime capacity: Capacity) type {
         /// or in cleartext, `.{ .tls = false }`, and returns the handle that names it. Null when no
         /// TCP slot is free, when `Config.tls_buffer` holds no free session for a socket over TLS
         /// (decision 167), after `shutdown`, when `protocols` allows no TCP protocol, or when
-        /// chapulin refuses to start its session: the program closes the socket then.
+        /// chapulin refuses to start its session: the program closes the socket then. The program
+        /// names the client's address in `.client_address`, for `client_address` to give back.
         pub fn accept(engine: *Self, socket: Accepted, now_ns: u64) ?ConnectionHandle {
             return engine.state.accept(socket, now_ns);
         }
@@ -361,6 +364,15 @@ pub fn Engine(comptime capacity: Capacity) type {
         pub fn server_name(engine: *Self, connection: ConnectionHandle) ?[]const u8 {
             return engine.state.server_name(connection);
         }
+
+        /// The address and port of the connection's client (decision 200), or null when the
+        /// program gave none, or for the handle of an ended connection. Over TCP it is the
+        /// `client_address` that `accept` got. Over QUIC it is the last address that colibri
+        /// validated: a client that moves keeps its old address here until it answers at the new
+        /// one (RFC 9000 §9.3.1). With a proxy in front, it is the proxy's address.
+        pub fn client_address(engine: *Self, connection: ConnectionHandle) ?quic.PeerAddress {
+            return engine.state.client_address(connection);
+        }
     };
 }
 
@@ -371,12 +383,12 @@ test "design §8 step 17f: the engine's public functions are the calls a program
     // Decision 158 ruling 6 adds `Accepted`, the type `accept` takes.
     // Design §8 step 79 adds `output_stream` and `sent_stream` (decision 176), and step 84
     // `expect_body` (decision 179 as amended). Step 125 adds `set_timer` (decision 192),
-    // and step 144 `wake` (decision 199).
+    // and step 144 `wake` (decision 199). Step 145 adds `client_address` (decision 200).
     try public_names.expect(Engine(.{}), &.{
         "Accepted",     "init",             "accept",         "receive",     "set_user_data",
         "respond",      "write_body",       "write_trailers", "cancel",      "set_timer",
         "wake",         "expect_body",      "shutdown",       "send_stream", "output_stream",
         "sent_stream",  "transport_closed", "send_datagram",  "deadline_ns", "on_instant",
-        "set_timeouts", "server_name",
+        "set_timeouts", "server_name",      "client_address",
     });
 }

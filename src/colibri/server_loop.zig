@@ -200,14 +200,18 @@ fn write_accept(state: anytype, out: *operation_table.Outbox) void {
 fn on_accept(run: anytype, result: host.Completion.Result, now_ns: u64) void {
     const state = run;
     state.accepting = false;
-    if (result != .accepted) return;
+    const client_address: ?server.Address = switch (result) {
+        .accepted => null,
+        .accepted_from => |address| address,
+        else => return,
+    };
     const index: usize = state.accept_into;
     const socket = &state.sockets[index];
     // `write_accept` named a free socket, and only an accept takes one.
     assert(!socket.live);
     socket.open();
     // A server that is shutting down takes no connection.
-    if (state.shut_down or !pump.accept(run, index, state.engine_config.tls != null, now_ns)) socket.failed = true;
+    if (state.shut_down or !pump.accept(run, index, state.engine_config.tls != null, client_address, now_ns)) socket.failed = true;
     state.pending.set(index);
 }
 

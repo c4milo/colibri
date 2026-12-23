@@ -671,6 +671,7 @@ library.
 | <a id="step-142"></a>[142](design/steps/step-142.md) | Step 142 — `websocket.Connection.owes` becomes `has_unsent_frames`, the name the owner chose, as the server's `has_unsent` reads, and the helpers and comments around it say what the connection holds unsent, 2026-12-21 |
 | <a id="step-143"></a>[143](design/steps/step-143.md) | Step 143 — every name with "owe" takes one of five forms, so `quic.Connection.owe_close` becomes `initiate_close` and five more of its calls and two limits take new names, and the comments say what colibri has to send, has to report or must do, 2026-12-21 |
 | <a id="step-144"></a>[144](design/steps/step-144.md) | Step 144 — a program wakes a request that waits: `ctx.handle()`, `ctx.now_ns()` and `wake` on the engine, the router and `colibri.Server` (decision 199), 2026-12-22 |
+| <a id="step-145"></a>[145](design/steps/step-145.md) | Step 145 — a route reads the client's address: `ctx.client_address()`, `Engine.client_address`, and an address on `accept` and on a host's `.accepted_from` (decision 200), 2026-12-23 |
 
 ## 9. Test-only entry points
 

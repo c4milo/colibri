@@ -499,6 +499,10 @@ and needs no Rotor.
 4. Do each operation. Map each `colibri.SocketId` to your socket: `Server.listener`,
    `Server.datagram`, `Client.datagram_ipv4` and `Client.datagram_ipv6`.
 5. When an operation ends, call `complete(&completion, now_ns)` with its id and result.
+   - An accept completes with `.{ .accepted_from = address }`, the client's address and port, which
+     accept(2) or getpeername(2) gives you. A host that does not know them completes it with
+     `.accepted`, and the routes of that connection then read null ([decision
+     200](decisions/0200-a-route-reads-the-clients-address.md), which the owner has not ruled yet).
    - A receive of datagrams may complete many times with `more = true`, with a `.datagram`
      result only.
    - You lend the datagram's bytes for the call alone, and colibri may write them (RFC 9001 §5).
@@ -628,10 +632,11 @@ const now_ns = link.now_ns(.server);
 // program owns. `init` checks that the key signs, and every value the engine draws comes from
 // the context's source.
 try engine.init(&engine_config, .{ .unix_seconds = now_seconds, .monotonic_ns = now_ns });
-// One call for each socket the listener accepts, with whether the socket runs TLS. The handle
-// names the connection in every later call and event. Null says the engine starts no
-// connection, and a program then closes the socket.
-accepted = engine.accept(.{}, now_ns) orelse return error.ExchangeWrong;
+// One call for each socket the listener accepts, with the client's address, which accept(2)
+// gives and a route reads (decision 200). The socket runs TLS unless the program passes
+// `.tls = false`. The handle names the connection in every later call and event. Null says the
+// engine starts no connection, and a program then closes the socket.
+accepted = engine.accept(.{ .client_address = client_address }, now_ns) orelse return error.ExchangeWrong;
 ```
 
 `init` takes a `server.Timestamp`: Unix seconds, at which the engine issues tickets, and the
@@ -644,6 +649,8 @@ program may change or free it after `init` returns ([decision
   h11 nor h2, or when the TLS stack refuses a session.
 - After a null `accept`, the program closes the socket.
 - `accept(.{})` runs TLS, and `accept(.{ .tls = false })` runs cleartext.
+- `accept(.{ .client_address = address })` also names the client's address, which `client_address`
+  and the routes give back ("The client's address", below).
 - A cleartext connection speaks h2 when its first bytes are h2's preface, and h11 otherwise (RFC
   9113 §3.3, [decision 117](decisions/0117-a-program-names-no-http-version.md)).
 - A client's first datagram starts a QUIC connection ([decision
@@ -1435,6 +1442,7 @@ The route table names the values' type as `.Values = Values`.
 | `id()` | The request's `server.RequestId` | Always |
 | `handle()` | The request's `server.RequestHandle`, which `wake` takes | Always, and after the request |
 | `now_ns()` | The instant of the event that the callback handles, on your loop's clock | Always |
+| `client_address()` | The client's `server.Address`, or null when the program or its host gave none | While the connection lives |
 | `values(T)` | A `*T` to the request's values, which start as `.{}` | The whole request |
 | `path(P)` | A `*const P` to the route's `.path` | The route's first call alone |
 | `query(Q)` | A `*const Q` to the route's `.query` | The route's first call alone |
@@ -1446,6 +1454,31 @@ The route table names the values' type as `.Values = Values`.
 - A middleware and `error_handler` read no path and no query.
 - The program halts with a message on a wrong type for `values`, `path` or `query`.
 - The program halts on `path` or `query` outside the route's first call.
+
+#### The client's address
+
+`ctx.client_address()` gives the address and port of the request's client, for a limit of requests
+by address or for a log ([decision 200](decisions/0200-a-route-reads-the-clients-address.md), which
+the owner has not ruled yet). From
+[`examples/colibri_hosted/main.zig`](../examples/colibri_hosted/main.zig):
+
+```zig
+greeted = ctx.client_address();
+```
+
+- A `.private` server asks the system for the address of each socket that it accepts. A `.hosted`
+  server gets it from its host. A program on `server.Engine` gives it to `accept`, and
+  `engine.client_address(connection)` gives it back.
+- Treat null as a client that you do not know. A limit by address refuses such a request, or
+  counts all of them together.
+- Over h3 it is the last address that colibri validated. A client that moves keeps its old address
+  until it answers at the new one, so a client cannot send requests in the name of another
+  address ([RFC 9000 §9.3.1](rfcs/rfc9000.txt)).
+- With a proxy in front of the server, it is the proxy's address. Read the client's address from
+  the header that the proxy writes, and only when the address is the proxy's.
+- `octets[0..len]` holds 4 bytes for IPv4 and 16 for IPv6. A socket bound to `::` can give an IPv4
+  client as an IPv4-mapped IPv6 address, `::ffff:192.0.2.7`.
+- An IPv6 client often has a whole /64, so a limit by address counts the first 8 bytes.
 
 A test makes a request context with no router:
 

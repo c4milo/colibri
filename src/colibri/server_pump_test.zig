@@ -38,7 +38,7 @@ const Engine = struct {
     noted_len: usize = 0,
 
     const Input = union(enum) { none, stream: server.StreamBytes };
-    const Accepted = struct { tls: bool };
+    const Accepted = struct { tls: bool, client_address: ?server.Address };
 
     fn note(engine: *Engine, call: u8) void {
         engine.noted[engine.noted_len] = call;
@@ -324,7 +324,7 @@ test "an entry that a new socket takes has no unsent bytes of its last connectio
     // The entry's last connection ended while it had unsent bytes.
     run.entries[0] = .{ .handle = pump.no_connection, .attached = false, .closing = true, .has_unsent = true };
     run.entry_of[0] = null;
-    try testing.expect(pump.accept(&run, 0, true, now_ns));
+    try testing.expect(pump.accept(&run, 0, true, null, now_ns));
     try testing.expect(run.entries[0].attached and !run.entries[0].closing);
     try testing.expect(!run.entries[0].has_unsent and run.entries[0].tls);
     pump.begin_send(&run, 0);

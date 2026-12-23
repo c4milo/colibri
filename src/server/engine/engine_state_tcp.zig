@@ -6,6 +6,7 @@
 //! for length; `server.zig` does not export this file.
 const std = @import("std");
 const assert = std.debug.assert;
+const PeerAddress = @import("quic").PeerAddress;
 const constants = @import("../constants.zig");
 const event = @import("../event.zig");
 const connection_module = @import("../connection/connection.zig");
@@ -23,9 +24,15 @@ const Event = event.Event;
 const ConnectionHandle = event.ConnectionHandle;
 const Entry = engine_requests.Entry;
 
-/// What `accept` takes of a TCP socket the program accepted: whether its connection runs TLS,
-/// which it does unless the program opts out with `.tls = false`.
-pub const Accepted = struct { tls: bool = true };
+/// What `accept` takes of a TCP socket the program accepted.
+pub const Accepted = struct {
+    /// Whether the connection runs TLS, which it does unless the program opts out.
+    tls: bool = true,
+    /// The address and port of the client, as accept(2) or getpeername(2) gives them, or null
+    /// when the program does not know them (decision 200). colibri owns no socket, so it cannot
+    /// ask. It gives the address to the program's routes, and reads no byte of it.
+    client_address: ?PeerAddress = null,
+};
 
 /// Bytes a TCP connection's socket read, which chapulin may open in place.
 pub const StreamBytes = struct { connection: ConnectionHandle, bytes: []u8 };
@@ -73,6 +80,8 @@ pub fn accept(state: *State, socket: Accepted, now_ns: u64) ?ConnectionHandle {
     state.send_outstanding[slot] = false;
     state.failed[slot] = false;
     state.room[slot] = 0;
+    // A slot keeps no address of the connection before it.
+    state.client_addresses[slot] = socket.client_address orelse .{};
     engine_state.touch(state, slot);
     return handle;
 }

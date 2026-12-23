@@ -41,8 +41,12 @@ const routes = .{
 };
 const Router = server.Router(void, routes, .{ .requests = fixture.requests_max, .response_buffer_bytes = fixture.response_buffer_bytes, .request_body_bytes = fixture.request_body_bytes, .request_header_bytes = fixture.request_header_bytes });
 
-fn greet(_: *void, _: *server.RequestContext, _: *const server.Request, response: *server.Response) !void {
+/// The address of the client that `greet` answered last (decision 200).
+pub var greeted: ?server.Address align(@alignOf(?server.Address)) = null;
+
+fn greet(_: *void, ctx: *server.RequestContext, _: *const server.Request, response: *server.Response) !void {
     try response.header("content-type", "text/plain");
+    greeted = ctx.client_address();
     try response.body().writeAll(fixture.greeting);
     try response.end();
 }
@@ -104,7 +108,7 @@ const sides = @typeInfo(Side).@"enum".fields.len;
 /// its destination.
 const client_port: u16 = 50_000;
 
-fn address_of(side: Side) server.Address {
+pub fn address_of(side: Side) server.Address {
     var address = fixture.loopback_ipv4[0];
     address.port = if (side == .client) client_port else fixture.https_port;
     return address;
@@ -134,6 +138,8 @@ const Pair = struct {
     datagram_receives: [sides]?host.OperationId = @splat(null),
     /// The host's own memory for one datagram, which it lends for one `complete`.
     datagram: [constants.limits.udp_datagram_len_max]u8 = undefined,
+    /// Whether the host names the client's address when it completes an accept.
+    names_client: bool = true,
     /// A completion came in this round.
     completed: bool = false,
     /// What each object's turn of the last round asked for, by side.
@@ -174,7 +180,7 @@ const Pair = struct {
         const accept = host_pair.accept orelse return host_pair.complete(.client, .{ .id = id, .result = .{ .failed = .refused } });
         host_pair.accept = null;
         host_pair.pipes = @splat(.{});
-        host_pair.complete(.server, .{ .id = accept, .result = .accepted });
+        host_pair.complete(.server, .{ .id = accept, .result = if (host_pair.names_client) .{ .accepted_from = address_of(.client) } else .accepted });
         host_pair.complete(.client, .{ .id = id, .result = .connected });
     }
 
@@ -359,6 +365,7 @@ pub fn start(protocols: client.Protocols) !void {
     waiting = .none;
     row = null;
     next_calls = 0;
+    greeted = null;
     pair = .{ .now_ns = started.monotonic_ns };
     handler = .{};
     try pair_server.init(&.{
