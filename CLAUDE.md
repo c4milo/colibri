@@ -552,9 +552,10 @@ Everything below exists. Change this section when a step adds or renames a comma
   (x86-64 Linux)` sets no `CI_TLA`, so it runs no TLC. A new
   check joins `tools/ci.sh`, never the workflow file, so CI and a person run the same thing. There
   are four exceptions (decision 47 as amended). The jobs `tools/http_garden.sh (x86-64 Linux,
-  weekly)` and `tools/interop.sh (x86-64 Linux, weekly)` run by hand and every Monday. The jobs
-  `zig build test (arm64 Linux)` and `zig build test (arm64 macOS)` run on each push and pull
-  request, where a person on either machine runs the same command. The job `zig build tla and tools/*_trace.sh
+  weekly)` and `tools/interop.sh (x86-64 Linux, weekly)` run by hand and every Monday. The job
+  `zig build test (arm64 Linux)` runs on each push and pull request, where a person runs the same
+  command. No job runs on macOS (decision 47 as amended on 2026-12-23), so run `zig build test` on a
+  Mac before a step is called done. The job `zig build tla and tools/*_trace.sh
   (x86-64 Linux, nightly)` runs them by hand and every night. Each job of `CI` and `Bench` is
   named `<command> (<machine>[, <schedule>])`, and a workflow's name is its file's.
 - Ports: no check `tools/ci.sh` runs binds a fixed port, so two runs on one machine do not collide
