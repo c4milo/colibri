@@ -19,6 +19,9 @@ pub const entity_tag_len_max: usize = 128;
 /// The most bytes of a listing's query, percent-encoded. A prefix and a key of 1,024 bytes that need
 /// no encoding fit.
 pub const query_len_max: usize = 4096;
+/// The most bytes of an XML reference after its "&": the number of the last character has 9 with its
+/// ";", and `#` and eight digits have 10.
+pub const reference_len_max: usize = 10;
 
 /// The fields that one request signs: `content-length`, `host`, a condition or a range,
 /// `x-amz-content-sha256` and `x-amz-date`.
@@ -67,5 +70,6 @@ test "decision 137: each limit holds the value that decision 201 records" {
     try expectEqual(256, secret_access_key_len_max);
     try expectEqual(128, entity_tag_len_max);
     try expectEqual(4096, query_len_max);
+    try expectEqual(10, reference_len_max);
     try expectEqual(5, signed_fields_max);
 }

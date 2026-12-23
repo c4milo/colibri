@@ -20,6 +20,7 @@ const files = struct {
     pub const request = @import("request.zig");
     pub const signature = @import("signature.zig");
     pub const signing_time = @import("signing_time.zig");
+    pub const xml_text = @import("xml_text.zig");
 };
 
 /// A bucket of a store, and who signs the requests to it.
@@ -56,7 +57,7 @@ test "decision 115: the root exports the names code outside the module uses" {
         "Listing",   "ObjectRange", "ListedKeys", "response",
     });
     try public_names.expect(Endpoint, &.{});
-    try public_names.expect(Request, &.{ "Error", "put", "get", "delete", "list", "target", "fields" });
+    try public_names.expect(Request, &.{ "Error", "put", "get", "delete", "list", "target", "fields", "client_headers" });
     try public_names.expect(Condition, &.{});
     try public_names.expect(Listing, &.{});
     try public_names.expect(ObjectRange, &.{"is_answered_by"});
