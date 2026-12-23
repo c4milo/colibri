@@ -18,6 +18,7 @@ pub fn main(init: std.process.Init) !void {
             "src/core",  "src/wire",   "src/http",   "src/tls_provider", "src/crypto",  "src/qlog",
             "src/hpack", "src/qpack",  "src/quic",   "src/h2",           "src/h3",      "src/h11",
             "src/tls",   "src/dnssec", "src/server", "src/client",       "src/colibri", "src/websocket",
+            "src/s3",
         },
     });
 }

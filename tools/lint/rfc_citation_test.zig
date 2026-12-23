@@ -112,6 +112,19 @@ test "rfc-citation flags a citation a blank line, a statement, a prong or an arg
     });
 }
 
+test "rfc-citation takes a page of the S3 API Reference, and refuses one with no name" {
+    try expect_findings("src/s3/request.zig",
+        \\pub fn check(key: []const u8) !void {
+        \\    // S3 API Reference, "PutObject": the key has 1 byte or more.
+        \\    if (key.len == 0) return error.Empty;
+        \\    // S3 API Reference, "": no page.
+        \\    if (key.len == 1) return error.One;
+        \\    // S3 API Reference: no page.
+        \\    if (key.len == 2) return error.Two;
+        \\}
+    , &.{ message("One"), message("Two") });
+}
+
 test "rfc-citation reads neither operational errors, test errors nor test blocks" {
     try expect_findings("src/core/reader.zig",
         \\pub fn take(self: *Reader, len: usize) ![]const u8 {

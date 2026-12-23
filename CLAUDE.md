@@ -223,7 +223,7 @@ is added to the root and to the list in its test, which prints the name that dif
   The scope allows digits because `h2` and `h3` are the two commonest scopes, and a rule admitting
   letters alone would refuse them. Scopes track the module graph: `h2`, `h3`, `quic`, `hpack`,
   `qpack`, `wire`, `http`, `tls`, `crypto`, `core`, `sim`, `golden`, `bench`, `h11`, `server`,
-  `qlog`, `client`, `dnssec`, `websocket`, `colibri`. A scope outside that set is a warning rather
+  `qlog`, `client`, `dnssec`, `websocket`, `s3`, `colibri`. A scope outside that set is a warning rather
   than a refusal, because the set grows when the graph does and docs/design.md §3 is the authority
   on it, not the linter.
 - The description is imperative, starts with a lowercase letter, and ends without a period: write
@@ -254,7 +254,7 @@ is added to the root and to the list in its test, which prints the name that dif
 
 - `build.zig` stays short: build options and the module graph. Helpers belong in `build/`.
 - `src/<module>/` is one Zig module, declared in `build.zig` with its imports listed. The package
-  exports one of the eighteen library modules, `colibri`, whose root names the seventeen others. So
+  exports one of the nineteen library modules, `colibri`, whose root names the eighteen others. So
   a dependent calls `dependency.module("colibri")`, and reaches each module as `colibri.<name>`
   (decision 170). The simulator, the corpus and `src/testing/` are not library modules. A module
   can only `@import` what `build.zig` gives it, so the dependency direction is enforced by the

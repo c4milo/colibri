@@ -22,6 +22,7 @@
 //! step 2 and `h2` for step 4, and `sim` never receives it back, so the direction stays acyclic.
 const std = @import("std");
 const modules_colibri = @import("modules_colibri.zig");
+const modules_over_http = @import("modules_over_http.zig");
 const modules_stdx = @import("modules_stdx.zig");
 const modules_keylog = @import("modules_keylog.zig");
 
@@ -57,6 +58,7 @@ pub const Modules = struct {
     h11: *std.Build.Module,
     /// The WebSocket protocol with permessage-deflate (decision 191, design §8 step 122).
     websocket: *std.Build.Module,
+    s3: *std.Build.Module,
     /// TLS 1.3 over chapulin (decisions 94 and 97, design §8 step 16b): colibri's values, converted
     /// once per object, and chapulin's sessions behind `tls_provider.Provider`.
     tls: *std.Build.Module,
@@ -190,12 +192,8 @@ pub fn add(
     // The CPU features the decoders run on, a type of stdx's `platform` (stdx's decision 40 as
     // amended on 2026-11-24). h11 names the type and never probes.
 
-    // Decision 191: `websocket` reads the handshake's fields from `http`, and compresses messages
-    // with stdx's DEFLATE. It imports no h11: the caller moves the tunnel's bytes.
-    const websocket = library(b, "websocket", target, optimize);
-    websocket.addImport("core", core);
-    websocket.addImport("http", http);
-    websocket.addImport("stdx", stdx.module("stdx"));
+    const websocket = modules_over_http.websocket(b, core, http, stdx, target, optimize);
+    const s3 = modules_over_http.s3(b, core, http, stdx, target, optimize);
 
     // Decision 97: `tls` fills `tls_provider.Provider` from chapulin's sessions. No HTTP module
     // imports it. `colibri` does, so every program that imports `colibri` links chapulin
@@ -273,6 +271,7 @@ pub fn add(
         .h3 = h3,
         .h11 = h11,
         .websocket = websocket,
+        .s3 = s3,
         .server = server,
         .client = client,
         // Decision 175: a server's configuration takes the program's `stdx.crypto.Context`.
@@ -430,6 +429,7 @@ pub fn add(
         .h3 = h3,
         .h11 = h11,
         .websocket = websocket,
+        .s3 = s3,
         .tls = tls,
         .server = server,
         .client = client,

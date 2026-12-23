@@ -148,6 +148,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "h3", .module = graph.h3 },
         .{ .name = "h11", .module = graph.h11 },
         .{ .name = "websocket", .module = graph.websocket },
+        .{ .name = "s3", .module = graph.s3 },
         .{ .name = "tls", .module = modules_test_roots.test_root(b, graph.tls, testdata) },
         .{ .name = "tls-keylog", .module = graph.tls_keylog },
         .{ .name = "dnssec", .module = graph.dnssec },

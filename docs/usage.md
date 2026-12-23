@@ -164,6 +164,7 @@ const platform = stdx.platform;
 | `client` | Requests over h11, h2 and h3 behind one set of calls: `client.ConnectionPool` |
 | `h11`, `h2`, `h3` | HTTP/1.1 (RFC 9112), HTTP/2 (RFC 9113) and HTTP/3 (RFC 9114) |
 | `websocket` | WebSocket after h11's upgrade (RFC 6455): frames, the fields of the handshake, and `permessage-deflate` (RFC 7692) ([decision 191](decisions/0191-websocket-over-an-http11-upgrade.md)) |
+| `s3` | The signed requests of S3, the object storage protocol, and what their responses say ([decision 201](decisions/0201-colibri-signs-s3-requests.md)) |
 | `quic` | QUIC versions 1 and 2 (RFC 9000, 9001, 9002, 9369). It imports no HTTP module. |
 | `hpack`, `qpack` | Field compression for h2 (RFC 7541) and h3 (RFC 9204) |
 | `http` | What h11, h2 and h3 share: fields, methods, status codes, URIs (RFC 9110) |
@@ -2972,6 +2973,61 @@ fn next_piece() ![]const u8 {
 - The writer escapes a name and a file name as a browser does: `%0A`, `%0D` and `%22`.
 - A form whose contents are small may go whole instead: write each head and each content into
   one buffer, and send it as the request's `body`.
+
+## S3
+
+`colibri.s3` builds the requests of S3, the object storage protocol of Amazon Web Services that other
+stores speak too, and signs them (AWS Signature Version 4). It does no I/O and sends nothing: you send
+the request over TLS with `h11`, `h2`, `h3`, `client.ConnectionPool` or `colibri.Client`.
+[`examples/s3_object`](../examples/s3_object) is a whole client over `h11`.
+
+An `Endpoint` names the bucket and lends the key. `http.uri.https_origin` splits the address that a
+configuration gives into the host, the port and the value of Host:
+
+```zig
+// The parts of the address: the socket's name and port, and the Host of each request.
+const origin = http.uri.https_origin(store_url) orelse return error.InvalidUrl;
+std.debug.print("client: connects to {s} port {d}\n", .{ origin.host, origin.port });
+```
+
+You place one `s3.Request`, about 5 KiB, and build one request in it at a time:
+
+```zig
+// Writes the object only when the bucket has none at the key.
+try request.put(endpoint, now, key, content.len, .absent);
+```
+
+| Call | What it asks |
+| --- | --- |
+| `put` | Write an object. `.absent` asks that no object is there, and `.{ .matches = tag }` that the object still has the tag. The store answers 412 when that does not hold. |
+| `get` | Read an object, or an `s3.ObjectRange` of it |
+| `delete` | Delete an object |
+| `list` | Give a page of keys, with a prefix and the key to start after |
+
+Then send `request.method`, `request.target()` and `request.fields()`:
+
+```zig
+var written = try client.write_request(&output, request.method, request.target(), request.fields());
+```
+
+- `now` is the time in seconds since the Unix epoch. A store refuses a signature that is some minutes
+  old, so build the request when you send it.
+- The fields are slices of the request, of the endpoint's host and of the condition's tag. Keep the
+  three in place until the head is sent.
+- h2 and h3 send the host in `:authority`. Leave the `host` field out there.
+- A write signs no hash of its content, so send it over TLS alone.
+- After an error, `fields()` is empty.
+
+A store may answer a range with other bytes, so hold each 206 to the range that you asked for with
+`range.is_answered_by(section)`. `s3.response.entity_tag(section)` gives the tag for a later
+`.matches`. `s3.ListedKeys` reads the keys of a page:
+
+```zig
+var keys = s3.ListedKeys.init(page);
+```
+
+`next` gives `error.EscapedKey` for a key that XML escapes, such as one with "&", because colibri decodes
+no XML. `s3.response.error_code(body)` gives the code of a refusal, such as `NoSuchKey`.
 
 ## The protocol modules
 

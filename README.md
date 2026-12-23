@@ -269,6 +269,7 @@ if (!std.mem.eql(u8, greeting, body[0..got.body_len])) return error.ResponseWron
 | Run colibri on your own loop (`.hosted`) | [Host colibri on your own loop](docs/usage.md#host-colibri-on-your-own-loop) | [`colibri_hosted`](examples/colibri_hosted) |
 | Drive `server.Engine` or `client.ConnectionPool` yourself | [The server](docs/usage.md#the-server), [The client](docs/usage.md#the-client) | [`server_exchange`](examples/server_exchange), [`client_exchange`](examples/client_exchange) |
 | Use one protocol by itself | [h11](docs/usage.md#h11), [h2](docs/usage.md#h2) | [`h11_exchange`](examples/h11_exchange), [`h2_exchange`](examples/h2_exchange) |
+| Read and write the objects of an S3 store | [S3](docs/usage.md#s3) | [`s3_object`](examples/s3_object) |
 | Check a DNSSEC signature | [DNSSEC](docs/usage.md#dnssec) | [`dnssec_check`](examples/dnssec_check) |
 
 Each example is a Zig project of its own that fetches colibri as yours would. `zig build
