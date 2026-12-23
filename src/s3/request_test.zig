@@ -24,6 +24,13 @@ fn expect_request(request: *const Request, method: []const u8, target: []const u
     try testing.expect(std.mem.endsWith(u8, authorization.value, signature));
 }
 
+/// Checks that `client_headers` leaves out the first `left_out` fields, and no other.
+fn expect_client_headers(request: *const Request, left_out: usize) !void {
+    const headers = request.client_headers();
+    try testing.expectEqual(request.fields()[left_out..].ptr, headers.ptr);
+    try testing.expectEqual(request.fields().len - left_out, headers.len);
+}
+
 test "a write signs its length and its condition, and no hash of its content" {
     var request: Request = undefined;
     const target = "/a%20b/%C3%A9.txt";
@@ -32,6 +39,7 @@ test "a write signs its length and its condition, and no hash of its content" {
         "content-length", "host", "if-none-match", "x-amz-content-sha256", "x-amz-date",
     }, "Signature=1ab260ce682f0339c8385adf9a9f3fa73334af63cd4dd5f42b62cb343a5f6527");
     try testing.expectEqualStrings("7", request.fields()[0].value);
+    try expect_client_headers(&request, 2);
     try testing.expectEqualStrings("*", request.fields()[2].value);
     try testing.expectEqualStrings("UNSIGNED-PAYLOAD", request.fields()[3].value);
 
@@ -55,6 +63,7 @@ test "the S3 API Reference: a read signs its range" {
     }, "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41");
     try testing.expectEqualStrings("bytes=0-9", request.fields()[1].value);
     try testing.expectEqualStrings(support.host, request.fields()[0].value);
+    try expect_client_headers(&request, 1);
     try request.get(&support.endpoint(), now, "test.txt", null);
     try testing.expectEqual(4, request.fields().len);
 }
@@ -110,6 +119,7 @@ test "the longest endpoint and the longest fields fit" {
 fn expect_refused(expected: Request.Error, request: *const Request, result: Request.Error!void) !void {
     try testing.expectError(expected, result);
     try testing.expectEqual(0, request.fields().len);
+    try testing.expectEqual(0, request.client_headers().len);
 }
 
 test "each value that no request can hold is refused" {

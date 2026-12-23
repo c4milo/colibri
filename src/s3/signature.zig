@@ -55,9 +55,13 @@ pub fn sign(buffer: *[limits.authorization_len_max]u8, endpoint: *const endpoint
     const text_parts = [_][]const u8{ protocol.algorithm, "\n", signed.timestamp, "\n", scope.written(), "\n", &request_hash };
     for (text_parts) |part| try text.write_bytes(part);
 
-    var key = try signing_key(endpoint, date, signed.service);
+    // A function that returned the key would leave a copy on its stack, so it writes the key here.
+    var key: Mac = undefined;
     defer std.crypto.secureZero(u8, &key);
-    const signature = std.fmt.bytesToHex(try hmac(&endpoint.crypto, &key, text.written()), .lower);
+    try write_signing_key(&key, endpoint, date, signed.service);
+    var mac: Mac = undefined;
+    try hmac(&mac, &endpoint.crypto, &key, text.written());
+    const signature = std.fmt.bytesToHex(mac, .lower);
 
     var writer = Writer.init(buffer);
     const start = [_][]const u8{ protocol.algorithm, " Credential=", endpoint.access_key_id, "/", scope.written(), ", SignedHeaders=" };
@@ -98,24 +102,26 @@ fn hash_request(crypto: stdx_crypto.Context, signed: Signed) error{Invalid}![pro
     return std.fmt.bytesToHex(digest, .lower);
 }
 
-/// The key of a day, a region and a service: four HMACs, each under the result of the one before.
-fn signing_key(endpoint: *const endpoint_file.Endpoint, date: []const u8, service: []const u8) Error!Mac {
+/// Writes the key of a day, a region and a service: four HMACs, each under the result of the one
+/// before. The caller wipes `key`, after an error too.
+fn write_signing_key(key: *Mac, endpoint: *const endpoint_file.Endpoint, date: []const u8, service: []const u8) Error!void {
     var first_buffer: [protocol.secret_prefix.len + limits.secret_access_key_len_max]u8 = undefined;
     defer std.crypto.secureZero(u8, &first_buffer);
     var first = Writer.init(&first_buffer);
     try first.write_bytes(protocol.secret_prefix);
     try first.write_bytes(endpoint.secret_access_key);
 
-    var key = try hmac(&endpoint.crypto, first.written(), date);
-    errdefer std.crypto.secureZero(u8, &key);
+    try hmac(key, &endpoint.crypto, first.written(), date);
+    // chapulin does not say that a result may take the place of its key.
+    var before: Mac = undefined;
+    defer std.crypto.secureZero(u8, &before);
     for ([_][]const u8{ endpoint.region, service, protocol.scope_end }) |part| {
-        key = try hmac(&endpoint.crypto, &key, part);
+        before = key.*;
+        try hmac(key, &endpoint.crypto, &before, part);
     }
-    return key;
 }
 
-fn hmac(crypto: *const stdx_crypto.Context, key: []const u8, message: []const u8) error{Invalid}!Mac {
-    var mac: Mac = undefined;
-    try crypto.hash.hmac(&mac, &.{ .algorithm = .sha256, .key = key, .message = message });
-    return mac;
+/// Writes the HMAC-SHA256 of `message` under `key`.
+fn hmac(mac: *Mac, crypto: *const stdx_crypto.Context, key: []const u8, message: []const u8) error{Invalid}!void {
+    try crypto.hash.hmac(mac, &.{ .algorithm = .sha256, .key = key, .message = message });
 }

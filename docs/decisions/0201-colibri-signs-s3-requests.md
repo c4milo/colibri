@@ -24,12 +24,21 @@ sends, so the signature belongs beside the HTTP library that writes them.
    before the head goes out. TLS protects the content on its way, so a program must use TLS.
 5. **The bucket is in the host.** The path is then the key alone.
 6. **A wrong value gives an error and never a halt** (decision 187), and the request then has no field.
-7. **A key with an XML reference is refused**, with `error.EscapedKey`. colibri has no XML parser.
+7. **A listing's key is decoded, and nothing else of the XML is read.** `ListedKeys.next` decodes XML's
+   references, such as `&amp;`, into a buffer of the caller. colibri has no XML parser: it looks for an
+   element by its name. `is_truncated` gives null for a body that is no whole listing.
 8. **`http.uri.https_origin` reads `https://<name>[:<port>]`,** with or without one "/" after it. It
    gives null for a path, for user information and for an IP address. `Trust.web_pki` compares a
    certificate with a name alone.
 9. **`http.uri.write_encoded` percent-encodes a path or a query** (RFC 3986 §2.1). The writer of a form
    encodes a space as "+", which a path does not allow.
+
+10. **`Request.client_headers` gives the fields for `client`,** without `host` and `content-length`. The
+    client writes both, and refuses a program's.
+
+Choice 7 refused a key with a reference at first, and choice 10 was missing. The owner asked for a review
+on 2026-12-23, which found both: a program could not list the keys after a page that ends with such a key,
+and no signed request went through a `client.ConnectionPool`.
 
 ## The source
 
@@ -54,6 +63,7 @@ A check that the reference demands names its page, as `S3 API Reference, "ListOb
 | `secret_access_key_len_max` | 256 | AWS gives 40 |
 | `entity_tag_len_max` | 128 | an MD5 in hex with a count of parts has 40 |
 | `query_len_max` | 4,096 | a prefix and a key of 1,024 bytes with no encoded byte fit |
+| `reference_len_max` | 10 | the number of the last character has 9 bytes after its "&" |
 
 The key's 1,024 bytes and the page's 1,000 keys are S3's own.
 
@@ -70,5 +80,4 @@ The key's 1,024 bytes and the page's 1,000 keys are S3's own.
 ## What stays unbuilt
 
 Each one waits for a program that needs it: an upload in parts, a session token
-(`x-amz-security-token`), a presigned URL, a bucket in the path, `HeadObject`, and the decoding of XML
-references.
+(`x-amz-security-token`), a presigned URL, a bucket in the path, and `HeadObject`.

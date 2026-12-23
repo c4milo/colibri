@@ -42,7 +42,7 @@ pub const Listing = struct {
 };
 
 /// The program places one, calls `put`, `get`, `delete` or `list`, and then sends `method`,
-/// `target()` and `fields()`. The slices are of the request, of the endpoint's host and of the
+/// `target()` and `fields()`, or `client_headers()` with `client`. The slices are of the request, of the endpoint's host and of the
 /// condition's tag, so none of the three changes or moves until the head is sent.
 pub const Request = struct {
     method: []const u8,
@@ -139,6 +139,19 @@ pub const Request = struct {
     /// program then leaves `host` out.
     pub fn fields(request: *const Request) []const http.Field {
         return request.fields_buffer[0..request.fields_len];
+    }
+
+    /// The fields for `client.Request.headers`: `fields()` without `content-length` and `host`, which
+    /// the client writes itself. A store checks both, so the client's authority must be
+    /// `Endpoint.host`, and its request body must have the `content_len` of `put`.
+    pub fn client_headers(request: *const Request) []const http.Field {
+        const all = request.fields();
+        for (all, 0..) |field, index| {
+            // The signed fields are in order of their names, and no name but `content-length` is before.
+            if (std.mem.eql(u8, field.name, names.host)) return all[index + 1 ..];
+        }
+        assert(all.len == 0);
+        return all;
     }
 };
 

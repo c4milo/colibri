@@ -109,14 +109,16 @@ fn list_bucket(endpoint: *const s3.Endpoint) !void {
     try exchange("", null);
     const page = answer.content[0..answer.content_len];
     var keys = s3.ListedKeys.init(page);
+    var key_buffer: [s3.constants.protocol.key_len_max]u8 = undefined;
     // Bounded: a page gives 1,000 keys at most.
     for (0..s3.constants.protocol.listed_keys_max) |_| {
-        const listed = try keys.next() orelse break;
+        const listed = try keys.next(&key_buffer) orelse break;
         std.debug.print("client: the bucket has {s}\n", .{listed});
         if (!std.mem.eql(u8, listed, key)) return error.KeyWrong;
     }
-    // With more keys, the next page starts after the last one: `.start_after = listed`.
-    if (s3.response.is_truncated(page)) return error.MoreKeys;
+    // With more keys, the next page starts after the last one: `.start_after = listed`. A body that is
+    // no whole listing gives null.
+    if (s3.response.is_truncated(page) orelse return error.PageNotWhole) return error.MoreKeys;
 }
 
 fn delete_object(endpoint: *const s3.Endpoint) !void {

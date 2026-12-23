@@ -3004,7 +3004,20 @@ try request.put(endpoint, now, key, content.len, .absent);
 | `delete` | Delete an object |
 | `list` | Give a page of keys, with a prefix and the key to start after |
 
-Then send `request.method`, `request.target()` and `request.fields()`:
+Then send `request.method`, `request.target()` and the fields. Which fields depends on what sends them:
+
+| What sends the request | What you give it |
+| --- | --- |
+| `h11` | `request.fields()` |
+| `h2`, `h3` | `request.fields()` without `host`, whose value goes in `:authority` |
+| `client.ConnectionPool`, `colibri.Client` | `request.client_headers()`, which leaves out `host` and `content-length`, because the client writes both |
+
+With a client, `authority` in its configuration must be `Endpoint.host`, and the body must have the
+length that you gave to `put`. The signature holds both, so a store refuses a request with another value.
+The client takes the fields in `never_indexed.headers` too, which keeps the signature out of the
+compression tables of h2 and h3.
+
+With `h11`:
 
 ```zig
 var written = try client.write_request(&output, request.method, request.target(), request.fields());
@@ -3014,9 +3027,8 @@ var written = try client.write_request(&output, request.method, request.target()
   old, so build the request when you send it.
 - The fields are slices of the request, of the endpoint's host and of the condition's tag. Keep the
   three in place until the head is sent.
-- h2 and h3 send the host in `:authority`. Leave the `host` field out there.
 - A write signs no hash of its content, so send it over TLS alone.
-- After an error, `fields()` is empty.
+- After an error, `fields()` and `client_headers()` are empty.
 
 A store may answer a range with other bytes, so hold each 206 to the range that you asked for with
 `range.is_answered_by(section)`. `s3.response.entity_tag(section)` gives the tag for a later
@@ -3024,10 +3036,15 @@ A store may answer a range with other bytes, so hold each 206 to the range that 
 
 ```zig
 var keys = s3.ListedKeys.init(page);
+var key_buffer: [s3.constants.protocol.key_len_max]u8 = undefined;
 ```
 
-`next` gives `error.EscapedKey` for a key that XML escapes, such as one with "&", because colibri decodes
-no XML. `s3.response.error_code(body)` gives the code of a refusal, such as `NoSuchKey`.
+`next(&key_buffer)` gives each key as `get` takes it. It writes a key that XML escapes, such as one with
+"&", into the buffer. A key is a name that a store gives you, so check it before you use it as the path of
+a file.
+
+`s3.response.is_truncated(body)` tells whether the store has more keys. It gives null for a body that is
+no whole listing, so do not take such a body for the last page. `s3.response.error_code(body)` gives the code of a refusal, such as `NoSuchKey`.
 
 ## The protocol modules
 
