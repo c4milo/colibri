@@ -145,3 +145,11 @@ Amended by the owner on 2026-11-22: the two jobs that run on each push to main, 
 Amended by [decision 185](0185-each-release-tag-draws-its-charts.md) on 2026-12-01: a push of a
 `v*` tag starts `bench.yml`, which runs the three runs of the README's charts, and its job
 `charts` publishes them. A person still starts every other run of `bench.yml`.
+
+Amended by the owner on 2026-12-23: no job runs on macOS. GitHub rarely has a free macOS runner, so
+the job waited for hours, or GitHub cancelled it, and pull requests waited with it.
+
+- The job `zig build test (arm64 Linux)` stays. A person runs `zig build test` on an arm64 Mac, the
+  development host, before a step is called done.
+- Only a run on a Mac tests Rotor's kqueue backend under the test endpoints. A change that breaks
+  colibri on macOS alone stays unseen until that run.

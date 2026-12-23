@@ -1,5 +1,5 @@
 # Every check of this repository, with a report (docs/decisions.md entry 47): tools/ci.sh, and the
-# unit tests on Linux and macOS arm64, on each push to main and each pull request to main, the TLA+
+# unit tests on Linux arm64, on each push to main and each pull request to main, the TLA+
 # models and the trace checks by hand and every night, and the HTTP Garden and the QUIC Interop
 # Runner by hand and every Monday. Each job's work is one script or one zig build step, which a
 # person can run by hand for the same answer; this file only installs what that work needs, each
@@ -211,39 +211,27 @@ jobs:
             git push --quiet "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" badges
           fi
 
-  # The unit tests on arm64, on Linux and on macOS (decision 47 as amended). Every simulator check
-  # pins its census in its test, so a pass shows that a seed replays byte-identically on a second
-  # architecture and a second system (non-negotiable 5). The tests run over chapulin's objects
-  # built with the Arm AES instructions (decision 97), and on macOS the test endpoints run on
-  # Rotor's kqueue backend. The work is `zig build test`, which a person on either machine runs
-  # for the same answer.
+  # The unit tests on arm64 Linux (decision 47 as amended). Every simulator check pins its census in
+  # its test, so a pass shows that a seed replays byte-identically on a second architecture
+  # (non-negotiable 5). The tests run over chapulin's objects built with the Arm AES instructions
+  # (decision 97). The work is `zig build test`, which a person runs for the same answer. No job runs
+  # on macOS, so a person runs it there, where the test endpoints run on Rotor's kqueue backend.
   arm64:
-    name: zig build test (arm64 ${{ matrix.system }})
+    name: zig build test (arm64 Linux)
     if: github.event_name != 'schedule'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-26.04-arm
-            system: Linux
-            zig_target: aarch64-linux
-            zig_sha256: ea4b09bfb22ec6f6c6ceac57ab63efb6b46e17ab08d21f69f3a48b38e1534f17
-          - runner: macos-26
-            system: macOS
-            zig_target: aarch64-macos
-            zig_sha256: b23d70deaa879b5c2d486ed3316f7eaa53e84acf6fc9cc747de152450d401489
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 45
     concurrency:
-      group: arm64-${{ matrix.runner }}-${{ github.ref }}
+      group: arm64-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # shasum, because macOS has no sha256sum.
       - name: Install Zig
+        env:
+          ZIG_SHA256: ea4b09bfb22ec6f6c6ceac57ab63efb6b46e17ab08d21f69f3a48b38e1534f17
         run: |
-          curl -sSfL -o zig.tar.xz "https://ziglang.org/download/${ZIG_VERSION}/zig-${{ matrix.zig_target }}-${ZIG_VERSION}.tar.xz"
-          echo "${{ matrix.zig_sha256 }}  zig.tar.xz" | shasum -a 256 -c -
+          curl -sSfL -o zig.tar.xz "https://ziglang.org/download/${ZIG_VERSION}/zig-aarch64-linux-${ZIG_VERSION}.tar.xz"
+          echo "${ZIG_SHA256}  zig.tar.xz" | sha256sum -c -
           mkdir -p "${HOME}/zig" && tar -xJf zig.tar.xz -C "${HOME}/zig" --strip-components=1
           rm zig.tar.xz
           echo "${HOME}/zig" >>"${GITHUB_PATH}"
