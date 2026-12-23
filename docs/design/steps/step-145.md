@@ -77,6 +77,7 @@ Run in an x86-64 Linux container, on main's 3444a6d1 with the change:
 - `zig build lint` and `zig build fmt`: both pass.
 - `bash tools/doc_snippets.sh`: every Zig block is an excerpt of code that runs.
 - `zig build examples`: each example passes.
+- A second commit moves each example's pin to d15308c7, which holds `client_address` (decision 181).
 
 The tests of `colibri` compile for arm64 macOS there. The container cannot run them, and the job
 `zig build test (arm64 macOS)` of CI does. `zig build verify` was not run, and no benchmark was.
