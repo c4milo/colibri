@@ -33,6 +33,8 @@ pub inline fn start(comptime P: type, entry: *Parts(P).Entry, context: *Parts(P)
 pub inline fn end(comptime P: type, entry: *Parts(P).Entry, context: *Parts(P).Context, result: event.Result) void {
     if (comptime !has_trace(Parts(P).table)) return;
     if (entry.request_context.trace_held.pointer == null) return;
+    // The tracer left the request out, so the program need not read its clock.
+    if (!entry.trace_span.recording()) return;
     // The program stopped its tracing while the request ran, so nothing sends the span.
     const given = Parts(P).table.trace(context) orelse return;
     const names = comptime names_of(Parts(P).table.routes);

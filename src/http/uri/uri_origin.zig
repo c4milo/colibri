@@ -21,9 +21,26 @@ pub const HttpsOrigin = struct {
 /// scheme, user information, a path, a query, no host, or a port that no server has. It gives null for
 /// an IP address too, because `tls.Trust.web_pki` compares a certificate with a name alone.
 pub fn https_origin(octets: []const u8) ?HttpsOrigin {
+    const read = origin(octets, constants.protocol.https_scheme) orelse return null;
+    if (!is_name(read.host)) return null;
+    return .{ .authority = read.authority, .host = read.host, .port = read.port orelse constants.protocol.https_port };
+}
+
+/// The parts of an origin of any scheme and any host. Each slice is of the text that `origin` read.
+pub const Origin = struct {
+    authority: []const u8,
+    /// The host as the text has it, which may be empty.
+    host: []const u8,
+    /// Null where the text names none.
+    port: ?u16,
+};
+
+/// Reads an origin of `scheme`, with or without one "/" after it. Gives null for any other text, as
+/// `https_origin` does, and leaves what the host may be to the caller.
+pub fn origin(octets: []const u8, scheme: []const u8) ?Origin {
     const parts = uri.absolute_uri(octets) orelse return null;
     // RFC 3986 §3.1: a scheme is the same in either case.
-    if (!std.ascii.eqlIgnoreCase(parts.scheme, constants.protocol.https_scheme)) return null;
+    if (!std.ascii.eqlIgnoreCase(parts.scheme, scheme)) return null;
     const authority = parts.authority orelse return null;
     const written_len = parts.scheme.len + "://".len + authority.len;
     assert(written_len <= octets.len);
@@ -32,8 +49,7 @@ pub fn https_origin(octets: []const u8) ?HttpsOrigin {
     // RFC 9110 §4.2.4: a sender writes no userinfo. `split_host_port` leaves its "@" in the host.
     if (std.mem.indexOfScalar(u8, authority, '@') != null) return null;
     const host, const port = uri.split_host_port(authority) orelse return null;
-    if (!is_name(host)) return null;
-    const digits = port orelse return .{ .authority = authority, .host = host, .port = constants.protocol.https_port };
+    const digits = port orelse return .{ .authority = authority, .host = host, .port = null };
     return .{ .authority = authority, .host = host, .port = port_of(digits) orelse return null };
 }
 
@@ -57,10 +73,10 @@ fn port_of(digits: []const u8) ?u16 {
 const testing = std.testing;
 
 fn expect_origin(octets: []const u8, authority: []const u8, host: []const u8, port: u16) !void {
-    const origin = https_origin(octets) orelse return error.TestExpectedOrigin;
-    try testing.expectEqualStrings(authority, origin.authority);
-    try testing.expectEqualStrings(host, origin.host);
-    try testing.expectEqual(port, origin.port);
+    const read = https_origin(octets) orelse return error.TestExpectedOrigin;
+    try testing.expectEqualStrings(authority, read.authority);
+    try testing.expectEqualStrings(host, read.host);
+    try testing.expectEqual(port, read.port);
 }
 
 test "RFC 9110 §4.2.2: an https origin gives its authority, its host and its port" {
@@ -91,4 +107,19 @@ test "RFC 1035 §2.3.4: a host has 253 bytes at most" {
     const longest = "https://" ++ ("a" ** constants.protocol.host_name_len_max);
     try testing.expectEqual(constants.protocol.host_name_len_max, https_origin(longest).?.host.len);
     try testing.expectEqual(null, https_origin(longest ++ "a"));
+}
+
+test "an origin of another scheme names any host, and says that it has no port" {
+    const address = origin("http://127.0.0.1:4318/", "http") orelse return error.TestExpectedOrigin;
+    try testing.expectEqualStrings("127.0.0.1", address.host);
+    try testing.expectEqual(4318, address.port);
+    const without = origin("http://[::1]", "http") orelse return error.TestExpectedOrigin;
+    try testing.expectEqualStrings("[::1]", without.host);
+    try testing.expectEqual(null, without.port);
+    for ([_][]const u8{ "https://a", "http://a:0", "http://a:", "http://ada:secret@a", "http://a/v1" }) |octets| try testing.expectEqual(null, origin(octets, "http"));
+}
+
+test "RFC 3986 §3.2.2: an IPv4address gives its four bytes" {
+    try testing.expectEqual([_]u8{ 127, 0, 10, 255 }, uri.ipv4_address("127.0.10.255").?);
+    for ([_][]const u8{ "", "127.0.0", "127.0.0.0.1", "127.0.0.256", "127.00.0.1", "127.0.0.+1", "127.0.0." }) |octets| try testing.expectEqual(null, uri.ipv4_address(octets));
 }

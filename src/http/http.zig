@@ -100,6 +100,9 @@ pub const uri = struct {
     pub const write_encoded = files.uri_percent.write_encoded;
     pub const HttpsOrigin = files.uri_origin.HttpsOrigin;
     pub const https_origin = files.uri_origin.https_origin;
+    pub const Origin = files.uri_origin.Origin;
+    pub const origin = files.uri_origin.origin;
+    pub const ipv4_address = files.uri.ipv4_address;
 };
 
 pub const multipart = struct {
@@ -168,12 +171,14 @@ test "decision 122: the method namespace exports the type the router's table nam
 }
 
 test "decision 158: a public path follows the concept, not the file" {
-    // Step 146 adds the last four (decision 201): a program reads the address of its server, and
-    // encodes a path or a query.
+    // Step 146 adds the four from `Kept` (decision 201): a program reads the address of its server,
+    // and encodes a path or a query. Step 148 adds the last three, which `colibri.TraceCollector`
+    // reads (decision 203).
     try core.public_names.expect(uri, &.{
         "absolute_uri", "is_host",         "is_host_port", "is_origin_form",
         "is_port",      "split_host_port", "decoded_at",   "encoded_len",
         "Kept",         "write_encoded",   "HttpsOrigin",  "https_origin",
+        "Origin",       "origin",          "ipv4_address",
     });
     try core.public_names.expect(content_coding, &.{ "Acceptance", "Coding", "from_name", "weight_max" });
     try core.public_names.expect(content_coding.Acceptance, &.{ "read", "weight_of", "choose" });

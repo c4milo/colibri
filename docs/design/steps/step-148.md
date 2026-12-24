@@ -48,7 +48,7 @@ the query as one trace.
 
 ## Mutations
 
-31 mutations, against `zig build test-server`, `test-client` or `test-colibri`. 29 were CAUGHT, three of
+32 mutations, against `zig build test-server`, `test-client` or `test-colibri`. 30 were CAUGHT, three of
 them after a new test:
 
 - The router takes a request that the program cancelled for one that did not fail. The mutation ran
@@ -72,6 +72,16 @@ A code review of the change found three faults, and each one is corrected:
   the next event. The comment of `follow` and docs/usage.md say it now.
 
 The mutations of the first two are CAUGHT, and are in the count above.
+
+A review for simplicity then changed this:
+
+- `http.uri.origin` and `http.uri.ipv4_address` are new, and `https_origin` and `TraceCollector.parse`
+  read an origin through them. The same rules stood in two places before.
+- The router asks the program for no instant at the end of a span that the tracer does not keep. The
+  mutation that asks anyway is CAUGHT.
+
+One proposal is not taken: a plain pointer in `RequestContext` in place of a `Held`. It leaves padding,
+and a context that lends nothing is all zero bits (step 50, sub-step 50c).
 
 ## Checks met
 

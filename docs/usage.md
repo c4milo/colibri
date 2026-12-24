@@ -3075,7 +3075,8 @@ fn trace_of(_: *void) ?server.Trace {
 
 - With `.trace` in its route table, the router records a span of each request, the ones that it
   answers itself with 404, 405, 501 or 503 included.
-- The router calls the function at the start and at the end of each span. Give it an instant that you
+- The router calls the function at the start of each span, and at the end of each one
+  that the tracer keeps. Give it an instant that you
   read at the call, on the clock that your other spans use.
 - Return null and the router records nothing. Leave `.trace` out and the table has no code for it.
 - A span is named by the method and the route's pattern, such as `GET /orders/:id`. It holds the status

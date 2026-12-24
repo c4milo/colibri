@@ -17,9 +17,9 @@ takes spans from the programs of its host and sends them to where people read th
    `middleware`. Every request then has one span, also a request that the router answers itself with
    404, 405, 501 or 503.
 2. **`trace` is a function of the program.** It takes the program's context and gives a
-   `?server.Trace`: the tracer and the instant. The router calls it at the start and at the end of each
-   span. So colibri still reads no clock (non-negotiable 3), and null switches the traces off while the
-   program runs.
+   `?server.Trace`: the tracer and the instant. The router calls it at the start of each span, and at the
+   end of each one that the tracer keeps. So colibri still reads no clock (non-negotiable 3), and null
+   switches the traces off while the program runs.
 3. **A table with no `trace` pays 16 bytes a request.** `server.RequestContext` has one type for each
    table, so it always holds the place of the span. The entry holds no span and no call runs.
 4. **A request starts a new trace, unless the program joins it to its caller's.**

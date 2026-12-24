@@ -220,6 +220,16 @@ test "decision 203: a request joins its caller's trace only when the program say
     try testing.expect(!std.mem.eql(u8, &trace_id, &fixture.app.seen.?.trace_id));
 }
 
+test "decision 203: a request that its caller does not record reads the clock once" {
+    const fixture = &test_fixture;
+    fixture.start();
+    fixture.app.traceparent = caller[0 .. caller.len - 1] ++ "0";
+    fixture.request("GET", "/users/ada");
+    fixture.finish(.sent);
+    try testing.expectEqual(started_ns + step_ns, fixture.app.now_ns);
+    try testing.expectEqualStrings("", try fixture.spans());
+}
+
 test "decision 203: a program that gives no tracer records nothing" {
     const fixture = &test_fixture;
     fixture.start();

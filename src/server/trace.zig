@@ -12,7 +12,8 @@ const http = @import("http");
 const trace = @import("stdx").trace;
 const event = @import("event.zig");
 
-/// What the program's function gives at the start and at the end of each span.
+/// What the program's function gives at the start of each span, and at the end of each one that
+/// the tracer keeps.
 pub const Trace = struct {
     /// The tracer of the thread that runs the router. It stays in place.
     tracer: *trace.Tracer,
@@ -31,6 +32,11 @@ pub const RequestSpan = struct {
 
     pub fn start(given: *const Trace, is_head: bool) RequestSpan {
         return .{ .tracer = given.tracer, .span = .start(given.tracer, null, given.now_ns), .is_head = is_head };
+    }
+
+    /// Whether the tracer keeps the span. When it does not, its end needs no instant.
+    pub fn recording(held: *const RequestSpan) bool {
+        return held.span.recording();
     }
 
     /// Puts the span into the trace that `traceparent` names. Text that is no traceparent changes
@@ -100,10 +106,9 @@ fn failure_of(status: ?http.Status, result: event.Result, digits: *[http.constan
         .cancelled => |reason| return .{ .type = @tagName(reason), .is_server_fault = reason == .program },
         .sent => {},
     }
-    const known = status orelse return .{ .type = null, .is_server_fault = false };
-    // RFC 9110 §15.6: the server failed.
-    if (known.class() != .server_error) return .{ .type = null, .is_server_fault = false };
+    // RFC 9110 §15.6: only a 5xx is a failure of the server.
+    if (status == null or status.?.class() != .server_error) return .{ .type = null, .is_server_fault = false };
     // A route can write any number into its response's status after the head went out.
-    const type_name = if (http.Status.from_code(@intFromEnum(known))) |code| code.write_digits(digits) else |_| other_value;
+    const type_name = if (http.Status.from_code(@intFromEnum(status.?))) |code| code.write_digits(digits) else |_| other_value;
     return .{ .type = type_name, .is_server_fault = true };
 }

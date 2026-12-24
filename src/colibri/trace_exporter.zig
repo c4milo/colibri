@@ -21,8 +21,6 @@ const TraceCollector = @import("trace_collector.zig").TraceCollector;
 /// The path that takes spans (OTLP, "OTLP/HTTP Request").
 const path = "/v1/traces";
 const content_type: client.Header = .{ .name = "content-type", .value = "application/x-protobuf" };
-/// The statuses that ask for the same request again (OTLP, "Retryable Response Codes").
-const retryable = [_]client.Status{ too_many_requests, .bad_gateway, .service_unavailable, .gateway_timeout };
 /// RFC 6585 §4: 429, which RFC 9110 does not define.
 const too_many_requests: client.Status = @enumFromInt(too_many_requests_code);
 const too_many_requests_code = 429;
@@ -216,16 +214,18 @@ fn outcome(exporter: anytype) ?TraceNews.Failure {
         .response, .too_large => {},
         else => return .no_answer,
     }
-    if (exporter.response.status.class() == .successful) return null;
-    for (retryable) |status| {
-        if (exporter.response.status == status) return .busy;
-    }
-    return .refused;
+    const status = exporter.response.status;
+    if (status.class() == .successful) return null;
+    return switch (status) {
+        // OTLP, "Retryable Response Codes": these ask for the same request again.
+        too_many_requests, .bad_gateway, .service_unavailable, .gateway_timeout => .busy,
+        else => .refused,
+    };
 }
 
 /// Ends an attempt. A request that can pass later goes out again after the interval.
 fn settle(exporter: anytype, failure: ?TraceNews.Failure, now_ns: u64) void {
-    const can_pass = if (failure) |known| known != .refused else false;
+    const can_pass = failure != null and failure.? != .refused;
     if (can_pass and exporter.attempts < constants.limits.trace_attempts_max) {
         exporter.next_ns = now_ns + constants.limits.trace_interval_ns;
         return;

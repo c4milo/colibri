@@ -4,7 +4,6 @@
 //! It is on the host of the program alone, because the exporter's connection has no TLS. That
 //! collector sends the spans on, with the encryption and the password that their storage asks for.
 const std = @import("std");
-const assert = std.debug.assert;
 const client = @import("client");
 const uri = @import("http").uri;
 
@@ -24,30 +23,14 @@ pub const TraceCollector = struct {
     /// Reads the address of a collector from `text`, which the program keeps while its exporter
     /// lives.
     pub fn parse(text: []const u8) ParseError!TraceCollector {
-        const parts = uri.absolute_uri(text) orelse return error.CollectorInvalid;
-        // RFC 3986 §3.1: a scheme is the same in either case.
-        if (!std.ascii.eqlIgnoreCase(parts.scheme, "http")) return error.CollectorInvalid;
-        const authority = parts.authority orelse return error.CollectorInvalid;
-        const written_len = parts.scheme.len + "://".len + authority.len;
-        assert(written_len <= text.len);
-        const rest = text[written_len..];
-        if (rest.len > 0 and !std.mem.eql(u8, rest, "/")) return error.CollectorInvalid;
-        // RFC 9110 §4.2.4: an "http" URI has no userinfo. A password would go out in Host.
-        if (std.mem.findScalar(u8, authority, '@') != null) return error.CollectorInvalid;
-        const host, const digits = uri.split_host_port(authority) orelse return error.CollectorInvalid;
-        const port_digits = digits orelse return error.CollectorInvalid;
-        // `absolute_uri` lets no other port through (RFC 3986 §3.2.3). `parseInt` reads a sign and "_".
-        assert(uri.is_port(port_digits));
-        const port = std.fmt.parseInt(u16, port_digits, decimal_radix) catch return error.CollectorInvalid;
-        // RFC 6335 §6: port 0 is reserved.
-        if (port == 0) return error.CollectorInvalid;
-        return .{ .authority = authority, .address = try address_of(host), .port = port };
+        const origin = uri.origin(text, http_scheme) orelse return error.CollectorInvalid;
+        const port = origin.port orelse return error.CollectorInvalid;
+        return .{ .authority = origin.authority, .address = try address_of(origin.host), .port = port };
     }
 };
 
-const decimal_radix = 10;
-/// The bytes of an IPv4 address (RFC 791 §3.1), and of an IPv6 one (RFC 4291 §2).
-const ipv4_len = 4;
+const http_scheme = "http";
+/// The bytes of an IPv6 address (RFC 4291 §2).
 const ipv6_len = 16;
 /// RFC 1122 §3.2.1.3: 127.0.0.0/8 is the host itself.
 const loopback_ipv4_network = 127;
@@ -60,27 +43,9 @@ fn address_of(host: []const u8) TraceCollector.ParseError!client.Address {
     if (std.mem.eql(u8, host, loopback_ipv6_text)) return .init(&loopback_ipv6, 0);
     if (std.mem.startsWith(u8, host, "[")) return error.CollectorNotLocal;
     // The program does no DNS here, so a name says nothing of where the collector is.
-    const octets = ipv4_of(host) orelse return error.CollectorInvalid;
+    const octets = uri.ipv4_address(host) orelse return error.CollectorInvalid;
     if (octets[0] != loopback_ipv4_network) return error.CollectorNotLocal;
     return .init(&octets, 0);
-}
-
-/// The four bytes of an IPv4address, each a decimal number with no leading zero (RFC 3986
-/// §3.2.2), or null for another text. Some programs read a leading zero as octal.
-fn ipv4_of(host: []const u8) ?[ipv4_len]u8 {
-    var octets: [ipv4_len]u8 = undefined;
-    var parts = std.mem.splitScalar(u8, host, '.');
-    for (&octets) |*octet| {
-        const part = parts.next() orelse return null;
-        for (part) |digit| {
-            // RFC 3986 §3.2.2: a dec-octet holds digits alone.
-            if (!std.ascii.isDigit(digit)) return null;
-        }
-        // RFC 3986 §3.2.2: a dec-octet has no leading zero.
-        if (part.len > 1 and part[0] == '0') return null;
-        octet.* = std.fmt.parseInt(u8, part, decimal_radix) catch return null;
-    }
-    return if (parts.next() == null) octets else null;
 }
 
 const testing = std.testing;
