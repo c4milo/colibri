@@ -32,6 +32,7 @@ const router_pool_whole = @import("router_pool_whole.zig");
 const router_pool_body = @import("router_pool_body.zig");
 const router_pool_form = @import("router_pool_form.zig");
 const router_pool_stream = @import("router_pool_stream.zig");
+const router_pool_trace = @import("router_pool_trace.zig");
 const router_pool_resume = @import("router_pool_resume.zig");
 const router_pool_answer = @import("router_pool_answer.zig");
 const router_pool_init = @import("router_pool_init.zig");
@@ -122,6 +123,8 @@ pub fn Pool(comptime ContextOf: type, comptime table_of: anytype, comptime Route
         held: router_wrap.Held(wrap_layout.chain_max) = .{},
         /// The copy of the request's header, for a function route whose request has a body.
         header: router_copy.Header(options_of.request_header_bytes) = .{},
+        /// The request's span, in a table with a `trace` (decision 203).
+        trace_span: router_pool_trace.SpanField(table_of) = undefined,
     };
     comptime {
         // An entry starts with a context that lends no path and no query, and `call_on_request`
@@ -239,20 +242,26 @@ pub fn Parts(comptime P: type) type {
 
 fn on_request(comptime P: type, pool: *P, context: *P.Context, engine: anytype, request: *const event.Request) void {
     // RFC 9110 §9.3.6: a CONNECT request has no path, and no route names CONNECT.
-    const path = request.path orelse return router_pool_answer.answer(&pool.answers, engine, request.id, not_implemented, "");
+    const path = request.path orelse return answer(P, pool, context, engine, request, not_implemented, "");
     switch ((P.Table{}).match(request.method, path, &pool.parameters)) {
         .found => |route| start(P, pool, context, engine, request, route),
         // RFC 9110 §15.5.6: a 405 carries Allow.
-        .method_not_allowed => |allow| router_pool_answer.answer(&pool.answers, engine, request.id, method_not_allowed, allow),
-        .not_found => router_pool_answer.answer(&pool.answers, engine, request.id, not_found, ""),
-        .not_implemented => router_pool_answer.answer(&pool.answers, engine, request.id, not_implemented, ""),
+        .method_not_allowed => |allow| answer(P, pool, context, engine, request, method_not_allowed, allow),
+        .not_found => answer(P, pool, context, engine, request, not_found, ""),
+        .not_implemented => answer(P, pool, context, engine, request, not_implemented, ""),
     }
+}
+
+/// Answers a request that gets no entry, and records its span.
+fn answer(comptime P: type, pool: *P, context: *P.Context, engine: anytype, request: *const event.Request, status: http.Status, allow: []const u8) void {
+    router_pool_trace.record_answer(P, context, request, status);
+    router_pool_answer.answer(&pool.answers, engine, request.id, status, allow);
 }
 
 fn start(comptime P: type, pool: *P, context: *P.Context, engine: anytype, request: *const event.Request, route: P.Route) void {
     @setEvalBranchQuota(P.branch_quota);
     // RFC 9110 §15.6.4: a server that cannot take the request now answers 503.
-    const index = free_index(P, pool) orelse return router_pool_answer.answer(&pool.answers, engine, request.id, service_unavailable, "");
+    const index = free_index(P, pool) orelse return answer(P, pool, context, engine, request, service_unavailable, "");
     const entry = &pool.entries[index];
     engine.set_user_data(request.id, index + 1) catch return engine.cancel(request.id);
     entry.used = true;
@@ -264,6 +273,7 @@ fn start(comptime P: type, pool: *P, context: *P.Context, engine: anytype, reque
     response_internal.init(&entry.response, response_internal.Sink.init(@TypeOf(engine.*), engine), request.id, &entry.memory);
     entry.held = .{ .reader = &entry.body.cursor.reader };
     router_pool_init.start_context(P, entry, index, engine, request.id);
+    router_pool_trace.start(P, entry, context, request);
     switch (route) {
         inline else => |tag| {
             const handler = P.table.routes[@intFromEnum(tag)][router_call.handler_part];
@@ -349,6 +359,7 @@ fn on_finished(comptime P: type, entry: *P.Entry, context: *P.Context, finished:
             router_call.finish_chain(chain, entry.chain_ran, context, &entry.request_context, finished.result);
         },
     }
+    router_pool_trace.end(P, entry, context, finished.result);
     entry.used = false;
     // Decision 199: each handle of the request names nothing from here on.
     const generation = &entry.request_context.request_handle.generation;

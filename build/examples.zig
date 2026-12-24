@@ -38,6 +38,7 @@ pub const projects = [_]Project{
     .{ .name = "h2_exchange", .description = "Run the h2 module by itself" },
     .{ .name = "s3_object", .description = "Write, read, list and delete an object with the s3 module" },
     .{ .name = "client_certificate", .description = "Identify each side of a TLS connection by the pin of its key" },
+    .{ .name = "server_trace", .description = "Trace requests, and send the spans to a collector" },
     .{ .name = "dnssec_check", .description = "Check an RRSIG and a DS digest with the dnssec module" },
 };
 

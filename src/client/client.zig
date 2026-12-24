@@ -27,6 +27,7 @@ const files = struct {
     pub const headers = @import("headers.zig");
     pub const pool = @import("pool/pool.zig");
     pub const protocols = @import("protocols.zig");
+    pub const request_span = @import("request_span.zig");
 };
 
 pub const Config = files.pool.Config;
@@ -124,6 +125,9 @@ pub const BrotliDecoders = files.coding_pool.BrotliDecoders;
 /// The CPU features each decoder of a configuration's pools runs on, which `Config.cpu_features`
 /// states (decision 169): `CpuFeatures.detect()` asks the CPU, as colibri never does itself.
 pub const CpuFeatures = files.coding_pool.CpuFeatures;
+/// The OpenTelemetry span of one request, and the `traceparent` header that carries its trace to
+/// the server (decision 203).
+pub const RequestSpan = files.request_span.RequestSpan;
 
 test "design §8 step 17f: the root exports its constants and the types a program names" {
     // Design §8 step 21d takes out `Connection` and `QuicConnection`, which the channel holds, and
@@ -141,7 +145,8 @@ test "design §8 step 17f: the root exports its constants and the types a progra
     // adds `ResumeProvider`, `ResumeState` and `ResumeBounds` (decision 149). Step 38 replaces
     // `WantedHeader` with `Headers` and `Trailers` (decision 152). Step 39e adds `WriteBodyError`
     // and `Streamed`, which a program streams a request body with (decision 153). Step 45i adds
-    // `Status` (decision 158 ruling 5), and 45j `PieceEnd` (ruling 9).
+    // `Status` (decision 158 ruling 5), and 45j `PieceEnd` (ruling 9). Step 148 adds
+    // `RequestSpan` (decision 203).
     const public_names = @import("core").public_names;
     try public_names.expect(@This(), &.{
         "constants",        "Config",            "Timeouts",       "Protocols",          "StartError",     "RequestError",
@@ -152,7 +157,7 @@ test "design §8 step 17f: the root exports its constants and the types a progra
         "Input",            "StreamBytes",       "Datagram",       "ReceiveResult",      "Event",          "Open",
         "ConnectionHandle", "Connected",         "Transport",      "Phase",              "ReceivePool",    "ReceivePoolOptions",
         "ReceiveStorage",   "Coding",            "DecoderPool",    "DecoderPoolOptions", "Decoders",       "ZstdDecoderPool",
-        "ZstdDecoders",     "BrotliDecoderPool", "BrotliDecoders", "CpuFeatures",
+        "ZstdDecoders",     "BrotliDecoderPool", "BrotliDecoders", "CpuFeatures",        "RequestSpan",
     });
 }
 

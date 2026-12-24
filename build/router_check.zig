@@ -386,7 +386,7 @@ const cases = [_]Case{
     .{
         .name = "table_field_unknown",
         .message = "server.Router: route table: table_field_unknown: " ++
-            "a route table holds error_handler, routes, middleware and Values alone",
+            "a route table holds error_handler, routes, middleware, trace and Values alone",
     },
     .{
         .name = "error_handler_missing",
@@ -408,6 +408,11 @@ const cases = [_]Case{
         .name = "values_not_struct",
         .message = "server.Router: route table: values_type: " ++
             "Values is a struct whose fields each have a default, which each request starts from (decision 163)",
+    },
+    .{
+        .name = "trace_type",
+        .message = "server.Router: route table: trace_type: " ++
+            "trace takes the context and returns ?server.Trace (decision 203)",
     },
 };
 

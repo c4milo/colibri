@@ -1132,7 +1132,7 @@ router.init();
 
 The compiler builds the route table from the program's context type and this struct ([decisions 122,
 127 and 163](decisions/0122-serverroutes-matches-a-method-and-a.md)). The struct names
-`error_handler` and `routes`, and may name `middleware` and `Values`. The program calls
+`error_handler` and `routes`, and may name `middleware`, `trace` and `Values`. The program calls
 `router.init()` once, before the first event.
 
 | `server.RouterOptions` field | Default | What it sizes |
@@ -1443,6 +1443,8 @@ The route table names the values' type as `.Values = Values`.
 | `id()` | The request's `server.RequestId` | Always |
 | `handle()` | The request's `server.RequestHandle`, which `wake` takes | Always, and after the request |
 | `now_ns()` | The instant of the event that the callback handles, on your loop's clock | Always |
+| `trace_context()` | The `stdx.trace.Context` of the request's span, or null with none ([Traces](#traces)) | Always |
+| `join_trace(text)` | Nothing: it puts the request into the trace that `text` names ([Traces](#traces)) | Before the first `trace_context()` |
 | `client_address()` | The client's `server.Address`, or null when the program or its host gave none | While the connection lives |
 | `values(T)` | A `*T` to the request's values, which start as `.{}` | The whole request |
 | `path(P)` | A `*const P` to the route's `.path` | The route's first call alone |
@@ -3045,6 +3047,147 @@ a file.
 
 `s3.response.is_truncated(body)` tells whether the store has more keys. It gives null for a body that is
 no whole listing, so do not take such a body for the last page. `s3.response.error_code(body)` gives the code of a refusal, such as `NoSuchKey`.
+
+## Traces
+
+A *trace* is the tree of the operations that one request caused, also in other programs, and a *span*
+is one of them. colibri records each HTTP request as a span of OpenTelemetry, and sends the spans to a
+collector: the program of OpenTelemetry that takes them from the programs of its host ([decision
+203](decisions/0203-colibri-traces-http-requests.md), which the owner has not ruled yet). This section
+is from [`examples/server_trace/main.zig`](../examples/server_trace/main.zig).
+
+### Trace the requests of a server
+
+```zig
+const routes = .{
+    .error_handler = on_error,
+    .trace = trace_of,
+    .middleware = .{Caller},
+    .routes = .{.{ .get, "/orders/:id", read_order }},
+};
+
+/// Gives the router the tracer, and the instant at which a span starts or ends. A program that
+/// does not trace returns null.
+fn trace_of(_: *void) ?server.Trace {
+    return .{ .tracer = &exporter.tracer, .now_ns = clock_ns };
+}
+```
+
+- With `.trace` in its route table, the router records a span of each request, the ones that it
+  answers itself with 404, 405, 501 or 503 included.
+- The router calls the function at the start and at the end of each span. Give it an instant that you
+  read at the call, on the clock that your other spans use.
+- Return null and the router records nothing. Leave `.trace` out and the table has no code for it.
+- A span is named by the method and the route's pattern, such as `GET /orders/:id`. It holds the status
+  and why the request failed. It never holds the path, the query or a header, because each can hold a
+  secret.
+
+```zig
+/// Lets in who shows the key, and puts the request into the trace of its caller. A stranger could
+/// name the trace of somebody else, so the key comes first.
+const Caller = struct {
+    pub fn on_request(_: *void, ctx: *server.RequestContext, request: *const server.Request, response: *server.Response) !server.middleware.Next {
+        const key = request.headers.find(key_name);
+        if (key == null or !std.mem.eql(u8, key.?.value, service_key)) {
+            response.status = .forbidden;
+            try response.end();
+            return .answered;
+        }
+        if (request.headers.find("traceparent")) |header| ctx.join_trace(header.value);
+        return .next;
+    }
+};
+```
+
+`ctx.join_trace(traceparent)` puts the request into the trace of its caller. colibri never does it by
+itself. The caller then chooses the trace, and whether the request is recorded, so join only a caller
+that you trust. Join before you read `trace_context`. Text that is no `traceparent` changes nothing.
+
+```zig
+/// The span of a query to the database, which has a name of the program's own.
+const QuerySpan = stdx.trace.Span(.{ .scope = .{ .name = "orders" }, .name = "find_order", .kind = .client });
+
+fn read_order(_: *void, ctx: *server.RequestContext, _: *const server.Request, response: *server.Response) !void {
+    const parent = ctx.trace_context();
+    var span: QuerySpan = .start(&exporter.tracer, if (parent) |*context| context else null, clock_ns);
+    // The database answers here.
+    clock_ns += query_ns;
+    span.end(&.{ .time = clock_ns }, .{ .@"db.system.name" = "postgresql" });
+    try response.body().writeAll("two coffees\n");
+    try response.end();
+}
+```
+
+`ctx.trace_context()` is the parent of a span of your own, such as a query to a database. It is null
+when the request has no span.
+
+### Trace a request to another service
+
+```zig
+var span: client.RequestSpan = undefined;
+span.start(&.{ .tracer = &exporter.tracer, .server_address = orders_host, .server_port = http_port, .now_ns = clock_ns });
+const request: client.Request = .{
+    .method = "GET",
+    .path = path,
+    .headers = &.{ span.header(), .{ .name = key_name, .value = key } },
+};
+```
+
+```zig
+span.end(&request, &response, clock_ns);
+```
+
+- Start the span just before `request`, and end it once the exchange has finished, or once you
+  cancelled it.
+- The span stays in place until then, because the header names its bytes.
+- `header()` is the `traceparent` header. Send it only to a server that may know the IDs of your
+  trace.
+- `parent` names the span that the request is a part of, such as `ctx.trace_context()`. Without it the
+  request starts a trace.
+
+### Send the spans
+
+```zig
+const Exporter = colibri.TraceExporter(.{});
+var exporter: Exporter align(@alignOf(Exporter)) = undefined;
+```
+
+```zig
+try exporter.init(&.{
+    // The collector of the same host: OTLP over HTTP, whose port is 4318.
+    .collector = try colibri.TraceCollector.parse("http://127.0.0.1:4318"),
+    .service = "orders",
+    .random = &random,
+    .cpu_features = cpu_features,
+    .now_ns = clock_ns,
+    .unix_ns = started_unix_ns + clock_ns,
+});
+```
+
+`colibri.TraceExporter` holds the tracer that your spans go into, and `http`, a `.hosted` client. Drive
+`http` on your loop, as in [Host colibri on your own loop](#host-colibri-on-your-own-loop). In each
+round, call `follow` too:
+
+```zig
+if (exporter.follow(clock_ns, started_unix_ns + clock_ns)) |news| switch (news) {
+    // A program writes these to its log.
+    .failed => |failure| std.debug.print("the collector takes no traces: {t}\n", .{failure}),
+    .recovered => std.debug.print("the collector takes the traces again\n", .{}),
+    .dropped => |count| std.debug.print("{d} spans had no place, and are lost\n", .{count}),
+};
+```
+
+- Turn `http` after `follow`, and before your loop waits. `follow` only hands it the request, so without
+  that turn the spans stay where they are.
+- `wait()` says when to call `follow` again at the latest.
+- The collector is on the same host: `TraceCollector.parse` refuses each address but 127.0.0.0/8 and
+  `[::1]`, because the connection has no TLS. The OpenTelemetry Collector listens on port 4318.
+- The exporter looks for spans once a second. A collector that is away stops nothing: after five tries
+  the spans are lost, and `follow` gives `.failed` once.
+- To stop, call `stop`, then turn `http` until `stopped()`, then call `http.deinit`. The spans of the
+  last second are lost.
+- `TraceExporterCapacity` sizes the ring that holds the spans, 1 MiB by default, and the body of one
+  request, 256 KiB. One thread has one exporter.
 
 ## The protocol modules
 

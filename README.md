@@ -271,6 +271,7 @@ if (!std.mem.eql(u8, greeting, body[0..got.body_len])) return error.ResponseWron
 | Use one protocol by itself | [h11](docs/usage.md#h11), [h2](docs/usage.md#h2) | [`h11_exchange`](examples/h11_exchange), [`h2_exchange`](examples/h2_exchange) |
 | Read and write the objects of an S3 store | [S3](docs/usage.md#s3) | [`s3_object`](examples/s3_object) |
 | Ask a client for a TLS certificate, or present one | [Client certificates](docs/usage.md#client-certificates) | [`client_certificate`](examples/client_certificate) |
+| Trace requests with OpenTelemetry | [Traces](docs/usage.md#traces) | [`server_trace`](examples/server_trace) |
 | Check a DNSSEC signature | [DNSSEC](docs/usage.md#dnssec) | [`dnssec_check`](examples/dnssec_check) |
 
 Each example is a Zig project of its own that fetches colibri as yours would. `zig build

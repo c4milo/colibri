@@ -5,6 +5,8 @@ const assert = std.debug.assert;
 const PeerAddress = @import("quic").PeerAddress;
 const event = @import("event.zig");
 const State = @import("engine/engine_state.zig").State;
+const RequestSpan = @import("trace.zig").RequestSpan;
+const trace = @import("stdx").trace;
 
 /// A view of the router's entry for one request, valid during the callback that receives it. A
 /// program keeps no pointer to it past that callback.
@@ -22,6 +24,8 @@ pub const RequestContext = struct {
     /// The engine's state, which holds the instant that the program passed last and each client's
     /// address, or null with no engine.
     engine_state: ?*State = null,
+    /// The request's span, for the whole request, in a table that traces it (decision 203).
+    trace_held: Held = .{},
 
     /// A context for request `id` that lends `values`, and no path and no query. A test of a
     /// program's code calls it to pass that code a context with no router (the owner's ruling of
@@ -57,6 +61,24 @@ pub const RequestContext = struct {
     pub fn client_address(ctx: *const RequestContext) ?PeerAddress {
         const state = ctx.engine_state orelse return null;
         return state.client_address(ctx.request_id.connection);
+    }
+
+    /// The span of the request, as the parent of what the program does for it, such as a database
+    /// query or a request to another service (decision 203). It stays with the program after the
+    /// callback. Null when the route table has no `trace`, or its function gave null.
+    pub fn trace_context(ctx: *const RequestContext) ?trace.Context {
+        if (ctx.trace_held.pointer == null) return null;
+        return held_as(RequestSpan, ctx.trace_held, "trace_context").span.context;
+    }
+
+    /// Puts the request's span into the trace that `traceparent`, the value of the request's
+    /// header of that name, names (W3C Trace Context §3.2). Text that is no traceparent changes
+    /// nothing. The caller then decides whether the request is recorded, and in which trace, so a
+    /// program calls it only once it knows that it trusts the caller (§7). It calls it before it
+    /// reads `trace_context`, because a span that has a child keeps its place.
+    pub fn join_trace(ctx: *const RequestContext, traceparent: []const u8) void {
+        if (ctx.trace_held.pointer == null) return;
+        held_as(RequestSpan, ctx.trace_held, "join_trace").join(traceparent);
     }
 
     /// The request's values, of the type the route table names as `.Values`. Every request starts
@@ -100,9 +122,9 @@ pub const Held = struct {
 
 comptime {
     // A `Held` is a pointer and a name's address. Where an address is 8 bytes, the context is
-    // its id, its four `Held`, its handle and a pointer, with no padding.
+    // its id, its five `Held`, its handle and a pointer, with no padding.
     assert(@sizeOf(Held) == @sizeOf(?*anyopaque) + @sizeOf(?[*:0]const u8));
-    if (@sizeOf(usize) == @sizeOf(u64)) assert(@sizeOf(RequestContext) == @sizeOf(event.RequestId) + @sizeOf([4]Held) + @sizeOf(event.RequestHandle) + @sizeOf(?*State));
+    if (@sizeOf(usize) == @sizeOf(u64)) assert(@sizeOf(RequestContext) == @sizeOf(event.RequestId) + @sizeOf([5]Held) + @sizeOf(event.RequestHandle) + @sizeOf(?*State));
 }
 
 /// `held`'s pointer as a `*T`. Decision 163 ruling 3: a call with a type other than the one the
@@ -131,9 +153,10 @@ const public_names = @import("core").public_names;
 test "decision 115: a RequestContext's calls" {
     // The owner's ruling of 2026-11-13 adds `init`, for a test of a program's code. Step 85 adds
     // `form` (decision 180), step 144 `handle` and `now_ns` (decision 199), and step 145
-    // `client_address` (decision 200).
+    // `client_address` (decision 200). Step 148 adds `trace_context` and `join_trace` (decision
+    // 203).
     try public_names.expect(RequestContext, &.{
-        "init", "id", "handle", "now_ns", "client_address", "values", "path", "query", "form",
+        "init", "id", "handle", "now_ns", "client_address", "trace_context", "join_trace", "values", "path", "query", "form",
     });
 }
 
@@ -181,4 +204,7 @@ test "decision 163: init gives a test a context that lends its values, and no pa
     // No engine holds the request, so the context knows no instant and no address.
     try testing.expectEqual(0, ctx.now_ns());
     try testing.expectEqual(null, ctx.client_address());
+    // No router traces the request.
+    ctx.join_trace("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
+    try testing.expectEqual(null, ctx.trace_context());
 }

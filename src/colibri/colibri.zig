@@ -66,6 +66,8 @@ const files = struct {
     pub const datagram_socket = @import("datagram_socket.zig");
     pub const socket = @import("socket.zig");
     pub const socket_output = @import("socket_output.zig");
+    pub const trace_collector = @import("trace_collector.zig");
+    pub const trace_exporter = @import("trace_exporter.zig");
 };
 
 pub const Server = files.server.Server;
@@ -83,6 +85,13 @@ pub const Completion = files.host.Completion;
 pub const Failure = files.host.Failure;
 pub const Wait = files.host.Wait;
 pub const Turn = files.host.Turn;
+/// What sends a program's spans to an OpenTelemetry collector, on the program's loop (decision
+/// 203): the exporter, its sizes, what it starts from, and what it tells the program.
+pub const TraceExporter = files.trace_exporter.TraceExporter;
+pub const TraceExporterCapacity = files.trace_exporter.TraceExporterCapacity;
+pub const TraceExporterConfig = files.trace_exporter.TraceExporterConfig;
+pub const TraceNews = files.trace_exporter.TraceNews;
+pub const TraceCollector = files.trace_collector.TraceCollector;
 
 comptime {
     // A program that imports `colibri` links chapulin's objects through `tls` and `dnssec`, though
@@ -102,14 +111,16 @@ test "decision 115: the root exports the names design §8 steps 37, 42, 44 and 7
     // the modules `client` and `server` (decision 156 ruling 14). Step 73 re-exports the
     // fourteen other library modules, since the package exports `colibri` alone (decision 170).
     // Step 122 re-exports `websocket` (decision 191), and step 146 `s3` (decision 201).
+    // Step 148 adds the five names of the trace exporter (decision 203).
     const public_names = core.public_names;
     try public_names.expect(@This(), &.{
-        "core",       "wire",           "http",         "tls_provider", "tls",         "dnssec",
-        "crypto",     "qlog",           "hpack",        "qpack",        "quic",        "h2",
-        "h3",         "h11",            "websocket",    "s3",           "server",      "client",
-        "constants",  "Server",         "ServerConfig", "Identity",     "InitError",   "RunError",
-        "Client",     "ClientCapacity", "ClientConfig", "SocketId",     "OperationId", "Operation",
-        "Completion", "Failure",        "Wait",         "Turn",
+        "core",                "wire",           "http",           "tls_provider", "tls",           "dnssec",
+        "crypto",              "qlog",           "hpack",          "qpack",        "quic",          "h2",
+        "h3",                  "h11",            "websocket",      "s3",           "server",        "client",
+        "constants",           "Server",         "ServerConfig",   "Identity",     "InitError",     "RunError",
+        "Client",              "ClientCapacity", "ClientConfig",   "SocketId",     "OperationId",   "Operation",
+        "Completion",          "Failure",        "Wait",           "Turn",         "TraceExporter", "TraceExporterCapacity",
+        "TraceExporterConfig", "TraceNews",      "TraceCollector",
     });
     // Each re-export is the module itself, so a type has one identity by either path.
     const testing = @import("std").testing;
