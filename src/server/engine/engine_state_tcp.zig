@@ -319,6 +319,8 @@ fn poll_finds_nothing(state: *State, slot: u32, connection: *Connection, now_ns:
     if (connection_queries.reads_with_no_input(connection)) return false;
     const table = table_of(state, slot);
     if (table.timers > 0 or table.waiting > 0) return false;
+    // Decision 199: a request that the program woke before the send brings its `wake`.
+    if (table.wakes > 0) return false;
     // A `half_close`, a `close` and the endings of a stopped connection's requests each need the
     // connection finished, or bytes its protocol has yet to write.
     if (connection_close.finished(connection)) return false;
