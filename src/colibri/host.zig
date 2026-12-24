@@ -116,7 +116,12 @@ pub const Completion = struct {
 
     pub const Result = union(enum) {
         connected,
+        /// The accept took a socket, and the host does not know the client's address.
         accepted,
+        /// The accept took a socket of the client at this address and port, as accept(2) or
+        /// getpeername(2) gives them. A route reads it with `RequestContext.client_address`
+        /// (decision 200).
+        accepted_from: server.Address,
         received: u32,
         sent: u32,
         /// The host's bytes, which the host lends for the call alone. colibri keeps no pointer

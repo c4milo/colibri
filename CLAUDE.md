@@ -223,7 +223,7 @@ is added to the root and to the list in its test, which prints the name that dif
   The scope allows digits because `h2` and `h3` are the two commonest scopes, and a rule admitting
   letters alone would refuse them. Scopes track the module graph: `h2`, `h3`, `quic`, `hpack`,
   `qpack`, `wire`, `http`, `tls`, `crypto`, `core`, `sim`, `golden`, `bench`, `h11`, `server`,
-  `qlog`, `client`, `dnssec`, `websocket`, `colibri`. A scope outside that set is a warning rather
+  `qlog`, `client`, `dnssec`, `websocket`, `s3`, `colibri`. A scope outside that set is a warning rather
   than a refusal, because the set grows when the graph does and docs/design.md §3 is the authority
   on it, not the linter.
 - The description is imperative, starts with a lowercase letter, and ends without a period: write
@@ -254,7 +254,7 @@ is added to the root and to the list in its test, which prints the name that dif
 
 - `build.zig` stays short: build options and the module graph. Helpers belong in `build/`.
 - `src/<module>/` is one Zig module, declared in `build.zig` with its imports listed. The package
-  exports one of the eighteen library modules, `colibri`, whose root names the seventeen others. So
+  exports one of the nineteen library modules, `colibri`, whose root names the eighteen others. So
   a dependent calls `dependency.module("colibri")`, and reaches each module as `colibri.<name>`
   (decision 170). The simulator, the corpus and `src/testing/` are not library modules. A module
   can only `@import` what `build.zig` gives it, so the dependency direction is enforced by the
@@ -552,9 +552,10 @@ Everything below exists. Change this section when a step adds or renames a comma
   (x86-64 Linux)` sets no `CI_TLA`, so it runs no TLC. A new
   check joins `tools/ci.sh`, never the workflow file, so CI and a person run the same thing. There
   are four exceptions (decision 47 as amended). The jobs `tools/http_garden.sh (x86-64 Linux,
-  weekly)` and `tools/interop.sh (x86-64 Linux, weekly)` run by hand and every Monday. The jobs
-  `zig build test (arm64 Linux)` and `zig build test (arm64 macOS)` run on each push and pull
-  request, where a person on either machine runs the same command. The job `zig build tla and tools/*_trace.sh
+  weekly)` and `tools/interop.sh (x86-64 Linux, weekly)` run by hand and every Monday. The job
+  `zig build test (arm64 Linux)` runs on each push and pull request, where a person runs the same
+  command. No job runs on macOS (decision 47 as amended on 2026-12-23), so run `zig build test` on a
+  Mac before a step is called done. The job `zig build tla and tools/*_trace.sh
   (x86-64 Linux, nightly)` runs them by hand and every night. Each job of `CI` and `Bench` is
   named `<command> (<machine>[, <schedule>])`, and a workflow's name is its file's.
 - Ports: no check `tools/ci.sh` runs binds a fixed port, so two runs on one machine do not collide

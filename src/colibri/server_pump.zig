@@ -77,13 +77,13 @@ pub const Entry = struct {
 pub const no_connection: server.ConnectionHandle = .{ .slot = 0, .generation = 0 };
 
 /// Starts the connection of a socket the listener accepted at `now_ns`, in the free entry
-/// `index`. False when the engine starts none: the caller closes the socket.
-pub fn accept(run: anytype, index: usize, tls: bool, now_ns: u64) bool {
+/// `index`, for the client that the host named, or null (decision 200). False when the engine starts none: the caller closes the socket.
+pub fn accept(run: anytype, index: usize, tls: bool, client_address: ?server.Address, now_ns: u64) bool {
     const state = run;
     const entry = &state.entries[index];
     assert(!entry.attached);
     state.now_ns = now_ns;
-    const handle = state.engine.accept(.{ .tls = tls }, now_ns) orelse return false;
+    const handle = state.engine.accept(.{ .tls = tls, .client_address = client_address }, now_ns) orelse return false;
     // A slot the engine hands out is one whose last connection it reported `ended`.
     assert(state.entry_of[handle.slot] == null);
     state.entry_of[handle.slot] = @intCast(index);

@@ -58,9 +58,9 @@ build and not by review. An arrow reads "imports".
 ```text
 core   <- wire   <- hpack <- h2
                  <- qpack <- h3
-core   <- http   <- h2, h3, h11, websocket
+core   <- http   <- h2, h3, h11, websocket, s3
 core   <- tls_provider <- h2, h11, quic, tls
-stdx   <- h11, qlog, tls, dnssec, client, server, websocket, colibri, sim_run
+stdx   <- h11, qlog, tls, dnssec, client, server, websocket, s3, colibri, sim_run
 stdx (crypto_keylog) <- tls_keylog, testing_quic, testing_udp
 core   <- crypto <- quic, tls
 core   <- dnssec
@@ -76,7 +76,7 @@ h2, h3, tls, rotor <- testing_udp
 h2, quic, tls    <- testing_quic
 core, qpack      <- testing_qif
 core, http, h11, h2, h3, quic, tls <- client, server
-each of the seventeen other library modules, rotor (lazy, decision 159) <- colibri
+each of the eighteen other library modules, rotor (lazy, decision 159) <- colibri
 testdata <- tls_keylog, sim_run, and the roots the tests of tls, server and client compile from
 ```
 
@@ -95,11 +95,12 @@ testdata <- tls_keylog, sim_run, and the roots the tests of tls, server and clie
 | `h3` | HTTP/3 | `core`, `wire`, `http`, `qpack`, `quic`, `qlog` | 9114 |
 | `h11` | HTTP/1.1 ([decision 88](decisions/0088-colibri-builds-http11-as-h11-client.md)) | `core`, `http`, `tls_provider`, and stdx's decoders of the `gzip` and `deflate` codings ([decision 90](decisions/0090-the-compression-codecs-live-in-stdx.md)) | 9112 |
 | `websocket` | WebSocket after h11's upgrade: the frames, the fields of the opening handshake, the closing handshake, and `permessage-deflate` with no context takeover ([decision 191](decisions/0191-websocket-over-an-http11-upgrade.md)) | `core`, `http`, and stdx, of which it reads the DEFLATE coder, the UTF-8 check and `platform` | 6455, 7692 |
+| `s3` | The signed requests of S3, and what a program reads in their responses: the entity tag, the range, the keys of a listing and the code of an error ([decision 201](decisions/0201-colibri-signs-s3-requests.md)) | `core`, `http`, and stdx, whose `crypto` computes the signature | 3986, 9110, and the Amazon S3 API Reference |
 | `tls` | TLS 1.3 over `stdx.crypto`, which is chapulin: colibri's values, converted once per chapulin object; record-mode sessions behind `tls_provider.Provider`; and QUIC sessions behind `tls_provider.QuicProvider` and `crypto.Suite` ([decisions 94, 97 and 174](decisions/0094-colibri-links-chapulin-as-its-tls.md)) | `tls_provider`, `crypto`, and stdx, whose `crypto` carries chapulin's TCP and QUIC objects, built `KEYLOG=off` | 9846, 7301, 9001 |
 | `dnssec` | DNSSEC's signature checks and DS digests over `stdx.crypto`'s TCP object, the one `tls` links ([decisions 142 and 174](decisions/0142-dnssecs-signature-checks-are-a-module.md)) | `core` for its tests' lists, and stdx, whose TCP object is built `DNSSEC=on` on arm64 and x86-64 | 4034, 3110, 4509, 5155, 5702, 6605, 8080 |
 | `client` | HTTP requests over whichever of h3, h2 and h11 the connection negotiates: it drives the TLS handshake over TCP or QUIC and chooses the transport from the values its caller passes ([decision 100](decisions/0100-a-version-choosing-http-client-and.md)) | `core`, `http`, `h11`, `h2`, `h3`, `quic`, `tls`, and stdx's decoders of the content codings ([decision 101](decisions/0101-the-client-and-server-code-content.md)) | 9110, 9112, 9113, 9114, 7838, 9460 |
 | `server` | HTTP responses behind the same calls for h11, h2 and h3, the version chosen by transport and ALPN ([decision 100](decisions/0100-a-version-choosing-http-client-and.md)) | `core`, `http`, `h11`, `h2`, `h3`, `quic`, `tls`, and stdx's encoders of the content codings ([decision 101](decisions/0101-the-client-and-server-code-content.md)) | 9110, 9112, 9113, 9114, 7838 |
-| `colibri` | `colibri.Server` and `colibri.Client`, which run `server` and `client` behind a host contract of colibri's own ([decision 159](decisions/0159-colibriclient-and-colibriserver-take-a-host.md)). On `.private`, colibri's Rotor adapter binds the sockets and runs the loop: the one library code that does I/O ([decisions 150 and 153](decisions/0150-colibri-binds-reads-its-files-and.md)). On `.hosted` the program is the host, and colibri does no I/O | Each of the seventeen other library modules, which its root names: it is the one module the package exports ([decision 170](decisions/0170-the-package-exports-one-module-colibri.md)). stdx, for the `stdx.crypto.Context` a server's configuration takes ([decision 175](decisions/0175-colibri-takes-the-programs-stdxcryptocontext-once.md)). And Rotor, a lazy dependency that a build fetches only with the build option `rotor` ([decision 159](decisions/0159-colibriclient-and-colibriserver-take-a-host.md), which amends [decision 150](decisions/0150-colibri-binds-reads-its-files-and.md) rulings 3 and 6) | — |
+| `colibri` | `colibri.Server` and `colibri.Client`, which run `server` and `client` behind a host contract of colibri's own ([decision 159](decisions/0159-colibriclient-and-colibriserver-take-a-host.md)). On `.private`, colibri's Rotor adapter binds the sockets and runs the loop: the one library code that does I/O ([decisions 150 and 153](decisions/0150-colibri-binds-reads-its-files-and.md)). On `.hosted` the program is the host, and colibri does no I/O | Each of the eighteen other library modules, which its root names: it is the one module the package exports ([decision 170](decisions/0170-the-package-exports-one-module-colibri.md)). stdx, for the `stdx.crypto.Context` a server's configuration takes ([decision 175](decisions/0175-colibri-takes-the-programs-stdxcryptocontext-once.md)). And Rotor, a lazy dependency that a build fetches only with the build option `rotor` ([decision 159](decisions/0159-colibriclient-and-colibriserver-take-a-host.md), which amends [decision 150](decisions/0150-colibri-binds-reads-its-files-and.md) rulings 3 and 6) | — |
 | `tls_keylog` | `tls` again over objects built `KEYLOG=on`: for the tests that seal a peer's records under the secrets chapulin logs, and for the QUIC endpoints of §9, which write them to SSLKEYLOGFILE; test-only | `tls_provider`, `crypto`, a second stdx built with `crypto_keylog`, whose chapulin objects are built `KEYLOG=on` ([decision 174](decisions/0174-colibri-takes-chapulin-through-stdx-as.md)), and `testdata` for its tests | — |
 | `testdata` | the test identity the handshake tests of `tls`, `tls_keylog`, `server` and `client` and the client trace run read: a CA, a leaf for `localhost` and the leaf's key pair, valid from 2026-01-01 to 2126-01-01 and made once with openssl (`src/testing/testdata/README.md`). One copy serves them all, because `@embedFile` reads only inside the directory of the module that calls it. Test-only: the tests of `tls`, `server` and `client` compile from roots of their own that import it (`build/modules_test_roots.zig`). No packaged module imports it, and only colibri's own build makes it, so a project that depends on colibri never reaches its private key (the owner's ruling of 2026-09-28) | nothing | — |
 | `sim` | deterministic clock, byte pipe, datagram network, null providers | `core`, `tls_provider`, `crypto` | — |
@@ -671,6 +672,9 @@ library.
 | <a id="step-142"></a>[142](design/steps/step-142.md) | Step 142 — `websocket.Connection.owes` becomes `has_unsent_frames`, the name the owner chose, as the server's `has_unsent` reads, and the helpers and comments around it say what the connection holds unsent, 2026-12-21 |
 | <a id="step-143"></a>[143](design/steps/step-143.md) | Step 143 — every name with "owe" takes one of five forms, so `quic.Connection.owe_close` becomes `initiate_close` and five more of its calls and two limits take new names, and the comments say what colibri has to send, has to report or must do, 2026-12-21 |
 | <a id="step-144"></a>[144](design/steps/step-144.md) | Step 144 — a program wakes a request that waits: `ctx.handle()`, `ctx.now_ns()` and `wake` on the engine, the router and `colibri.Server` (decision 199), 2026-12-22 |
+| <a id="step-145"></a>[145](design/steps/step-145.md) | Step 145 — a route reads the client's address: `ctx.client_address()`, `Engine.client_address`, and an address on `accept` and on a host's `.accepted_from` (decision 200), 2026-12-23 |
+| <a id="step-146"></a>[146](design/steps/step-146.md) | Step 146 — the `s3` module builds and signs the requests of S3, and `http.uri` reads an https origin and percent-encodes a path or a query, 2026-12-23 |
+| <a id="step-147"></a>[147](design/steps/step-147.md) | Step 147 — a client presents a certificate over TCP, and a server admits it by the pin of its key, 2026-12-24 |
 
 ## 9. Test-only entry points
 

@@ -10,6 +10,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const sim = @import("sim");
+const server = @import("server");
 const engine_hostile_world = @import("engine_hostile_world.zig");
 const engine_hostile_peer_h11 = @import("engine_hostile_peer_h11.zig");
 const engine_hostile_peer_h2 = @import("engine_hostile_peer_h2.zig");
@@ -110,8 +111,10 @@ fn connect(world: *World, peer: *Peer) Violation!void {
 
 /// Asks the engine for a connection. `accept` gives none after `shutdown`, and while each slot
 /// holds a connection whose `ended` has not come.
-pub fn connect_as(world: *World, peer: *Peer, socket: engine_hostile_world.Engine.Accepted) Violation!void {
+pub fn connect_as(world: *World, peer: *Peer, drawn: engine_hostile_world.Engine.Accepted) Violation!void {
     assert(peer.socket == .none);
+    var socket = drawn;
+    socket.client_address = address_of(world);
     const handle = world.engine.accept(socket, world.now_ns) orelse {
         if (!world.shut_down and world.holding() < limits.slots) return error.AcceptWrong;
         world.counts.accepts_refused += 1;
@@ -128,6 +131,15 @@ pub fn connect_as(world: *World, peer: *Peer, socket: engine_hostile_world.Engin
     world.slot_used[handle.slot] = true;
     world.fold(tag_accept, @as(u64, @bitCast(handle)));
     start(world, peer, handle);
+    peer.address = socket.client_address;
+}
+
+/// The address of the next peer that connects: a port of its own for each, and none for one peer
+/// of each `unnamed_one_in`, whose address the program does not know (decision 200).
+fn address_of(world: *const World) ?server.Address {
+    const count = world.counts.accepted;
+    if (count % limits.unnamed_one_in == 0) return null;
+    return .init(&limits.peer_host, limits.peer_port_first + @as(u16, @truncate(count)));
 }
 
 fn start(world: *World, peer: *Peer, handle: engine_hostile_world.ConnectionHandle) void {

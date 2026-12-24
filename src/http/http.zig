@@ -21,6 +21,7 @@ const files = struct {
     pub const message_lines = @import("message_lines.zig");
     pub const message_request = @import("message_request.zig");
     pub const uri = @import("uri/uri.zig");
+    pub const uri_origin = @import("uri/uri_origin.zig");
     pub const uri_percent = @import("uri/uri_percent.zig");
     pub const uri_query = @import("uri/uri_query.zig");
     pub const uri_query_write = @import("uri/uri_query_write.zig");
@@ -95,6 +96,10 @@ pub const uri = struct {
     pub const split_host_port = files.uri.split_host_port;
     pub const decoded_at = files.uri_percent.decoded_at;
     pub const encoded_len = files.uri_percent.encoded_len;
+    pub const Kept = files.uri_percent.Kept;
+    pub const write_encoded = files.uri_percent.write_encoded;
+    pub const HttpsOrigin = files.uri_origin.HttpsOrigin;
+    pub const https_origin = files.uri_origin.https_origin;
 };
 
 pub const multipart = struct {
@@ -163,9 +168,12 @@ test "decision 122: the method namespace exports the type the router's table nam
 }
 
 test "decision 158: a public path follows the concept, not the file" {
+    // Step 146 adds the last four (decision 201): a program reads the address of its server, and
+    // encodes a path or a query.
     try core.public_names.expect(uri, &.{
         "absolute_uri", "is_host",         "is_host_port", "is_origin_form",
         "is_port",      "split_host_port", "decoded_at",   "encoded_len",
+        "Kept",         "write_encoded",   "HttpsOrigin",  "https_origin",
     });
     try core.public_names.expect(content_coding, &.{ "Acceptance", "Coding", "from_name", "weight_max" });
     try core.public_names.expect(content_coding.Acceptance, &.{ "read", "weight_of", "choose" });

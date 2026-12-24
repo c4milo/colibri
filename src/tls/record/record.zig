@@ -21,6 +21,7 @@ const record_provider = @import("record_provider.zig");
 pub const ClientConfig = config_module.ClientConfig(chapulin);
 pub const ServerConfig = config_module.ServerConfig(chapulin);
 pub const ConfigError = config_module.Error;
+pub const IdentityError = config_module.IdentityError;
 pub const State = record_provider.State;
 
 /// Bytes of a sealed alert record, chapulin's `alert_record_len` (RFC 9846 §5.2, §6). A client's
@@ -43,6 +44,27 @@ pub const Error = error{
     /// `failure_written` counts the bytes of the output to send before closing.
     OutputTooSmall,
 };
+
+/// Gives each session of `config` an identity to present when its server asks for a certificate
+/// (RFC 9846 §4.4.2), at most one for each scheme. Call it after `init` and before a session
+/// starts. A client without one answers with an empty list. The caller keeps the chain and the key
+/// in place while a session uses them. QUIC has no such call (decision 202).
+pub fn present(config: *ClientConfig, identity: values.Identity) IdentityError!void {
+    return config_module.identity_into(chapulin, &config.values, identity);
+}
+
+/// Makes each session of `config` ask its client for a certificate, and admit only a client that
+/// proves it holds the key one of `pins` names (RFC 9846 §4.4.2 and §4.5.2). Nothing else of the
+/// certificate is judged: no name, no date and no issuer. `Server.client_pin_index` then says
+/// which key it was. Such a server issues and accepts no ticket, so each connection proves the key
+/// again. Call it after `init` and before a session starts, and keep `pins` in place while a
+/// session uses them. QUIC has no such call (decision 202).
+pub fn require_client(config: *ServerConfig, pins: []const values.Pin) error{NoPins}!void {
+    // RFC 9846 §4.4.2, and decision 202: an empty list would admit no client.
+    if (pins.len == 0) return error.NoPins;
+    config.values.client_auth = .required;
+    config.values.client_pins = pins;
+}
 
 /// What one call to `handshake` did.
 pub const Progress = struct {
@@ -73,7 +95,8 @@ pub const Client = struct {
     /// Bytes of the largest record a client's `handshake` writes: a ClientHello, the first or the
     /// one a HelloRetryRequest asks for, chapulin's `REC_HDR + CH_TX_HELLO`. The Finished flight
     /// and a refused flight's alert are shorter. An output this long takes all the client has to
-    /// send in one call, so nothing stays with chapulin for the next.
+    /// send in one call, so nothing stays with chapulin for the next. A client that presents a
+    /// certificate needs more: `handshake` says how much.
     pub const handshake_output_len_min: usize = chapulin.c.REC_HDR + chapulin.c.CH_TX_HELLO;
 
     const Provider = record_provider.Provider(Client);
@@ -110,6 +133,11 @@ pub const Client = struct {
     /// opens each in place, so the input is mutable. The bytes past `consumed` are the caller's to
     /// pass again: with what it reads next, or, once the handshake completes, to the provider's
     /// `decrypt_record`.
+    ///
+    /// A client with an identity, whose server asks for it, sends its whole chain in the call that
+    /// reads the server's Finished. An `output` that cannot hold it fails the handshake with
+    /// `error.OutputTooSmall`, and sends no alert. The server judges the certificate after this side
+    /// completes, so a refusal arrives as an alert from the provider's `decrypt_record`.
     pub fn handshake(client: *Client, input: []u8, output: []u8) Error!Progress {
         assert(!client.state.completed);
         var written = try client.collect(output);
@@ -119,12 +147,9 @@ pub const Client = struct {
         // read before the output has room for the alert it sends the server for a refused flight,
         // whole.
         if (!client.handshake_unsent and input.len > 0 and output.len - written >= alert_record_len) {
-            consumed = client.session.record_in(input) catch {
-                // The alert that says why goes out after what this call wrote. `alert` names it.
-                client.state.failure_written = written + client.failure_alert(output[written..]);
-                // RFC 9846 §6.2: a flight chapulin refuses ends the handshake.
-                return error.HandshakeFailed;
-            };
+            const progress = try client.read_flight(input, output, written);
+            consumed = progress.consumed;
+            written += progress.written;
             client.handshake_unsent = true;
             written += try client.collect(output[written..]);
         }
@@ -132,10 +157,31 @@ pub const Client = struct {
         return .{ .consumed = consumed, .written = written, .complete = client.state.completed };
     }
 
+    /// Passes `input` to chapulin, and writes the records of a presented certificate into `output`
+    /// after the `written` bytes this call wrote before. A client with no identity has no such
+    /// record, and chapulin then writes nothing here.
+    fn read_flight(client: *Client, input: []u8, output: []u8, written: usize) Error!chapulin.Progress {
+        return client.session.record_in_flight(input, output[written..]) catch |failure| {
+            const sent = written + client.session.output_len();
+            assert(sent <= output.len);
+            client.state.failure_written = sent;
+            // What fitted goes out with no alert: chapulin sealed the record that did not fit, so the
+            // alert's sequence number is one past the number that the server opens it with.
+            // RFC 9846 §4.5.1 and §5.3: the client's Certificate did not fit the output.
+            if (failure == error.Io) return error.OutputTooSmall;
+            // The alert that says why goes out after what this call wrote. `alert` names it.
+            client.state.failure_written += client.failure_alert(output[sent..]);
+            // RFC 9846 §6.2: a flight chapulin refuses ends the handshake.
+            return error.HandshakeFailed;
+        };
+    }
+
     /// The alert record a failed read staged, sealed once the client's write key is installed.
     /// None follows the server's own fatal alert (RFC 9846 §6.2).
     fn failure_alert(client: *Client, output: []u8) usize {
-        assert(output.len >= alert_record_len);
+        // The records of a presented certificate may have taken the room. The peer then reads the end
+        // of the connection alone.
+        if (output.len < alert_record_len) return 0;
         const alert_len = client.session.record_out(output) catch return 0;
         assert(alert_len > 0 and alert_len <= alert_record_len);
         return alert_len;
@@ -267,6 +313,16 @@ pub const Server = struct {
         return server.session.psk_selected();
     }
 
+    /// The index in `require_client`'s `pins` of the pin that names the client's key, once the
+    /// client proved that it holds the key (RFC 9846 §4.5.2). Null before the handshake completes,
+    /// and for a server that asks for no certificate (decision 202).
+    pub fn client_pin_index(server: *const Server) ?usize {
+        const client = server.session.client_auth() orelse return null;
+        // colibri gives chapulin no anchor and no CA key of clients, so only a pin matches.
+        assert(client.matched == .pin);
+        return client.pin_index;
+    }
+
     /// The alert a failure chose (RFC 9846 §6), or null: chapulin's `ch_alert_sent`.
     pub fn alert(server: *const Server) ?tls_provider.Alert {
         const description = server.session.alert_sent() orelse return null;
@@ -294,7 +350,7 @@ test "design §8 step 63: a server session takes the server's limits, and a clie
 }
 
 test "design §8 step 115: no session holds a certificate revocation list" {
-    // chapulin's default is 16 lists. Only a server that requests a client certificate reads one.
+    // chapulin's default is 16 lists. Only a server that judges a client's chain reads one.
     try std.testing.expectEqual(0, comptime config_module.limits_of(chapulin).crls_max);
     try std.testing.expectEqual(0, comptime config_module.server_limits_of(chapulin).crls_max);
 }
@@ -306,7 +362,7 @@ test "decision 115: a client's and a server's public calls are these" {
         "take_ticket",              "resumed", "alert",     "fail",            "close",
     });
     try public_names.expect(Server, &.{
-        "start", "handshake", "failure_written", "provider", "sni", "resumed", "alert", "fail", "close",
+        "start", "handshake", "failure_written", "provider", "sni", "resumed", "client_pin_index", "alert", "fail", "close",
     });
 }
 
@@ -315,6 +371,7 @@ test {
     _ = @import("record_aes_test.zig");
     _ = @import("record_failure_test.zig");
     _ = @import("record_fail_test.zig");
+    _ = @import("record_client_certificate_test.zig");
     _ = @import("record_ticket_test.zig");
     _ = @import("record_parts_test.zig");
     _ = @import("record_room_test.zig");

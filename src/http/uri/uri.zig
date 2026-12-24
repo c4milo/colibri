@@ -29,10 +29,7 @@ const ipv4_groups = 2;
 /// The base of a dec-octet (RFC 3986 §3.2.2).
 const decimal_radix = 10;
 
-/// `unreserved = ALPHA / DIGIT / "-" / "." / "_" / "~"` (RFC 3986 §2.3).
-fn is_unreserved(octet: u8) bool {
-    return std.ascii.isAlphanumeric(octet) or octet == '-' or octet == '.' or octet == '_' or octet == '~';
-}
+const is_unreserved = @import("uri_percent.zig").is_unreserved;
 
 /// `sub-delims = "!" / "$" / "&" / "'" / "(" / ")" / "*" / "+" / "," / ";" / "="` (RFC 3986 §2.2).
 fn is_sub_delim(octet: u8) bool {
@@ -204,7 +201,7 @@ fn piece_groups(piece: []const u8, ipv4_allowed: bool) ?u32 {
 
 /// `IPv4address = dec-octet "." dec-octet "." dec-octet "." dec-octet`, where a dec-octet is 0 to
 /// 255 with no leading zero (RFC 3986 §3.2.2).
-fn is_ipv4(octets: []const u8) bool {
+pub fn is_ipv4(octets: []const u8) bool {
     var parts = std.mem.splitScalar(u8, octets, '.');
     for (0..ipv4_parts) |_| {
         const part = parts.next() orelse return false;

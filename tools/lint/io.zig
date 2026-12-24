@@ -47,13 +47,14 @@ const memory_interfaces = [_]forbidden_references.Exception{
     .{ .prefix = "std.Io.Limit", .last_segment_prefixes = &.{""} },
 };
 
-/// The files of `src/colibri/` that do I/O (decision 159). The first five are colibri's Rotor
+/// The files of `src/colibri/` that do I/O (decision 159). The first six are colibri's Rotor
 /// adapter of `.private`, which binds the sockets and runs the loop. The other six are tests of
 /// `.private` on loopback: each runs a peer on a thread of its own and opens a socket to the
 /// object. The rest of `src/colibri/` is the driver, which does no I/O. pepegrillo's `Scope` names
 /// whole paths, so a new file of the adapter joins this list.
 const colibri_io_paths = [_][]const u8{
     "src/colibri/rotor_host.zig",
+    "src/colibri/rotor_host_address.zig",
     "src/colibri/rotor_host_end.zig",
     "src/colibri/rotor_host_entropy.zig",
     "src/colibri/rotor_host_submit.zig",

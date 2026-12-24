@@ -36,6 +36,8 @@ pub const projects = [_]Project{
     .{ .name = "websocket", .description = "Run a WebSocket echo through a stream route and a pool" },
     .{ .name = "h11_exchange", .description = "Run the h11 module by itself" },
     .{ .name = "h2_exchange", .description = "Run the h2 module by itself" },
+    .{ .name = "s3_object", .description = "Write, read, list and delete an object with the s3 module" },
+    .{ .name = "client_certificate", .description = "Identify each side of a TLS connection by the pin of its key" },
     .{ .name = "dnssec_check", .description = "Check an RRSIG and a DS digest with the dnssec module" },
 };
 

@@ -5,12 +5,12 @@
 //! tells the source which build it is. Split from `modules.zig`, which `zig build` reads first.
 //!
 //! It is the one module that the package exports (decision 170). Its root names each of the
-//! seventeen other library modules, so it imports them all, and a dependent reaches each as
+//! eighteen other library modules, so it imports them all, and a dependent reaches each as
 //! `colibri.<name>`.
 const std = @import("std");
 const modules = @import("modules.zig");
 
-/// The library modules `colibri` imports: each of the seventeen others, which its root names, and
+/// The library modules `colibri` imports: each of the eighteen others, which its root names, and
 /// stdx's one module, whose `crypto.Context` a server's configuration takes and whose
 /// `crypto.init` a `.private` server calls when the program passes none (decision 175). The root
 /// names nothing of stdx (decision 170).
@@ -30,6 +30,7 @@ pub const Imports = struct {
     h3: *std.Build.Module,
     h11: *std.Build.Module,
     websocket: *std.Build.Module,
+    s3: *std.Build.Module,
     server: *std.Build.Module,
     client: *std.Build.Module,
     stdx: *std.Build.Module,

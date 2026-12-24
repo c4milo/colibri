@@ -185,10 +185,13 @@ fn timeouts(secure: *Secure) Violation!void {
 }
 
 /// Reads the server_name of a QUIC connection that runs (RFC 9846 §9.2): the name each peer
-/// sends, or null before the engine read a ClientHello.
+/// sends, or null before the engine read a ClientHello. Its client has the address of a peer
+/// (decision 200).
 fn name(secure: *Secure) Violation!void {
     const world = &secure.world;
     const handle = secure.live_datagram() orelse return;
+    const address = world.engine.client_address(handle) orelse return error.ClientAddressWrong;
+    if (engine_secure_hostile_datagram.peer_of(&address) == null) return error.ClientAddressWrong;
     const named = world.engine.server_name(handle) orelse return;
     if (!std.mem.eql(u8, named, identity.authority)) return error.ServerNameWrong;
     world.fold(tag_call, named.len);

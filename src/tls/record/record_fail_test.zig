@@ -12,24 +12,6 @@ const server = &support.server;
 const to_server = &support.to_server;
 const to_client = &support.to_client;
 
-/// Bytes of application data each side seals to show its session still works.
-const greeting = "hello";
-
-/// Checks that `provider`'s side reports the alert `description` once, from `origin`.
-fn expect_alert(provider: tls_provider.Provider, description: tls_provider.Alert, origin: tls_provider.AlertReport.Origin) !void {
-    const report = provider.take_alert().?;
-    try testing.expectEqual(origin, report.origin);
-    try testing.expectEqual(description, report.description);
-}
-
-/// Seals `greeting` through `from` into `wire` and opens it through `to`.
-fn expect_data_moves(from: tls_provider.Provider, to: tls_provider.Provider, wire: *support.Wire) !void {
-    const sealed = try support.seal(from, greeting, wire.free());
-    try testing.expectEqual(greeting.len, sealed.consumed);
-    wire.len += sealed.written;
-    try testing.expectEqualStrings(greeting, support.scratch[0..try support.open_all(to, wire, &support.scratch)]);
-}
-
 test "RFC 9846 §6.2: a client's fail sends the alert it names, and the server reads it as fatal" {
     try support.configure(support.web_pki, .{});
     try support.handshake_both(null);
@@ -40,11 +22,11 @@ test "RFC 9846 §6.2: a client's fail sends the alert it names, and the server r
     to_server.len += written;
     const opener = server.provider();
     try testing.expectError(error.TlsFailed, opener.decrypt_record(to_server.held(), &support.scratch));
-    try expect_alert(opener, .record_overflow, .peer);
+    try support.expect_alert(opener, .record_overflow, .peer);
     // The client failed: it reports the alert it sent, seals nothing, and sends no second alert.
     const sealer = client.provider();
-    try expect_alert(sealer, .record_overflow, .local);
-    try testing.expectError(error.TlsFailed, support.seal(sealer, greeting, to_server.free()));
+    try support.expect_alert(sealer, .record_overflow, .local);
+    try testing.expectError(error.TlsFailed, support.seal(sealer, support.greeting, to_server.free()));
     try testing.expectError(error.NotConnected, client.fail(.internal_error, to_server.free()));
 }
 
@@ -57,8 +39,8 @@ test "RFC 9846 §6.2: a server's fail sends the alert it names, and the client r
     to_client.len += written;
     const opener = client.provider();
     try testing.expectError(error.TlsFailed, opener.decrypt_record(to_client.held(), &support.scratch));
-    try expect_alert(opener, .decode_error, .peer);
-    try expect_alert(server.provider(), .decode_error, .local);
+    try support.expect_alert(opener, .decode_error, .peer);
+    try support.expect_alert(server.provider(), .decode_error, .local);
 }
 
 test "RFC 9846 §6.2: fail refuses a closure alert, a value no alert holds and a short output, and the session goes on" {
@@ -74,8 +56,8 @@ test "RFC 9846 §6.2: fail refuses a closure alert, a value no alert holds and a
     try testing.expectError(error.NoSpaceLeft, server.fail(.internal_error, &short));
     // Nothing was written and nothing failed: data still moves both ways.
     try testing.expectEqual(0, to_server.len);
-    try expect_data_moves(client.provider(), server.provider(), to_server);
-    try expect_data_moves(server.provider(), client.provider(), to_client);
+    try support.expect_data_moves(client.provider(), server.provider(), to_server);
+    try support.expect_data_moves(server.provider(), client.provider(), to_client);
     try testing.expectEqual(null, client.provider().take_alert());
 }
 

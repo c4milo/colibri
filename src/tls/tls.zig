@@ -46,6 +46,9 @@ pub const record = struct {
     pub const Error = files.record.Error;
     pub const Progress = files.record.Progress;
     pub const ConfigError = files.record.ConfigError;
+    pub const IdentityError = files.record.IdentityError;
+    pub const present = files.record.present;
+    pub const require_client = files.record.require_client;
 };
 
 pub const quic = struct {
@@ -85,8 +88,9 @@ test "decision 115: the root exports the names code outside the module uses" {
     });
     try @import("crypto").core.public_names.expect(pem, &.{ "Error", "chain", "key", "anchors" });
     try @import("crypto").core.public_names.expect(record, &.{
-        "Client",    "ClientConfig", "Server",   "ServerConfig", "alert_record_len",
-        "FailError", "Error",        "Progress", "ConfigError",
+        "Client",    "ClientConfig",   "Server",   "ServerConfig", "alert_record_len",
+        "FailError", "Error",          "Progress", "ConfigError",  "IdentityError",
+        "present",   "require_client",
     });
 }
 

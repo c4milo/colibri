@@ -111,7 +111,7 @@ zig fetch --save=stdx git+https://github.com/c4milo/stdx#v0.13.0
 ```
 
 Depend on a release tag, or on a commit for a change made since. Depend on stdx at the commit
-that colibri's `build.zig.zon` pins at that tag or commit: tag v0.13.0, commit `942d4fcb`, for
+that colibri's `build.zig.zon` pins at that tag or commit: commit `e3729a12`, for
 v0.30.0.
 
 From [`tools/consumer/build.zig`](../tools/consumer/build.zig), a program that uses `.private`:
@@ -164,6 +164,7 @@ const platform = stdx.platform;
 | `client` | Requests over h11, h2 and h3 behind one set of calls: `client.ConnectionPool` |
 | `h11`, `h2`, `h3` | HTTP/1.1 (RFC 9112), HTTP/2 (RFC 9113) and HTTP/3 (RFC 9114) |
 | `websocket` | WebSocket after h11's upgrade (RFC 6455): frames, the fields of the handshake, and `permessage-deflate` (RFC 7692) ([decision 191](decisions/0191-websocket-over-an-http11-upgrade.md)) |
+| `s3` | The signed requests of S3, the object storage protocol, and what their responses say ([decision 201](decisions/0201-colibri-signs-s3-requests.md)) |
 | `quic` | QUIC versions 1 and 2 (RFC 9000, 9001, 9002, 9369). It imports no HTTP module. |
 | `hpack`, `qpack` | Field compression for h2 (RFC 7541) and h3 (RFC 9204) |
 | `http` | What h11, h2 and h3 share: fields, methods, status codes, URIs (RFC 9110) |
@@ -499,6 +500,10 @@ and needs no Rotor.
 4. Do each operation. Map each `colibri.SocketId` to your socket: `Server.listener`,
    `Server.datagram`, `Client.datagram_ipv4` and `Client.datagram_ipv6`.
 5. When an operation ends, call `complete(&completion, now_ns)` with its id and result.
+   - An accept completes with `.{ .accepted_from = address }`, the client's address and port, which
+     accept(2) or getpeername(2) gives you. A host that does not know them completes it with
+     `.accepted`, and the routes of that connection then read null ([decision
+     200](decisions/0200-a-route-reads-the-clients-address.md), which the owner has not ruled yet).
    - A receive of datagrams may complete many times with `more = true`, with a `.datagram`
      result only.
    - You lend the datagram's bytes for the call alone, and colibri may write them (RFC 9001 §5).
@@ -628,10 +633,11 @@ const now_ns = link.now_ns(.server);
 // program owns. `init` checks that the key signs, and every value the engine draws comes from
 // the context's source.
 try engine.init(&engine_config, .{ .unix_seconds = now_seconds, .monotonic_ns = now_ns });
-// One call for each socket the listener accepts, with whether the socket runs TLS. The handle
-// names the connection in every later call and event. Null says the engine starts no
-// connection, and a program then closes the socket.
-accepted = engine.accept(.{}, now_ns) orelse return error.ExchangeWrong;
+// One call for each socket the listener accepts, with the client's address, which accept(2)
+// gives and a route reads (decision 200). The socket runs TLS unless the program passes
+// `.tls = false`. The handle names the connection in every later call and event. Null says the
+// engine starts no connection, and a program then closes the socket.
+accepted = engine.accept(.{ .client_address = client_address }, now_ns) orelse return error.ExchangeWrong;
 ```
 
 `init` takes a `server.Timestamp`: Unix seconds, at which the engine issues tickets, and the
@@ -644,6 +650,8 @@ program may change or free it after `init` returns ([decision
   h11 nor h2, or when the TLS stack refuses a session.
 - After a null `accept`, the program closes the socket.
 - `accept(.{})` runs TLS, and `accept(.{ .tls = false })` runs cleartext.
+- `accept(.{ .client_address = address })` also names the client's address, which `client_address`
+  and the routes give back ("The client's address", below).
 - A cleartext connection speaks h2 when its first bytes are h2's preface, and h11 otherwise (RFC
   9113 §3.3, [decision 117](decisions/0117-a-program-names-no-http-version.md)).
 - A client's first datagram starts a QUIC connection ([decision
@@ -1435,6 +1443,7 @@ The route table names the values' type as `.Values = Values`.
 | `id()` | The request's `server.RequestId` | Always |
 | `handle()` | The request's `server.RequestHandle`, which `wake` takes | Always, and after the request |
 | `now_ns()` | The instant of the event that the callback handles, on your loop's clock | Always |
+| `client_address()` | The client's `server.Address`, or null when the program or its host gave none | While the connection lives |
 | `values(T)` | A `*T` to the request's values, which start as `.{}` | The whole request |
 | `path(P)` | A `*const P` to the route's `.path` | The route's first call alone |
 | `query(Q)` | A `*const Q` to the route's `.query` | The route's first call alone |
@@ -1446,6 +1455,31 @@ The route table names the values' type as `.Values = Values`.
 - A middleware and `error_handler` read no path and no query.
 - The program halts with a message on a wrong type for `values`, `path` or `query`.
 - The program halts on `path` or `query` outside the route's first call.
+
+#### The client's address
+
+`ctx.client_address()` gives the address and port of the request's client, for a limit of requests
+by address or for a log ([decision 200](decisions/0200-a-route-reads-the-clients-address.md), which
+the owner has not ruled yet). From
+[`examples/colibri_hosted/main.zig`](../examples/colibri_hosted/main.zig):
+
+```zig
+greeted = ctx.client_address();
+```
+
+- A `.private` server asks the system for the address of each socket that it accepts. A `.hosted`
+  server gets it from its host. A program on `server.Engine` gives it to `accept`, and
+  `engine.client_address(connection)` gives it back.
+- Treat null as a client that you do not know. A limit by address refuses such a request, or
+  counts all of them together.
+- Over h3 it is the last address that colibri validated. A client that moves keeps its old address
+  until it answers at the new one, so a client cannot send requests in the name of another
+  address ([RFC 9000 §9.3.1](rfcs/rfc9000.txt)).
+- With a proxy in front of the server, it is the proxy's address. Read the client's address from
+  the header that the proxy writes, and only when the address is the proxy's.
+- `octets[0..len]` holds 4 bytes for IPv4 and 16 for IPv6. A socket bound to `::` can give an IPv4
+  client as an IPv4-mapped IPv6 address, `::ffff:192.0.2.7`.
+- An IPv6 client often has a whole /64, so a limit by address counts the first 8 bytes.
 
 A test makes a request context with no router:
 
@@ -2940,6 +2974,78 @@ fn next_piece() ![]const u8 {
 - A form whose contents are small may go whole instead: write each head and each content into
   one buffer, and send it as the request's `body`.
 
+## S3
+
+`colibri.s3` builds the requests of S3, the object storage protocol of Amazon Web Services that other
+stores speak too, and signs them (AWS Signature Version 4). It does no I/O and sends nothing: you send
+the request over TLS with `h11`, `h2`, `h3`, `client.ConnectionPool` or `colibri.Client`.
+[`examples/s3_object`](../examples/s3_object) is a whole client over `h11`.
+
+An `Endpoint` names the bucket and lends the key. `http.uri.https_origin` splits the address that a
+configuration gives into the host, the port and the value of Host:
+
+```zig
+// The parts of the address: the socket's name and port, and the Host of each request.
+const origin = http.uri.https_origin(store_url) orelse return error.InvalidUrl;
+std.debug.print("client: connects to {s} port {d}\n", .{ origin.host, origin.port });
+```
+
+You place one `s3.Request`, about 5 KiB, and build one request in it at a time:
+
+```zig
+// Writes the object only when the bucket has none at the key.
+try request.put(endpoint, now, key, content.len, .absent);
+```
+
+| Call | What it asks |
+| --- | --- |
+| `put` | Write an object. `.absent` asks that no object is there, and `.{ .matches = tag }` that the object still has the tag. The store answers 412 when that does not hold. |
+| `get` | Read an object, or an `s3.ObjectRange` of it |
+| `delete` | Delete an object |
+| `list` | Give a page of keys, with a prefix and the key to start after |
+
+Then send `request.method`, `request.target()` and the fields. Which fields depends on what sends them:
+
+| What sends the request | What you give it |
+| --- | --- |
+| `h11` | `request.fields()` |
+| `h2`, `h3` | `request.fields()` without `host`, whose value goes in `:authority` |
+| `client.ConnectionPool`, `colibri.Client` | `request.client_headers()`, which leaves out `host` and `content-length`, because the client writes both |
+
+With a client, `authority` in its configuration must be `Endpoint.host`, and the body must have the
+length that you gave to `put`. The signature holds both, so a store refuses a request with another value.
+The client takes the fields in `never_indexed.headers` too, which keeps the signature out of the
+compression tables of h2 and h3.
+
+With `h11`:
+
+```zig
+var written = try client.write_request(&output, request.method, request.target(), request.fields());
+```
+
+- `now` is the time in seconds since the Unix epoch. A store refuses a signature that is some minutes
+  old, so build the request when you send it.
+- The fields are slices of the request, of the endpoint's host and of the condition's tag. Keep the
+  three in place until the head is sent.
+- A write signs no hash of its content, so send it over TLS alone.
+- After an error, `fields()` and `client_headers()` are empty.
+
+A store may answer a range with other bytes, so hold each 206 to the range that you asked for with
+`range.is_answered_by(section)`. `s3.response.entity_tag(section)` gives the tag for a later
+`.matches`. `s3.ListedKeys` reads the keys of a page:
+
+```zig
+var keys = s3.ListedKeys.init(page);
+var key_buffer: [s3.constants.protocol.key_len_max]u8 = undefined;
+```
+
+`next(&key_buffer)` gives each key as `get` takes it. It writes a key that XML escapes, such as one with
+"&", into the buffer. A key is a name that a store gives you, so check it before you use it as the path of
+a file.
+
+`s3.response.is_truncated(body)` tells whether the store has more keys. It gives null for a body that is
+no whole listing, so do not take such a body for the last page. `s3.response.error_code(body)` gives the code of a refusal, such as `NoSuchKey`.
+
 ## The protocol modules
 
 Use these modules for one version by itself: h11 or h2 with no TLS or your own TLS, or QUIC with
@@ -3239,6 +3345,46 @@ const anchors = try tls.pem.anchors(identity.bundle_pem, &anchor_der, &anchor_ro
 - `init` returns `error.IdentityRepeated` for two identities of one scheme.
 - `init` returns `error.IdentityUnfilled` for a key with no scheme.
 - `init` returns `error.IdentityUnavailable` for ML-DSA-87 on a target other than arm64 or x86-64.
+
+### Client certificates
+
+A server can ask its client for a certificate, and admit only the clients whose keys it knows
+([decision 202](decisions/0202-a-server-knows-its-clients-by-pins.md)). It works over TCP, with
+`tls.record` alone. From
+[`examples/client_certificate/main.zig`](../examples/client_certificate/main.zig), the client trusts
+the server's pin and presents its own certificate:
+
+```zig
+try client_config.init(.{ .trust = .{ .pins = .{ .pins = &known_servers } }, .crypto = crypto });
+try tls.record.present(&client_config, try client_held.load(crypto, identity.client));
+```
+
+The server names the clients that it admits:
+
+```zig
+try tls.record.require_client(&server_config, &known_clients);
+```
+
+After the handshake, it reads which client is on the connection:
+
+```zig
+const host = server.client_pin_index() orelse return error.ClientUnknown;
+```
+
+- A `tls.Pin` is the SHA-256 of a key's DER SubjectPublicKeyInfo. The server judges no name, date or
+  issuer of the certificate, and the client proves that it holds the key.
+- Call `present` and `require_client` after the configuration's `init`, and before a session starts.
+  Keep the pins, the chain and the key in place while a session uses them.
+- `present` takes one identity for each scheme, ECDSA P-256 and RSA-PSS. It returns
+  `error.IdentityUnavailable` for ML-DSA-87.
+- `require_client` returns `error.NoPins` for an empty list.
+- The client's `handshake` completes before the server judges the certificate. A client that the
+  server refuses reads an alert from its first `decrypt_record`. So the client must not take a
+  completed handshake for an admission.
+- A client that presents needs room for its whole chain in the output of `handshake`. Without it,
+  the handshake fails with `error.OutputTooSmall`.
+- A server that asks issues no ticket and accepts none. Each connection proves the key again.
+- `server.Engine`, `client.ConnectionPool` and QUIC have no such call.
 
 ### QUIC and the assertion hook
 

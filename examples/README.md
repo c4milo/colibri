@@ -32,7 +32,7 @@ from the commit it pins.
 | Example | What it shows |
 | --- | --- |
 | [`colibri_server`](colibri_server) | `colibri.Server` and `colibri.Client` on colibri's own Rotor loop (`.private`): a route table on 127.0.0.1, GETs over h11, h2 and h3, `fetch`, `cancel`, `shutdown` and `deinit`. |
-| [`colibri_hosted`](colibri_hosted) | The `.hosted` kind: the program hosts a server and a client in memory, with `turn` and `complete`, rotates the ticket key with `set_ticket_key`, and wakes a route that waits with `wake`. |
+| [`colibri_hosted`](colibri_hosted) | The `.hosted` kind: the program hosts a server and a client in memory, with `turn` and `complete`, rotates the ticket key with `set_ticket_key`, wakes a route that waits with `wake`, and gives a route the client's address. |
 | [`colibri_shared_rotor`](colibri_shared_rotor) | A program's own adapter of `.hosted` objects on one Rotor loop, beside a timer of its own, and `set_destination` to a new address. |
 | [`server_exchange`](server_exchange) | One `server.Engine` over TCP and QUIC, with a `server.Router`: routes, path and query structs, middleware, `output_stream` and `sent_stream`, deadlines, `set_timeouts`, `h3_alternative` and `shutdown`. |
 | [`server_stream`](server_stream) | A stream route that answers a gRPC-shaped POST as its body arrives: `on_request`, `on_data`, `on_finished`, and `next`, `keep` and `ended` on the request body. |
@@ -45,6 +45,8 @@ from the commit it pins.
 | [`websocket`](websocket) | A WebSocket echo over h11's upgrade: a stream route that answers 101 and a pool that asks it, `websocket.Connection`, `websocket.handshake`, permessage-deflate, and a Ping from the request's timer. |
 | [`h11_exchange`](h11_exchange) | The `h11` module by itself: a pipelined GET and PUT, and `count_body`. |
 | [`h2_exchange`](h2_exchange) | The `h2` module by itself: the prefaces, SETTINGS, and the `receive` and `write_pending` loop. |
+| [`s3_object`](s3_object) | The `s3` module over h11: a signed write with a condition, a read of a range, a listing and a delete, and `http.uri.https_origin` for the address of the store. |
+| [`client_certificate`](client_certificate) | Mutual TLS with `tls.record` by itself: `present`, `require_client`, `client_pin_index`, and a client that the server refuses. |
 | [`dnssec_check`](dnssec_check) | The `dnssec` module by itself: an RRSIG check over a streamed `dnssec.Hash`, and a DS digest. |
 
 Each file's `//!` header says what it does, step by step. A project's other files are parts of it,

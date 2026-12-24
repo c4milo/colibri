@@ -36,13 +36,18 @@ pub const Error = error{
 };
 
 /// What a server's conversion refuses beside `Error`: its identities (decision 147).
-pub const ServerError = Error || error{
+pub const ServerError = Error || IdentityError;
+
+/// What a conversion refuses of an identity, a server's or a client's.
+pub const IdentityError = error{
+    /// The identity's chain is longer than `certificate_chain_len_max`.
+    TooManyCertificates,
     /// Two identities of one scheme.
     IdentityRepeated,
     /// An identity whose key has no scheme, which no `pem.key` filled.
     IdentityUnfilled,
-    /// An ML-DSA-87 identity for an object without chapulin's ML-DSA-87 slot, which one built for a
-    /// target without its host object does.
+    /// An ML-DSA-87 identity for a role without chapulin's ML-DSA-87 slot: any client, and a server
+    /// of an object built for a target without chapulin's host object.
     IdentityUnavailable,
 };
 
@@ -200,20 +205,20 @@ fn protocols(comptime chapulin: type, names: []const []const u8) Error![]const [
     return names;
 }
 
-/// Sets the slot of chapulin's server that `identity`'s scheme names (decision 147). chapulin
-/// signs with the key whose scheme the client offers, and colibri chooses none.
-fn identity_into(comptime chapulin: type, server: *chapulin.ServerOptions, identity: values.Identity) ServerError!void {
+/// Sets the slot of a role's `options` that `identity`'s scheme names (decision 147). chapulin
+/// signs with the key whose scheme the peer offers, and colibri chooses none.
+pub fn identity_into(comptime chapulin: type, options: anytype, identity: values.Identity) IdentityError!void {
     const key = identity.key;
     const chain = try certificates(identity.chain);
-    // RFC 9846 §4.5.2: the server signs its CertificateVerify with the key, so a key that names
+    // RFC 9846 §4.5.2: the side signs its CertificateVerify with the key, so a key that names
     // no scheme has nothing to sign with.
     const scheme = key.scheme orelse return error.IdentityUnfilled;
     switch (scheme) {
         .ecdsa_secp256r1_sha256 => {
-            // RFC 9846 §4.5.1.2: the server picks the certificate by the client's signature schemes,
+            // RFC 9846 §4.5.1.2: a side picks its certificate by the peer's signature schemes,
             // so two of one scheme leave the choice to no rule.
-            if (server.ecdsa_p256 != null) return error.IdentityRepeated;
-            server.ecdsa_p256 = .{
+            if (options.ecdsa_p256 != null) return error.IdentityRepeated;
+            options.ecdsa_p256 = .{
                 .chain = chain,
                 .public_key = key.public_key[0..constants.protocol.p256_public_key_len],
                 .private_key = key.private_key[0..constants.protocol.p256_private_key_len],
@@ -221,14 +226,14 @@ fn identity_into(comptime chapulin: type, server: *chapulin.ServerOptions, ident
         },
         .rsa_pss_rsae_sha256 => {
             // RFC 9846 §4.5.1.2, as for P-256 above.
-            if (server.rsa_pss != null) return error.IdentityRepeated;
+            if (options.rsa_pss != null) return error.IdentityRepeated;
             // `pem.key` wrote chapulin's `RsaKey` at the start of the private room, which is
             // aligned and large enough for it in every object colibri builds.
             comptime assert(@sizeOf(chapulin.RsaKey) <= @sizeOf(@FieldType(values.Key, "private_key")));
             comptime assert(@alignOf(chapulin.RsaKey) <= @alignOf(values.Key) and
                 @offsetOf(values.Key, "private_key") % @alignOf(chapulin.RsaKey) == 0);
             const private_key: *const chapulin.RsaKey = @ptrCast(&key.private_key);
-            server.rsa_pss = .{
+            options.rsa_pss = .{
                 .chain = chain,
                 .public_key = key.public_key[0..private_key.public_key().len],
                 .private_key = private_key,
@@ -236,25 +241,25 @@ fn identity_into(comptime chapulin: type, server: *chapulin.ServerOptions, ident
         },
         .mldsa87 => {
             // An object without the slot holds `void` there, so its branch names no field.
-            if (comptime !has_mldsa87(chapulin.ServerOptions)) {
-                // RFC 9846 §4.5.1.2: a server presents a key only for a scheme it can sign with.
+            if (comptime !has_mldsa87(@TypeOf(options.*))) {
+                // RFC 9846 §4.5.1.2: a side presents a key only for a scheme it can sign with.
                 return error.IdentityUnavailable;
             } else {
                 // RFC 9846 §4.5.1.2, as for P-256 above.
-                if (server.mldsa87 != null) return error.IdentityRepeated;
-                server.mldsa87 = .{ .chain = chain, .public_key = &key.public_key, .private_key = &key.private_key };
+                if (options.mldsa87 != null) return error.IdentityRepeated;
+                options.mldsa87 = .{ .chain = chain, .public_key = &key.public_key, .private_key = &key.private_key };
             }
         },
     }
 }
 
-/// Whether the object's server holds chapulin's ML-DSA-87 slot, which a host object's does.
-fn has_mldsa87(comptime Server: type) bool {
-    return @FieldType(Server, "mldsa87") != void;
+/// Whether a role's options hold chapulin's ML-DSA-87 slot, which a host object's server does.
+fn has_mldsa87(comptime Options: type) bool {
+    return @FieldType(Options, "mldsa87") != void;
 }
 
 /// A chain, the end-entity first (RFC 9846 §4.5.1), which chapulin takes as it is.
-fn certificates(chain: []const []const u8) Error![]const []const u8 {
+fn certificates(chain: []const []const u8) IdentityError![]const []const u8 {
     // RFC 9846 §4.5.1: the certificate_list, at most `certificate_chain_len_max` certificates.
     if (chain.len > constants.limits.certificate_chain_len_max) return error.TooManyCertificates;
     return chain;
@@ -272,8 +277,8 @@ pub fn limits_of(comptime chapulin: type) chapulin.Limits {
 }
 
 /// The lengths a server session of the object takes: the longest chain, no anchors and no
-/// revocation lists, which a server that requests no client certificate never fills (design §8
-/// steps 63 and 115).
+/// revocation lists, which only a server that judges a client's chain fills. colibri's judges a
+/// client by its pin (design §8 steps 63 and 115, decision 202).
 pub fn server_limits_of(comptime chapulin: type) chapulin.Limits {
     return .{
         .chain_max = constants.limits.certificate_chain_len_max,

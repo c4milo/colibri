@@ -92,8 +92,7 @@ pub const retry_percent_never: u8 = 100;
 pub const retry_percents = [_]u8{ 0, retry_percent_half, retry_percent_never };
 
 /// The IPv4 address every QUIC peer sends from: the loopback address, 127.0.0.1.
-pub const peer_host_first: u8 = 127;
-pub const peer_host = [_]u8{ peer_host_first, 0, 0, 1 };
+pub const peer_host = engine_hostile.peer_host;
 
 /// The UDP port of the first QUIC peer. Each peer sends from its own, the peers' second ports
 /// follow, and bytes of no peer come from the port after those.

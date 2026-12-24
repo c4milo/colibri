@@ -63,8 +63,9 @@ inline fn write_fields(
 pub fn start_context(comptime P: type, entry: *Parts(P).Entry, index: u32, engine: anytype, id: event.RequestId) void {
     entry.request_context.request_id = id;
     entry.request_context.request_handle.entry = index;
-    // A test's engine may keep no instant, and its contexts then give 0 (decision 199).
-    if (comptime @hasField(@TypeOf(engine.*), "state")) entry.request_context.instant = &engine.state.received_ns;
+    // A test's engine may have no state. Its contexts then give the instant 0 (decision 199) and no
+    // address (decision 200).
+    if (comptime @hasField(@TypeOf(engine.*), "state")) entry.request_context.engine_state = &engine.state;
     if (comptime @hasField(@TypeOf(Parts(P).table), router_call.values_field)) {
         router_call.reset_to_defaults(@TypeOf(entry.values), &entry.values);
         entry.request_context.values_held = .init(@TypeOf(entry.values), &entry.values);

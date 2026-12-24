@@ -74,3 +74,26 @@ Run in a Linux container, on main's 2b7a9ec8 with the change:
   holds it, and each project then fetched it and passed.
 
 `zig build verify` was not run.
+
+## A wake that a send hid, fixed on 2026-12-24
+
+The nightly run of `tools/hostile_seeds.sh` failed at seed 0x6b2bc2e2 of the engine hostile check,
+with `WakeWrong`: the engine reported nothing more while a request still waited for its `wake`.
+
+- **The cause.** Step 140 lets `output_stream` note that a poll at its instant would report
+  nothing, and the engine skips that poll. The test of that note, `poll_finds_nothing`, read the
+  timers and the responses that wait for room. This step added the wakes, and did not add them to
+  that test. So a program that woke a request and then began a send, both at one instant, got no
+  `wake` until something else queued the connection.
+- **What it reached.** Only h11 in cleartext skips the poll. The request went on at its next event,
+  or at its timer, which decision 199 requires of a route that waits. v0.30.0 has no `wake`, so no
+  release held the fault.
+- **The fix.** `poll_finds_nothing` returns false while the connection's table counts a wake.
+- **The tests.** `engine_empty_poll_test.zig` wakes a request before a send begins and after it.
+- **The digest.** Some wakes of seeds 0 to 255 come sooner, so the engine hostile check records
+  0x10aac18b, which the Debug and the ReleaseSafe build both give. No other digest moved.
+
+| Mutation, against `zig build test-server` | Result |
+| --- | --- |
+| No test of the wakes in `poll_finds_nothing` | CAUGHT, the wake before the send, and seed 0x6b2bc2e2 |
+| `wake` leaves the note of an empty poll | CAUGHT, the wake after the send |

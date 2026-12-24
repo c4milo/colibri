@@ -18,6 +18,9 @@
 //! `const`. A `return` alone inside braces is its own statement, and a `return` inside an argument
 //! starts at that argument, so the citation goes directly above either.
 //!
+//! S3 has no RFC. A check that its documentation demands cites the page instead, as `S3 API
+//! Reference, "<page>"` (decision 201), in the same places.
+//!
 //! Two kinds of error are not RFC rules, and the rule does not read them:
 //!
 //! - `operational_errors`: a short input, a full output buffer or a full pool, which CLAUDE.md calls
@@ -64,6 +67,9 @@ const test_error_prefix = "Test";
 const rfc_word = "RFC ";
 const section_mark = " §";
 const appendix_word = " Appendix ";
+
+/// What starts a citation of a page of the S3 API Reference: the page's name follows (decision 201).
+const s3_page_start = "S3 API Reference, \"";
 
 /// The comment marker a citation must follow on its line.
 const comment_marker = "//";
@@ -168,8 +174,13 @@ fn is_run_above_cited(source: []const u8, first_line: usize) bool {
     return run_cited;
 }
 
-/// True when `text` holds `RFC <digits> §<digit>` or `RFC <digits> Appendix <letter>`.
+/// True when `text` holds `RFC <digits> §<digit>`, `RFC <digits> Appendix <letter>` or `S3 API
+/// Reference, "<letter>`.
 fn has_citation(text: []const u8) bool {
+    if (std.mem.indexOf(u8, text, s3_page_start)) |found| {
+        const page = text[found + s3_page_start.len ..];
+        if (page.len > 0 and std.ascii.isAlphabetic(page[0])) return true;
+    }
     var rest = text;
     while (std.mem.indexOf(u8, rest, rfc_word)) |found| {
         const after = rest[found + rfc_word.len ..];

@@ -32,6 +32,17 @@ pub const multipart_delimiter_prefix = "\r\n--";
 /// The bytes of the longest delimiter: its prefix and a boundary of the most characters.
 pub const multipart_delimiter_len_max: usize = multipart_delimiter_prefix.len + multipart_boundary_len_max;
 
+/// The scheme of an https URI, and the port of one that names none (RFC 9110 §4.2.2).
+pub const https_scheme = "https";
+pub const https_port: u16 = 443;
+
+/// The base of a port's digits: `port = *DIGIT` (RFC 3986 §3.2.3).
+pub const port_radix: u8 = 10;
+
+/// The most characters of a host's name in text. RFC 1035 §2.3.4 gives a name 255 bytes on the wire,
+/// where each label has a length byte and the root's is one more, so its text has 253.
+pub const host_name_len_max: usize = 253;
+
 comptime {
     assert(status_code_min / status_class_size == 1);
     assert(status_code_max / status_class_size == 5);
