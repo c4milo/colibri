@@ -48,6 +48,7 @@ const files = struct {
     pub const request_context = @import("request_context.zig");
     pub const request_body_stream = @import("request_body_stream.zig");
     pub const form_file = @import("form_file.zig");
+    pub const trace = @import("trace.zig");
 };
 
 /// What a program configures a server with, once: the engine copies it at `init` (decisions 119
@@ -113,6 +114,9 @@ pub const RequestContext = files.request_context.RequestContext;
 pub const RequestBodyStream = files.request_body_stream.RequestBodyStream;
 /// The piece of a form's file part that a stream route's `on_file` gets (decision 180).
 pub const FormFile = files.form_file.FormFile;
+/// What the function `trace` of a route table gives: the tracer of the requests' spans, and the
+/// instant (decision 203).
+pub const Trace = files.trace.Trace;
 pub const ReceiveResult = files.event.ReceiveResult;
 pub const Alternative = files.alt_svc.Alternative;
 /// A response's status code, which `ResponseHeader.status` and `Response.status` take (decision
@@ -174,22 +178,22 @@ test "design §8 step 17f: the root exports its constants and the types a progra
     // and 50d renames `Response` to `ResponseHeader` and `ResponseWriter` to `Response` (decision
     // 163 ruling 7). 50f adds `RequestBodyStream` (decision 163 ruling 6), and 85 `FormFile`
     // (decision 180). 125 adds `Timer` (decision 192), and 144 `Wake` and
-    // `RequestHandle` (decision 199).
+    // `RequestHandle` (decision 199). 148 adds `Trace` (decision 203).
     const public_names = @import("core").public_names;
     try public_names.expect(@This(), &.{
-        "constants",      "Config",             "Protocols",      "Limits",         "Timeout",
-        "Timeouts",       "CloseReason",        "Limit",          "Engine",         "Capacity",
-        "Timestamp",      "Input",              "Datagram",       "StreamBytes",    "LogProvider",
-        "ResumeProvider", "ResumeState",        "ResumeBounds",   "Sent",           "Address",
-        "Ecn",            "StartError",         "SendError",      "Header",         "RequestHandle",
-        "RequestId",      "ConnectionHandle",   "Version",        "Headers",        "Event",
-        "Request",        "RequestBody",        "Trailers",       "CancelReason",   "Finished",
-        "Result",         "Writable",           "Timer",          "Wake",           "Ended",
-        "ResponseHeader", "ResponseBody",       "Response",       "RequestContext", "RequestBodyStream",
-        "FormFile",       "ReceiveResult",      "Alternative",    "Status",         "Coding",
-        "EncoderPool",    "EncoderPoolOptions", "Encoders",       "DecoderPool",    "DecoderPoolOptions",
-        "Decoders",       "CpuFeatures",        "PathParameters", "Handled",        "Router",
-        "RouterOptions",  "middleware",
+        "constants",          "Config",           "Protocols",          "Limits",         "Timeout",
+        "Timeouts",           "CloseReason",      "Limit",              "Engine",         "Capacity",
+        "Timestamp",          "Input",            "Datagram",           "StreamBytes",    "LogProvider",
+        "ResumeProvider",     "ResumeState",      "ResumeBounds",       "Sent",           "Address",
+        "Ecn",                "StartError",       "SendError",          "Header",         "RequestHandle",
+        "RequestId",          "ConnectionHandle", "Version",            "Headers",        "Event",
+        "Request",            "RequestBody",      "Trailers",           "CancelReason",   "Finished",
+        "Result",             "Writable",         "Timer",              "Wake",           "Ended",
+        "ResponseHeader",     "ResponseBody",     "Response",           "RequestContext", "RequestBodyStream",
+        "FormFile",           "Trace",            "ReceiveResult",      "Alternative",    "Status",
+        "Coding",             "EncoderPool",      "EncoderPoolOptions", "Encoders",       "DecoderPool",
+        "DecoderPoolOptions", "Decoders",         "CpuFeatures",        "PathParameters", "Handled",
+        "Router",             "RouterOptions",    "middleware",
     });
 }
 

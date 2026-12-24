@@ -28,6 +28,9 @@ const router_pool_form = @import("router_pool_form.zig");
 /// - `Values`, which a table may leave out: the type of each request's values, a struct whose
 ///   fields each have a default. Each request starts with `.{}` (decision 163 ruling 2).
 /// - `middleware`, which a table may leave out: a tuple of the middleware of every route.
+/// - `trace`, which a table may leave out: a function that takes the context and returns a
+///   `?server.Trace`. The router then records a span of each request, the ones that it answers
+///   itself with 404, 405, 501 or 503 included (decision 203).
 ///
 /// A route's function takes four parameters: `*Context`, `*server.RequestContext`,
 /// `*const server.Request` and `*server.Response` (decision 163). It returns `!void`. It gets the
@@ -179,6 +182,7 @@ test {
     _ = @import("router_data_engine_test.zig");
     _ = @import("router_middleware_test.zig");
     _ = @import("router_context_test.zig");
+    _ = @import("router_trace_test.zig");
     _ = @import("router_wrap_test.zig");
     _ = @import("router_stream_test.zig");
     _ = @import("router_stream_h3_test.zig");

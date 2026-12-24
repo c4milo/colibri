@@ -47,6 +47,24 @@ pub const events_per_step_max: usize = 1024;
 /// The binds a server on port 0 tries at most. The system chooses a free TCP port, and another
 /// program may hold UDP on that number, so the server asks for another port (decision 150).
 pub const bind_tries_max: u32 = 16;
+/// The bytes of the spans that ended and wait for a trace exporter (decision 203). A span of a
+/// request takes about 250, so the default holds some 4,000 of them. More of them drop, and the
+/// exporter counts them.
+pub const trace_ring_bytes_default: usize = 1024 * 1024;
+/// The body of one request of a trace exporter.
+pub const trace_batch_bytes_default: usize = 256 * 1024;
+/// What a trace exporter says of its service in each request.
+pub const trace_resource_bytes_max: usize = 512;
+/// The body of the collector's answer. An answer that fits keeps the connection open for the next
+/// request. The exporter reads none of it.
+pub const trace_answer_bytes_max: usize = 1024;
+/// How long a span waits at most until the exporter looks for it.
+pub const trace_interval_ns: u64 = 1_000_000_000;
+/// How long the collector can take for one request.
+pub const trace_timeout_ns: u64 = 10_000_000_000;
+/// How many times the exporter sends a request whose answer lets it try again, once in each
+/// interval. A collector can start again in that time, and the ring holds the new spans.
+pub const trace_attempts_max: u32 = 5;
 
 comptime {
     assert(udp_datagram_len_max <= udp_receive_buffer_len and udp_datagram_len_max <= udp_segmented_bytes_max);
@@ -55,6 +73,7 @@ comptime {
     assert(chain_der_len_max > 0 and chain_der_len_max < chain_pem_len_max);
     assert(chain_certificates_max > 0);
     assert(bind_tries_max > 1);
+    assert(trace_attempts_max > 1 and trace_interval_ns > 0 and trace_timeout_ns > trace_interval_ns);
 }
 
 test "decision 137: the limits of colibri" {
@@ -70,4 +89,11 @@ test "decision 137: the limits of colibri" {
     try std.testing.expectEqual(16, udp_batches);
     try std.testing.expectEqual(1500, udp_datagram_len_max);
     try std.testing.expectEqual(16, bind_tries_max);
+    try std.testing.expectEqual(1_048_576, trace_ring_bytes_default);
+    try std.testing.expectEqual(262_144, trace_batch_bytes_default);
+    try std.testing.expectEqual(512, trace_resource_bytes_max);
+    try std.testing.expectEqual(1024, trace_answer_bytes_max);
+    try std.testing.expectEqual(1_000_000_000, trace_interval_ns);
+    try std.testing.expectEqual(10_000_000_000, trace_timeout_ns);
+    try std.testing.expectEqual(5, trace_attempts_max);
 }

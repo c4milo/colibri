@@ -122,6 +122,7 @@ const tables = struct {
     pub const error_handler_type = .{ .whole_table = .{ .error_handler = route, .routes = .{valid} } };
     pub const values_type = .{ .whole_table = .{ .error_handler = on_error, .Values = handlers.NoDefault, .routes = .{valid} } };
     pub const values_not_struct = .{ .whole_table = .{ .error_handler = on_error, .Values = u8, .routes = .{valid} } };
+    pub const trace_type = .{ .whole_table = .{ .error_handler = on_error, .trace = route, .routes = .{valid} } };
 };
 
 /// One handler for each refusal of a route's handler, each wrong in one way alone, and the types

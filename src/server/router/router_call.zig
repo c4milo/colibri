@@ -8,6 +8,7 @@ const http = @import("http");
 const event = @import("../event.zig");
 const PathParameters = @import("../path_parameters.zig").PathParameters;
 const Response = @import("../response/response.zig").Response;
+const Trace = @import("../trace.zig").Trace;
 const RequestBodyStream = @import("../request_body_stream.zig").RequestBodyStream;
 const FormFile = @import("../form_file.zig").FormFile;
 const request_context = @import("../request_context.zig");
@@ -30,16 +31,18 @@ pub const TableReason = enum {
     error_handler_missing,
     error_handler_type,
     values_type,
+    trace_type,
 
     /// The sentence that the compile error writes after the name. Comptime-only.
     pub fn sentence(reason: TableReason) []const u8 {
         return switch (reason) {
             .route_table_shape => "a route table is a struct with error_handler and routes (decision 127)",
             .routes_missing => "a route table names routes, a tuple of route entries",
-            .table_field_unknown => "a route table holds error_handler, routes, middleware and Values alone",
+            .table_field_unknown => "a route table holds error_handler, routes, middleware, trace and Values alone",
             .error_handler_missing => "a route table names error_handler, which chooses the status after an error (decision 127 ruling 4)",
             .error_handler_type => "error_handler takes the context, *server.RequestContext, *const server.Request, anyerror and *server.Response, and returns void",
             .values_type => "Values is a struct whose fields each have a default, which each request starts from (decision 163)",
+            .trace_type => "trace takes the context and returns ?server.Trace (decision 203)",
         };
     }
 };
@@ -57,15 +60,20 @@ fn table_refusal(comptime Context: type, comptime table: anytype) ?TableReason {
     if (!@hasField(Table, "routes")) return .routes_missing;
     for (@typeInfo(Table).@"struct".fields) |field| {
         const known = std.mem.eql(u8, field.name, "routes") or std.mem.eql(u8, field.name, "error_handler") or
-            std.mem.eql(u8, field.name, middleware_field) or std.mem.eql(u8, field.name, values_field);
+            std.mem.eql(u8, field.name, middleware_field) or std.mem.eql(u8, field.name, values_field) or
+            std.mem.eql(u8, field.name, trace_field);
         if (!known) return .table_field_unknown;
     }
     if (!@hasField(Table, "error_handler")) return .error_handler_missing;
     const Handler = fn (*Context, *RequestContext, *const event.Request, anyerror, *Response) void;
     if (@TypeOf(table.error_handler) != Handler) return .error_handler_type;
     if (!values_defaulted(Values(table))) return .values_type;
+    if (@hasField(Table, trace_field) and @TypeOf(table.trace) != fn (*Context) ?Trace) return .trace_type;
     return null;
 }
+
+/// The name of the route table's field that holds the program's function of decision 203.
+pub const trace_field = "trace";
 
 /// The name of the route table's field that names the type of each request's values.
 pub const values_field = "Values";

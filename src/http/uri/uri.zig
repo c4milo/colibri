@@ -202,23 +202,26 @@ fn piece_groups(piece: []const u8, ipv4_allowed: bool) ?u32 {
 /// `IPv4address = dec-octet "." dec-octet "." dec-octet "." dec-octet`, where a dec-octet is 0 to
 /// 255 with no leading zero (RFC 3986 §3.2.2).
 pub fn is_ipv4(octets: []const u8) bool {
-    var parts = std.mem.splitScalar(u8, octets, '.');
-    for (0..ipv4_parts) |_| {
-        const part = parts.next() orelse return false;
-        if (!is_dec_octet(part)) return false;
-    }
-    return parts.next() == null;
+    return ipv4_address(octets) != null;
 }
 
-fn is_dec_octet(octets: []const u8) bool {
-    if (octets.len == 0 or octets.len > dec_octet_len_max) return false;
+/// The four bytes that an IPv4address names, or null for another text.
+pub fn ipv4_address(octets: []const u8) ?[ipv4_parts]u8 {
+    var address: [ipv4_parts]u8 = undefined;
+    var parts = std.mem.splitScalar(u8, octets, '.');
+    for (&address) |*byte| byte.* = dec_octet(parts.next() orelse return null) orelse return null;
+    return if (parts.next() == null) address else null;
+}
+
+fn dec_octet(octets: []const u8) ?u8 {
+    if (octets.len == 0 or octets.len > dec_octet_len_max) return null;
     for (octets) |octet| {
-        if (!std.ascii.isDigit(octet)) return false;
+        if (!std.ascii.isDigit(octet)) return null;
     }
     // RFC 3986 §3.2.2: a dec-octet has no leading zero.
-    if (octets.len > 1 and std.mem.startsWith(u8, octets, "0")) return false;
-    const value = std.fmt.parseInt(u16, octets, decimal_radix) catch unreachable;
-    return value <= std.math.maxInt(u8);
+    if (octets.len > 1 and std.mem.startsWith(u8, octets, "0")) return null;
+    // RFC 3986 §3.2.2: a dec-octet is 255 at most.
+    return std.fmt.parseInt(u8, octets, decimal_radix) catch null;
 }
 
 /// `uri-host [ ":" port ]` (RFC 9110 §7.2, RFC 3986 §3.2.2 and §3.2.3), the form of Host.
