@@ -108,3 +108,24 @@ test "decision 176 as amended a second time: a timer that passed before the send
     support.collect();
     try testing.expectEqual(id.number, support.nth(.timer, 0).?.number);
 }
+
+test "decision 199: a wake asked for before the send began comes at its instant" {
+    const id = try open_get();
+    try write_part(id);
+    // The program wakes the request, and then begins the send before it asks for an event.
+    try engine.wake(id);
+    try testing.expect(engine.output_stream(id.connection, support.instant_ns).len > 0);
+    try testing.expectEqual(null, engine.state.empty_poll_ns[id.connection.slot]);
+    support.collect();
+    try testing.expectEqual(id.number, support.nth(.wake, 0).?.number);
+}
+
+test "decision 199: a wake asked for after the send began comes at that instant" {
+    const id = try open_get();
+    try write_part(id);
+    try testing.expect(engine.output_stream(id.connection, support.instant_ns).len > 0);
+    try testing.expect(engine.state.empty_poll_ns[id.connection.slot] != null);
+    try engine.wake(id);
+    support.collect();
+    try testing.expectEqual(id.number, support.nth(.wake, 0).?.number);
+}
