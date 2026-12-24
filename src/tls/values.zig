@@ -102,13 +102,13 @@ pub const SignatureScheme = enum(u16) {
     mldsa87 = 0x0906,
 };
 
-/// A key pair a server signs with, which `pem.key` fills, in room for the largest key, ML-DSA-87's
-/// (RFC 9881 §4 and §6). A key of another scheme uses the start of each room. colibri passes
-/// chapulin pointers into it and never reads the secret. The program places it, keeps it in place
-/// while a session uses it, and calls `wipe` once none does. The program fills a P-256 key itself
+/// A key pair a server or a client signs with, which `pem.key` fills, in room for the largest key,
+/// ML-DSA-87's (RFC 9881 §4 and §6). A key of another scheme uses the start of each room. colibri
+/// passes chapulin pointers into it and never reads the secret. The program places it, keeps it in
+/// place while a session uses it, and calls `wipe` once none does. The program fills a P-256 key itself
 /// when it holds the raw scalar and point, and an RSA key only through `pem.key`.
 pub const Key = struct {
-    /// The key's algorithm, or null until `pem.key` fills it. A server refuses a key with none.
+    /// The key's algorithm, or null until `pem.key` fills it. A configuration refuses a key with none.
     scheme: ?SignatureScheme = null,
     /// The private key: a P-256 scalar, big-endian; chapulin's RSA key, its modulus, exponent and
     /// CRT integers in chapulin's `RsaKey`, which holds machine words and so is aligned to
@@ -123,7 +123,7 @@ pub const Key = struct {
     }
 };
 
-/// A server's identity: a chain and the key its end-entity certificate carries.
+/// One side's identity: a chain and the key its end-entity certificate carries.
 pub const Identity = struct {
     /// DER certificates, the end-entity first (RFC 9846 §4.5.1).
     chain: []const []const u8,

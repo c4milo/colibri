@@ -237,7 +237,7 @@ test "design §8 step 63: a server session takes the server's limits, and a clie
 }
 
 test "design §8 step 115: no session holds a certificate revocation list" {
-    // chapulin's default is 16 lists. Only a server that requests a client certificate reads one.
+    // chapulin's default is 16 lists. Only a server that judges a client's chain reads one.
     try std.testing.expectEqual(0, comptime config_module.limits_of(chapulin).crls_max);
     try std.testing.expectEqual(0, comptime config_module.server_limits_of(chapulin).crls_max);
 }

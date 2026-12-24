@@ -18,15 +18,15 @@ pub const receive_len: usize = 20 * 1024;
 /// chapulin sizes from it (design §8 step 115).
 pub const anchors_max: usize = 256;
 
-/// Trust anchors each TLS server session holds: none. Anchors check the peer's certificate, and a
-/// colibri server requests no certificate from a client (RFC 9846 §4.4.2), so chapulin never
-/// fills them in a server session. chapulin sizes a session's anchors from its `Limits`, and its
+/// Trust anchors each TLS server session holds: none. Anchors check the chain of a peer's
+/// certificate. A colibri server that requests one (RFC 9846 §4.4.2) judges it by the pins of
+/// `require_client` alone (decision 202), so chapulin never fills them in a server session. chapulin sizes a session's anchors from its `Limits`, and its
 /// own `Server.check` takes 0. The owner ruled it on 2026-11-18 (design §8 step 63).
 pub const server_anchors_max: usize = 0;
 
 /// Certificate revocation lists each TLS session holds: none. chapulin checks a client's chain
-/// against them on a server that requests a certificate from its client (RFC 9846 §4.4.2), and a
-/// colibri server requests none. chapulin sizes each session's lists from its `Limits`, 16 by
+/// against them on a server that requests a certificate from its client (RFC 9846 §4.4.2). A
+/// colibri server judges no chain: it knows a client by a pin (decision 202). chapulin sizes each session's lists from its `Limits`, 16 by
 /// default, and its own `Server.check` takes 0. The owner ruled it on 2026-12-12 (design §8 step
 /// 115).
 pub const crls_max: usize = 0;

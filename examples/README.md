@@ -46,6 +46,7 @@ from the commit it pins.
 | [`h11_exchange`](h11_exchange) | The `h11` module by itself: a pipelined GET and PUT, and `count_body`. |
 | [`h2_exchange`](h2_exchange) | The `h2` module by itself: the prefaces, SETTINGS, and the `receive` and `write_pending` loop. |
 | [`s3_object`](s3_object) | The `s3` module over h11: a signed write with a condition, a read of a range, a listing and a delete, and `http.uri.https_origin` for the address of the store. |
+| [`client_certificate`](client_certificate) | Mutual TLS with `tls.record` by itself: `present`, `require_client`, `client_pin_index`, and a client that the server refuses. |
 | [`dnssec_check`](dnssec_check) | The `dnssec` module by itself: an RRSIG check over a streamed `dnssec.Hash`, and a DS digest. |
 
 Each file's `//!` header says what it does, step by step. A project's other files are parts of it,
