@@ -87,9 +87,6 @@ pub const Client = struct {
     /// The instant `start` was given, which the session's clock answers (`config.clock_at`).
     instant: u64,
     state: State,
-    /// Whether the configuration holds an identity, so chapulin writes the client's last flight
-    /// through `record_in_flight` (decision 202).
-    presents: bool,
     /// Whether chapulin may still hold handshake bytes for the server. chapulin reads no record
     /// while it does (`tcp_nonblocking.h`), and it cannot say so, so `handshake` asks by
     /// collecting.
@@ -111,7 +108,6 @@ pub const Client = struct {
     pub fn start(client: *Client, config: *const ClientConfig, now_seconds: u64, resumption: ?values.Resumption) Error!void {
         client.state = .{};
         client.handshake_unsent = true;
-        client.presents = config.values.ecdsa_p256 != null or config.values.rsa_pss != null;
         var chosen = config.values;
         client.instant = now_seconds;
         switch (chosen.trust) {
@@ -140,8 +136,8 @@ pub const Client = struct {
     ///
     /// A client with an identity, whose server asks for it, sends its whole chain in the call that
     /// reads the server's Finished. An `output` that cannot hold it fails the handshake with
-    /// `error.OutputTooSmall`, and sends no alert. The server judges the certificate after this side completes, so a
-    /// refusal arrives as an alert from the provider's `decrypt_record`.
+    /// `error.OutputTooSmall`, and sends no alert. The server judges the certificate after this side
+    /// completes, so a refusal arrives as an alert from the provider's `decrypt_record`.
     pub fn handshake(client: *Client, input: []u8, output: []u8) Error!Progress {
         assert(!client.state.completed);
         var written = try client.collect(output);
@@ -162,32 +158,22 @@ pub const Client = struct {
     }
 
     /// Passes `input` to chapulin, and writes the records of a presented certificate into `output`
-    /// after the `written` bytes this call wrote before.
+    /// after the `written` bytes this call wrote before. A client with no identity has no such
+    /// record, and chapulin then writes nothing here.
     fn read_flight(client: *Client, input: []u8, output: []u8, written: usize) Error!chapulin.Progress {
-        if (!client.presents) {
-            const consumed = client.session.record_in(input) catch return client.fail_flight(output, written);
-            return .{ .consumed = consumed, .written = 0 };
-        }
         return client.session.record_in_flight(input, output[written..]) catch |failure| {
             const sent = written + client.session.output_len();
             assert(sent <= output.len);
+            client.state.failure_written = sent;
             // What fitted goes out with no alert: chapulin sealed the record that did not fit, so the
             // alert's sequence number is one past the number that the server opens it with.
-            if (failure == error.Io) {
-                client.state.failure_written = sent;
-                // RFC 9846 §4.5.1 and §5.3: the client's Certificate did not fit the output.
-                return error.OutputTooSmall;
-            }
-            return client.fail_flight(output, sent);
+            // RFC 9846 §4.5.1 and §5.3: the client's Certificate did not fit the output.
+            if (failure == error.Io) return error.OutputTooSmall;
+            // The alert that says why goes out after what this call wrote. `alert` names it.
+            client.state.failure_written += client.failure_alert(output[sent..]);
+            // RFC 9846 §6.2: a flight chapulin refuses ends the handshake.
+            return error.HandshakeFailed;
         };
-    }
-
-    /// Ends a handshake whose flight chapulin refused (RFC 9846 §6.2). The alert that says why goes
-    /// out after the `sent` bytes this call wrote. `alert` names it.
-    fn fail_flight(client: *Client, output: []u8, sent: usize) Error {
-        client.state.failure_written = sent + client.failure_alert(output[sent..]);
-        // RFC 9846 §6.2: a flight chapulin refuses ends the handshake.
-        return error.HandshakeFailed;
     }
 
     /// The alert record a failed read staged, sealed once the client's write key is installed.

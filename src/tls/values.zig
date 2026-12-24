@@ -105,8 +105,8 @@ pub const SignatureScheme = enum(u16) {
 /// A key pair a server or a client signs with, which `pem.key` fills, in room for the largest key,
 /// ML-DSA-87's (RFC 9881 §4 and §6). A key of another scheme uses the start of each room. colibri
 /// passes chapulin pointers into it and never reads the secret. The program places it, keeps it in
-/// place while a session uses it, and calls `wipe` once none does. The program fills a P-256 key itself
-/// when it holds the raw scalar and point, and an RSA key only through `pem.key`.
+/// place while a session uses it, and calls `wipe` once none does. The program fills a P-256 key
+/// itself when it holds the raw scalar and point, and an RSA key only through `pem.key`.
 pub const Key = struct {
     /// The key's algorithm, or null until `pem.key` fills it. A configuration refuses a key with none.
     scheme: ?SignatureScheme = null,

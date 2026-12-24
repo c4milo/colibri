@@ -48,7 +48,7 @@ fn expect_refused(alert: Alert) !void {
     try testing.expect(client.state.completed);
     to_client.len += server.failure_written();
     try testing.expectError(error.TlsFailed, support.open_all(client.provider(), to_client, &support.scratch));
-    try testing.expectEqual(alert, client.provider().take_alert().?.description);
+    try support.expect_alert(client.provider(), alert, .peer);
 }
 
 test "decision 202: a server names the pin of the key that its client proved" {
@@ -56,21 +56,15 @@ test "decision 202: a server names the pin of the key that its client proved" {
     try support.handshake_both(null);
     try testing.expectEqual(1, server.client_pin_index());
     // Data moves both ways after it.
-    to_server.len += (try support.seal(client.provider(), "ping", to_server.free())).written;
-    try testing.expectEqual(4, try support.open_all(server.provider(), to_server, &support.scratch));
-    to_client.len += (try support.seal(server.provider(), "pong", to_client.free())).written;
-    try testing.expectEqual(4, try support.open_all(client.provider(), to_client, &support.scratch));
+    try support.expect_data_moves(client.provider(), server.provider(), to_server);
+    try support.expect_data_moves(server.provider(), client.provider(), to_client);
     // A server that asks issues no ticket, though its configuration holds a ticket key.
     try testing.expectEqual(null, client.take_ticket());
 }
 
 test "decision 202: the pin is not known before the handshake completes" {
     try configure(&.{identity_pin}, client_identity);
-    to_server.* = .{};
-    to_client.* = .{};
-    try client.start(&support.client_config, support.now_seconds, null);
-    try server.start(&support.server_config, support.now_seconds);
-    to_server.len += (try client.handshake(&.{}, to_server.free())).written;
+    try support.start_and_hello();
     const progress = try server.handshake(to_server.held(), to_client.free());
     try testing.expect(!progress.complete);
     try testing.expectEqual(null, server.client_pin_index());
@@ -121,12 +115,8 @@ test "RFC 9846 §4.5.1: a client whose certificate does not fit the output fails
     var len: usize = record.alert_record_len;
     const flight = while (len <= output.len) : (len += output_step) {
         try configure(&.{identity_pin}, .{ .chain = &chain, .key = &support.key });
-        to_server.* = .{};
-        to_client.* = .{};
-        try client.start(&support.client_config, support.now_seconds, null);
-        try server.start(&support.server_config, support.now_seconds);
-        to_server.len += (try client.handshake(&.{}, to_server.free())).written;
-        to_client.len += (try server.handshake(to_server.held(), to_client.free())).written;
+        try support.start_and_hello();
+        try support.server_flight();
         const progress = client.handshake(to_client.held(), output[0..len]) catch |failure| {
             try testing.expectEqual(error.OutputTooSmall, failure);
             // The server opens each record that went out, and reads no alert.
@@ -155,7 +145,7 @@ test "decision 202: a client that presents, and refuses its server, sends the al
     try testing.expectError(error.HandshakeFailed, support.handshake_both(null));
     to_server.len += client.failure_written();
     try testing.expectError(error.HandshakeFailed, server.handshake(to_server.held(), to_client.free()));
-    try testing.expectEqual(client.alert().?, server.provider().take_alert().?.description);
+    try support.expect_alert(server.provider(), client.alert().?, .peer);
 }
 
 test "decision 202: present and require_client refuse what no session could use" {

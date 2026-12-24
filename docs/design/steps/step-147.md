@@ -19,12 +19,12 @@ The names that a program reaches:
 | `tls.record.IdentityError` | names what `present` refuses |
 
 - `identity_into` of `src/tls/config.zig` now fills a client's slots as it fills a server's.
-- A client that presents reads its input through chapulin's `record_in_flight`, which writes the flight's
-  records into the caller's output.
+- Each client reads its input through chapulin's `record_in_flight`, which writes the records of a
+  presented certificate into the caller's output, and nothing for a client with no identity.
 - `examples/client_certificate` runs both sides in memory. The program that needs the calls has hosts
   that connect to each other and must know each other.
 
-No limit changes, and no session of a server grows. A client's session has one more field, a `bool`.
+No limit changes, and no session of a client or a server grows.
 
 ## Tests
 

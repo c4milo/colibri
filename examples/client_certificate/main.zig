@@ -66,19 +66,17 @@ const Wire = struct {
 const Held = struct {
     der: [2048]u8 = undefined,
     room: [tls.constants.limits.certificate_chain_len_max][]const u8 = undefined,
-    chain: []const []const u8 = &.{},
     key: tls.Key = .{},
 
     fn load(held: *Held, crypto: stdx.crypto.Context, side: identity.Side) !tls.Identity {
-        held.chain = try tls.pem.chain(side.chain_pem, &held.der, &held.room);
-        try tls.pem.key(crypto, side.key_pem, held.chain[0], &held.key);
-        return .{ .chain = held.chain, .key = &held.key };
+        const chain = try tls.pem.chain(side.chain_pem, &held.der, &held.room);
+        try tls.pem.key(crypto, side.key_pem, chain[0], &held.key);
+        return .{ .chain = chain, .key = &held.key };
     }
 };
 
 var client_held: Held align(@alignOf(Held)) = .{};
 var server_held: Held align(@alignOf(Held)) = .{};
-var server_identities: [1]tls.Identity align(@alignOf(tls.Identity)) = undefined;
 var client_config: tls.record.ClientConfig align(@alignOf(tls.record.ClientConfig)) = undefined;
 var server_config: tls.record.ServerConfig align(@alignOf(tls.record.ServerConfig)) = undefined;
 var client: tls.record.Client align(@alignOf(tls.record.Client)) = undefined;
@@ -114,8 +112,8 @@ pub fn main(init: std.process.Init) !void {
     try tls.record.present(&client_config, try client_held.load(crypto, identity.client));
 
     // The server admits only a client whose key a pin names.
-    server_identities[0] = try server_held.load(crypto, identity.server);
-    try server_config.init(.{ .identities = &server_identities, .cookie_key = &cookie_key, .crypto = crypto });
+    const server_identity = try server_held.load(crypto, identity.server);
+    try server_config.init(.{ .identities = &.{server_identity}, .cookie_key = &cookie_key, .crypto = crypto });
     try tls.record.require_client(&server_config, &known_clients);
 
     try handshake();

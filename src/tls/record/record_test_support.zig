@@ -282,3 +282,37 @@ pub fn open_all(provider: tls_provider.Provider, wire: *Wire, plaintext: []u8) !
     }
     return error.TestUnexpectedResult;
 }
+
+/// Starts both sides and writes the ClientHello into `to_server`.
+pub fn start_and_hello() !void {
+    to_server = .{};
+    to_client = .{};
+    try client.start(&client_config, now_seconds, null);
+    try server.start(&server_config, now_seconds);
+    to_server.len += (try client.handshake(&.{}, to_server.free())).written;
+}
+
+/// Moves the server's flight, which answers the ClientHello, into `to_client`.
+pub fn server_flight() !void {
+    const flight = try server.handshake(to_server.held(), to_client.free());
+    to_server.take(flight.consumed);
+    to_client.len += flight.written;
+}
+
+/// Bytes of application data each side seals to show its session still works.
+pub const greeting = "hello";
+
+/// Checks that `provider`'s side reports the alert `description` once, from `origin`.
+pub fn expect_alert(provider: tls_provider.Provider, description: tls_provider.Alert, origin: tls_provider.AlertReport.Origin) !void {
+    const report = provider.take_alert().?;
+    try std.testing.expectEqual(origin, report.origin);
+    try std.testing.expectEqual(description, report.description);
+}
+
+/// Seals `greeting` through `from` into `wire` and opens it through `to`.
+pub fn expect_data_moves(from: tls_provider.Provider, to: tls_provider.Provider, wire: *Wire) !void {
+    const sealed = try seal(from, greeting, wire.free());
+    try std.testing.expectEqual(greeting.len, sealed.consumed);
+    wire.len += sealed.written;
+    try std.testing.expectEqualStrings(greeting, scratch[0..try open_all(to, wire, &scratch)]);
+}
