@@ -6,8 +6,8 @@
     .dependencies = .{
         // The Rotor that colibri pins, so a program links one Rotor (decision 181).
         .rotor = .{
-            .url = "git+https://github.com/c4milo/rotor#02004e537ecffca7073b785ecf014ce30043ff0a",
-            .hash = "rotor-0.11.0-YZkxRLRBJwCfjjdmV2aj1tylQyxCUMW6VVFd4zEzcTsD",
+            .url = "git+https://github.com/c4milo/rotor#8079d2343c77ef3ececf5ad30d4363cadfa1b08a",
+            .hash = "rotor-0.12.0-YZkxRKFJKgBpEWaOnXSatyMc9AGQGMk5Pds4To4lgFHB",
         },
     },
     .paths = .{ "build.zig", "build.zig.zon", "harness.zig", "link.zig", "link_datagram.zig", "link_streams.zig" },
