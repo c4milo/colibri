@@ -27,32 +27,9 @@ const clear_alert_len = record_header_len + alert_body_len;
 /// ServerHello, which a server never reads.
 const server_hello_type: u8 = 2;
 
-/// Starts both sides and writes the ClientHello into `to_server`.
-fn start_and_hello() !void {
-    to_server.* = .{};
-    to_client.* = .{};
-    try client.start(&support.client_config, support.now_seconds, null);
-    try server.start(&support.server_config, support.now_seconds);
-    to_server.len += (try client.handshake(&.{}, to_server.free())).written;
-}
-
-/// Moves the server's flight, which answers the ClientHello, into `to_client`.
-fn server_flight() !void {
-    const flight = try server.handshake(to_server.held(), to_client.free());
-    to_server.take(flight.consumed);
-    to_client.len += flight.written;
-}
-
-/// Checks that `provider`'s side read the peer's fatal alert `description`.
-fn expect_peer_alert(provider: tls_provider.Provider, description: ?tls_provider.Alert) !void {
-    const report = provider.take_alert().?;
-    try testing.expectEqual(tls_provider.AlertReport.Origin.peer, report.origin);
-    try testing.expectEqual(description.?, report.description);
-}
-
 test "RFC 9846 §6.2: a server that refuses its first message sends the alert in the clear" {
     try support.configure(support.web_pki, .{});
-    try start_and_hello();
+    try support.start_and_hello();
     to_server.held()[record_header_len] = server_hello_type;
     try testing.expectError(error.HandshakeFailed, server.handshake(to_server.held(), to_client.free()));
     const alert = to_client.free()[0..server.failure_written()];
@@ -65,15 +42,15 @@ test "RFC 9846 §6.2: a server that refuses its first message sends the alert in
     try testing.expectError(error.HandshakeFailed, client.handshake(to_client.held(), to_server.free()));
     try testing.expectEqual(0, client.failure_written());
     try testing.expectEqual(null, client.alert());
-    try expect_peer_alert(client.provider(), server.alert());
+    try support.expect_alert(client.provider(), server.alert().?, .peer);
 }
 
 test "RFC 9846 §6.2: a client that refuses the server's chain sends the alert sealed" {
     // The leaf's own key is no anchor of the chain.
     const impostor = [_]values.Anchor{.{ .subject = support.root_name, .spki = support.public_key }};
     try support.configure(.{ .trust = .{ .web_pki = .{ .anchors = &impostor, .server_name = "localhost" } }, .alpn = &support.protocols, .crypto = support.crypto }, .{});
-    try start_and_hello();
-    try server_flight();
+    try support.start_and_hello();
+    try support.server_flight();
     try testing.expectError(error.HandshakeFailed, client.handshake(to_client.held(), to_server.free()));
     // The client's write key is installed after the ServerHello, so the alert is sealed.
     try testing.expectEqual(record.alert_record_len, client.failure_written());
@@ -81,13 +58,13 @@ test "RFC 9846 §6.2: a client that refuses the server's chain sends the alert s
     // The server reads it as the client's fatal alert, which nothing answers.
     try testing.expectError(error.HandshakeFailed, server.handshake(to_server.held(), to_client.free()));
     try testing.expectEqual(0, server.failure_written());
-    try expect_peer_alert(server.provider(), client.alert());
+    try support.expect_alert(server.provider(), client.alert().?, .peer);
 }
 
 test "RFC 9846 §6.2: a server that refuses the client's Finished sends the alert sealed" {
     try support.configure(support.web_pki, .{});
-    try start_and_hello();
-    try server_flight();
+    try support.start_and_hello();
+    try support.server_flight();
     const finished = try client.handshake(to_client.held(), to_server.free());
     to_client.take(finished.consumed);
     to_server.len += finished.written;
@@ -100,13 +77,13 @@ test "RFC 9846 §6.2: a server that refuses the client's Finished sends the aler
     // The client, whose handshake completed, opens it as the server's fatal alert.
     const provider = client.provider();
     try testing.expectError(error.TlsFailed, provider.decrypt_record(to_client.held(), &support.scratch));
-    try expect_peer_alert(provider, server.alert());
+    try support.expect_alert(provider, server.alert().?, .peer);
 }
 
 test "chapulin's decision 247: a record opened before the handshake completes leaves its input and the handshake's buffer as they were" {
     try support.configure(support.web_pki, .{});
-    try start_and_hello();
-    try server_flight();
+    try support.start_and_hello();
+    try support.server_flight();
     // The client's handshake holds its receive buffer until it completes. The server's flight
     // waits in `to_client`, and its first record is the ServerHello.
     const kept = support.scratch[0..client.receive_buffer.len];
@@ -123,8 +100,8 @@ test "chapulin's decision 247: a record opened before the handshake completes le
 
 test "a client reads nothing while its output cannot take a whole alert" {
     try support.configure(support.web_pki, .{});
-    try start_and_hello();
-    try server_flight();
+    try support.start_and_hello();
+    try support.server_flight();
     var short: [record.alert_record_len - 1]u8 = undefined;
     const waited = try client.handshake(to_client.held(), &short);
     try testing.expectEqual(0, waited.consumed + waited.written);
