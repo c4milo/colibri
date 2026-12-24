@@ -3346,6 +3346,46 @@ const anchors = try tls.pem.anchors(identity.bundle_pem, &anchor_der, &anchor_ro
 - `init` returns `error.IdentityUnfilled` for a key with no scheme.
 - `init` returns `error.IdentityUnavailable` for ML-DSA-87 on a target other than arm64 or x86-64.
 
+### Client certificates
+
+A server can ask its client for a certificate, and admit only the clients whose keys it knows
+([decision 202](decisions/0202-a-server-knows-its-clients-by-pins.md)). It works over TCP, with
+`tls.record` alone. From
+[`examples/client_certificate/main.zig`](../examples/client_certificate/main.zig), the client trusts
+the server's pin and presents its own certificate:
+
+```zig
+try client_config.init(.{ .trust = .{ .pins = .{ .pins = &known_servers } }, .crypto = crypto });
+try tls.record.present(&client_config, try client_held.load(crypto, identity.client));
+```
+
+The server names the clients that it admits:
+
+```zig
+try tls.record.require_client(&server_config, &known_clients);
+```
+
+After the handshake, it reads which client is on the connection:
+
+```zig
+const host = server.client_pin_index() orelse return error.ClientUnknown;
+```
+
+- A `tls.Pin` is the SHA-256 of a key's DER SubjectPublicKeyInfo. The server judges no name, date or
+  issuer of the certificate, and the client proves that it holds the key.
+- Call `present` and `require_client` after the configuration's `init`, and before a session starts.
+  Keep the pins, the chain and the key in place while a session uses them.
+- `present` takes one identity for each scheme, ECDSA P-256 and RSA-PSS. It returns
+  `error.IdentityUnavailable` for ML-DSA-87.
+- `require_client` returns `error.NoPins` for an empty list.
+- The client's `handshake` completes before the server judges the certificate. A client that the
+  server refuses reads an alert from its first `decrypt_record`. So the client must not take a
+  completed handshake for an admission.
+- A client that presents needs room for its whole chain in the output of `handshake`. Without it,
+  the handshake fails with `error.OutputTooSmall`.
+- A server that asks issues no ticket and accepts none. Each connection proves the key again.
+- `server.Engine`, `client.ConnectionPool` and QUIC have no such call.
+
 ### QUIC and the assertion hook
 
 - A `tls.quic.Client` or `tls.quic.Server` hands `provider()` and `suite()` to the

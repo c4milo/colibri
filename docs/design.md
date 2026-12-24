@@ -674,6 +674,7 @@ library.
 | <a id="step-144"></a>[144](design/steps/step-144.md) | Step 144 — a program wakes a request that waits: `ctx.handle()`, `ctx.now_ns()` and `wake` on the engine, the router and `colibri.Server` (decision 199), 2026-12-22 |
 | <a id="step-145"></a>[145](design/steps/step-145.md) | Step 145 — a route reads the client's address: `ctx.client_address()`, `Engine.client_address`, and an address on `accept` and on a host's `.accepted_from` (decision 200), 2026-12-23 |
 | <a id="step-146"></a>[146](design/steps/step-146.md) | Step 146 — the `s3` module builds and signs the requests of S3, and `http.uri` reads an https origin and percent-encodes a path or a query, 2026-12-23 |
+| <a id="step-147"></a>[147](design/steps/step-147.md) | Step 147 — a client presents a certificate over TCP, and a server admits it by the pin of its key, 2026-12-24 |
 
 ## 9. Test-only entry points
 
