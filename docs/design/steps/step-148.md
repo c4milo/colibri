@@ -91,6 +91,8 @@ Run in an x86-64 Linux container, on main's 69c9603 with the change (66b9f549):
   `router-check` and the comparison of `bench-memory` too.
 - `zig build examples`: passes, on that commit with the moved pins.
 - `bash tools/doc_snippets.sh`: every Zig block is an excerpt of code that runs.
-- A last commit moves each example's pin to 66b9f549, which holds the change (decision 181).
+- `zig build test` after the review, on 304bb80: 5,015 of 5,017 tests passed and 2 skipped.
+- `zig build examples` passes on de3cc9c0 too, which has stdx adf62086 and its TOML parser.
+- Each example pins de3cc9c0, which holds the change (decision 181).
 
 The tests did not run on macOS there, and `zig build verify` and the benchmarks did not run.
