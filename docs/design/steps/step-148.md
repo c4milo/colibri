@@ -75,4 +75,12 @@ The mutations of the first two are CAUGHT, and are in the count above.
 
 ## Checks met
 
-CHECKS
+Run in an x86-64 Linux container, on main's 69c9603 with the change (66b9f549):
+
+- `zig build test --summary all`: 5,012 of 5,014 tests passed and 2 skipped. It runs the lint,
+  `router-check` and the comparison of `bench-memory` too.
+- `zig build examples`: passes, on that commit with the moved pins.
+- `bash tools/doc_snippets.sh`: every Zig block is an excerpt of code that runs.
+- A last commit moves each example's pin to 66b9f549, which holds the change (decision 181).
+
+The tests did not run on macOS there, and `zig build verify` and the benchmarks did not run.
