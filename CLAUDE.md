@@ -387,7 +387,8 @@ Everything below exists. Change this section when a step adds or renames a comma
   `std.mem.copyForwards` or `std.mem.copyBackwards`, which copy one byte a step in Zig 0.16;
   `@memmove` in their place, design §8 step 55) and memset-export (each program whose build
   links stdx exports stdx's vector `memset` from its root file, and a new program that links no
-  stdx joins the rule's `excluded_programs`; decision 198). The io rule exempts `src/testing/` and,
+  stdx joins the rule's `excluded_programs`; decision 198) and dependency-pins (each project of the
+  tree pins the version of a package that the root `build.zig.zon` pins). The io rule exempts `src/testing/` and,
   of `src/colibri/`, the Rotor adapter and the tests of `.private` on loopback. Every rule
   `tools/lint/main.zig` registers runs, and a canary tree in `build/lint.zig` proves it. A third
   run over the files rotor-import allows must exit 0. The
@@ -1059,7 +1060,8 @@ Everything below exists. Change this section when a step adds or renames a comma
   (decision 159, design §8 step 44j). `tools/ci.sh` runs all three.
 - Commit messages: `zig build hooks` once after cloning points `core.hooksPath` at `.githooks`;
   `zig build lint-commits` checks `origin/main..HEAD`; `zig build install-commit-lint` installs the
-  linter the hook runs. `.githooks/pre-push` is a copy of pepegrillo's `hooks/pre-push`, and
+  linter the hook runs. When the messages pass, the hook runs `zig build pre-push`: the format check
+  and the lint. `.githooks/pre-push` is a copy of pepegrillo's `hooks/pre-push`, and
   `zig build test` fails when the two differ.
 - Tooling: the first build on a machine fetches pepegrillo (decision 36), Rotor (decision 58), the
   `qifs` vectors (decision 75), chapulin (decision 94), stdx (decision 90) and sapo (decision

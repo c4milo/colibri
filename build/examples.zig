@@ -56,10 +56,16 @@ pub fn add(b: *std.Build, optimize: std.builtin.OptimizeMode) void {
     }
 }
 
+/// The two steps that `add_fmt` adds.
+pub const Fmt = struct {
+    fmt: *std.Build.Step,
+    exclude_check: *std.Build.Step,
+};
+
 /// `zig build fmt`: `zig fmt --check` over `paths`, with each project's `zig-pkg/` left out, and
 /// `zig build fmt-exclude-check`, which `zig build test` runs. The check runs the same command over
 /// a tree whose example has a `zig-pkg/` with a file that does not parse, and it must pass.
-pub fn add_fmt(b: *std.Build, paths: []const []const u8) *std.Build.Step {
+pub fn add_fmt(b: *std.Build, paths: []const []const u8) Fmt {
     const fmt = b.step("fmt", "Check formatting of every Zig source, each example's zig-pkg/ left out");
     fmt.dependOn(&fmt_run(b, paths, b.path(".")).step);
     const tree = b.addWriteFiles();
@@ -70,7 +76,7 @@ pub fn add_fmt(b: *std.Build, paths: []const []const u8) *std.Build.Step {
     _ = tree.add(b.fmt("examples/{s}/{s}/package/broken.zig", .{ projects[0].name, package_directory }), "fn broken( {\n");
     const check = b.step("fmt-exclude-check", "Check that zig build fmt leaves out each example's zig-pkg/");
     check.dependOn(&fmt_run(b, paths, tree.getDirectory()).step);
-    return check;
+    return .{ .fmt = fmt, .exclude_check = check };
 }
 
 /// `zig fmt --check` over `paths`, from `root`, with the `zig-pkg/` of each project left out.

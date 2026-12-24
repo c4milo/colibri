@@ -16,7 +16,7 @@
 //! Exit status: 0 when nothing was found, 1 when any finding was reported or a file failed to read,
 //! 2 on a usage error.
 //!
-//! Fourteen rules are pepegrillo's, configured in the file named after each. `module-graph`,
+//! Fifteen rules are pepegrillo's, configured in the file named after each. `module-graph`,
 //! `rfc-citation`, `peer-index`, `root-exports`, `rotor-import` and `memset-export` are colibri's
 //! own, written against pepegrillo's readers.
 //!
@@ -49,6 +49,7 @@ const rules = .{
     @import("kept_options_pointer.zig"),
     @import("slow_std.zig"),
     @import("memset_export.zig"),
+    @import("dependency_pins.zig"),
 };
 
 const Linter = pepegrillo.lint.Linter(rules);
@@ -83,6 +84,7 @@ test "the registered rules are exactly the rules CLAUDE.md names" {
         "kept-options-pointer",
         "slow-std",
         "memset-export",
+        "dependency-pins",
     };
     try testing.expectEqual(expected.len, Linter.count);
     inline for (rules, 0..) |rule, index| {

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# pre-push: refuse a push whose commits break the project's commit rules, checked by the project's
-# commit_lint binary, which forwards to pepegrillo's commit-message linter.
+# pre-push: refuse a push whose commits break the project's commit rules, or from a tree that fails
+# the project's quick checks. The project's commit_lint binary checks the commits, and forwards to
+# pepegrillo's commit-message linter. The project's build step `pre-push` holds the quick checks.
 #
 # git runs this hook with the remote name as $1 and its URL as $2, and writes one line per ref
 # being pushed on standard input:
@@ -13,7 +14,10 @@
 #   - a remote sha of all zeros means the branch is new on the remote, so the hook lints
 #     `<local sha> --not --remotes`, the commits reachable from the branch and from no
 #     remote-tracking ref, which is exactly what the push adds to the remote;
-#   - otherwise it lints <remote sha>..<local sha>, the commits the push adds.
+#   - otherwise it lints `<local sha> --not <remote sha> --remotes`, the commits that neither the
+#     remote branch nor another remote-tracking ref holds. After a rebase onto a newer main, the
+#     range <remote sha>..<local sha> also holds main's own commits, which the push does not add and
+#     its author cannot correct.
 #
 # `--not --remotes` needs no refs/remotes/<remote>/HEAD and no guess at how many commits are new,
 # so a fresh clone whose history predates the rules does not have that history linted on its
@@ -28,6 +32,11 @@
 # point imports the pepegrillo module, which only the project's build can resolve. The hook reads
 # local git objects only. The one build may fetch the project's pinned dependencies when the Zig
 # cache does not hold them yet.
+#
+# When the push adds commits whose messages pass, the hook runs `zig build pre-push`. The project
+# puts the format check and its linters behind that step, and leaves out what takes minutes: a person
+# waits for each push. The step reads the files of the work tree, and not the commits of the push. So
+# it can refuse a push for a change that no commit holds yet.
 
 set -euo pipefail
 
@@ -37,6 +46,8 @@ readonly absent_sha_pattern='^0+$'
 readonly compiled_linter="zig-out/bin/commit_lint"
 # The build step that installs the linter binary.
 readonly install_step="install-commit-lint"
+# The build step that runs the project's quick checks.
+readonly check_step="pre-push"
 # The exit status the linter reports when it ran and found a rule violated. Any other non-zero
 # status is the linter itself failing.
 readonly linter_found_violations=1
@@ -73,7 +84,7 @@ revisions_for() {
     printf '%s\n--not\n--remotes\n' "$local_sha"
     return 0
   fi
-  printf '%s..%s\n' "$remote_sha" "$local_sha"
+  printf '%s\n--not\n%s\n--remotes\n' "$local_sha" "$remote_sha"
 }
 
 # Runs the linter over the revision arguments it is given, printing one line per finding and
@@ -83,9 +94,26 @@ run_linter() {
   "$compiled_linter" --range "$@" </dev/null
 }
 
+# Runs the project's quick checks. Standard input is closed and the output goes to standard error, as
+# for the linter's build.
+run_checks() {
+  if ! command -v zig >/dev/null 2>&1; then
+    echo "pre-push: no zig on PATH, so zig build $check_step cannot run" >&2
+    return 1
+  fi
+  if ! zig build "$check_step" </dev/null >&2; then
+    echo "pre-push: zig build $check_step failed. Fix what it names, commit, and push again," \
+      "or push with --no-verify to skip this hook" >&2
+    return 1
+  fi
+}
+
 ensure_linter
 
 status=0
+# Set when the push adds commits whose messages pass. A push that deletes a ref, or that puts a tag on
+# a commit that the remote holds, has nothing to check.
+adds_commits=0
 # Set when a message broke a rule, which is the only case a rebase fixes. A linter that failed to
 # run says so on its own line instead.
 found_violations=0
@@ -109,6 +137,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     if [[ -n "$findings" ]]; then
       printf '%s\n' "$findings" >&2
     fi
+    if [[ -n "$(git rev-list --max-count=1 "${revisions[@]}" </dev/null)" ]]; then
+      adds_commits=1
+    fi
     continue
   fi
 
@@ -129,5 +160,8 @@ done
 if [[ "$found_violations" -ne 0 ]]; then
   echo "pre-push: fix the messages with git rebase -i," \
     "or push with --no-verify to skip this hook" >&2
+fi
+if [[ "$adds_commits" -ne 0 ]]; then
+  run_checks || status=1
 fi
 exit "$status"
