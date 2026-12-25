@@ -38,6 +38,7 @@ const canary_rules = [_][]const u8{
     "kept-options-pointer",
     "slow-std",
     "memset-export",
+    "dependency-pins",
 };
 
 /// The most lines a hand-written file may hold (tools/lint/file_length.zig).
@@ -126,6 +127,12 @@ const canary_program =
 /// `colibri`, and allows in its Rotor adapter and in `src/testing/`.
 const canary_rotor_source =
     \\const rotor = @import("rotor");
+    \\
+;
+
+/// A project that pins another stdx than build.zig.zon, which the dependency-pins rule refuses.
+const canary_manifest =
+    \\.{ .dependencies = .{ .stdx = .{ .hash = "stdx-canary" } } }
     \\
 ;
 
@@ -242,6 +249,7 @@ fn add_canary_tree(b: *std.Build) std.Build.LazyPath {
     _ = tree.add("src/server/canary_rotor.zig", canary_rotor_source);
     _ = tree.add("src/colibri/client.zig", canary_rotor_source);
     _ = tree.add("bench/canary_main.zig", canary_program);
+    _ = tree.add("examples/canary/build.zig.zon", canary_manifest);
     return tree.getDirectory();
 }
 

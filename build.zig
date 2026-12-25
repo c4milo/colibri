@@ -118,7 +118,7 @@ pub fn build(b: *std.Build) void {
 
     const install_step = b.getInstallStep();
     const test_step = b.step("test", "Run the lint, then every module's unit tests");
-    test_step.dependOn(lint.add(b, .{
+    const lint_step = lint.add(b, .{
         .source_directories = &source_directories,
         .rule_directories = &lint_rule_directories,
         .rule_files = &lint_rule_files,
@@ -130,7 +130,8 @@ pub fn build(b: *std.Build) void {
             .name = "lint",
             .root_module = tool_module(b, pepegrillo, "tools/lint/main.zig"),
         }),
-    }));
+    });
+    test_step.dependOn(lint_step);
 
     // The tests of `tls`, `server` and `client` compile from roots that add the test identity,
     // which no packaged module imports (build/modules_test_roots.zig).
@@ -232,7 +233,12 @@ pub fn build(b: *std.Build) void {
     add_hooks_step(b);
 
     // A person who builds an example in its folder fetches its packages there (decision 181).
-    test_step.dependOn(examples.add_fmt(b, &(.{"build.zig"} ++ source_directories)));
+    const fmt = examples.add_fmt(b, &(.{"build.zig"} ++ source_directories));
+    test_step.dependOn(fmt.exclude_check);
+
+    const pre_push = b.step("pre-push", "Run the quick checks that " ++ pre_push_hook ++ " runs");
+    pre_push.dependOn(fmt.fmt);
+    pre_push.dependOn(lint_step);
 
     // After every step is made: `zig build test` fails when it does not run a `-check` step.
     check_steps.require(b, test_step);

@@ -25,7 +25,8 @@ zig build hooks
 zig build test
 ```
 
-`zig build hooks` points git at `.githooks`, which checks commit messages. `zig build test` runs
+`zig build hooks` points git at `.githooks`. Before each push, the hook checks the commit
+messages, the format and the lint. `zig build test` runs
 the lint first, then every module's tests and the golden corpus. The first build fetches the
 packages `build.zig.zon` pins: stdx, which the library links, and pepegrillo, sapo, Rotor and the
 QPACK vectors, which the tooling and the tests use. stdx brings chapulin, the TLS stack, as
