@@ -415,6 +415,7 @@ These fields of `client.Config` are the ones a program sets most:
 | `idle_timeout_ms` | 30,000 | The QUIC idle timeout the client advertises. |
 | `timeouts.connect_ns` | 10 s | The bound on each TCP connect. Null turns it off. |
 | `timeouts.handshake_ns` | 10 s | The bound on the TLS handshake of each TCP connection. Null turns it off. |
+| `timeouts.silence_ns` | none | How long the server of a TCP connection may stay silent while a request waits for it. |
 | `timeouts.drop_ns` | 50 ms | How long an h11 connection drops a cancelled response. |
 
 The client resumes TLS sessions ([decision
@@ -1812,6 +1813,7 @@ fields:
 | `codings` and the decoder pools | none | Content codings offered and their decoders ([decision 101](decisions/0101-the-client-and-server-code-content.md)). |
 | `timeouts.connect_ns` | 10 s | How long a TCP connect may take; your loop applies it, as `colibri.Client` does. |
 | `timeouts.handshake_ns` | 10 s | How long the TLS handshake of a TCP connection may take ([decision 204](decisions/0204-a-client-bounds-the-tls-handshake.md)). |
+| `timeouts.silence_ns` | none | How long the server of a TCP connection may stay silent while a request waits for it ([decision 206](decisions/0206-a-client-can-bound-a-servers-silence.md)). |
 | `timeouts.drop_ns` | 50 ms | How long an h11 connection drops a cancelled response ([decision 146](decisions/0146-an-h11-client-bounds-the-drop.md)). |
 | `idle_timeout_ms` | 30 s | QUIC's idle timeout. |
 | `congestion_controller` | `.bbr` | QUIC's controller: `.bbr`, `.cubic` or `.newreno` ([decision 133](decisions/0133-the-congestion-controller-is-cubic-in.md)). |
@@ -2083,10 +2085,18 @@ fn sleep_ns() u64 {
 ```
 
 `deadline_ns` names the instant the pool next needs `on_instant`. The pool's limits are
-`timeouts.handshake_ns`, `timeouts.drop_ns` and QUIC's idle timeout. Your loop applies
+`timeouts.handshake_ns`, `timeouts.silence_ns`, `timeouts.drop_ns` and QUIC's idle timeout. Your loop applies
 `timeouts.connect_ns`. No deadline bounds a whole exchange, so set your own limit on each one and
 call `cancel` when it passes.
 
+- `timeouts.silence_ns` closes a connection whose server sends nothing for that long. It is off by default,
+  because a server can answer late or send an event once an hour and be healthy. The pool sends a GET
+  or another idempotent request once more on a new connection when no byte of its answer arrived. Such
+  a request can take two limits. A limit shorter than the time that a slow network needs to take the
+  bytes in the system's send buffer ends a healthy upload.
+- With `silence_ns`, read what your sockets hold before you call `on_instant`. Then a loop that wakes late
+  does not end a connection whose answer has arrived. After a `close`, close the socket when its peer
+  takes none of the last bytes for the limit. `colibri.Client` does both.
 - `cancel(id, now_ns)` ends an exchange with no `finished` event; h2 and h3 reset its stream.
 - h11 reads and drops the rest of a cancelled response ([decision
   146](decisions/0146-an-h11-client-bounds-the-drop.md)).
@@ -2289,7 +2299,8 @@ and the client in `client.zig`.
   8441's extended CONNECT ([decision 19](decisions/0019-extended-connect-no.md)).
 - One tunnel takes one connection, until the connection closes.
 - No deadline runs on a tunnel that waits, in the server or in a pool. The server's send
-  deadline still bounds bytes that the peer does not read. A program bounds a tunnel's silence
+  deadline and a pool's `silence_ns` still bound bytes that the peer does not read, and `silence_ns`
+  bounds the wait for the upgrade's answer. A program bounds a tunnel's silence
   with a Ping.
 - While a tunnel's response waits for `writable`, the server's engine consumes none of the
   tunnel's bytes. A program passes them again after the `writable`, as it passes any bytes that
