@@ -1,6 +1,6 @@
 //! The instants that a TCP connection of the client waits for: the end of its TLS handshake's time
-//! (decision 204), of h11's drop (decision 146), and of the time that its server may stay silent
-//! (decision 206). `Connection.deadline_ns` and `Connection.on_instant` call them.
+//! (decision 204), of h11's drop (decision 146), and of the read timeout (decision 206).
+//! `Connection.deadline_ns` and `Connection.on_instant` call them.
 const std = @import("std");
 const assert = std.debug.assert;
 const connection_module = @import("connection.zig");
@@ -13,15 +13,15 @@ const Slot = @import("../slots.zig").Slot;
 pub fn next(connection: *Connection) ?u64 {
     if (connection.phase == .handshake) return connection.handshake_until_ns;
     if (connection.phase != .open) return null;
-    const silence_ns = silence_end_ns(connection) orelse return drop_end_ns(connection);
-    return @min(silence_ns, drop_end_ns(connection) orelse silence_ns);
+    const read_ns = read_end_ns(connection) orelse return drop_end_ns(connection);
+    return @min(read_ns, drop_end_ns(connection) orelse read_ns);
 }
 
-/// Ends a connection whose handshake or whose server's silence ran out at `now_ns`, and fails one
+/// Ends a connection whose handshake or whose read timeout ran out at `now_ns`, and fails one
 /// whose drop ran out.
 pub fn on_instant(connection: *Connection, now_ns: u64) void {
     const is_open = connection.phase == .open;
-    const end_ns = if (is_open) silence_end_ns(connection) else next(connection);
+    const end_ns = if (is_open) read_end_ns(connection) else next(connection);
     if (now_ns >= end_ns orelse std.math.maxInt(u64)) {
         // The client closes the connection, and not the server. So a body or a tunnel that runs until
         // the server's close (RFC 9112 §6.3 rule 8) is cut short here, and its exchange ends `closed`.
@@ -34,28 +34,28 @@ pub fn on_instant(connection: *Connection, now_ns: u64) void {
 /// A `receive` at `now_ns` was given `input_len` bytes and took `consumed` of them. The caller gives
 /// the ones left again, so only more bytes than those are news of the server.
 pub fn note_input(connection: *Connection, input_len: usize, consumed: usize, now_ns: u64) void {
-    if (connection.config.silence_ns == null) return;
+    if (connection.config.read_ns == null) return;
     assert(consumed <= input_len);
     note(connection, input_len -| connection.input_left, now_ns);
     if (input_len > 0) connection.input_left = input_len - consumed;
 }
 
 /// A call at `now_ns` read `bytes_len` new bytes of the server, or wrote that many of a request's
-/// content. They start the time of the silence again, and so does the first call after which the server
+/// content. They start the time again, and so does the first call after which the server
 /// has the next step (decision 206). The bytes of a head do not: the system takes them for a server
-/// that is dead too, so requests that keep coming would hide its silence.
+/// that is dead too, so requests that keep coming would hide it.
 pub fn note(connection: *Connection, bytes_len: usize, now_ns: u64) void {
-    if (connection.config.silence_ns == null) return;
+    if (connection.config.read_ns == null) return;
     if (!waits_for_server(connection)) {
-        connection.silent_from_ns = null;
-    } else if (bytes_len > 0 or connection.silent_from_ns == null) {
-        connection.silent_from_ns = now_ns;
+        connection.read_from_ns = null;
+    } else if (bytes_len > 0 or connection.read_from_ns == null) {
+        connection.read_from_ns = now_ns;
     }
 }
 
-fn silence_end_ns(connection: *const Connection) ?u64 {
-    const limit_ns = connection.config.silence_ns orelse return null;
-    const from_ns = connection.silent_from_ns orelse return null;
+fn read_end_ns(connection: *const Connection) ?u64 {
+    const limit_ns = connection.config.read_ns orelse return null;
+    const from_ns = connection.read_from_ns orelse return null;
     // The largest limit saturates, so it never ends.
     return from_ns +| limit_ns;
 }

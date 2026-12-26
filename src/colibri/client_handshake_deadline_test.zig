@@ -176,7 +176,7 @@ test "decision 206: a silent server loses the connection at the limit, and a GET
         const method, const tries = case;
         var handler: Handler = .{ .request = .{ .method = method, .path = "/" } };
         var silent: SilentHost = .{};
-        try start(&handler, false, .{ .silence_ns = limit_ns });
+        try start(&handler, false, .{ .read_ns = limit_ns });
         try silent.settle();
         for (1..tries + 1) |tried| {
             try testing.expectEqual(0, handler.finished);
@@ -197,7 +197,7 @@ test "decision 206: a server that takes no byte cannot hold the socket past the 
     const limit_ns = 3_000_000_000;
     var handler: Handler = .{ .request = .{ .method = "POST", .path = "/", .body = "content" } };
     var silent: SilentHost = .{ .reads = false };
-    try start(&handler, false, .{ .silence_ns = limit_ns });
+    try start(&handler, false, .{ .read_ns = limit_ns });
     try silent.settle();
     silent.now_ns = limit_ns;
     try silent.settle();
@@ -212,7 +212,7 @@ test "decision 206: an answer that arrived before a late turn ends its request" 
     const limit_ns = 3_000_000_000;
     var handler: Handler = .{ .request = .{ .method = "POST", .path = "/" } };
     var silent: SilentHost = .{};
-    try start(&handler, false, .{ .silence_ns = limit_ns });
+    try start(&handler, false, .{ .read_ns = limit_ns });
     try silent.settle();
     silent.now_ns = limit_ns;
     silent.answer();
@@ -227,7 +227,7 @@ test "decision 206: the last bytes of a closed connection have the limit from th
     const second_ns = 1_000_000_000;
     var handler: Handler = .{ .request = .{ .method = "POST", .path = "/", .body = "content" } };
     var silent: SilentHost = .{};
-    try start(&handler, false, .{ .silence_ns = limit_ns });
+    try start(&handler, false, .{ .read_ns = limit_ns });
     try silent.settle();
     silent.answer();
     try silent.settle();

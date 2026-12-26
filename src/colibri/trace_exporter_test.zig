@@ -9,7 +9,7 @@ const exporter_module = @import("trace_exporter.zig");
 const TraceCollector = @import("trace_collector.zig").TraceCollector;
 
 const testing = std.testing;
-const TraceNews = exporter_module.TraceNews;
+const TraceExporterEvent = exporter_module.TraceExporterEvent;
 
 /// A small ring and a small batch, so that a test can fill each one.
 const ring_bytes = 16_384;
@@ -73,10 +73,10 @@ const Collector = struct {
     }
 
     /// One look of the exporter, and the turns of its client until it has no work.
-    fn follow(collector: *Collector) !?TraceNews {
-        const news = collector.exporter.follow(collector.now_ns, started_unix_ns + collector.gained_ns + (collector.now_ns - started_ns));
+    fn poll(collector: *Collector) !?TraceExporterEvent {
+        const event = collector.exporter.poll(collector.now_ns, started_unix_ns + collector.gained_ns + (collector.now_ns - started_ns));
         try collector.settle();
-        return news;
+        return event;
     }
 
     fn settle(collector: *Collector) !void {
@@ -192,16 +192,16 @@ test "decision 203: the spans that ended go out as one OTLP request" {
     const collector = &test_collector;
     try collector.start();
     // With no span there is no request, and the exporter looks again after the interval.
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     try testing.expectEqual(0, collector.connections);
     try testing.expectEqual(host.Wait{ .at_ns = started_ns + interval_ns }, collector.exporter.wait());
     collector.add_span();
     collector.add_span();
     collector.now_ns += interval_ns - 1;
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     try testing.expectEqual(0, collector.requests);
     collector.now_ns += 1;
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     try testing.expectEqual(1, collector.requests);
     try testing.expectEqual(host.Wait.now, collector.exporter.wait());
     const sent = collector.take();
@@ -210,10 +210,10 @@ test "decision 203: the spans that ended go out as one OTLP request" {
     // The time of a span is the time since 1970, as OTLP's fixed64.
     try testing.expect(holds(sent, &std.mem.toBytes(std.mem.nativeToLittle(u64, started_unix_ns))));
     // The answer ends the request, and the next one goes out on the same connection.
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     collector.add_span();
     collector.now_ns += interval_ns;
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     try testing.expectEqual(2, collector.requests);
     try testing.expectEqual(1, collector.connections);
 }
@@ -222,10 +222,10 @@ test "decision 203: a span has the date of the host, when its two clocks drift a
     const collector = &test_collector;
     try collector.start();
     collector.gained_ns = 1;
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     collector.add_span();
     collector.now_ns += interval_ns;
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     try testing.expect(holds(collector.take(), &std.mem.toBytes(std.mem.nativeToLittle(u64, started_unix_ns + 1))));
 }
 
@@ -233,7 +233,7 @@ test "decision 203: an answer longer than the exporter keeps still says that the
     const collector = &test_collector;
     try collector.start();
     collector.answer = "HTTP/1.1 200 OK\r\ncontent-length: 1025\r\n\r\n" ++ "{" ** (constants.limits.trace_answer_bytes_max + 1);
-    try testing.expectEqual(null, try news_of(collector, constants.limits.trace_attempts_max));
+    try testing.expectEqual(null, try event_of(collector, constants.limits.trace_attempts_max));
     try testing.expectEqual(constants.limits.trace_attempts_max, collector.requests);
 }
 
@@ -244,7 +244,7 @@ test "decision 203: more spans than one request holds go out one request after a
     var spans: usize = 0;
     for (0..turns_max) |_| {
         // The clock stands still: a full batch asks for the next one at once.
-        try testing.expectEqual(null, try collector.follow());
+        try testing.expectEqual(null, try collector.poll());
         spans += std.mem.count(u8, collector.take(), "work");
     }
     try testing.expectEqual(120, spans);
@@ -256,30 +256,30 @@ test "decision 203: a busy collector gets the same request again, and the progra
     try collector.start();
     collector.answer = "HTTP/1.1 503 Service Unavailable\r\ncontent-length: 0\r\n\r\n";
     collector.add_span();
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     const first = try testing.allocator.dupe(u8, collector.take());
     defer testing.allocator.free(first);
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     try testing.expectEqual(1, collector.requests);
     collector.answer = Collector.ok;
     collector.now_ns += interval_ns;
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     try testing.expectEqualStrings(first, collector.take());
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     collector.now_ns += interval_ns;
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     try testing.expectEqual(2, collector.requests);
 }
 
-/// The news of `rounds` looks, an interval apart, each of which has a new span.
-fn news_of(collector: *Collector, rounds: usize) !?TraceNews {
-    var found: ?TraceNews = null;
+/// What `poll` gives in `rounds` calls, an interval apart, each of which has a new span.
+fn event_of(collector: *Collector, rounds: usize) !?TraceExporterEvent {
+    var found: ?TraceExporterEvent = null;
     for (0..rounds) |_| {
         collector.add_span();
         for (0..looks) |_| {
-            const news = try collector.follow() orelse continue;
+            const event = try collector.poll() orelse continue;
             try testing.expectEqual(null, found);
-            found = news;
+            found = event;
         }
         collector.now_ns += interval_ns;
     }
@@ -291,13 +291,13 @@ test "decision 203: the program hears once that the collector is away, and once 
     try collector.start();
     collector.refuses_connection = true;
     const attempts = constants.limits.trace_attempts_max;
-    try testing.expectEqual(null, try news_of(collector, attempts - 1));
-    try testing.expectEqual(TraceNews{ .failed = .no_answer }, (try news_of(collector, 1)).?);
+    try testing.expectEqual(null, try event_of(collector, attempts - 1));
+    try testing.expectEqual(TraceExporterEvent{ .failed = .no_answer }, (try event_of(collector, 1)).?);
     try testing.expectEqual(attempts, collector.connections);
-    try testing.expectEqual(null, try news_of(collector, attempts * 2));
+    try testing.expectEqual(null, try event_of(collector, attempts * 2));
     collector.refuses_connection = false;
-    try testing.expectEqual(.recovered, (try news_of(collector, attempts * 2)).?);
-    try testing.expectEqual(null, try news_of(collector, attempts));
+    try testing.expectEqual(.recovered, (try event_of(collector, attempts * 2)).?);
+    try testing.expectEqual(null, try event_of(collector, attempts));
 }
 
 test "decision 203: a request that the collector refuses does not go again" {
@@ -305,10 +305,10 @@ test "decision 203: a request that the collector refuses does not go again" {
     try collector.start();
     collector.answer = "HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\n\r\n";
     collector.add_span();
-    try testing.expectEqual(null, try collector.follow());
-    try testing.expectEqual(TraceNews{ .failed = .refused }, (try collector.follow()).?);
+    try testing.expectEqual(null, try collector.poll());
+    try testing.expectEqual(TraceExporterEvent{ .failed = .refused }, (try collector.poll()).?);
     collector.now_ns += interval_ns;
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     try testing.expectEqual(1, collector.requests);
 }
 
@@ -317,18 +317,18 @@ test "decision 203: a collector that says nothing loses the request at its deadl
     try collector.start();
     collector.answer = null;
     collector.add_span();
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     const deadline_ns = started_ns + constants.limits.trace_timeout_ns;
     try testing.expectEqual(host.Wait{ .at_ns = deadline_ns }, collector.exporter.wait());
     collector.now_ns = deadline_ns - 1;
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     try testing.expectEqual(1, collector.requests);
     collector.now_ns = deadline_ns;
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     _ = collector.take();
     collector.answer = Collector.ok;
     collector.now_ns += interval_ns;
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     try testing.expectEqual(2, collector.requests);
 }
 
@@ -337,15 +337,15 @@ test "decision 206: a collector that reads nothing holds up one connection, and 
     try collector.start();
     collector.reads_nothing = true;
     collector.add_span();
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     try testing.expect(collector.stuck_send != null);
     collector.now_ns += constants.limits.trace_timeout_ns;
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     collector.reads_nothing = false;
     // The connection ends by then, and the same spans go out on a new one.
     collector.now_ns += constants.limits.trace_timeout_ns;
     for (0..2) |_| {
-        _ = try collector.follow();
+        _ = try collector.poll();
         collector.now_ns += interval_ns;
     }
     try testing.expectEqual(2, collector.connections);
@@ -358,9 +358,9 @@ test "decision 203: the program hears how many spans had no place" {
     for (0..1000) |_| collector.add_span();
     const dropped = collector.exporter.tracer.dropped_spans();
     try testing.expect(dropped > 0);
-    try testing.expectEqual(null, try collector.follow());
-    try testing.expectEqual(TraceNews{ .dropped = dropped }, (try collector.follow()).?);
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
+    try testing.expectEqual(TraceExporterEvent{ .dropped = dropped }, (try collector.poll()).?);
+    try testing.expectEqual(null, try collector.poll());
 }
 
 test "decision 203: an exporter stops while a request is out, and its client stops" {
@@ -368,7 +368,7 @@ test "decision 203: an exporter stops while a request is out, and its client sto
     try collector.start();
     collector.answer = null;
     collector.add_span();
-    try testing.expectEqual(null, try collector.follow());
+    try testing.expectEqual(null, try collector.poll());
     try collector.stop();
     // One that sends nothing stops too.
     try collector.start();

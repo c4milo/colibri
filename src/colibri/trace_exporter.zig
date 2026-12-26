@@ -2,14 +2,14 @@
 //! same host (decision 203, design §8 step 148): OTLP, as protobuf over HTTP/1.1
 //! (https://opentelemetry.io/docs/specs/otlp/#otlphttp).
 //!
-//! It holds the tracer that the program's spans go into, and a client. The program calls `follow` in
+//! It holds the tracer that the program's spans go into, and a client. The program calls `poll` in
 //! each round of its loop. By default the client is `.hosted`, and the program's loop drives `http` as
 //! it drives any hosted client. With `.reactor = .attached` it runs on the program's Rotor reactor
-//! (decision 205), and `follow` is all that the program calls. So the program needs no thread and no
+//! (decision 205), and `poll` is all that the program calls. So the program needs no thread and no
 //! second loop.
 //!
 //! A collector that is away stops nothing. A request that failed goes out again a few times, and
-//! then its spans are lost. The spans are lost too when the ring is full. `follow` tells the
+//! then its spans are lost. The spans are lost too when the ring is full. `poll` tells the
 //! program both, and the program writes its log.
 const std = @import("std");
 const assert = std.debug.assert;
@@ -69,8 +69,8 @@ const AttachedConfig = struct {
     unix_ns: u64,
 };
 
-/// What `follow` tells the program, for its log.
-pub const TraceNews = union(enum) {
+/// What `poll` tells the program, for its log.
+pub const TraceExporterEvent = union(enum) {
     /// The collector does not take the spans, which are lost from now on.
     failed: Failure,
     /// The collector takes the spans again.
@@ -116,7 +116,7 @@ pub fn TraceExporter(comptime options: TraceExporterOptions) type {
         /// When the next look for spans is.
         next_ns: u64,
         /// Why the last request failed, or null. `is_told` is whether the program knows.
-        failure: ?TraceNews.Failure,
+        failure: ?TraceExporterEvent.Failure,
         is_told: bool,
         /// A request ended since the last look at the spans that had no place, and those that
         /// the program knows of.
@@ -152,21 +152,21 @@ pub fn TraceExporter(comptime options: TraceExporterOptions) type {
         /// nanoseconds. The clock of an `.attached` exporter is its reactor's. The two clocks drift
         /// apart, so each call corrects the times of the spans that end after it. It only hands a request to `http`, so the loop turns a `.hosted` one
         /// after it and before it waits. The program calls it again, at the latest, as `wait` says.
-        pub fn follow(self: *Self, now_ns: u64, unix_ns: u64) ?TraceNews {
+        pub fn poll(self: *Self, now_ns: u64, unix_ns: u64) ?TraceExporterEvent {
             self.tracer.set_unix_offset(unix_offset(now_ns, unix_ns));
             end_request(self, now_ns);
             if (self.sent == null and now_ns >= self.next_ns) next_request(self, now_ns);
-            return news(self);
+            return next_event(self);
         }
 
-        /// When the program calls `follow` again at the latest.
+        /// When the program calls `poll` again at the latest.
         pub fn wait(self: *const Self) host.Wait {
             const sent = self.sent orelse return .{ .at_ns = self.next_ns };
             return if (self.has_finished) .now else .{ .at_ns = sent.deadline_ns };
         }
 
         /// Sends no more spans: those that wait are lost. The loop runs until `http` has
-        /// stopped, and the program then calls `http.deinit`. It calls `follow` no more.
+        /// stopped, and the program then calls `http.deinit`. It calls `poll` no more.
         pub fn stop(self: *Self, now_ns: u64) void {
             if (self.sent) |sent| {
                 if (!self.has_finished) cancel(self, sent.id, now_ns);
@@ -193,7 +193,7 @@ fn started_ns(config: anytype) u64 {
 
 /// A collector that reads nothing holds the last bytes of a request that the exporter gave up. The
 /// client then closes the connection, so the next request gets a new one (decision 206).
-const timeouts: client.Timeouts = .{ .silence_ns = constants.limits.trace_timeout_ns };
+const timeouts: client.Timeouts = .{ .read_ns = constants.limits.trace_timeout_ns };
 
 /// Starts the client of `exporter`, a pointer to a `TraceExporter`.
 fn start_client(exporter: anytype, config: anytype) @TypeOf(exporter.*).Client.InitError!void {
@@ -206,7 +206,7 @@ fn start_client(exporter: anytype, config: anytype) @TypeOf(exporter.*).Client.I
     return exporter.http.init(&.{ .destination = destination, .pool = pool, .now = .{ .unix_seconds = 0, .monotonic_ns = config.now_ns } }, exporter);
 }
 
-// The steps of `follow`. `exporter` is a pointer to a `TraceExporter`.
+// The steps of `poll`. `exporter` is a pointer to a `TraceExporter`.
 
 fn end_request(exporter: anytype, now_ns: u64) void {
     const sent = exporter.sent orelse return;
@@ -252,7 +252,7 @@ fn send(exporter: anytype, now_ns: u64) void {
 }
 
 /// Why the collector did not take the spans, or null when it did.
-fn outcome(exporter: anytype) ?TraceNews.Failure {
+fn outcome(exporter: anytype) ?TraceExporterEvent.Failure {
     if (!exporter.has_finished) return .no_answer;
     switch (exporter.response.result) {
         // A long answer says no more than its status does.
@@ -269,7 +269,7 @@ fn outcome(exporter: anytype) ?TraceNews.Failure {
 }
 
 /// Ends an attempt. A request that can pass later goes out again after the interval.
-fn settle(exporter: anytype, failure: ?TraceNews.Failure, now_ns: u64) void {
+fn settle(exporter: anytype, failure: ?TraceExporterEvent.Failure, now_ns: u64) void {
     const can_pass = failure != null and failure.? != .refused;
     if (can_pass and exporter.attempts < constants.limits.trace_attempts_max) {
         exporter.next_ns = now_ns + constants.limits.trace_interval_ns;
@@ -282,7 +282,7 @@ fn settle(exporter: anytype, failure: ?TraceNews.Failure, now_ns: u64) void {
 
 /// The next thing that the program does not know. The spans with no place are told once
 /// for each request, so a ring that stays full does not fill the program's log.
-fn news(exporter: anytype) ?TraceNews {
+fn next_event(exporter: anytype) ?TraceExporterEvent {
     if (!exporter.has_settled) return null;
     if (exporter.is_told != (exporter.failure != null)) {
         exporter.is_told = exporter.failure != null;
@@ -302,7 +302,7 @@ fn unix_offset(now_ns: u64, unix_ns: u64) i64 {
 
 test "decision 115: a trace exporter's calls" {
     const public_names = @import("core").public_names;
-    try public_names.expect(TraceExporter(.{}), &.{ "Client", "InitError", "init", "follow", "wait", "stop", "on_finished" });
+    try public_names.expect(TraceExporter(.{}), &.{ "Client", "InitError", "init", "poll", "wait", "stop", "on_finished" });
 }
 
 test {

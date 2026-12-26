@@ -98,10 +98,10 @@ fn add_span() void {
 }
 
 /// One round of the program: the exporter's look, which the program calls, and a tick.
-fn round(now_ns: u64) !?exporter_module.TraceNews {
-    const news = exporter.follow(now_ns, unix_ns);
+fn round(now_ns: u64) !?exporter_module.TraceExporterEvent {
+    const event = exporter.poll(now_ns, unix_ns);
     try testing.expectEqual(0, try reactor.tick(&events, wait_ns_max));
-    return news;
+    return event;
 }
 
 fn start_reactor() !rotor.SchedulingGroup {

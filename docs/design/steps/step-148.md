@@ -18,9 +18,9 @@ The names that a program reaches:
 | `server.RequestContext.trace_context` | gives the request's span as a parent |
 | `server.RequestContext.join_trace` | puts the request into its caller's trace |
 | `client.RequestSpan` | records one request to another service: `start`, `header`, `end` |
-| `colibri.TraceExporter` | holds the tracer and sends its spans: `init`, `follow`, `wait`, `stop`, and the client `http` |
+| `colibri.TraceExporter` | holds the tracer and sends its spans: `init`, `poll`, `wait`, `stop`, and the client `http` |
 | `colibri.TraceExporterCapacity`, `TraceExporterConfig` | size an exporter, and start it |
-| `colibri.TraceNews` | what `follow` tells the program for its log |
+| `colibri.TraceExporterEvent` | what `poll` tells the program for its log |
 | `colibri.TraceCollector` | reads the address of a collector on this host |
 
 The files are `src/server/trace.zig`, `src/server/router/router_pool_trace.zig`,
@@ -68,8 +68,8 @@ A code review of the change found three faults, and each one is corrected:
 
 - `TraceCollector.parse` halted the program on a URL with a password. It returns `CollectorInvalid` now.
 - A client's span lost the status of an answer that broke after its head.
-- No text said that the loop turns `http` after `follow`. Without that turn, no request goes out until
-  the next event. The comment of `follow` and docs/usage.md say it now.
+- No text said that the loop turns `http` after `poll`. Without that turn, no request goes out until
+  the next event. The comment of `poll` and docs/usage.md say it now.
 
 The mutations of the first two are CAUGHT, and are in the count above.
 

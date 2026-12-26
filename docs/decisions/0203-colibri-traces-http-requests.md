@@ -39,13 +39,13 @@ takes spans from the programs of its host and sends them to where people read th
 8. **The status of a span follows OpenTelemetry.** For a server, 5xx is an error, and so is a request
    that the program cancelled. A 4xx and a client that left are not. For a client, 4xx is an error too.
 9. **`colibri.TraceExporter` sends the spans** as OTLP, protobuf over HTTP/1.1. It holds the tracer and
-   a `.hosted` client, which the program's loop drives beside its server. `follow` starts and ends the
+   a `.hosted` client, which the program's loop drives beside its server. `poll` starts and ends the
    requests, and tells the program what to log. It uses no thread and no lock.
 10. **The collector is on the same host.** `colibri.TraceCollector.parse` takes `http://`, an address of
     127.0.0.0/8 or `[::1]`, and a port. The connection has no TLS, so another address is refused. The
     collector holds the encryption and the password for the way out.
 11. **A collector that is away stops nothing.** A request goes out five times, one second apart, and then
-    its spans are lost. A full ring loses spans too. `follow` gives each of both to the program once.
+    its spans are lost. A full ring loses spans too. `poll` gives each of both to the program once.
 
 ## The limits
 

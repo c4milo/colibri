@@ -97,7 +97,7 @@ pub const Turn = files.host.Turn;
 pub const TraceExporter = files.trace_exporter.TraceExporter;
 pub const TraceExporterOptions = files.trace_exporter.TraceExporterOptions;
 pub const TraceExporterConfig = files.trace_exporter.TraceExporterConfig;
-pub const TraceNews = files.trace_exporter.TraceNews;
+pub const TraceExporterEvent = files.trace_exporter.TraceExporterEvent;
 pub const TraceCollector = files.trace_collector.TraceCollector;
 
 comptime {
@@ -122,13 +122,13 @@ test "decision 115: the root exports the names design §8 steps 37, 42, 44 and 7
     // Step 148 adds the five names of the trace exporter (decision 203).
     const public_names = core.public_names;
     try public_names.expect(@This(), &.{
-        "core",                 "wire",                "http",          "tls_provider",   "tls",      "dnssec",
-        "crypto",               "qlog",                "hpack",         "qpack",          "quic",     "h2",
-        "h3",                   "h11",                 "websocket",     "s3",             "server",   "client",
-        "constants",            "Server",              "ServerOptions", "ServerConfig",   "Identity", "InitError",
-        "RunError",             "Client",              "ClientOptions", "ClientConfig",   "SocketId", "OperationId",
-        "Operation",            "Completion",          "Failure",       "Wait",           "Turn",     "TraceExporter",
-        "TraceExporterOptions", "TraceExporterConfig", "TraceNews",     "TraceCollector",
+        "core",                 "wire",                "http",               "tls_provider",   "tls",      "dnssec",
+        "crypto",               "qlog",                "hpack",              "qpack",          "quic",     "h2",
+        "h3",                   "h11",                 "websocket",          "s3",             "server",   "client",
+        "constants",            "Server",              "ServerOptions",      "ServerConfig",   "Identity", "InitError",
+        "RunError",             "Client",              "ClientOptions",      "ClientConfig",   "SocketId", "OperationId",
+        "Operation",            "Completion",          "Failure",            "Wait",           "Turn",     "TraceExporter",
+        "TraceExporterOptions", "TraceExporterConfig", "TraceExporterEvent", "TraceCollector",
     });
     // Each re-export is the module itself, so a type has one identity by either path.
     const testing = @import("std").testing;

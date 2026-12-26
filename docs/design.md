@@ -680,7 +680,7 @@ library.
 | <a id="step-150"></a>[150](design/steps/step-150.md) | Step 150 — a limit on the TLS handshake of a client's TCP connection, 2026-12-26 |
 | <a id="step-151"></a>[151](design/steps/step-151.md) | Step 151 — a server and a client join the program's own Rotor reactor over TCP: the kind `.attached` of `colibri.Server` and `colibri.Client` (decision 205), 2026-12-26 |
 | <a id="step-152"></a>[152](design/steps/step-152.md) | Step 152 — `.attached` serves and speaks HTTP/3, and an `.attached` server may serve HTTP/3 alone (decision 205), 2026-12-26 |
-| <a id="step-153"></a>[153](design/steps/step-153.md) | Step 153 — a limit on the silence of the server of a client's TCP connection (decision 206), 2026-12-26 |
+| <a id="step-153"></a>[153](design/steps/step-153.md) | Step 153 — a read timeout for a client's TCP connection (decision 206), 2026-12-26 |
 | <a id="step-154"></a>[154](design/steps/step-154.md) | Step 154 — traces from the program's reactor, and a listener that closes at `shutdown` (decision 205), 2026-12-26 |
 | <a id="step-155"></a>[155](design/steps/step-155.md) | Step 155 — the Rotor that splits a long UDP send, and the stdx with COSE, 2026-12-26 |
 | <a id="step-156"></a>[156](design/steps/step-156.md) | Step 156 — the option `reactor` of a server, a client and a trace exporter (decision 207), 2026-12-26 |
