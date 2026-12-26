@@ -19,7 +19,10 @@ host can convert any `Wait` into a wait of at most its loop's limit.
 - **The client.** A turn that called the program's `on_finished` or `on_connected` returns `.now`.
   `client_loop.turn` clears the mark `handler_ran` at its start, `handle` and `finish` set it
   when the handler's function ran, and `wait` reads it. The erased handler's `on_finished` and
-  `on_connected` return whether the program's function ran.
+  `on_connected` return whether the program's function ran. The end of a `fetch` sets the mark
+  too (2026-12-26). Before that, each `fetch` returned up to 50 ms after its answer. The test
+  `decision 183: the end of a fetch makes the host turn again at once` without the line of
+  `finish` that sets the mark: `CAUGHT`.
 - **The server.** `server_loop.wait` returns `.now` while a `shutdown` waits for a turn to pass it
   on: a route, or another thread, asked for it after the start of the turn.
 - **colibri's Rotor host** calls `Wait.timeout_ns` with `stop_wait_ns_max` in place of its own

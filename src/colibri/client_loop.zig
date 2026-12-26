@@ -167,7 +167,8 @@ pub fn turn(run: anytype, now_ns: u64, operations: []host.Operation) host.Turn {
 /// When the host calls `turn` next: at once while work is left, at the soonest of the pool's
 /// deadline and each connect's, or when a completion arrives. A turn that called the program's
 /// handler returns `.now` too: the handler may have changed what the program waits for, and the
-/// program reads it before it waits (decision 183).
+/// program reads it before it waits. The end of a `fetch` counts too, for the program that called
+/// it waits for that end (decision 183).
 pub fn wait(state: anytype, full: bool) host.Wait {
     if (full or state.undrained or state.pending.count() > 0 or state.handler_ran) return .now;
     const pool_ns = state.pool.deadline_ns();
@@ -294,8 +295,8 @@ const Clock = struct {
     started_ns: u64,
 };
 
-/// The fields `wait` reads, with nothing else of a client: a pool and a connect with no
-/// deadline. Test-only.
+/// The fields `wait` and `finish` read, with nothing else of a client: a pool and a connect with no
+/// deadline, and a handler that does nothing. Test-only.
 const Waiting = struct {
     const Pool = struct {
         fn deadline_ns(_: *const Pool) ?u64 {
@@ -308,6 +309,14 @@ const Waiting = struct {
         connect_canceled: bool = false,
         connect_deadline_ns: ?u64 = null,
     };
+    const Handler = struct {
+        fn on_finished(_: *Handler, _: *Waiting, _: client.Finished) bool {
+            return false;
+        }
+    };
+    fetching: ?client.RequestId = null,
+    fetched: bool = false,
+    handler: Handler = .{},
     undrained: bool = false,
     handler_ran: bool = false,
     pending: std.bit_set.IntegerBitSet(1) = .initEmpty(),
@@ -323,27 +332,16 @@ test "decision 159: a socket that a turn left to step makes the host turn again 
     try testing.expectEqual(host.Wait.now, wait(&state, false));
 }
 
-/// The fields `finish` reads, with nothing else of a client. Test-only.
-const Fetching = struct {
-    const Handler = struct {
-        fn on_finished(_: *Handler, _: *Fetching, _: client.Finished) bool {
-            return false;
-        }
-    };
-    fetching: ?client.RequestId,
-    fetched: bool = false,
-    handler_ran: bool = false,
-    handler: Handler = .{},
-};
-
 test "decision 183: the end of a fetch makes the host turn again at once" {
     const request: client.Request = .{ .method = "GET", .path = "/" };
     var response: client.Response = .{ .body = &.{} };
     const ended: client.Finished = .{ .id = @enumFromInt(1), .request = &request, .response = &response };
     // The pass that ends a fetch would otherwise wait for its whole tick, for each fetch.
-    var state: Fetching = .{ .fetching = ended.id };
+    var state: Waiting = .{ .fetching = ended.id };
+    try testing.expectEqual(host.Wait.none, wait(&state, false));
     finish(&state, ended);
-    try testing.expect(state.fetched and state.handler_ran);
+    try testing.expect(state.fetched);
+    try testing.expectEqual(host.Wait.now, wait(&state, false));
 }
 
 test "design §8 step 42: a chain is judged at the program's instant plus the run's time since" {
