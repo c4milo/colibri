@@ -33,6 +33,9 @@ Each one changed the code and ran `zig build test-colibri`, or `zig build colibr
 | Mutation | Result |
 | --- | --- |
 | A server that shuts down keeps its listener | CAUGHT |
+| A `.private` server that shuts down keeps its listener until the end of `run` | CAUGHT |
+| `deinit` of a shared server leaves its UDP socket open | CAUGHT |
+| An exporter's client has no limit for a silent collector | CAUGHT |
 | A shared exporter gives a request up and does not cancel it | CAUGHT |
 | A shared exporter's first look is after the reactor's instant | CAUGHT |
 | An exporter of the kind `.private` compiles | CAUGHT |

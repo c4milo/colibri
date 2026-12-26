@@ -209,7 +209,7 @@ fn host_join(self: anytype, shared: *SharedLoop, group: SchedulingGroup, object:
 }
 
 /// Takes the object off the reactor, once it holds no operation and no turn is queued, and
-/// closes its listener.
+/// closes each socket that is still open, such as the one for UDP.
 fn host_leave(self: anytype) void {
     const Self = @TypeOf(self.*);
     assert(!self.has_turn_left());

@@ -144,12 +144,12 @@ pub fn TraceExporter(comptime capacity: TraceExporterCapacity) type {
             self.has_settled = false;
             self.dropped = 0;
             self.tracer.init(&self.ring, config.random, &.{ .unix_offset = unix_offset(now_ns, config.unix_ns) });
-            return start_client(self, config, now_ns);
+            return start_client(self, config);
         }
 
         /// Ends a request that has its answer, and sends the spans that ended since the last one.
         /// The loop calls it in each round, with its clock and the time since 1970, both in
-        /// nanoseconds. The two clocks drift apart, so each call corrects the times of the spans
+        /// nanoseconds. The clock of a `.shared` exporter is its reactor's. The two clocks drift apart, so each call corrects the times of the spans
         /// that end after it. It only hands a request to `http`, so the loop turns a `.hosted` one
         /// after it and before it waits. The program calls it again, at the latest, as `wait` says.
         pub fn follow(self: *Self, now_ns: u64, unix_ns: u64) ?TraceNews {
@@ -196,14 +196,14 @@ fn started_ns(config: anytype) u64 {
 const timeouts: client.Timeouts = .{ .silence_ns = constants.limits.trace_timeout_ns };
 
 /// Starts the client of `exporter`, a pointer to a `TraceExporter`.
-fn start_client(exporter: anytype, config: anytype, now_ns: u64) @TypeOf(exporter.*).Client.InitError!void {
+fn start_client(exporter: anytype, config: anytype) @TypeOf(exporter.*).Client.InitError!void {
     const destination: client.Destination = .{ .addresses = (&exporter.address)[0..1], .port = config.collector.port };
     const pool: client.Config = .{ .authority = config.collector.authority, .protocols = .{ .h2 = false, .h3 = false }, .cpu_features = config.cpu_features, .timeouts = timeouts };
     // In cleartext no certificate has dates to judge, so each client starts at second 0.
     if (@TypeOf(exporter.*).is_shared) {
         return exporter.http.init(&.{ .loop = config.loop, .group = config.group, .destination = destination, .pool = pool, .unix_seconds = 0 }, exporter);
     }
-    return exporter.http.init(&.{ .destination = destination, .pool = pool, .now = .{ .unix_seconds = 0, .monotonic_ns = now_ns } }, exporter);
+    return exporter.http.init(&.{ .destination = destination, .pool = pool, .now = .{ .unix_seconds = 0, .monotonic_ns = config.now_ns } }, exporter);
 }
 
 // The steps of `follow`. `exporter` is a pointer to a `TraceExporter`.
