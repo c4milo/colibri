@@ -12,8 +12,8 @@
         },
         // The stdx colibri pins, so Zig gives both requests one package.
         .stdx = .{
-            .url = "git+https://github.com/c4milo/stdx#4af769c02c59ddad99a5db3c1ffbe7bfe0456a87",
-            .hash = "stdx-0.14.0-BD60ts0DcwCHn4nSshWlxvFMLtTJNID6D0MsHOGEhJ9a",
+            .url = "git+https://github.com/c4milo/stdx#6548333953d50f5d0b598998b6e141eba637ccc0",
+            .hash = "stdx-0.14.0-BD60ts9GcwDSpEgnyztzK0XPmAYFMt3ueYLl0vPpL1ab",
         },
         // The Rotor colibri pins, so Zig gives both requests one package.
         .rotor = .{
