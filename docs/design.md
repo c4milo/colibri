@@ -679,6 +679,7 @@ library.
 | <a id="step-149"></a>[149](design/steps/step-149.md) | Step 149 — colibri takes the stdx that encrypts stored data: `dnssec` and `tls.quic.Retry` take the program's `stdx.crypto.Context`, and a client's sessions share one array of trust anchors, 2026-12-26 |
 | <a id="step-150"></a>[150](design/steps/step-150.md) | Step 150 — a limit on the TLS handshake of a client's TCP connection, 2026-12-26 |
 | <a id="step-151"></a>[151](design/steps/step-151.md) | Step 151 — a server and a client join the program's own Rotor reactor over TCP: the kind `.shared` of `colibri.Server` and `colibri.Client` (decision 205), 2026-12-26 |
+| <a id="step-152"></a>[152](design/steps/step-152.md) | Step 152 — `.shared` serves and speaks HTTP/3, and a `.shared` server may serve HTTP/3 alone (decision 205), 2026-12-26 |
 
 ## 9. Test-only entry points
 

@@ -56,7 +56,7 @@ const Cancelable = struct { socket: host.SocketId, id: host.OperationId };
 fn submit_one(self: anytype, operation: rotor.Operation, cancelable: ?Cancelable) void {
     var handles: [1]rotor.Handle = undefined;
     const taken = self.submit_to_loop(operation, &handles);
-    assert(taken == 1);
+    if (taken != 1) self.loop_full();
     const named = cancelable orelse return;
     self.cancelable[@intFromEnum(named.socket)] = named.id;
     self.handles[@intFromEnum(named.socket)] = handles[0];

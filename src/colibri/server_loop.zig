@@ -143,8 +143,10 @@ pub fn complete(run: anytype, completion: *const host.Completion, now_ns: u64) v
     const slot = state.operations.held(completion.id);
     if (!completion.more) state.operations.finish(slot);
     const tcp_connections = state.sockets.len;
-    if (slot == accept_slot(tcp_connections)) return on_accept(run, completion.result, now_ns);
     if (state.udp.served and state.udp.owns(slot)) return server_udp.complete(run, slot, completion, now_ns);
+    // A server for h3 alone writes the operations of its UDP socket and no others.
+    if (tcp_connections == 0) unreachable;
+    if (slot == accept_slot(tcp_connections)) return on_accept(run, completion.result, now_ns);
     const index = slot / socket_module.slots_per_socket;
     const kind: socket_module.Kind = @enumFromInt(slot % socket_module.slots_per_socket);
     const socket = &state.sockets[index];
@@ -235,6 +237,8 @@ fn free_socket(state: anytype) ?usize {
 fn serve(run: anytype, now_ns: u64) void {
     const state = run;
     pending_sockets.allow_events(state);
+    // A server for h3 alone has no TCP socket to step.
+    if (state.sockets.len == 0) return;
     for (0..pending_sockets.steps_max(state)) |_| {
         if (state.events_left == 0) return;
         const index = pending_sockets.next(state) orelse return;

@@ -274,7 +274,8 @@ fn on_connection_event(state: anytype, reported: *const server.Event) void {
         .half_close => |handle| named(state, handle).half_closing = true,
         .close => |handle| named(state, handle).closing = true,
         // A QUIC connection has no socket of its own, and its slot frees in the engine.
-        .ended => |over| if (is_tcp(state, over.connection)) {
+        // A server for h3 alone has no entry, which the compiler must know to leave the lines out.
+        .ended => |over| if (state.entries.len > 0 and is_tcp(state, over.connection)) {
             // The slot takes another connection from here on, and the entry stays its socket's.
             named(state, over.connection).attached = false;
             state.entry_of[over.connection.slot] = null;
@@ -293,6 +294,8 @@ fn is_tcp(state: anytype, handle: server.ConnectionHandle) bool {
 
 /// The entry of the connection `handle` names, which the loop steps.
 fn named(state: anytype, handle: server.ConnectionHandle) *Entry {
+    // The engine asks for a send or a close of a TCP connection alone, and a server for h3 alone holds none.
+    if (state.entries.len == 0) unreachable;
     const index = state.entry_of[handle.slot].?;
     const entry = &state.entries[index];
     // The engine reports nothing of a connection after its `ended`, which empties the slot's

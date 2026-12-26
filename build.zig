@@ -25,7 +25,7 @@
 //! tools take lazy packages, pepegrillo first, which only the root build requests, so a project
 //! depending on colibri never fetches them (decision 36). Rotor is lazy too: a dependent fetches it
 //! only when it passes `.rotor = true`, for the `.private` and `.shared` kinds of the `colibri` module
-//! (decisions 159 and 204). The module graph is build/modules.zig.
+//! (decisions 159 and 205). The module graph is build/modules.zig.
 const std = @import("std");
 const assert = std.debug.assert;
 const modules = @import("build/modules.zig");

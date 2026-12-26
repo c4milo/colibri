@@ -8,6 +8,7 @@ const server = @import("server");
 const constants = @import("constants.zig");
 const datagram_socket = @import("datagram_socket.zig");
 const host = @import("host.zig");
+const pump = @import("server_pump.zig");
 
 /// Whether the server serves h3: `quic_slots` and an identity. RFC 9114 §3.1: h3 runs over QUIC,
 /// which needs TLS (RFC 9001 §4).
@@ -29,15 +30,12 @@ pub fn complete(run: anytype, slot: u32, completion: *const host.Completion, now
     run.udp.complete(slot, completion, run, take, now_ns);
 }
 
-/// Passes a datagram to the engine, then routes every event it reports until it reports none.
+/// Passes a datagram to the engine, which takes it whole, then routes every event it reports until it
+/// reports none, or on `.shared` until the turn's bound.
 pub fn take(run: anytype, received: datagram_socket.Received, now_ns: u64) void {
     const state = run;
-    state.now_ns = now_ns;
-    var rest: server.Input = .{ .datagram = .{ .bytes = received.bytes, .ecn = received.ecn, .from = received.from } };
-    for (0..constants.limits.events_per_step_max) |_| {
-        state.engine.receive(rest, now_ns, &state.received);
-        const reported = if (state.received.event) |*event| event else return;
-        rest = .none;
-        @import("server_pump.zig").route(run, reported);
-    }
+    state.engine.receive(.{ .datagram = .{ .bytes = received.bytes, .ecn = received.ecn, .from = received.from } }, now_ns, &state.received);
+    const reported = if (state.received.event) |*event| event else return;
+    pump.route(run, reported);
+    pump.drain(run);
 }
