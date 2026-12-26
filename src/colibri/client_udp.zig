@@ -41,14 +41,14 @@ pub fn complete(run: anytype, slot: u32, completion: *const host.Completion, now
     run.udp.complete(slot, completion, run, take, now_ns);
 }
 
-/// Passes a datagram to the pool, then does what each event it reports asks, until it reports none.
-/// The pool takes a datagram whole, and may first report an unreported event, with the datagram
-/// left. The turn's drain reads the events the pool reports after it.
+/// Passes a datagram to the pool, then does what each event it reports asks, until it reports none, or
+/// on `.shared` until the turn's bound. The pool takes a datagram whole, and may first report an
+/// unreported event, with the datagram left.
 fn take(run: anytype, received: datagram_socket.Received, now_ns: u64) void {
-    var input: client.Input = .{ .datagram = .{ .bytes = received.bytes, .ecn = received.ecn, .from = received.from } };
+    const datagram: client.Input = .{ .datagram = .{ .bytes = received.bytes, .ecn = received.ecn, .from = received.from } };
     for (0..constants.limits.events_per_step_max) |_| {
-        const result = run.pool.receive(input, now_ns);
-        if (result.consumed > 0) input = .none;
+        const result = run.pool.receive(datagram, now_ns);
         client_loop.handle(run, result.event orelse return, now_ns);
+        if (result.consumed > 0) return client_loop.drain(run, now_ns);
     }
 }

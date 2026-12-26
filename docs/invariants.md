@@ -104,9 +104,10 @@ the build-plan step (design §8) that lands its check.
 - **Mechanism.** The module graph gives no module access to `std.posix`, `std.fs`, `std.net`,
   `std.Thread` or `std.time`. Every function that would block returns the I/O it needs instead.
 - **Check.** Lint rule (`tools/lint/io.zig`, an import denylist over `src/` excluding
-  `src/testing/`, which design §9 makes a place a socket may be opened, and 11 exact paths of
-  `src/colibri/`). The 11 paths are the five files of colibri's Rotor adapter of `.private`,
-  which decision 150 makes the other place, and six tests of `.private` on loopback. The rest of
+  `src/testing/`, which design §9 makes a place a socket may be opened, and 15 exact paths of
+  `src/colibri/`). The 15 paths are the seven files of colibri's Rotor adapter of `.private` and
+  `.shared`, which decisions 150 and 205 make the other place, and eight tests of the two kinds on
+  loopback. The rest of
   `src/colibri/` is the driver, which does no I/O (decision 159 as amended on 2026-11-10). Step 0.
 - **Violation.** A convenience helper that takes a socket "just for the test server" and is written
   in a library module instead of in `src/testing/`.

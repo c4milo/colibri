@@ -1,7 +1,7 @@
 # colibri_shared_rotor
 
-A program's own adapter of `.hosted` objects on one Rotor loop, beside a timer of its own, and
-`set_destination` to a new address.
+`colibri.Server` and `colibri.Client` on the program's own Rotor reactor (`.shared`), beside a timer and a
+long job of the program, all on one thread.
 
 It is a Zig project of its own ([decision 181](../../docs/decisions/0181-each-example-is-a-project-that-fetches-colibri.md)).
 Its `build.zig.zon` names colibri by URL and hash, as `zig fetch --save` writes it, so a copy of

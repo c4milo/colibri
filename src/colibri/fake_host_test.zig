@@ -461,6 +461,7 @@ fn expect_drop_from_cancel(object: anytype, comptime kind: host.ObjectKind, held
             try testing.expectEqual(0, client_loop.turn(object, cancel_ns, &operations).operations);
             object.cancel(id);
         },
+        .shared => @compileError("rotor_host_shared_test.zig cancels on a reactor"),
     }
     turned = client_loop.turn(object, cancel_ns, &operations);
     // Decision 146 ruling 2: the connection stays open, and drops the response for `drop_ns`.
