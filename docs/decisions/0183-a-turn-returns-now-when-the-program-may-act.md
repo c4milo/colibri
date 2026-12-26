@@ -14,7 +14,8 @@ turn. The owner asked how to keep users out of the trap, and ruled four points:
 1. **A client's turn that called the program's handler returns `.now`.** `on_finished` and
    `on_connected` can change what the program waits for. The host then turns again at once, and
    the program reads its state before it waits. The next turn calls no handler, so it returns its
-   own `Wait`.
+   own `Wait`. A turn that ends a `fetch` returns `.now` too, although no handler runs: the
+   program that called `fetch` waits for that end.
 2. **A server's turn in which a route asked for `shutdown` returns `.now`.** A turn passes a
    `shutdown` on at its start. A `shutdown` that a route asked for after that start waited for
    the next turn, which came at the next completion or deadline. On `.hosted` that may never come.
