@@ -98,7 +98,11 @@ test "RFC 9846 §4.5.1.3: a CA bundle reads into anchors, past the title lines a
     try testing.expectEqualSlices(u8, testdata.root_name, read[0].subject);
     try testing.expectEqualSlices(u8, testdata.root_spki, read[0].spki);
     // A chain is a bundle too: each certificate gives its anchor, in order.
-    try testing.expectEqual(chain_len, (try pem.anchors(testdata.chain_pem, &der, &anchors)).len);
+    const both = try pem.anchors(testdata.chain_pem, &der, &anchors);
+    try testing.expectEqual(chain_len, both.len);
+    try testing.expect(!std.mem.eql(u8, testdata.root_spki, both[0].spki));
+    try testing.expectEqualSlices(u8, testdata.root_name, both[1].subject);
+    try testing.expectEqualSlices(u8, testdata.root_spki, both[1].spki);
     // A room of one anchor holds no bundle of two, and a key's label refuses the file.
     try testing.expectError(error.Invalid, pem.anchors(testdata.chain_pem, &der, anchors[0 .. chain_len - 1]));
     try testing.expectError(error.Invalid, pem.anchors(testdata.key_pem, &der, &anchors));
@@ -109,11 +113,20 @@ test "RFC 9846 §4.5.1.3: a CA bundle reads into anchors, past the title lines a
 var anchor_der: [der_len]u8 = undefined;
 
 test "issue 97: a server read from its PEM files and a client read from its bundle complete a handshake" {
+    try handshake_of(testdata.bundle_pem);
+}
+
+test "RFC 9846 §4.5.1.3: a client that trusts two CAs completes a handshake with a chain to the second" {
+    try handshake_of(testdata.chain_pem);
+}
+
+/// Completes a handshake of the test identity's server with a client that trusts the CAs of `bundle`.
+fn handshake_of(bundle: []const u8) !void {
     const chain = try pem.chain(testdata.chain_pem, &der, &certificates);
     var key: values.Key = .{};
     defer key.wipe();
     try pem.key(support.crypto, testdata.key_pem, chain[0], &key);
-    const trusted = try pem.anchors(testdata.bundle_pem, &anchor_der, &anchors);
+    const trusted = try pem.anchors(bundle, &anchor_der, &anchors);
     var client_values = support.web_pki;
     client_values.trust = .{ .web_pki = .{ .anchors = trusted, .server_name = "localhost" } };
     try support.client_config.init(client_values);

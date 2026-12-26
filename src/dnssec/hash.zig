@@ -24,23 +24,26 @@ pub const Hash = struct {
 
     const State = if (algorithm_file.available) chapulin.dnssec.Hash else void;
 
-    /// Starts the hash of an RRSIG's signed data under `algorithm`. `key` is the DNSKEY's Public
-    /// Key field and `signature` the RRSIG's Signature field, each as it arrives: Ed25519 hashes
-    /// R and the key before the data (RFC 8080 §4, RFC 8032 §5.1.7). The algorithm must be one
-    /// `algorithm` names.
-    pub fn init(algorithm: Algorithm, key: []const u8, signature: []const u8) Error!Hash {
+    /// Starts the hash of an RRSIG's signed data under `algorithm`. `crypto` is the program's one
+    /// `stdx.crypto.init(features, random)`, and a hash draws no random bytes from it. `key` is the
+    /// DNSKEY's Public Key field and `signature` the RRSIG's Signature field, each as it arrives:
+    /// Ed25519 hashes R and the key before the data (RFC 8080 §4, RFC 8032 §5.1.7). The algorithm
+    /// must be one `algorithm` names.
+    pub fn init(crypto: chapulin.Context, algorithm: Algorithm, key: []const u8, signature: []const u8) Error!Hash {
         assert(algorithm_file.available);
         // RFC 8080 §3 and §4: an Ed25519 key is 32 bytes and its signature 64, which chapulin
         // checks here.
-        const state = chapulin.dnssec.Hash.init(algorithm_file.chapulin_of(algorithm), key, signature) catch return error.InvalidEncoding;
+        const state = chapulin.dnssec.Hash.init(crypto, algorithm_file.chapulin_of(algorithm), key, signature) catch return error.InvalidEncoding;
         return .{ .state = state };
     }
 
     /// Starts a plain digest of `digest_type`, for a DS record (RFC 4034 §5.1.4) or one round of
     /// NSEC3's hash (RFC 5155 §5). The type must be one `digest_type` names.
-    pub fn digest(digest_type: DigestType) Hash {
+    /// `crypto` is as in `init`.
+    pub fn digest(crypto: chapulin.Context, digest_type: DigestType) Hash {
         assert(algorithm_file.available);
-        return .{ .state = chapulin.dnssec.Hash.init_digest(digest_type_file.chapulin_of(digest_type)) };
+        // stdx's `crypto.init` makes no description of the CPU that chapulin refuses.
+        return .{ .state = chapulin.dnssec.Hash.init_digest(crypto, digest_type_file.chapulin_of(digest_type)) catch unreachable };
     }
 
     /// Adds `bytes` to what the hash has read.

@@ -13,17 +13,10 @@ pub const receive_len: usize = 20 * 1024;
 
 /// Trust anchors one client's values name (RFC 9846 §4.5.1.3), and the most `pem.anchors` reads
 /// from a CA bundle. A system bundle holds about 150, so the owner raised it from 12 to 256,
-/// chapulin's own default, on 2026-10-31 (decision 141). Each anchor costs a `TrustAnchor`, seven
-/// words since chapulin v0.14.0, in each client configuration and in each TLS session, which
-/// chapulin sizes from it (design §8 step 115).
+/// chapulin's own default, on 2026-10-31 (decision 141). Each anchor costs seven words in
+/// each client configuration, and none in a session, which borrows the configuration's (design §8
+/// step 149).
 pub const anchors_max: usize = 256;
-
-/// Trust anchors each TLS server session holds: none. Anchors check the chain of a peer's
-/// certificate. A colibri server that requests one (RFC 9846 §4.4.2) judges it by the pins of
-/// `require_client` alone (decision 202), so chapulin never fills them in a server session.
-/// chapulin sizes a session's anchors from its `Limits`, and its own `Server.check` takes 0. The
-/// owner ruled it on 2026-11-18 (design §8 step 63).
-pub const server_anchors_max: usize = 0;
 
 /// Certificate revocation lists each TLS session holds: none. chapulin checks a client's chain
 /// against them on a server that requests a certificate from its client (RFC 9846 §4.4.2). A
@@ -70,7 +63,6 @@ test "decision 137: each limit holds the value the owner ruled" {
     const expectEqual = @import("std").testing.expectEqual;
     try expectEqual(20480, receive_len);
     try expectEqual(256, anchors_max);
-    try expectEqual(0, server_anchors_max);
     try expectEqual(0, crls_max);
     try expectEqual(255, server_name_len_max);
     try expectEqual(16, certificate_chain_len_max);

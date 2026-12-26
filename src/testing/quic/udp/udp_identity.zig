@@ -57,7 +57,7 @@ pub fn seed(asked: udp_arguments.Arguments) !void {
     entropy.fill(&cookie_storage);
     // Decision 55: so is the Retry token's key, which only this process ever holds.
     entropy.fill(&retry_key);
-    retry = .{ .key = &retry_key, .lifetime_seconds = constants.quic_retry_token_lifetime_seconds };
+    retry = .{ .crypto = cpu.crypto(), .key = &retry_key, .lifetime_seconds = constants.quic_retry_token_lifetime_seconds };
     // chapulin's `srv_cfg.h`: one ticket key per deployment, and a ticket resumes only on a server
     // that holds it, which here is this process.
     entropy.fill(&ticket_key_storage);

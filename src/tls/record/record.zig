@@ -247,8 +247,16 @@ pub const Client = struct {
     }
 };
 
+/// The lengths a server's session takes. `require_client` needs the room of the client's certificate
+/// (chapulin's decision 324), and judges it by its pin (decision 202).
+const server_limits: chapulin.Limits = limits: {
+    var limits = config_module.limits_of(chapulin);
+    limits.client_auth = true;
+    break :limits limits;
+};
+
 pub const Server = struct {
-    session: chapulin.Server(config_module.server_limits_of(chapulin)),
+    session: chapulin.Server(server_limits),
     /// chapulin's handshake buffer while the handshake runs, as the client's is.
     receive_buffer: [constants.limits.receive_len]u8,
     /// The server_name the client sent, which chapulin copies here (RFC 9846 §9.2).
@@ -342,9 +350,6 @@ pub const Server = struct {
 };
 
 test "design §8 step 63: a server session takes the server's limits, and a client the client's" {
-    // A server's limits hold no trust anchors, which only a client fills.
-    const server_limits = comptime config_module.server_limits_of(chapulin);
-    try std.testing.expectEqual(0, server_limits.anchors_max);
     try std.testing.expect(@FieldType(Server, "session") == chapulin.Server(server_limits));
     try std.testing.expect(@FieldType(Client, "session") == chapulin.Client(config_module.limits_of(chapulin)));
 }
@@ -352,7 +357,7 @@ test "design §8 step 63: a server session takes the server's limits, and a clie
 test "design §8 step 115: no session holds a certificate revocation list" {
     // chapulin's default is 16 lists. Only a server that judges a client's chain reads one.
     try std.testing.expectEqual(0, comptime config_module.limits_of(chapulin).crls_max);
-    try std.testing.expectEqual(0, comptime config_module.server_limits_of(chapulin).crls_max);
+    try std.testing.expectEqual(0, server_limits.crls_max);
 }
 
 test "decision 115: a client's and a server's public calls are these" {

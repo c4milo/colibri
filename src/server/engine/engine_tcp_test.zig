@@ -361,7 +361,7 @@ test "RFC 9846 §6: a TLS slot's session is wiped at the engine's close, and at 
 const retry_key: [tls.quic.token_key_len]u8 = @splat(retry_key_octet);
 const retry_key_octet: u8 = 0x2e;
 const retry_lifetime_seconds: u64 = 10;
-threadlocal var retry: tls.quic.Retry align(@alignOf(tls.quic.Retry)) = undefined;
+const retry: tls.quic.Retry = .{ .crypto = tcp_support.crypto, .key = &retry_key, .lifetime_seconds = retry_lifetime_seconds };
 /// A client's first Initial, padded to RFC 9000 §14.1's 1,200 bytes, with a payload no key opens.
 threadlocal var initial: [quic.constants.protocol.datagram_len_max]u8 = undefined;
 const initial_id: [server_constants.policy.quic_id_len]u8 = @splat(initial_id_octet);
@@ -396,7 +396,6 @@ fn answers_with_retry(id: *const [server_constants.policy.quic_id_len]u8) !bool 
 
 test "decision 110 as amended: retry_from_percent is a share of the QUIC slots alone, not of the TCP ones" {
     try support.start(support.identity(), .{});
-    retry = .{ .key = &retry_key, .lifetime_seconds = retry_lifetime_seconds };
     support.config.retry = &retry;
     support.config.retry_from_percent = 50;
     try engine.init(&support.config, .{ .unix_seconds = tcp_support.now_seconds, .monotonic_ns = support.now_ns });

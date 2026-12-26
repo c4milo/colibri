@@ -11,7 +11,8 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const crypto = @import("crypto");
-const chapulin = @import("stdx").crypto.quic;
+const stdx = @import("stdx");
+const chapulin = stdx.crypto.quic;
 const constants = @import("../constants.zig");
 const quic_provider = @import("quic_provider.zig");
 
@@ -241,6 +242,9 @@ fn session_token_check(context: *const anyopaque, named: suite_module.Version, a
 /// exists (RFC 9000 §8.1.2). The key is the deployment's (decision 55): the caller draws it once,
 /// colibri passes chapulin a pointer and never reads it, and every token this server mints uses it.
 pub const Retry = struct {
+    /// The program's one `stdx.crypto.init(features, random)`. Its CPU features pick the code that
+    /// writes a token's tag, and a token draws no random bytes from it.
+    crypto: stdx.crypto.Context,
     key: *const [c.CH_QUIC_TOKEN_KEY_LEN]u8,
     /// How long a token is accepted after it was minted (RFC 9000 §8.1.4).
     lifetime_seconds: u64,
@@ -282,7 +286,7 @@ fn retry_token_write(context: *anyopaque, named: suite_module.Version, address: 
     // RFC 9000 §17.2: a connection ID holds at most 20 bytes, and chapulin's IDs hold as many.
     comptime assert(crypto.constants.protocol.connection_id_len_max <= c.CH_QUIC_DCID_MAX);
     const cids = chapulin.RetryConnectionIds.init(ids.original_destination_slice(), ids.retry_source_slice()) catch unreachable;
-    return chapulin.token_mint(retry.key, chapulin_version(named), address, &cids, seconds_of(now_ns), output) catch |failure| switch (failure) {
+    return chapulin.token_mint(retry.crypto, retry.key, chapulin_version(named), address, &cids, seconds_of(now_ns), output) catch |failure| switch (failure) {
         error.Cap => error.NoSpaceLeft,
         // RFC 9000 §8.1.4: an address longer than chapulin binds.
         error.Invalid => error.Unsupported,
@@ -291,7 +295,7 @@ fn retry_token_write(context: *anyopaque, named: suite_module.Version, address: 
 
 fn retry_token_check(context: *const anyopaque, named: suite_module.Version, address: []const u8, token: []const u8, now_ns: u64) suite_module.TokenCheck {
     const retry: *const Retry = @ptrCast(@alignCast(context));
-    const found = chapulin.token_check(retry.key, chapulin_version(named), token, address, seconds_of(now_ns), retry.lifetime_seconds) catch return .invalid;
+    const found = chapulin.token_check(retry.crypto, retry.key, chapulin_version(named), token, address, seconds_of(now_ns), retry.lifetime_seconds) catch return .invalid;
     return switch (found) {
         .retry => |cids| .{ .retry = .init(cids.original_dcid[0..cids.original_dcid_len], cids.retry_scid[0..cids.retry_scid_len]) },
         // RFC 9000 §8.1.3: not a Retry token, which leaves the client's address unvalidated.

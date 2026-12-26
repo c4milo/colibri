@@ -9,7 +9,6 @@ const assert = std.debug.assert;
 const chapulin = @import("stdx").crypto.tls;
 const constants = @import("constants.zig");
 const values = @import("values.zig");
-const config = @import("config.zig");
 
 /// The program's one `stdx.crypto.init(features, random)`, as `Server.crypto` holds it.
 const Context = @import("stdx").crypto.Context;
@@ -115,15 +114,18 @@ comptime {
 /// the anchors `Trust.web_pki.anchors` takes. The text lines around the blocks are skipped, as a
 /// curl-style bundle carries them. Both rooms stay in place while a session uses the anchors.
 pub fn anchors(file: []const u8, der: []u8, room: []values.Anchor) Error![]const values.Anchor {
-    // chapulin's anchors are a type of the object, copied into colibri's after the call.
-    var read_room: [constants.limits.anchors_max]chapulin.TrustAnchor = undefined;
+    // chapulin's anchors are C values of the object, copied into colibri's after the call.
+    var read_room: [constants.limits.anchors_max]chapulin.Anchors.Entry = undefined;
     const fits = read_room[0..@min(room.len, read_room.len)];
     // RFC 7468 §5.1 and §5.2, and RFC 9846 §4.5.1.3: chapulin skips the text around the blocks,
     // and refuses a bundle with a block of another label.
-    const read = chapulin.Anchors.from_pem(config.limits_of(chapulin), file, der, fits) catch return error.Invalid;
-    assert(read.anchors.len > 0 and read.anchors.len <= fits.len);
-    for (read.anchors, room[0..read.anchors.len]) |anchor, *kept| kept.* = .{ .subject = anchor.name, .spki = anchor.spki };
-    return room[0..read.anchors.len];
+    const read = chapulin.Anchors.from_pem(file, der, fits) catch return error.Invalid;
+    assert(read.entries.len > 0 and read.entries.len <= fits.len);
+    for (room[0..read.entries.len], 0..) |*kept, index| {
+        const anchor = read.get(index);
+        kept.* = .{ .subject = anchor.name, .spki = anchor.spki };
+    }
+    return room[0..read.entries.len];
 }
 
 test {

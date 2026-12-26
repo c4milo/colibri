@@ -399,7 +399,7 @@ const token_lifetime_seconds: u64 = 10;
 const now_seconds: u64 = 1;
 
 test "decision 55: a Retry token gives both connection IDs back, and the Retry tag verifies" {
-    const retry: quic.Retry = .{ .key = &token_key, .lifetime_seconds = token_lifetime_seconds };
+    const retry: quic.Retry = .{ .crypto = identity.crypto, .key = &token_key, .lifetime_seconds = token_lifetime_seconds };
     const suite = retry.suite();
     const ids = crypto.suite.RetryConnectionIds.init(&support.destination_id, "retry-id");
     var token: [256]u8 = undefined;
