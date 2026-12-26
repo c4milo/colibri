@@ -191,7 +191,8 @@ fn write_accept(state: anytype, out: *operation_table.Outbox) void {
         return;
     }
     // A hosted server whose host opened no listener serves h3 alone.
-    if (state.shut_down or !state.listening) return;
+    if (!state.listening) return;
+    if (state.shut_down) return close_listener(state);
     const into = free_socket(state) orelse return;
     if (!out.room()) return;
     out.put(.{ .id = state.operations.issue(slot), .kind = .{ .accept = .{
@@ -200,6 +201,13 @@ fn write_accept(state: anytype, out: *operation_table.Outbox) void {
     } } });
     state.accepting = true;
     state.accept_into = @intCast(into);
+}
+
+/// No accept holds the listener of a server that shuts down, and none comes. A listener that stays open
+/// lets a peer connect, which then waits for a server that never takes it. The system refuses the peer
+/// once the listener is closed. A hosted server's host closes its own.
+fn close_listener(state: anytype) void {
+    if (@TypeOf(state.host) != void) state.host.close_socket(listener_id(state.sockets.len));
 }
 
 /// Takes the socket an accept delivered into the free entry it named, and starts its connection.

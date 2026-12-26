@@ -547,6 +547,8 @@ const count = try reactor.tick(&events, tick_wait_ns_max);
 - `run`, `fetch`, `turn` and `complete` do not compile on a `.shared` object.
 - To stop, call `shutdown`, tick until `stopped()` holds, and then call `deinit`. A call on the object
   after `deinit` halts the program.
+- A server that shuts down closes its listener as soon as no accept holds it. So the system refuses a new
+  peer at once, while the server still answers the requests that it has.
 
 ## Host colibri on your own loop
 
@@ -3258,6 +3260,10 @@ if (exporter.follow(clock_ns, started_unix_ns + clock_ns)) |news| switch (news) 
   the spans are lost, and `follow` gives `.failed` once.
 - To stop, call `stop`, then turn `http` until `stopped()`, then call `http.deinit`. The spans of the
   last second are lost.
+- On a Rotor reactor of yours, pass `.kind = .shared` to `TraceExporter`. Its `init` takes `.loop` and
+  `.group` in place of `.now_ns`, as [a shared client](#share-one-rotor-reactor) does, and the ticks run
+  `http`. Your program still calls `follow` between two ticks, and waits no longer than `wait()` says.
+  Give the reactor `Exporter.Client.operations_max` operations for it.
 - `TraceExporterCapacity` sizes the ring that holds the spans, 1 MiB by default, and the body of one
   request, 256 KiB. One thread has one exporter.
 

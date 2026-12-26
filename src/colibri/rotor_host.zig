@@ -109,6 +109,7 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime da
         pub const open = host_open;
         pub const opened = host_opened;
         pub const close_open = host_close_open;
+        pub const close_socket = host_close_socket;
         pub const close_ended = host_close_ended;
         pub const begin = host_begin;
         pub const end = @import("rotor_host_end.zig").end;
@@ -208,11 +209,15 @@ pub fn host_open(self: anytype, socket: host.SocketId) bool {
 /// Closes each descriptor that is open. A descriptor whose close ran is not closed again: the
 /// system can give that number to another file of the program.
 pub fn host_close_open(self: anytype) void {
-    for (&self.states, &self.descriptors) |*state, held| {
-        if (state.* != .open) continue;
-        rotor.sync.close_now(held);
-        state.* = .closed;
-    }
+    for (0..self.states.len) |index| self.close_socket(@enumFromInt(index));
+}
+
+/// Closes a socket that no operation holds, unless it is closed.
+pub fn host_close_socket(self: anytype, socket: host.SocketId) void {
+    const state = &self.states[@intFromEnum(socket)];
+    if (state.* != .open) return;
+    rotor.sync.close_now(self.descriptors[@intFromEnum(socket)]);
+    state.* = .closed;
 }
 
 /// A close that ended canceled or timed out did not run (Rotor's decision 5, rules 2 and 4), so

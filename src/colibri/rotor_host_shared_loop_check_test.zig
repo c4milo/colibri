@@ -103,6 +103,10 @@ const cases = struct {
         shared_client.complete(&.{ .id = @enumFromInt(0), .result = .closed }, 0);
     }
 
+    pub fn private_exporter() !void {
+        _ = colibri.TraceExporter(.{ .kind = .private });
+    }
+
     pub fn halt_shared_deinit_early() !void {
         try serve();
         shared_server.deinit();

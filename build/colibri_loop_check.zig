@@ -40,6 +40,7 @@ const shared_no_fetch = "colibri: a .shared object has no fetch(); call request(
 const shared_deinit = "colibri: deinit of a .shared object before stopped() (decision 159, rule 2)";
 const shared_full = "colibri: the program's reactor is full; give its Options.operations";
 const shared_h3_identity = "colibri: a .shared server for h3 alone needs Config.identity (decision 205)";
+const exporter_private = "colibri: a TraceExporter has no loop of its own; its kind is .hosted or .shared (decision 205)";
 const shared_after_deinit = "colibri: a call on a .shared object after deinit() (decision 205)";
 
 const turn_inside = "colibri: turn() called inside turn() or complete() (decision 159, rule 4)";
@@ -97,6 +98,7 @@ const cases = [_]Case{
     .{ .name = "shared_client_fetch", .ending = .compile_error, .message = shared_no_fetch, .file = shared_file },
     .{ .name = "shared_client_turn", .ending = .compile_error, .message = shared_no_turn, .file = shared_file },
     .{ .name = "shared_client_complete", .ending = .compile_error, .message = shared_no_complete, .file = shared_file },
+    .{ .name = "private_exporter", .ending = .compile_error, .message = exporter_private, .file = shared_file },
     .{ .name = "halt_shared_deinit_early", .ending = .halt, .message = shared_deinit, .file = shared_file },
     .{ .name = "halt_shared_reactor_full", .ending = .halt, .message = shared_full, .file = shared_file },
     .{ .name = "halt_shared_after_deinit", .ending = .halt, .message = shared_after_deinit, .file = shared_file },
