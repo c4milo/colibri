@@ -1,4 +1,4 @@
-//! The UDP part of colibri's own Rotor host for `.private` (decision 159): the group of receive
+//! The UDP part of colibri's own Rotor hosts (decisions 159 and 205): the group of receive
 //! buffers that one multishot receive reads into, the `Outbound` record that each send reads
 //! until its event, and the conversions between Rotor's addresses and codepoints and colibri's.
 //! The group of 16 buffers of 66 KiB moved here out of `datagram_socket.zig`, so its size does not
@@ -15,7 +15,7 @@ const host = @import("host.zig");
 const group_options: rotor.datagram.GroupOptions = .{};
 pub const group_bytes = rotor.buffers.group_bytes(constants.limits.udp_receive_buffers, constants.limits.udp_receive_buffer_len);
 
-/// The buffer groups one host reserves on its own loop: one for its one UDP socket.
+/// The buffer groups one host reserves on its loop: one for its UDP sockets.
 pub const buffer_groups = 1;
 
 comptime {
@@ -48,18 +48,16 @@ pub const Datagrams = struct {
     outbound: [constants.limits.udp_batches]rotor.datagram.Outbound,
     outbound_used: std.StaticBitSet(constants.limits.udp_batches),
 
-    /// Reserves the group on a loop that the host just made, and gives the loop the buffers. The
-    /// group id stays reserved until the loop's `deinit`.
-    pub fn start(datagrams: *Datagrams, loop: *rotor.Loop) rotor.Loop.ProvideError!void {
-        // The loop is new and the host reserves `buffer_groups` on it, so an id is free.
-        datagrams.buffer_group = loop.reserve_buffer_group() catch unreachable;
+    /// Gives `loop` the receive buffers, as those of `group`, which the caller reserved on it.
+    pub fn start(datagrams: *Datagrams, loop: anytype, group: rotor.BufferGroup) rotor.Loop.ProvideError!void {
+        datagrams.buffer_group = group;
         try loop.provide_datagram_buffers(datagrams.buffer_group, datagrams.group_memory(), constants.limits.udp_receive_buffers, constants.limits.udp_receive_buffer_len, group_options);
         datagrams.outbound_used = .initEmpty();
     }
 
     /// The receive buffers' block, aligned forward inside the field: a static declared that
     /// aligned is not always placed that aligned on macOS, which rotor's guide notes.
-    fn group_memory(datagrams: *Datagrams) []align(rotor.buffers.group_alignment) u8 {
+    pub fn group_memory(datagrams: *Datagrams) []align(rotor.buffers.group_alignment) u8 {
         const at = std.mem.alignForward(usize, @intFromPtr(&datagrams.group), rotor.buffers.group_alignment);
         const aligned: [*]align(rotor.buffers.group_alignment) u8 = @ptrFromInt(at);
         return aligned[0..group_bytes];
@@ -98,7 +96,7 @@ pub const Datagrams = struct {
     /// The completion of a receive's event, or null for a datagram cut short that more events
     /// follow, which is dropped as a lost datagram is. The bytes stay the loop's until
     /// `give_back` (Rotor's decision 15 as amended).
-    pub fn completion(datagrams: *const Datagrams, loop: *const rotor.Loop, event: rotor.Event, id: host.OperationId) ?host.Completion {
+    pub fn completion(datagrams: *const Datagrams, loop: anytype, event: rotor.Event, id: host.OperationId) ?host.Completion {
         const more = event.flags.more;
         if (!event.flags.buffer) return .{ .id = id, .more = more, .result = failure_result(event) };
         const delivery = loop.datagram(datagrams.buffer_group, event);
@@ -116,7 +114,7 @@ pub const Datagrams = struct {
     }
 
     /// Gives a receive's buffer back to the loop, once colibri has read it.
-    pub fn give_back(datagrams: *const Datagrams, loop: *rotor.Loop, event: rotor.Event) void {
+    pub fn give_back(datagrams: *const Datagrams, loop: anytype, event: rotor.Event) void {
         if (event.flags.buffer) loop.give_back_buffer(datagrams.buffer_group, event.flags.buffer_id);
     }
 };

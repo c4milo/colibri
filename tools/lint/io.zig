@@ -7,8 +7,9 @@
 //! not one of `colibri_io_paths`, the rule flags a chain that starts with one of
 //! `forbidden_prefixes` at a dot boundary: `std.posix`, `std.fs`, `std.net`, `std.Thread`, `std.Io`
 //! and `std.process`. `src/testing/` holds the test-only entry points of design §9, and it is
-//! exempt. Of `src/colibri/`, only the Rotor adapter of `.private`, `rotor_host*.zig`, binds
-//! sockets, and only the tests of `.private` on loopback open them (decision 159). The rest of
+//! exempt. Of `src/colibri/`, only the Rotor adapter, `rotor_host*.zig`, binds
+//! sockets, and only the tests of `.private` and `.shared` on loopback open them (decisions 159 and
+//! 204). The rest of
 //! `src/colibri/` is the driver, which does no I/O, so the rule reads it.
 //!
 //! `std.Io.Writer` and `std.Io.Reader`, every name under them, and `std.Io.Limit`, the count
@@ -47,18 +48,23 @@ const memory_interfaces = [_]forbidden_references.Exception{
     .{ .prefix = "std.Io.Limit", .last_segment_prefixes = &.{""} },
 };
 
-/// The files of `src/colibri/` that do I/O (decision 159). The first six are colibri's Rotor
-/// adapter of `.private`, which binds the sockets and runs the loop. The other six are tests of
-/// `.private` on loopback: each runs a peer on a thread of its own and opens a socket to the
-/// object. The rest of `src/colibri/` is the driver, which does no I/O. pepegrillo's `Scope` names
-/// whole paths, so a new file of the adapter joins this list.
+/// The files of `src/colibri/` that do I/O (decisions 159 and 205). The first eight are colibri's
+/// Rotor adapter of `.private` and `.shared`, which binds the sockets and runs or joins the loop. The
+/// other nine are tests of the two kinds on loopback: each opens a socket to the object. The rest of
+/// `src/colibri/` is the driver, which does no I/O. pepegrillo's `Scope` names whole paths, so a new
+/// file of the adapter joins this list.
 const colibri_io_paths = [_][]const u8{
     "src/colibri/rotor_host.zig",
     "src/colibri/rotor_host_address.zig",
     "src/colibri/rotor_host_end.zig",
     "src/colibri/rotor_host_entropy.zig",
+    "src/colibri/rotor_host_shared.zig",
+    "src/colibri/rotor_host_shared_datagrams.zig",
     "src/colibri/rotor_host_submit.zig",
     "src/colibri/rotor_host_udp.zig",
+    "src/colibri/rotor_host_shared_loop_check_test.zig",
+    "src/colibri/rotor_host_shared_test.zig",
+    "src/colibri/rotor_host_shared_quic_test.zig",
     "src/colibri/rotor_host_client_test.zig",
     "src/colibri/rotor_host_server_test.zig",
     "src/colibri/client_tcp_test.zig",

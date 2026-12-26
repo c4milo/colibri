@@ -37,6 +37,22 @@ pub const LoopError = error{
     Unexpected,
 };
 
+/// A `.shared` object did not join the program's reactor (decision 205).
+pub const JoinError = error{
+    /// The reactor's clock has no reading yet. The program calls its `tick` once, with a wait of 0,
+    /// before the `init` of its first object.
+    LoopNotTicked,
+    /// The reactor holds as many pollers as it can.
+    PollersFull,
+    /// The object opened a UDP socket, and other parts of the program hold each of the reactor's
+    /// groups of receive buffers. An object keeps its group until the reactor's `deinit`.
+    BufferGroupsFull,
+    /// The system refused the receive buffers of the object's datagrams.
+    Unsupported,
+    SystemResources,
+    Unexpected,
+};
+
 /// A server's run failed: its loop failed, or the engine could not start.
 pub const RunError = server.StartError || LoopError;
 

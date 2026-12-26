@@ -44,7 +44,7 @@ pub const Violation = pool_hostile_world.Violation || error{
 /// The CRC-32 of the runs of seeds `[0, check_seeds_default)`, in order. It changes when the
 /// pool, a connection, a writer or a draw changes, and is committed with the new value after
 /// both build modes agree.
-pub const census_crc32_expected: u32 = 0x09280643;
+pub const census_crc32_expected: u32 = 0x91faffca;
 
 /// The storage one seed runs in, outside any stack frame (decision 35).
 pub const Storage = struct {

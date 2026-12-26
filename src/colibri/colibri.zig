@@ -5,7 +5,9 @@
 //! no I/O, and a host, which does each operation the driver writes:
 //! - `.private` runs on colibri's own Rotor host (`rotor_host.zig`), which binds and runs one loop
 //!   on the thread that calls `run` (decision 150 ruling 7). Rotor is a lazy package: a dependent's
-//!   build passes `.rotor = true` to get it, and `.private` does not compile without it;
+//!   build passes `.rotor = true` to get it, and `.private` and `.shared` do not compile without it;
+//! - `.shared` does its operations on a Rotor reactor that the program owns and ticks
+//!   (`rotor_host_shared.zig`), beside the other parts of the program (decision 205);
 //! - `.hosted` runs on the program's loop, which calls `turn` and `complete` with the seven types
 //!   from `SocketId` to `Turn`.
 //!
@@ -54,8 +56,11 @@ const files = struct {
     pub const rotor_host_address = if (rotor_present) @import("rotor_host_address.zig") else void;
     pub const rotor_host_end = if (rotor_present) @import("rotor_host_end.zig") else void;
     pub const rotor_host_entropy = if (rotor_present) @import("rotor_host_entropy.zig") else void;
+    pub const rotor_host_shared = if (rotor_present) @import("rotor_host_shared.zig") else void;
+    pub const rotor_host_shared_datagrams = if (rotor_present) @import("rotor_host_shared_datagrams.zig") else void;
     pub const rotor_host_submit = if (rotor_present) @import("rotor_host_submit.zig") else void;
     pub const rotor_host_udp = if (rotor_present) @import("rotor_host_udp.zig") else void;
+    pub const pending_sockets = @import("pending_sockets.zig");
     pub const server = @import("server.zig");
     pub const server_bind = @import("server_bind.zig");
     pub const server_kinds = @import("server_kinds.zig");
@@ -138,11 +143,14 @@ test "decision 115: the root exports the names design §8 steps 37, 42, 44 and 7
     const server_names = &.{ "InitError", "operations_max", "sockets_max", "listener", "datagram", "init", "deinit", "port", "run", "turn", "complete", "wake", "set_ticket_key", "shutdown", "stopped" };
     try public_names.expect(Server(.{}, .private), server_names);
     try public_names.expect(Server(.{}, .hosted), server_names);
+    // Step 151 adds the kind `.shared` (decision 205).
+    if (files.rotor_present) try public_names.expect(Server(.{}, .shared), server_names);
     // Step 44f adds the second UDP socket, 44g `set_destination`, and 44h `fetch`, `cancel` and
     // their types.
     const client_names = &.{ "InitError", "RunError", "FetchOptions", "FetchResult", "FetchError", "operations_max", "sockets_max", "datagram_ipv4", "datagram_ipv6", "init", "deinit", "request", "fetch", "cancel", "set_destination", "run", "turn", "complete", "shutdown", "stopped" };
     try public_names.expect(Client(.{}, .private), client_names);
     try public_names.expect(Client(.{}, .hosted), client_names);
+    if (files.rotor_present) try public_names.expect(Client(.{}, .shared), client_names);
     // Step 90 adds `timeout_ns`, which a host's loop calls before it waits (decision 183).
     try public_names.expect(Wait, &.{"timeout_ns"});
 }

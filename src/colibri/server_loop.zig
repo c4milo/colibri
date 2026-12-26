@@ -14,6 +14,7 @@ const constants = @import("constants.zig");
 const host = @import("host.zig");
 const operation_table = @import("operation_table.zig");
 const socket_module = @import("socket.zig");
+const pending_sockets = @import("pending_sockets.zig");
 const pump = @import("server_pump.zig");
 const server_udp = @import("server_udp.zig");
 const datagram_socket = @import("datagram_socket.zig");
@@ -75,8 +76,10 @@ pub fn reset(state: anytype, now_ns: u64) void {
     state.entry_of = @splat(null);
     state.pending = .initEmpty();
     state.touched = .initEmpty();
+    pending_sockets.reset(state);
     state.operations = .empty;
     state.accepting = false;
+    state.sockets_full = false;
     state.accept_canceled = false;
     state.undrained = false;
     state.shut_down = false;
@@ -97,6 +100,7 @@ pub fn turn(run: anytype, now_ns: u64, operations: []host.Operation) host.Turn {
     if (state.stopping.load(.acquire) and !state.shut_down) shut_down(state, now_ns);
     const due = if (state.engine.deadline_ns()) |at_ns| at_ns <= now_ns else false;
     // With no deadline due the engine has nothing to fire, so the call is skipped.
+    pending_sockets.allow_events(state);
     if (due or state.undrained) {
         state.engine.on_instant(now_ns);
         pump.drain(run);
@@ -111,7 +115,7 @@ pub fn turn(run: anytype, now_ns: u64, operations: []host.Operation) host.Turn {
 /// When the host calls `turn` next: at once while work is left, at the engine's next deadline, or
 /// when a completion arrives. An idle server never makes the host spin.
 pub fn wait(state: anytype, full: bool) host.Wait {
-    if (full or state.undrained or state.pending.count() > 0) return .now;
+    if (full or state.undrained or pending_sockets.left(state)) return .now;
     // A route or another thread asked for `shutdown` after the start of this turn, which passes
     // it on, so the next turn passes it, at once (decision 183).
     if (state.stopping.load(.acquire) and !state.shut_down) return .now;
@@ -139,8 +143,10 @@ pub fn complete(run: anytype, completion: *const host.Completion, now_ns: u64) v
     const slot = state.operations.held(completion.id);
     if (!completion.more) state.operations.finish(slot);
     const tcp_connections = state.sockets.len;
-    if (slot == accept_slot(tcp_connections)) return on_accept(run, completion.result, now_ns);
     if (state.udp.served and state.udp.owns(slot)) return server_udp.complete(run, slot, completion, now_ns);
+    // A server for h3 alone writes the operations of its UDP socket and no others.
+    if (tcp_connections == 0) unreachable;
+    if (slot == accept_slot(tcp_connections)) return on_accept(run, completion.result, now_ns);
     const index = slot / socket_module.slots_per_socket;
     const kind: socket_module.Kind = @enumFromInt(slot % socket_module.slots_per_socket);
     const socket = &state.sockets[index];
@@ -215,19 +221,27 @@ fn on_accept(run: anytype, result: host.Completion.Result, now_ns: u64) void {
     state.pending.set(index);
 }
 
-/// The index of an entry that can hold a socket.
+/// The index of an entry that can hold a socket. A full server reads each socket once, and then none
+/// until one frees.
 fn free_socket(state: anytype) ?usize {
+    if (state.sockets_full) return null;
     for (&state.sockets, 0..) |*socket, index| {
         if (!socket.live) return index;
     }
+    state.sockets_full = true;
     return null;
 }
 
-/// Steps every entry a socket or the engine named, until none is named.
+/// Steps every entry a socket or the engine named, until none is named, or on `.shared` until the
+/// turn's bound (`pending_sockets.zig`).
 fn serve(run: anytype, now_ns: u64) void {
     const state = run;
-    for (0..state.sockets.len * constants.limits.events_per_step_max) |_| {
-        const index = state.pending.toggleFirstSet() orelse return;
+    pending_sockets.allow_events(state);
+    // A server for h3 alone has no TCP socket to step.
+    if (state.sockets.len == 0) return;
+    for (0..pending_sockets.steps_max(state)) |_| {
+        if (state.events_left == 0) return;
+        const index = pending_sockets.next(state) orelse return;
         serve_entry(run, index, now_ns);
     }
 }
@@ -240,6 +254,7 @@ fn serve_entry(run: anytype, index: usize, now_ns: u64) void {
     if (!socket.live) return;
     if (socket.finished() and !state.entries[index].attached) {
         socket.live = false;
+        state.sockets_full = false;
         return;
     }
     state.touched.set(index);

@@ -99,6 +99,8 @@ pub fn step(run: anytype, index: usize, socket: anytype, now_ns: u64) void {
     state.now_ns = now_ns;
     // Bounded: a pass in which nothing moves ends the loop.
     for (0..constants.limits.events_per_step_max) |_| {
+        // The turn handled its last event, so the entry goes on in the next one.
+        if (state.events_left == 0) return state.pending.set(index);
         const taken = read(run, entry, socket.unread());
         socket.consume(taken.consumed);
         // In cleartext the send begins before the read of the events. See the header.
@@ -171,7 +173,7 @@ fn read(run: anytype, entry: *Entry, input: []u8) Read {
     const state = run;
     var taken: Read = .{ .consumed = 0, .moved = false };
     for (0..constants.limits.events_per_step_max) |_| {
-        if (entry.closing or !entry.attached) break;
+        if (entry.closing or !entry.attached or state.events_left == 0) break;
         if (taken.consumed == input.len) break;
         const bytes: server.StreamBytes = .{ .connection = entry.handle, .bytes = input[taken.consumed..] };
         const received = &state.received;
@@ -184,10 +186,11 @@ fn read(run: anytype, entry: *Entry, input: []u8) Read {
     return taken;
 }
 
-/// Reads the engine's events until it reports none, routing each.
+/// Reads the engine's events until it reports none, or until the turn's bound, and routes each.
 pub fn drain(run: anytype) void {
     const state = run;
     for (0..constants.limits.events_per_step_max) |_| {
+        if (state.events_left == 0) break;
         state.engine.receive(.none, state.now_ns, &state.received);
         const reported = if (state.received.event) |*event| event else {
             state.undrained = false;
@@ -203,6 +206,7 @@ pub fn drain(run: anytype) void {
 /// of the connections, which are the server's I/O. A QUIC connection's datagrams leave in the
 /// loop's flush.
 pub fn route(run: anytype, reported: *const server.Event) void {
+    run.events_left -|= 1;
     if (request_connection(reported)) |handle| {
         if (is_tcp(run, handle)) {
             // What the router writes, the connection has not sent yet.
@@ -270,7 +274,8 @@ fn on_connection_event(state: anytype, reported: *const server.Event) void {
         .half_close => |handle| named(state, handle).half_closing = true,
         .close => |handle| named(state, handle).closing = true,
         // A QUIC connection has no socket of its own, and its slot frees in the engine.
-        .ended => |over| if (is_tcp(state, over.connection)) {
+        // A server for h3 alone has no entry, which the compiler must know to leave the lines out.
+        .ended => |over| if (state.entries.len > 0 and is_tcp(state, over.connection)) {
             // The slot takes another connection from here on, and the entry stays its socket's.
             named(state, over.connection).attached = false;
             state.entry_of[over.connection.slot] = null;
@@ -289,6 +294,8 @@ fn is_tcp(state: anytype, handle: server.ConnectionHandle) bool {
 
 /// The entry of the connection `handle` names, which the loop steps.
 fn named(state: anytype, handle: server.ConnectionHandle) *Entry {
+    // The engine asks for a send or a close of a TCP connection alone, and a server for h3 alone holds none.
+    if (state.entries.len == 0) unreachable;
     const index = state.entry_of[handle.slot].?;
     const entry = &state.entries[index];
     // The engine reports nothing of a connection after its `ended`, which empties the slot's
