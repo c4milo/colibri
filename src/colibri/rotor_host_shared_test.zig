@@ -1,6 +1,5 @@
-//! The tests of `.shared` on real sockets (decision 205, design §8 step 151): a `colibri.Server` and
-//! a `colibri.Client` run on one Rotor reactor beside other work of the program, on the thread of
-//! the test. Decision 150 ruling 7 lets these tests bind loopback.
+//! The tests of `.shared` on real sockets (decision 205, design §8 step 151): a server and a client run
+//! on one Rotor reactor beside other work of the program. Decision 150 ruling 7 lets them bind loopback.
 const std = @import("std");
 const rotor = @import("rotor");
 const client = @import("client");
@@ -29,14 +28,13 @@ const reactor_options: Reactor.Options = .{ .loop = .{ .operations = Server.oper
 /// The shares of the objects' group, and of the other work's, which gets four times theirs.
 const object_shares = 200;
 const other_shares = 800;
-/// The wait of each tick, long after any answer on loopback, and the time that a test takes at most
-/// for its exchanges, or to stop an object, before it fails.
+/// The wait of each tick, long after any answer on loopback, and below the time a test takes at most.
 const wait_ns_max = rotor.constants.ns_per_s;
 /// A short time beside `wait_ns_max`: how long an idle tick waits, and how soon a silent peer ends.
 const short_ns = short_ms * rotor.constants.ns_per_ms;
 const short_ms = 50;
 const test_waits_max = 4;
-/// More ticks than an object takes to end the work of its last event.
+/// More ticks than an object takes to end its work.
 const settle_ticks = 16;
 const test_ns_max = test_waits_max * rotor.constants.ns_per_s;
 
@@ -290,14 +288,23 @@ test "decision 205: a deadline of the object ends the wait of a tick" {
     try stop(&test_server);
 }
 
-test "decision 205: deinit closes the listener" {
+test "decision 205: a server that shuts down closes its listener while a request waits" {
     const group = try start_reactor();
     defer reactor.deinit();
     try start_server(group, plain_engine);
+    try start_client(group, plain_pool, test_server.port());
+    try handler.request("/wait");
+    try tick_until_it_waits();
     const listener = test_server.host.descriptor_of(Server.listener);
-    try stop(&test_server);
-    // getsockname(2) on a closed descriptor fails with EBADF, which Rotor reports as unexpected.
+    test_server.shutdown();
+    try settle();
+    // getsockname(2) fails with EBADF, which Rotor reports as unexpected.
     try testing.expectError(error.Unexpected, rotor.sync.local_address(listener));
+    try Wait.wake();
+    try tick_until_ended();
+    try testing.expectEqual(1, handler.answered);
+    try stop(&test_client);
+    try stop(&test_server);
 }
 
 /// Work of the program that always has more to do: a task that schedules itself again. As many of

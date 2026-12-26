@@ -123,6 +123,7 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime sl
         pub const open = rotor_host.host_open;
         pub const opened = rotor_host.host_opened;
         pub const close_open = rotor_host.host_close_open;
+        pub const close_socket = rotor_host.host_close_socket;
         pub const close_ended = rotor_host.host_close_ended;
         pub const submit = submit_module.submit;
         pub const refuse = submit_module.refuse;
@@ -208,7 +209,7 @@ fn host_join(self: anytype, shared: *SharedLoop, group: SchedulingGroup, object:
 }
 
 /// Takes the object off the reactor, once it holds no operation and no turn is queued, and
-/// closes its listener.
+/// closes each socket that is still open, such as the one for UDP.
 fn host_leave(self: anytype) void {
     const Self = @TypeOf(self.*);
     assert(!self.has_turn_left());

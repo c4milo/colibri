@@ -65,6 +65,14 @@ Context:
     listener. So a program can give HTTP/3 a reactor and a thread of its own. `.private` still needs a TCP
     connection, since no program asked for more. With port 0, a socket without SO_REUSEPORT finds the
     port. With the option, Linux may choose a port that another server of the user holds.
+14. **A trace exporter may have the kind `.shared`.** `colibri.TraceExporter(.{ .kind = .shared })` runs its
+    client on the reactor, so a program with traces needs no adapter for that client alone. The program
+    still calls `follow`, since the exporter reads no date (non-negotiable 3). The default stays
+    `.hosted`, so no program changes. Design §8 step 154 adopts it.
+15. **A server that shuts down closes its listener once no accept holds it.** With an open listener the
+    kernel completes the connect of a new peer, which then waits for a server that never takes it, up to
+    the 30 seconds of `drain_ns`. This holds for `.private` too. A `.hosted` server's program closes its
+    own listener.
 
 ## The limits
 

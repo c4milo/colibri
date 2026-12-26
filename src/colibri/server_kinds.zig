@@ -112,7 +112,7 @@ pub const shared = struct {
         try state.host.join(config.loop, config.group, state, server_loop, state.udp.served);
     }
 
-    /// Leaves the reactor and closes the listener. Before `stopped()` holds, an operation may still
+    /// Leaves the reactor and closes the UDP socket. The listener closed after `shutdown`. Before `stopped()` holds, an operation may still
     /// name the server's memory, so the server halts (decision 159, rule 2).
     pub fn deinit(state: anytype) void {
         if (!state.stopped()) std.debug.panic("colibri: deinit of a .shared object before stopped() (decision 159, rule 2)", .{});

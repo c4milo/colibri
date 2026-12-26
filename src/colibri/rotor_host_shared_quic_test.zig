@@ -202,7 +202,10 @@ test "decision 205: a server for h3 alone answers a client on the same reactor, 
         try testing.expectEqual(requests + 1, answers);
         try testing.expectEqual(0, answers_outside_turn);
         try stop(&test_client);
+        const udp_socket = test_server.host.descriptor_of(Server.datagram);
         try stop(&test_server);
+        // getsockname(2) on a closed descriptor fails with EBADF, which Rotor reports as unexpected.
+        try testing.expectError(error.Unexpected, rotor.sync.local_address(udp_socket));
         // The reactor holds none of the server's buffers, so the group takes them again.
         const datagrams = &test_server.host.udp;
         try reactor.provide_datagram_buffers(datagrams.buffer_group, datagrams.group_memory(), 1, constants.limits.udp_receive_buffer_len, .{});

@@ -31,6 +31,8 @@ The choices:
 7. A turn of a `colibri.Client` reads what arrived before it applies a deadline. So a loop that wakes late
    does not end a connection whose answer waits in its socket. On `.shared` a turn has a bound, so past 32
    sockets with an answer the rest can still end.
+8. A `colibri.TraceExporter` sets it to `trace_timeout_ns` for its own client. A collector that reads
+   nothing would else hold the one connection, and no later span would leave.
 
 QUIC has no such limit. Its idle timeout ends a connection whose server sends no packet (RFC 9000 §10.1).
 A server that

@@ -39,6 +39,10 @@ const Collector = struct {
     /// The answer to each request, or null for a collector that says nothing.
     answer: ?[]const u8 = ok,
     refuses_connection: bool = false,
+    /// Whether it leaves each send in flight, as a collector that reads nothing does once the
+    /// sockets are full.
+    reads_nothing: bool = false,
+    stuck_send: ?host.OperationId = null,
     requests: u32 = 0,
     connections: u32 = 0,
     captured: [captured_max]u8 = undefined,
@@ -96,6 +100,10 @@ const Collector = struct {
                 collector.reply();
             },
             .send => |written| {
+                if (collector.reads_nothing) {
+                    collector.stuck_send = operation.id;
+                    return;
+                }
                 @memcpy(collector.captured[collector.captured_len..][0..written.bytes.len], written.bytes);
                 collector.captured_len += written.bytes.len;
                 collector.complete(operation.id, .{ .sent = @intCast(written.bytes.len) });
@@ -109,6 +117,8 @@ const Collector = struct {
             },
             .close => {
                 collector.end_receive(.canceled);
+                if (collector.stuck_send) |id| collector.complete(id, .canceled);
+                collector.stuck_send = null;
                 collector.complete(operation.id, .closed);
             },
             // The one cancel is of a connect, which this host has completed.
@@ -320,6 +330,26 @@ test "decision 203: a collector that says nothing loses the request at its deadl
     collector.now_ns += interval_ns;
     try testing.expectEqual(null, try collector.follow());
     try testing.expectEqual(2, collector.requests);
+}
+
+test "decision 206: a collector that reads nothing holds up one connection, and not the next one" {
+    const collector = &test_collector;
+    try collector.start();
+    collector.reads_nothing = true;
+    collector.add_span();
+    try testing.expectEqual(null, try collector.follow());
+    try testing.expect(collector.stuck_send != null);
+    collector.now_ns += constants.limits.trace_timeout_ns;
+    try testing.expectEqual(null, try collector.follow());
+    collector.reads_nothing = false;
+    // The connection ends by then, and the same spans go out on a new one.
+    collector.now_ns += constants.limits.trace_timeout_ns;
+    for (0..2) |_| {
+        _ = try collector.follow();
+        collector.now_ns += interval_ns;
+    }
+    try testing.expectEqual(2, collector.connections);
+    try testing.expectEqual(1, collector.requests);
 }
 
 test "decision 203: the program hears how many spans had no place" {

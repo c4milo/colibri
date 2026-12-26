@@ -9,6 +9,7 @@ const rotor = @import("rotor");
 const server = @import("server");
 const testdata = @import("testdata");
 const server_module = @import("server.zig");
+const host_module = @import("host.zig");
 const server_loop = @import("server_loop.zig");
 const rotor_host = @import("rotor_host.zig");
 const rotor_host_udp = @import("rotor_host_udp.zig");
@@ -42,7 +43,7 @@ fn on_error(_: *void, _: *server.RequestContext, _: *const server.Request, _: an
 const TestServer = server_module.Server(.{ .tcp_connections = 1, .quic_connections = 1 }, .private);
 const listener_id = server_loop.listener_id(1);
 const datagram_id = server_loop.datagram_id(1);
-const socket_id: @import("host.zig").SocketId = @enumFromInt(0);
+const socket_id: host_module.SocketId = @enumFromInt(0);
 
 /// The server and its router, which the test places outside any stack frame. Test-only.
 var test_server: TestServer align(@alignOf(TestServer)) = undefined;
@@ -144,6 +145,19 @@ fn end_run() void {
 fn hold_accepted(descriptor: rotor.Descriptor) void {
     test_server.host.descriptors[0] = descriptor;
     test_server.host.states[0] = .open;
+}
+
+test "decision 205: a server that shuts down closes its listener before its run ends" {
+    var counter: support.Counter = .{};
+    try begin_cleartext(&counter);
+    defer test_server.deinit();
+    const listener = test_server.host.descriptor_of(listener_id);
+    test_server.shutdown();
+    var operations: [server_loop.operations_max(1)]host_module.Operation = undefined;
+    _ = server_loop.turn(&test_server, test_server.host.loop.now_ns(), &operations);
+    // getsockname(2) on a closed descriptor fails with EBADF, which Rotor reports as unexpected.
+    try testing.expectError(error.Unexpected, rotor.sync.local_address(listener));
+    end_run();
 }
 
 test "design §8 step 37: the end of a run closes an accepted socket whose close was never submitted" {

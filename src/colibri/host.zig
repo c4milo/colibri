@@ -4,7 +4,7 @@
 //! the operations that it needs into storage that the host owns, and the host gives back one
 //! completion for each. The host calls the driver again at the instant that `Wait` names.
 //!
-//! The driver never calls the host, so it holds no function pointer of the host. `.private`
+//! The driver never calls a `.hosted` program, so it holds no function pointer of the host. `.private`
 //! runs the driver on colibri's own Rotor adapter (`rotor_host.zig`), and `.shared` on the adapter
 //! of a reactor that the program ticks (`rotor_host_shared.zig`). With `.hosted` the program
 //! is the host. The root exports the seven types of the contract, from `SocketId` to `Turn`, and
