@@ -3242,10 +3242,10 @@ try exporter.init(&.{
 
 `colibri.TraceExporter` holds the tracer that your spans go into, and `http`, a `.hosted` client. Drive
 `http` on your loop, as in [Host colibri on your own loop](#host-colibri-on-your-own-loop). In each
-round, call `follow` too:
+round, call `poll` too:
 
 ```zig
-if (exporter.follow(clock_ns, started_unix_ns + clock_ns)) |news| switch (news) {
+if (exporter.poll(clock_ns, started_unix_ns + clock_ns)) |event| switch (event) {
     // A program writes these to its log.
     .failed => |failure| std.debug.print("the collector takes no traces: {t}\n", .{failure}),
     .recovered => std.debug.print("the collector takes the traces again\n", .{}),
@@ -3253,19 +3253,19 @@ if (exporter.follow(clock_ns, started_unix_ns + clock_ns)) |news| switch (news) 
 };
 ```
 
-- Turn `http` after `follow`, and before your loop waits. `follow` only hands it the request, so without
+- Turn `http` after `poll`, and before your loop waits. `poll` only hands it the request, so without
   that turn the spans stay where they are.
-- `wait()` says when to call `follow` again at the latest.
+- `wait()` says when to call `poll` again at the latest.
 - The collector is on the same host: `TraceCollector.parse` refuses each address but 127.0.0.0/8 and
   `[::1]`, because the connection has no TLS. The OpenTelemetry Collector listens on port 4318.
 - The exporter looks for spans once a second. A collector that is away stops nothing: after five tries
-  the spans are lost, and `follow` gives `.failed` once.
+  the spans are lost, and `poll` gives `.failed` once.
 - To stop, call `stop`, then turn `http` until `stopped()`, then call `http.deinit`. The spans of the
   last second are lost.
 - On a Rotor reactor of yours, pass `.reactor = .attached` to `TraceExporter`. Its `init` takes `.loop` and
   `.group` in place of `.now_ns`, as [an attached client](#share-one-rotor-reactor) does, and the ticks run
-  `http`. Your program still calls `follow` between two ticks, and waits no longer than `wait()` says.
-  The first argument of `follow` is then `reactor.now_ns()`, because the deadlines are on that clock.
+  `http`. Your program still calls `poll` between two ticks, and waits no longer than `wait()` says.
+  The first argument of `poll` is then `reactor.now_ns()`, because the deadlines are on that clock.
   Give the reactor `Exporter.Client.operations_max` operations for it.
 - `TraceExporterOptions` sizes the ring that holds the spans, 1 MiB by default, and the body of one
   request, 256 KiB. One thread has one exporter.

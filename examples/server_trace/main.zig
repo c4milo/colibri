@@ -236,7 +236,7 @@ const TraceId = @FieldType(stdx.trace.Context, "trace_id");
 /// What a program's loop does in each round for the exporter, until the spans have arrived.
 fn send_spans() !void {
     for (0..rounds_max) |_| {
-        if (exporter.follow(clock_ns, started_unix_ns + clock_ns)) |news| switch (news) {
+        if (exporter.poll(clock_ns, started_unix_ns + clock_ns)) |event| switch (event) {
             // A program writes these to its log.
             .failed => |failure| std.debug.print("the collector takes no traces: {t}\n", .{failure}),
             .recovered => std.debug.print("the collector takes the traces again\n", .{}),
