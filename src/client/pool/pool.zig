@@ -396,9 +396,9 @@ pub fn ConnectionPool(comptime capacity: Capacity) type {
             return pool_calls.send_stream(pool, connection, output, now_ns);
         }
 
-        /// The instant the pool next wants `on_instant` at: QUIC's next deadline, the end of an
-        /// h11 drop (decision 146), or the end of the fallback delay while the pool offers TCP.
-        /// Null for none.
+        /// The instant the pool next wants `on_instant` at: QUIC's next deadline, the end of a TLS
+        /// handshake's time over TCP (decision 204), the end of an h11 drop (decision 146), or the
+        /// end of the fallback delay while the pool offers TCP. Null for none.
         pub fn deadline_ns(pool: *Self) ?u64 {
             return pool_calls.deadline_ns(pool);
         }

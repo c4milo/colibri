@@ -414,6 +414,7 @@ These fields of `client.Config` are the ones a program sets most:
 | `congestion_controller` | `.bbr` | BBRv3, CUBIC or NewReno for QUIC. |
 | `idle_timeout_ms` | 30,000 | The QUIC idle timeout the client advertises. |
 | `timeouts.connect_ns` | 10 s | The bound on each TCP connect. Null turns it off. |
+| `timeouts.handshake_ns` | 10 s | The bound on the TLS handshake of each TCP connection. Null turns it off. |
 | `timeouts.drop_ns` | 50 ms | How long an h11 connection drops a cancelled response. |
 
 The client resumes TLS sessions ([decision
@@ -1801,6 +1802,7 @@ fields:
 | `connection_requests` | 16 | Requests one connection holds at once, at most 100: its streams over h2 and h3 ([decision 186](decisions/0186-a-pool-names-the-requests-of-each-connection.md)). |
 | `codings` and the decoder pools | none | Content codings offered and their decoders ([decision 101](decisions/0101-the-client-and-server-code-content.md)). |
 | `timeouts.connect_ns` | 10 s | How long a TCP connect may take; your loop applies it, as `colibri.Client` does. |
+| `timeouts.handshake_ns` | 10 s | How long the TLS handshake of a TCP connection may take ([decision 204](decisions/0204-a-client-bounds-the-tls-handshake.md)). |
 | `timeouts.drop_ns` | 50 ms | How long an h11 connection drops a cancelled response ([decision 146](decisions/0146-an-h11-client-bounds-the-drop.md)). |
 | `idle_timeout_ms` | 30 s | QUIC's idle timeout. |
 | `congestion_controller` | `.bbr` | QUIC's controller: `.bbr`, `.cubic` or `.newreno` ([decision 133](decisions/0133-the-congestion-controller-is-cubic-in.md)). |
@@ -2072,8 +2074,9 @@ fn sleep_ns() u64 {
 ```
 
 `deadline_ns` names the instant the pool next needs `on_instant`. The pool's limits are
-`timeouts.connect_ns`, `timeouts.drop_ns` and QUIC's idle timeout. No deadline bounds a whole
-exchange, so set your own limit on each one and call `cancel` when it passes.
+`timeouts.handshake_ns`, `timeouts.drop_ns` and QUIC's idle timeout. Your loop applies
+`timeouts.connect_ns`. No deadline bounds a whole exchange, so set your own limit on each one and
+call `cancel` when it passes.
 
 - `cancel(id, now_ns)` ends an exchange with no `finished` event; h2 and h3 reset its stream.
 - h11 reads and drops the rest of a cancelled response ([decision
