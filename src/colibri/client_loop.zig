@@ -171,6 +171,9 @@ pub fn turn(run: anytype, now_ns: u64, operations: []host.Operation) host.Turn {
     client_tcp.arm(state, &out, now_ns);
     client_tcp.cancel_late(state, &out, now_ns);
     if (state.udp.served) state.udp.write(&out, &state.operations, !state.closed, &state.pool, now_ns);
+    // A write can end a request with no byte sent, such as one with a header that HTTP does not allow.
+    // No completion follows it, so the turn asks for the next one, which reports the end.
+    if (!state.undrained) state.undrained = state.pool.has_unreported_end();
     return .{ .operations = out.len, .wait = wait(state, out.full) };
 }
 

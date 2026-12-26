@@ -231,6 +231,7 @@ pub fn on_time(world: *World) void {
 fn query(world: *World) bool {
     const slot: u32 = @intCast(world.random.below(world.config.tcp_connections + 1));
     _ = world.pool.alternative();
+    _ = world.pool.has_unreported_end();
     _ = world.pool.phase(slot);
     const handle = if (slot == world.config.tcp_connections) world.quic.handle else world.servers[slot].handle;
     const transport: client.Transport = if (slot == world.config.tcp_connections) .quic else .tcp;

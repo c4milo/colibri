@@ -181,6 +181,7 @@ fn timer(world: *World) Violation!bool {
 fn query(world: *World) Violation!bool {
     const slot: u32 = @intCast(world.random.below(world.config.tcp_connections));
     _ = world.pool.alternative();
+    _ = world.pool.has_unreported_end();
     _ = world.pool.phase(slot);
     // No server issues a ticket in cleartext.
     if (world.pool.take_ticket(world.servers[slot].handle) != null) return error.ResultWrong;
