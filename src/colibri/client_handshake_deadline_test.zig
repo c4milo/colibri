@@ -11,7 +11,7 @@ const testing = std.testing;
 
 const operations_len = 16;
 const turns_max = 64;
-const TestClient = client_module.Client(.{ .tcp_connections = 1, .requests = 1, .quic = false }, .hosted);
+const TestClient = client_module.Client(.{ .tcp_connections = 1, .requests = 1, .quic = false, .reactor = .hosted });
 var test_client: TestClient align(@alignOf(TestClient)) = undefined;
 
 const Handler = struct {

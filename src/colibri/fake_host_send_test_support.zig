@@ -64,7 +64,7 @@ fn on_error(_: *void, _: *server.RequestContext, _: *const server.Request, _: an
 
 /// A hosted server in cleartext with one TCP socket and no QUIC, placed outside any stack frame.
 /// Test-only.
-const TestServer = server_module.Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .hosted);
+const TestServer = server_module.Server(.{ .tcp_connections = 1, .quic_connections = 0, .reactor = .hosted });
 pub var test_server: TestServer align(@alignOf(TestServer)) = undefined;
 var router: Router align(@alignOf(Router)) = .{};
 var context: void = {};

@@ -19,7 +19,7 @@ const started: server.Timestamp = .{ .unix_seconds = fixture.now_seconds, .monot
 
 /// A hosted client with one TCP connection and QUIC, which the test places outside any stack
 /// frame. Test-only.
-const TestClient = client_module.Client(.{ .tcp_connections = 1, .requests = fixture.requests_max }, .hosted);
+const TestClient = client_module.Client(.{ .tcp_connections = 1, .requests = fixture.requests_max, .reactor = .hosted });
 var test_client: TestClient align(@alignOf(TestClient)) = undefined;
 
 /// A handler that the test never calls, because the client gets no request. Test-only.

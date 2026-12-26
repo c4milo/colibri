@@ -38,9 +38,9 @@ pub const name = "rotor-import";
 /// The name of the package and of its module.
 const rotor_name = "rotor";
 
-/// The modules that take Rotor: the `.private` and `.shared` kinds of `colibri`, the test-only
+/// The modules that take Rotor: the `.private` and `.attached` kinds of `colibri`, the test-only
 /// endpoints of `src/testing/` (decision 58), the programs of `examples/` (decision 96), and the
-/// programs that check what `.shared` refuses (decision 205).
+/// programs that check what `.attached` refuses (decision 205).
 const rotor_receivers = [_][]const u8{ "colibri", "testing", "testing_client", "testing_udp", "example", "loop_case" };
 
 /// The method call that gives one module to another.

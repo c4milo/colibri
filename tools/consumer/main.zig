@@ -51,7 +51,7 @@ var wire: [4096]u8 = undefined;
 var server_output: [4096]u8 = undefined;
 // A `colibri.Server` of one TCP connection on colibri's own loop, which binds a port the system
 // chooses, and the router that `init` takes.
-const BoundServer = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .private);
+const BoundServer = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0, .reactor = .private });
 var bound_server: BoundServer align(@alignOf(BoundServer)) = undefined;
 const bound_routes = .{
     .error_handler = on_route_error,
@@ -65,8 +65,8 @@ var router: BoundRouter align(@alignOf(BoundRouter)) = undefined;
 var router_context: void = {};
 // A `colibri.Client` of one TCP connection, four requests and no QUIC, which the program places
 // the same way.
-const client_capacity: colibri.ClientCapacity = .{ .quic = false, .tcp_connections = 1, .requests = 4 };
-const BoundClient = colibri.Client(client_capacity, .private);
+const client_options: colibri.ClientOptions = .{ .quic = false, .tcp_connections = 1, .requests = 4 };
+const BoundClient = colibri.Client(client_options);
 var bound_client: BoundClient align(@alignOf(BoundClient)) = undefined;
 
 /// Rounds of moving bytes between the client and the server before the exchange must have ended.

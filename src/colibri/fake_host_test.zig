@@ -48,11 +48,11 @@ fn on_error(_: *void, _: *server.RequestContext, _: *const server.Request, _: an
 
 /// A hosted server in cleartext with one TCP socket and no QUIC, and a hosted client with one TCP
 /// connection, which the tests place outside any stack frame. Test-only.
-const TestServer = server_module.Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .hosted);
+const TestServer = server_module.Server(.{ .tcp_connections = 1, .quic_connections = 0, .reactor = .hosted });
 var test_server: TestServer align(@alignOf(TestServer)) = undefined;
 var router: Router align(@alignOf(Router)) = .{};
 var context: void = {};
-const TestClient = client_module.Client(.{ .tcp_connections = 1, .requests = fixture.requests_max }, .hosted);
+const TestClient = client_module.Client(.{ .tcp_connections = 1, .requests = fixture.requests_max, .reactor = .hosted });
 var test_client: TestClient align(@alignOf(TestClient)) = undefined;
 
 /// Starts the hosted server: its host opened the listener alone.
@@ -442,7 +442,7 @@ var dropped: fixture.Exchange align(@alignOf(fixture.Exchange)) = .{};
 /// Sends one GET over h11 at instant 0, and cancels it at `cancel_ns`: long after the last turn on
 /// `.hosted`, and after a turn of colibri's loop on `.private`. A `.private` client has no `turn`,
 /// so the test calls the driver's, as `turn` does. `held` gets the operations in flight.
-fn expect_drop_from_cancel(object: anytype, comptime kind: host.ObjectKind, held: *InFlight) !void {
+fn expect_drop_from_cancel(object: anytype, comptime kind: host.ReactorKind, held: *InFlight) !void {
     dropped = .{};
     dropped.response = .{ .body = &dropped.body };
     const id = try object.request(&dropped.request, &dropped.response);
@@ -461,7 +461,7 @@ fn expect_drop_from_cancel(object: anytype, comptime kind: host.ObjectKind, held
             try testing.expectEqual(0, client_loop.turn(object, cancel_ns, &operations).operations);
             object.cancel(id);
         },
-        .shared => @compileError("rotor_host_shared_test.zig cancels on a reactor"),
+        .attached => @compileError("rotor_host_attached_test.zig cancels on a reactor"),
     }
     turned = client_loop.turn(object, cancel_ns, &operations);
     // Decision 146 ruling 2: the connection stays open, and drops the response for `drop_ns`.

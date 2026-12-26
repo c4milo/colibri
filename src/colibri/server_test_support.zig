@@ -8,11 +8,11 @@
 const server = @import("server");
 const server_module = @import("server.zig");
 
-const Server = server_module.Server(.{}, .private);
+const Server = server_module.Server(.{ .reactor = .private });
 
 pub var test_server: Server align(@alignOf(Server)) = undefined;
 
-const Hosted = server_module.Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .hosted);
+const Hosted = server_module.Server(.{ .tcp_connections = 1, .quic_connections = 0, .reactor = .hosted });
 
 /// A hosted server with one TCP socket and no QUIC, which the test of decision 161 places.
 pub var hosted_server: Hosted align(@alignOf(Hosted)) = undefined;

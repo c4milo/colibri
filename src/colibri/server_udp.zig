@@ -31,7 +31,7 @@ pub fn complete(run: anytype, slot: u32, completion: *const host.Completion, now
 }
 
 /// Passes a datagram to the engine, which takes it whole, then routes every event it reports until it
-/// reports none, or on `.shared` until the turn's bound.
+/// reports none, or on `.attached` until the turn's bound.
 pub fn take(run: anytype, received: datagram_socket.Received, now_ns: u64) void {
     const state = run;
     state.engine.receive(.{ .datagram = .{ .bytes = received.bytes, .ecn = received.ecn, .from = received.from } }, now_ns, &state.received);

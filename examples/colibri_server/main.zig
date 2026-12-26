@@ -74,7 +74,7 @@ var router: Router align(@alignOf(Router)) = undefined;
 /// A server that holds four TCP connections and four QUIC connections, on colibri's own loop. The
 /// program places the server once, outside any stack frame, and does not move it.
 const connections = 4;
-const Server = colibri.Server(.{ .tcp_connections = connections, .quic_connections = connections }, .private);
+const Server = colibri.Server(.{ .tcp_connections = connections, .quic_connections = connections, .reactor = .private });
 var http_server: Server align(@alignOf(Server)) = undefined;
 /// Room for the TLS session of each TCP connection over TLS the server holds at once (decision
 /// 167). A server that serves no TLS over TCP passes no buffer.
@@ -82,7 +82,7 @@ var tls_buffer: [server.Config.tls_buffer_len(connections)]u8 = undefined;
 
 /// The client, placed the same way. The default capacity holds one TCP connection, one QUIC
 /// connection, and `client.constants.limits.requests_max` requests at once.
-const Client = colibri.Client(.{}, .private);
+const Client = colibri.Client(.{ .reactor = .private });
 var http_client: Client align(@alignOf(Client)) = undefined;
 
 /// The server's address, which a program gets from its resolver: 127.0.0.1, with port 0 as a

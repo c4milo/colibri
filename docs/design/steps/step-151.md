@@ -3,32 +3,32 @@
 [Design §8, the build plan](../../design.md#8-build-plan)
 
 A program that runs a server beside a client, or beside work of its own, on one thread had to write an
-adapter from `.hosted` to Rotor. This step adds the kind `.shared` over TCP and adopts
+adapter from `.hosted` to Rotor. This step adds the kind `.attached` over TCP and adopts
 [decision 205](../../decisions/0205-a-server-and-a-client-join-the-programs-reactor.md).
 
 ## The change
 
 | Name | What it does |
 | --- | --- |
-| `colibri.Server(capacity, .shared)` | A server on the reactor of the program. Its configuration is `ServerConfig` with `loop` and `group`. |
-| `colibri.Client(capacity, .shared)` | A client on it. Its configuration is `ClientConfig` with `loop` and `group`. |
+| `colibri.Server(.{ .reactor = .attached })` | A server on the reactor of the program. Its configuration is `ServerConfig` with `loop` and `group`. |
+| `colibri.Client(.{ .reactor = .attached })` | A client on it. Its configuration is `ClientConfig` with `loop` and `group`. |
 | `error.LoopNotTicked`, `error.PollersFull` | Why `init` refuses a reactor. |
 
 No name of `.private` or `.hosted` changed.
 
-- `src/colibri/rotor_host_shared.zig` joins an object to the reactor. It holds one Rotor completion for
+- `src/colibri/rotor_host_attached.zig` joins an object to the reactor. It holds one Rotor completion for
   each place of the operation table, the task and the poller.
-- `src/colibri/pending_sockets.zig` picks the sockets of a turn and counts its events. On `.shared` it stops
+- `src/colibri/pending_sockets.zig` picks the sockets of a turn and counts its events. On `.attached` it stops
   at `sockets_per_turn_max` and at `events_per_half_turn_max`, and the next turn goes on with the rest. On
   the other kinds it takes them all.
 - `src/colibri/rotor_host.zig` keeps what both kinds do: open, bind, submit, and turn an event into a
   completion.
-- `examples/colibri_shared_rotor/` runs a server, a client, a timer and a long job on one reactor. It has
+- `examples/colibri_attached_rotor/` runs a server, a client, a timer and a long job on one reactor. It has
   no adapter now.
 
 ## Tests
 
-`src/colibri/rotor_host_shared_test.zig` runs both objects on one reactor over loopback:
+`src/colibri/rotor_host_attached_test.zig` runs both objects on one reactor over loopback:
 
 - 40 connections, more than a turn steps, each answered twice.
 - A route of the server that makes a request of the client.
@@ -44,7 +44,7 @@ No name of `.private` or `.hosted` changed.
 Unit tests of `server_pump.zig` and `pending_sockets.zig`, and one with a real client, hold the bound on
 the events of a turn.
 
-`zig build colibri-loop-check` compiles each call that `.shared` refuses, and runs each halt.
+`zig build colibri-loop-check` compiles each call that `.attached` refuses, and runs each halt.
 
 ## Mutations
 
@@ -73,7 +73,7 @@ Each one changed the code in a copy of the tree, and ran `zig build test-colibri
 
 ## Checks met
 
-- `zig build test`, `zig build example-colibri_shared_rotor` and `bash tools/doc_snippets.sh` pass on
+- `zig build test`, `zig build example-colibri_attached_rotor` and `bash tools/doc_snippets.sh` pass on
   x86-64 Linux.
 - `.private` pays nothing for the new kind. A `.private` client on 8 connections sent 2,000 and 10,000
   h11 requests to a `.private` server under callgrind, on x86-64 Linux. The two trees differ by less than

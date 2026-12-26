@@ -1,13 +1,13 @@
 //! colibri's networked server and client (decisions 150, 153 and 159), over the sans-I/O modules
-//! underneath it. A program writes `colibri.Server(capacity, kind)`, gives it an identity and a
-//! router, and serves. It writes `colibri.Client(capacity, kind)`, gives it a destination, a
+//! underneath it. A program writes `colibri.Server(options)`, gives it an identity and a
+//! router, and serves. It writes `colibri.Client(options)`, gives it a destination, a
 //! pool's configuration and a handler, and hands it requests. Each object is a driver, which does
 //! no I/O, and a host, which does each operation the driver writes:
 //! - `.private` runs on colibri's own Rotor host (`rotor_host.zig`), which binds and runs one loop
 //!   on the thread that calls `run` (decision 150 ruling 7). Rotor is a lazy package: a dependent's
-//!   build passes `.rotor = true` to get it, and `.private` and `.shared` do not compile without it;
-//! - `.shared` does its operations on a Rotor reactor that the program owns and ticks
-//!   (`rotor_host_shared.zig`), beside the other parts of the program (decision 205);
+//!   build passes `.rotor = true` to get it, and `.private` and `.attached` do not compile without it;
+//! - `.attached` does its operations on a Rotor reactor that the program owns and ticks
+//!   (`rotor_host_attached.zig`), beside the other parts of the program (decision 205);
 //! - `.hosted` runs on the program's loop, which calls `turn` and `complete` with the seven types
 //!   from `SocketId` to `Turn`.
 //!
@@ -56,8 +56,8 @@ const files = struct {
     pub const rotor_host_address = if (rotor_present) @import("rotor_host_address.zig") else void;
     pub const rotor_host_end = if (rotor_present) @import("rotor_host_end.zig") else void;
     pub const rotor_host_entropy = if (rotor_present) @import("rotor_host_entropy.zig") else void;
-    pub const rotor_host_shared = if (rotor_present) @import("rotor_host_shared.zig") else void;
-    pub const rotor_host_shared_datagrams = if (rotor_present) @import("rotor_host_shared_datagrams.zig") else void;
+    pub const rotor_host_attached = if (rotor_present) @import("rotor_host_attached.zig") else void;
+    pub const rotor_host_attached_datagrams = if (rotor_present) @import("rotor_host_attached_datagrams.zig") else void;
     pub const rotor_host_submit = if (rotor_present) @import("rotor_host_submit.zig") else void;
     pub const rotor_host_udp = if (rotor_present) @import("rotor_host_udp.zig") else void;
     pub const pending_sockets = @import("pending_sockets.zig");
@@ -65,6 +65,7 @@ const files = struct {
     pub const server_bind = @import("server_bind.zig");
     pub const server_kinds = @import("server_kinds.zig");
     pub const server_loop = @import("server_loop.zig");
+    pub const server_options = @import("server_options.zig");
     pub const server_pump = @import("server_pump.zig");
     pub const server_udp = @import("server_udp.zig");
     pub const datagram_batch = @import("datagram_batch.zig");
@@ -76,12 +77,13 @@ const files = struct {
 };
 
 pub const Server = files.server.Server;
+pub const ServerOptions = files.server_options.ServerOptions;
 pub const ServerConfig = files.server.ServerConfig;
 pub const Identity = files.identity.Identity;
 pub const InitError = files.server.InitError;
 pub const RunError = files.server.RunError;
 pub const Client = files.client.Client;
-pub const ClientCapacity = files.client.ClientCapacity;
+pub const ClientOptions = files.client.ClientOptions;
 pub const ClientConfig = files.client.ClientConfig;
 pub const SocketId = files.host.SocketId;
 pub const OperationId = files.host.OperationId;
@@ -93,7 +95,7 @@ pub const Turn = files.host.Turn;
 /// What sends a program's spans to an OpenTelemetry collector, on the program's loop (decision
 /// 203): the exporter, its sizes, what it starts from, and what it tells the program.
 pub const TraceExporter = files.trace_exporter.TraceExporter;
-pub const TraceExporterCapacity = files.trace_exporter.TraceExporterCapacity;
+pub const TraceExporterOptions = files.trace_exporter.TraceExporterOptions;
 pub const TraceExporterConfig = files.trace_exporter.TraceExporterConfig;
 pub const TraceNews = files.trace_exporter.TraceNews;
 pub const TraceCollector = files.trace_collector.TraceCollector;
@@ -116,16 +118,17 @@ test "decision 115: the root exports the names design §8 steps 37, 42, 44 and 7
     // the modules `client` and `server` (decision 156 ruling 14). Step 73 re-exports the
     // fourteen other library modules, since the package exports `colibri` alone (decision 170).
     // Step 122 re-exports `websocket` (decision 191), and step 146 `s3` (decision 201).
+    // Step 156 adds `ServerOptions`, and renames the capacities of a client and an exporter (decision 207).
     // Step 148 adds the five names of the trace exporter (decision 203).
     const public_names = core.public_names;
     try public_names.expect(@This(), &.{
-        "core",                "wire",           "http",           "tls_provider", "tls",           "dnssec",
-        "crypto",              "qlog",           "hpack",          "qpack",        "quic",          "h2",
-        "h3",                  "h11",            "websocket",      "s3",           "server",        "client",
-        "constants",           "Server",         "ServerConfig",   "Identity",     "InitError",     "RunError",
-        "Client",              "ClientCapacity", "ClientConfig",   "SocketId",     "OperationId",   "Operation",
-        "Completion",          "Failure",        "Wait",           "Turn",         "TraceExporter", "TraceExporterCapacity",
-        "TraceExporterConfig", "TraceNews",      "TraceCollector",
+        "core",                 "wire",                "http",          "tls_provider",   "tls",      "dnssec",
+        "crypto",               "qlog",                "hpack",         "qpack",          "quic",     "h2",
+        "h3",                   "h11",                 "websocket",     "s3",             "server",   "client",
+        "constants",            "Server",              "ServerOptions", "ServerConfig",   "Identity", "InitError",
+        "RunError",             "Client",              "ClientOptions", "ClientConfig",   "SocketId", "OperationId",
+        "Operation",            "Completion",          "Failure",       "Wait",           "Turn",     "TraceExporter",
+        "TraceExporterOptions", "TraceExporterConfig", "TraceNews",     "TraceCollector",
     });
     // Each re-export is the module itself, so a type has one identity by either path.
     const testing = @import("std").testing;
@@ -141,16 +144,16 @@ test "decision 115: the root exports the names design §8 steps 37, 42, 44 and 7
     // The owner's ruling 7 of 2026-11-10 adds `InitError` (decision 159 as amended). Step 144 adds
     // `wake` (decision 199).
     const server_names = &.{ "InitError", "operations_max", "sockets_max", "listener", "datagram", "init", "deinit", "port", "run", "turn", "complete", "wake", "set_ticket_key", "shutdown", "stopped" };
-    try public_names.expect(Server(.{}, .private), server_names);
-    try public_names.expect(Server(.{}, .hosted), server_names);
-    // Step 151 adds the kind `.shared` (decision 205).
-    if (files.rotor_present) try public_names.expect(Server(.{}, .shared), server_names);
+    try public_names.expect(Server(.{ .reactor = .private }), server_names);
+    try public_names.expect(Server(.{ .reactor = .hosted }), server_names);
+    // Step 151 adds the kind `.attached` (decision 205).
+    if (files.rotor_present) try public_names.expect(Server(.{ .reactor = .attached }), server_names);
     // Step 44f adds the second UDP socket, 44g `set_destination`, and 44h `fetch`, `cancel` and
     // their types.
     const client_names = &.{ "InitError", "RunError", "FetchOptions", "FetchResult", "FetchError", "operations_max", "sockets_max", "datagram_ipv4", "datagram_ipv6", "init", "deinit", "request", "fetch", "cancel", "set_destination", "run", "turn", "complete", "shutdown", "stopped" };
-    try public_names.expect(Client(.{}, .private), client_names);
-    try public_names.expect(Client(.{}, .hosted), client_names);
-    if (files.rotor_present) try public_names.expect(Client(.{}, .shared), client_names);
+    try public_names.expect(Client(.{ .reactor = .private }), client_names);
+    try public_names.expect(Client(.{ .reactor = .hosted }), client_names);
+    if (files.rotor_present) try public_names.expect(Client(.{ .reactor = .attached }), client_names);
     // Step 90 adds `timeout_ns`, which a host's loop calls before it waits (decision 183).
     try public_names.expect(Wait, &.{"timeout_ns"});
 }

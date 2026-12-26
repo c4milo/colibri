@@ -67,7 +67,7 @@ fn on_held_error(_: *Held, _: *server.RequestContext, _: *const server.Request, 
 
 /// A hosted server in cleartext with one TCP socket and no QUIC, which the test places outside
 /// any stack frame. Test-only.
-const TestServer = server_module.Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .hosted);
+const TestServer = server_module.Server(.{ .tcp_connections = 1, .quic_connections = 0, .reactor = .hosted });
 var test_server: TestServer align(@alignOf(TestServer)) = undefined;
 var router: Router align(@alignOf(Router)) = .{};
 var context: void = {};

@@ -43,10 +43,10 @@ comptime {
 }
 
 /// The smallest objects of each kind: one TCP connection, no QUIC.
-const HostedServer = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .hosted);
-const PrivateServer = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .private);
-const HostedClient = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = 1 }, .hosted);
-const PrivateClient = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = 1 }, .private);
+const HostedServer = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0, .reactor = .hosted });
+const PrivateServer = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0, .reactor = .private });
+const HostedClient = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = 1, .reactor = .hosted });
+const PrivateClient = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = 1, .reactor = .private });
 
 var hosted_server: HostedServer align(@alignOf(HostedServer)) = undefined;
 var private_server: PrivateServer align(@alignOf(PrivateServer)) = undefined;

@@ -13,6 +13,9 @@ Rotor's b5a7804 adds `release_buffers`, which takes a buffer group's buffers bac
 ([rotor#13](https://github.com/c4milo/rotor/issues/13)). This decision amends decisions 96, 150
 (rulings 6 and 7) and 153 (rulings 8 and 9).
 
+[Decision 207](0207-the-option-reactor-names-who-runs-it.md) amends ruling 1 on 2026-12-26: the kind is the
+option `reactor`, and `ClientCapacity` is `ClientOptions`.
+
 The rulings:
 1. A generic type takes the name of the thing itself, as Zig's std names `std.ArrayList(T)`
    and `std.BoundedArray(T, n)`. `colibri.Client(capacity, loop)` and

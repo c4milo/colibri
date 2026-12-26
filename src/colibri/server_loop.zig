@@ -240,7 +240,7 @@ fn free_socket(state: anytype) ?usize {
     return null;
 }
 
-/// Steps every entry a socket or the engine named, until none is named, or on `.shared` until the
+/// Steps every entry a socket or the engine named, until none is named, or on `.attached` until the
 /// turn's bound (`pending_sockets.zig`).
 fn serve(run: anytype, now_ns: u64) void {
     const state = run;

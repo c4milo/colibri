@@ -1,4 +1,4 @@
-//! The datagrams that a `.shared` object's UDP sockets read and no turn took yet (decision 205). A
+//! The datagrams that an `.attached` object's UDP sockets read and no turn took yet (decision 205). A
 //! datagram can bring a request, and a request runs a route. So the tick only queues the event of
 //! each one, and a turn takes a part of them, as it takes a part of the TCP sockets.
 //!

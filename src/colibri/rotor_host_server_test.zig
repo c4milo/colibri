@@ -40,7 +40,7 @@ fn on_error(_: *void, _: *server.RequestContext, _: *const server.Request, _: an
 }
 
 /// A server with one TCP connection and one QUIC connection, so `init` opens the UDP socket.
-const TestServer = server_module.Server(.{ .tcp_connections = 1, .quic_connections = 1 }, .private);
+const TestServer = server_module.Server(.{ .tcp_connections = 1, .quic_connections = 1, .reactor = .private });
 const listener_id = server_loop.listener_id(1);
 const datagram_id = server_loop.datagram_id(1);
 const socket_id: host_module.SocketId = @enumFromInt(0);

@@ -61,7 +61,7 @@ takes spans from the programs of its host and sends them to where people read th
 | `trace_timeout_ns` | 10 s | OTLP's own default |
 | `trace_attempts_max` | 5 | sends of one request |
 
-`TraceExporterCapacity` lets a program choose the first two.
+`TraceExporterOptions` lets a program choose the first two.
 
 ## What it beat
 

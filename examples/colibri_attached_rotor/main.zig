@@ -1,5 +1,5 @@
 //! Example: a program runs a `colibri.Server`, a `colibri.Client` and work of its own on one Rotor
-//! reactor, on one thread. The program owns the reactor and ticks it. Each object is `.shared`
+//! reactor, on one thread. The program owns the reactor and ticks it. Each object is `.attached`
 //! (decision 205): it joins the reactor at `init`, and the program writes no adapter.
 //!
 //! A reactor shares its thread between scheduling groups. This program makes two:
@@ -17,7 +17,7 @@
 //! 4. The program's timer fires each 2 ms, and each time the client sends a GET to the server.
 //! 5. The program calls `shutdown` on each object, ticks until `stopped()` holds, and calls `deinit`.
 //!
-//! Run it with `zig build example-colibri_shared_rotor`, or every example with `zig build
+//! Run it with `zig build example-colibri_attached_rotor`, or every example with `zig build
 //! examples`.
 const std = @import("std");
 const assert = std.debug.assert;
@@ -34,10 +34,10 @@ comptime {
     if (platform.memset_applies) @export(&platform.memset, .{ .name = "memset" });
 }
 
-const Server = colibri.Server(.{ .tcp_connections = 2, .quic_connections = 0 }, .shared);
-const Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = requests_max }, .shared);
-var shared_server: Server align(@alignOf(Server)) = undefined;
-var shared_client: Client align(@alignOf(Client)) = undefined;
+const Server = colibri.Server(.{ .tcp_connections = 2, .quic_connections = 0, .reactor = .attached });
+const Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = requests_max, .reactor = .attached });
+var attached_server: Server align(@alignOf(Server)) = undefined;
+var attached_client: Client align(@alignOf(Client)) = undefined;
 
 /// The program's reactor. Its loop holds every operation of both objects and the program's timer.
 const Reactor = rotor.Reactor(rotor.Loop);
@@ -60,7 +60,7 @@ const Router = server.Router(void, routes, .{ .requests = 2, .response_buffer_by
 var router: Router align(@alignOf(Router)) = undefined;
 var router_context: void = {};
 
-const greeting = "hello from a shared loop\n";
+const greeting = "hello from an attached reactor\n";
 /// RFC 9110 §15.3.1: 200 (OK), and §15.6.1: 500 (Internal Server Error).
 const ok: client.Status = .ok;
 const internal_server_error: server.Status = .internal_server_error;
@@ -90,7 +90,7 @@ const Exchanges = struct {
 
     fn send(self: *Exchanges) !void {
         self.responses[self.sent] = .{ .body = &self.bodies[self.sent] };
-        _ = try shared_client.request(&self.request, &self.responses[self.sent]);
+        _ = try attached_client.request(&self.request, &self.responses[self.sent]);
         self.sent += 1;
     }
 };
@@ -129,17 +129,17 @@ pub fn main() !void {
     // of the system's clock.
     const unix_seconds = 1_800_000_000;
     router.init();
-    try shared_server.init(&.{
+    try attached_server.init(&.{
         .loop = reactor.shared(),
         .group = serving,
         .unix_seconds = unix_seconds,
         .engine = .{ .cpu_features = cpu_features },
     }, &router, &router_context);
     addresses = .{.init(&ipv4_loopback, 0)};
-    try shared_client.init(&.{
+    try attached_client.init(&.{
         .loop = reactor.shared(),
         .group = serving,
-        .destination = .{ .addresses = &addresses, .port = shared_server.port() },
+        .destination = .{ .addresses = &addresses, .port = attached_server.port() },
         .pool = .{ .cpu_features = cpu_features, .authority = "localhost", .protocols = .{ .h2 = false, .h3 = false } },
         .unix_seconds = unix_seconds,
     }, &exchanges);
@@ -153,20 +153,20 @@ pub fn main() !void {
         try tick(start_ns);
     }
 
-    shared_client.shutdown();
-    shared_server.shutdown();
-    while (!shared_client.stopped() or !shared_server.stopped()) {
+    attached_client.shutdown();
+    attached_server.shutdown();
+    while (!attached_client.stopped() or !attached_server.stopped()) {
         try tick(start_ns);
     }
-    shared_client.deinit();
-    shared_server.deinit();
+    attached_client.deinit();
+    attached_server.deinit();
 
     if (job.sum != Job.input.len) return error.SumWrong;
     for (&exchanges.responses) |*response| {
         if (response.result != .response or response.status != ok) return error.ResponseWrong;
         if (!std.mem.eql(u8, greeting, response.body_received())) return error.ResponseWrong;
     }
-    std.debug.print("colibri_shared_rotor: {d} GETs answered, and {d} bytes added up, on one thread\n", .{ requests_max, job.sum });
+    std.debug.print("colibri_attached_rotor: {d} GETs answered, and {d} bytes added up, on one thread\n", .{ requests_max, job.sum });
 }
 
 /// One tick of the program's reactor. The objects take their turns and get their events inside it,

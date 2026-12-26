@@ -1,12 +1,12 @@
 //! `zig build colibri-loop-check` (design §8 step 44d, decision 159): what the compiler and a run
 //! must refuse in `colibri.Server` and `colibri.Client`, from `src/colibri/loop_check_test.zig`, and
-//! for `.shared` from `src/colibri/rotor_host_shared_loop_check_test.zig` (decision 205). The build
+//! for `.attached` from `src/colibri/rotor_host_attached_loop_check_test.zig` (decision 205). The build
 //! option `case` names one case, and each case is a program of its own:
 //! - `hosted_init` must compile and run to its end: a `.hosted` server and client start, turn
 //!   and stop with no socket.
 //! - Each case with a compile `message` must fail to compile with it: `run`, `fetch` and `port`
 //!   on `.hosted`, and `turn` and `complete` on `.private` (decision 156 ruling 4 as amended).
-//!   `.shared` has none of them but `port`.
+//!   `.attached` has none of them but `port`.
 //! - Each case with a halt `message` must compile, and its run must halt with SIGABRT and write
 //!   the message: decision 159's rules 2, 4 and 6, and decision 163 ruling 3 for a route's
 //!   `server.RequestContext`, which a test binary does not live through.
@@ -20,12 +20,12 @@ const Case = struct {
     name: []const u8,
     ending: Ending,
     message: []const u8 = "",
-    /// The file that holds the case. The one of `.shared` names Rotor's reactor.
+    /// The file that holds the case. The one of `.attached` names Rotor's reactor.
     file: []const u8 = "src/colibri/loop_check_test.zig",
 };
 
-/// The file of the cases of `.shared` (decision 205).
-pub const shared_file = "src/colibri/rotor_host_shared_loop_check_test.zig";
+/// The file of the cases of `.attached` (decision 205).
+pub const attached_file = "src/colibri/rotor_host_attached_loop_check_test.zig";
 
 const no_run = "colibri: a .hosted object has no run(); its host calls turn() and complete() (decision 159)";
 const no_port = "colibri: a .hosted Server has no port(); its host bound the sockets (decision 159)";
@@ -33,15 +33,15 @@ const no_fetch = "colibri: a .hosted object has no fetch(); call request() and r
 const no_turn = "colibri: a .private object has no turn(); run() calls it on colibri's own loop (decision 159)";
 const no_complete = "colibri: a .private object has no complete(); run() calls it on colibri's own loop (decision 159)";
 
-const shared_no_run = "colibri: a .shared object has no run(); the program ticks its reactor (decision 205)";
-const shared_no_turn = "colibri: a .shared object has no turn(); the ticks of the program's reactor run it (decision 205)";
-const shared_no_complete = "colibri: a .shared object has no complete(); the ticks of the program's reactor run it (decision 205)";
-const shared_no_fetch = "colibri: a .shared object has no fetch(); call request() and read on_finished (decision 205)";
-const shared_deinit = "colibri: deinit of a .shared object before stopped() (decision 159, rule 2)";
-const shared_full = "colibri: the program's reactor is full; give its Options.operations";
-const shared_h3_identity = "colibri: a .shared server for h3 alone needs Config.identity (decision 205)";
-const exporter_private = "colibri: a TraceExporter has no loop of its own; its kind is .hosted or .shared (decision 205)";
-const shared_after_deinit = "colibri: a call on a .shared object after deinit() (decision 205)";
+const attached_no_run = "colibri: an .attached object has no run(); the program ticks its reactor (decision 205)";
+const attached_no_turn = "colibri: an .attached object has no turn(); the ticks of the program's reactor run it (decision 205)";
+const attached_no_complete = "colibri: an .attached object has no complete(); the ticks of the program's reactor run it (decision 205)";
+const attached_no_fetch = "colibri: an .attached object has no fetch(); call request() and read on_finished (decision 205)";
+const attached_deinit = "colibri: deinit of an .attached object before stopped() (decision 159, rule 2)";
+const attached_full = "colibri: the program's reactor is full; give its Options.operations";
+const attached_h3_identity = "colibri: an .attached server for h3 alone needs Config.identity (decision 205)";
+const exporter_private = "colibri: a TraceExporter has no loop of its own; its reactor is .hosted or .attached (decision 205)";
+const attached_after_deinit = "colibri: a call on an .attached object after deinit() (decision 205)";
 
 const turn_inside = "colibri: turn() called inside turn() or complete() (decision 159, rule 4)";
 const complete_inside = "colibri: complete() called inside turn() or complete() (decision 159, rule 4)";
@@ -91,18 +91,18 @@ const cases = [_]Case{
     .{ .name = "halt_context_path_type", .ending = .halt, .message = path_type },
     .{ .name = "halt_context_query_type", .ending = .halt, .message = query_type },
     .{ .name = "halt_context_path_early", .ending = .halt, .message = path_early },
-    .{ .name = "shared_server_run", .ending = .compile_error, .message = shared_no_run, .file = shared_file },
-    .{ .name = "shared_server_turn", .ending = .compile_error, .message = shared_no_turn, .file = shared_file },
-    .{ .name = "shared_server_complete", .ending = .compile_error, .message = shared_no_complete, .file = shared_file },
-    .{ .name = "shared_client_run", .ending = .compile_error, .message = shared_no_run, .file = shared_file },
-    .{ .name = "shared_client_fetch", .ending = .compile_error, .message = shared_no_fetch, .file = shared_file },
-    .{ .name = "shared_client_turn", .ending = .compile_error, .message = shared_no_turn, .file = shared_file },
-    .{ .name = "shared_client_complete", .ending = .compile_error, .message = shared_no_complete, .file = shared_file },
-    .{ .name = "private_exporter", .ending = .compile_error, .message = exporter_private, .file = shared_file },
-    .{ .name = "halt_shared_deinit_early", .ending = .halt, .message = shared_deinit, .file = shared_file },
-    .{ .name = "halt_shared_reactor_full", .ending = .halt, .message = shared_full, .file = shared_file },
-    .{ .name = "halt_shared_after_deinit", .ending = .halt, .message = shared_after_deinit, .file = shared_file },
-    .{ .name = "halt_shared_h3_without_identity", .ending = .halt, .message = shared_h3_identity, .file = shared_file },
+    .{ .name = "attached_server_run", .ending = .compile_error, .message = attached_no_run, .file = attached_file },
+    .{ .name = "attached_server_turn", .ending = .compile_error, .message = attached_no_turn, .file = attached_file },
+    .{ .name = "attached_server_complete", .ending = .compile_error, .message = attached_no_complete, .file = attached_file },
+    .{ .name = "attached_client_run", .ending = .compile_error, .message = attached_no_run, .file = attached_file },
+    .{ .name = "attached_client_fetch", .ending = .compile_error, .message = attached_no_fetch, .file = attached_file },
+    .{ .name = "attached_client_turn", .ending = .compile_error, .message = attached_no_turn, .file = attached_file },
+    .{ .name = "attached_client_complete", .ending = .compile_error, .message = attached_no_complete, .file = attached_file },
+    .{ .name = "private_exporter", .ending = .compile_error, .message = exporter_private, .file = attached_file },
+    .{ .name = "halt_attached_deinit_early", .ending = .halt, .message = attached_deinit, .file = attached_file },
+    .{ .name = "halt_attached_reactor_full", .ending = .halt, .message = attached_full, .file = attached_file },
+    .{ .name = "halt_attached_after_deinit", .ending = .halt, .message = attached_after_deinit, .file = attached_file },
+    .{ .name = "halt_attached_h3_without_identity", .ending = .halt, .message = attached_h3_identity, .file = attached_file },
 };
 
 /// Adds `zig build colibri-loop-check` and returns its step, which `zig build test` depends on.
@@ -162,8 +162,8 @@ pub fn add_program(
     loop_case.addImport("tls", graph.tls);
     // Decision 175: each server's configuration holds a `stdx.crypto.Context`.
     loop_case.addImport("stdx", graph.stdx.module("stdx"));
-    // A program of `.shared` makes its own reactor, whether `colibri` has Rotor or not.
-    if (std.mem.eql(u8, file, shared_file)) loop_case.addImport("rotor", rotor);
+    // A program of `.attached` makes its own reactor, whether `colibri` has Rotor or not.
+    if (std.mem.eql(u8, file, attached_file)) loop_case.addImport("rotor", rotor);
     loop_case.addOptions("loop_case", options);
     return b.addExecutable(.{ .name = name, .root_module = loop_case });
 }

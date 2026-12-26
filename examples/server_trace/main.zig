@@ -129,13 +129,13 @@ fn on_collector_error(_: *Collected, _: *server.RequestContext, _: *const server
 const CollectorRouter = server.Router(Collected, collector_routes, .{ .requests = 1, .response_buffer_bytes = 256, .request_body_bytes = spans_bytes_max, .request_header_bytes = 512 });
 var collector_router: CollectorRouter align(@alignOf(CollectorRouter)) = undefined;
 
-const Server = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .hosted);
+const Server = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0, .reactor = .hosted });
 var order_server: Server align(@alignOf(Server)) = undefined;
 var collector_server: Server align(@alignOf(Server)) = undefined;
 
 // The shop.
 
-const Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = 1 }, .hosted);
+const Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = 1, .reactor = .hosted });
 var shop: Client align(@alignOf(Client)) = undefined;
 /// The calls of the shop that ended.
 var calls: Calls align(@alignOf(Calls)) = .{};

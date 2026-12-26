@@ -8,7 +8,7 @@
 //! `forbidden_prefixes` at a dot boundary: `std.posix`, `std.fs`, `std.net`, `std.Thread`, `std.Io`
 //! and `std.process`. `src/testing/` holds the test-only entry points of design §9, and it is
 //! exempt. Of `src/colibri/`, only the Rotor adapter, `rotor_host*.zig`, binds
-//! sockets, and only the tests of `.private` and `.shared` on loopback open them (decisions 159 and
+//! sockets, and only the tests of `.private` and `.attached` on loopback open them (decisions 159 and
 //! 204). The rest of
 //! `src/colibri/` is the driver, which does no I/O, so the rule reads it.
 //!
@@ -49,7 +49,7 @@ const memory_interfaces = [_]forbidden_references.Exception{
 };
 
 /// The files of `src/colibri/` that do I/O (decisions 159 and 205). The first eight are colibri's
-/// Rotor adapter of `.private` and `.shared`, which binds the sockets and runs or joins the loop. The
+/// Rotor adapter of `.private` and `.attached`, which binds the sockets and runs or joins the loop. The
 /// other nine are tests of the two kinds on loopback: each opens a socket to the object. The rest of
 /// `src/colibri/` is the driver, which does no I/O. pepegrillo's `Scope` names whole paths, so a new
 /// file of the adapter joins this list.
@@ -58,13 +58,13 @@ const colibri_io_paths = [_][]const u8{
     "src/colibri/rotor_host_address.zig",
     "src/colibri/rotor_host_end.zig",
     "src/colibri/rotor_host_entropy.zig",
-    "src/colibri/rotor_host_shared.zig",
-    "src/colibri/rotor_host_shared_datagrams.zig",
+    "src/colibri/rotor_host_attached.zig",
+    "src/colibri/rotor_host_attached_datagrams.zig",
     "src/colibri/rotor_host_submit.zig",
     "src/colibri/rotor_host_udp.zig",
-    "src/colibri/rotor_host_shared_loop_check_test.zig",
-    "src/colibri/rotor_host_shared_test.zig",
-    "src/colibri/rotor_host_shared_quic_test.zig",
+    "src/colibri/rotor_host_attached_loop_check_test.zig",
+    "src/colibri/rotor_host_attached_test.zig",
+    "src/colibri/rotor_host_attached_quic_test.zig",
     "src/colibri/rotor_host_client_test.zig",
     "src/colibri/rotor_host_server_test.zig",
     "src/colibri/client_tcp_test.zig",

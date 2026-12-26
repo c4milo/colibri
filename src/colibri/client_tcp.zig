@@ -180,7 +180,7 @@ fn on_connected(state: anytype, slot: usize, result: host.Completion.Result, now
     connection.started = true;
 }
 
-/// Steps every socket a completion named, until none is named, or on `.shared` until the turn's
+/// Steps every socket a completion named, until none is named, or on `.attached` until the turn's
 /// bound (`pending_sockets.zig`).
 pub fn serve(run: anytype, now_ns: u64) void {
     const state = run;
