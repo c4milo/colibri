@@ -3,7 +3,8 @@
 //! of the `.hosted` kind fetches no Rotor. The rule keeps it that way in two parts:
 //!   1. The build. In `build.zig` and in each `.zig` file of `build/`, outside `examples/`, each
 //!      `<receiver>.addImport("rotor", ...)` names a receiver of `rotor_receivers`: `colibri`,
-//!      `testing`, `testing_client`, `testing_udp` and `example`, the module of each example. Each
+//!      `testing`, `testing_client`, `testing_udp`, `example`, the module of each example, and
+//!      `loop_case`, a program of `zig build colibri-loop-check`. Each
 //!      call `dependency("rotor", ...)` is a finding, because only `lazyDependency` keeps the
 //!      package lazy. A module with no import cannot compile `@import("rotor")`, so for `server`,
 //!      `client`, `http`, `h11`, `h2`, `h3`, `quic` and `tls` the build is the proof.
@@ -37,9 +38,10 @@ pub const name = "rotor-import";
 /// The name of the package and of its module.
 const rotor_name = "rotor";
 
-/// The modules that take Rotor: the `.private` kind of `colibri`, the test-only endpoints of
-/// `src/testing/` (decision 58) and the programs of `examples/` (decision 96).
-const rotor_receivers = [_][]const u8{ "colibri", "testing", "testing_client", "testing_udp", "example" };
+/// The modules that take Rotor: the `.private` and `.shared` kinds of `colibri`, the test-only
+/// endpoints of `src/testing/` (decision 58), the programs of `examples/` (decision 96), and the
+/// programs that check what `.shared` refuses (decision 205).
+const rotor_receivers = [_][]const u8{ "colibri", "testing", "testing_client", "testing_udp", "example", "loop_case" };
 
 /// The method call that gives one module to another.
 const add_import_method = "addImport";
@@ -142,7 +144,7 @@ const Visitor = struct {
         const receiver = ast.last_segment(chain[0..chain.len -| (add_import_method.len + 1)]);
         if (is_receiver(receiver)) return;
         try self.add(node, "{s} takes Rotor; only colibri, testing, testing_client, testing_udp" ++
-            " and example run on it (decision 159)", .{receiver});
+            ", example and loop_case run on it (decision 159)", .{receiver});
     }
 
     fn add(self: *Visitor, node: Node.Index, comptime format: []const u8, arguments: anytype) !void {
@@ -219,8 +221,8 @@ test "rotor-import refuses Rotor given to another module, and an eager fetch" {
     );
     try harness.expect_messages(findings, &.{
         "dependency(\"rotor\", ...) fetches Rotor for each dependent; call lazyDependency (decision 159)",
-        "quic takes Rotor; only colibri, testing, testing_client, testing_udp and example run on it (decision 159)",
-        "server takes Rotor; only colibri, testing, testing_client, testing_udp and example run on it (decision 159)",
+        "quic takes Rotor; only colibri, testing, testing_client, testing_udp, example and loop_case run on it (decision 159)",
+        "server takes Rotor; only colibri, testing, testing_client, testing_udp, example and loop_case run on it (decision 159)",
     });
     try testing.expectEqual(2, findings[0].line);
     try testing.expectEqual(3, findings[1].line);

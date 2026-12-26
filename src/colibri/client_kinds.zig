@@ -1,5 +1,6 @@
 //! What each kind of `colibri.Client` does at `init` and at `deinit` (decision 159). `private`
-//! opens a UDP socket of each family through colibri's own Rotor host. `hosted` takes each UDP
+//! opens a UDP socket of each family through colibri's own Rotor host. `shared` joins the
+//! program's reactor (decision 205). `hosted` takes each UDP
 //! socket that the program's host opened. `client.zig` picks one by the kind's name,
 //! so the type function holds no branch for the kind.
 const std = @import("std");
@@ -12,6 +13,7 @@ const client_loop = @import("client_loop.zig");
 const errors = @import("errors.zig");
 const host = @import("host.zig");
 const rotor_host = @import("rotor_host.zig");
+const rotor_host_shared = @import("rotor_host_shared.zig");
 
 const Family = client_loop.Family;
 
@@ -21,7 +23,10 @@ pub const private = struct {
     pub const InitError = errors.ClientInitError;
     pub const RunError = errors.LoopError;
     pub const FetchError = errors.LoopError || client.RequestError || error{ShutDown};
-    pub const Host = rotor_host.Host;
+
+    pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime _: u32, comptime datagrams: bool) type {
+        return rotor_host.Host(sockets_max, operations_max, datagrams);
+    }
 
     /// Starts the pool, and opens a UDP socket of each family when the pool offers QUIC
     /// (decision 156 ruling 13). The bind of the first address's family must succeed. A family
@@ -58,6 +63,59 @@ pub const private = struct {
     }
 };
 
+/// A client on a Rotor reactor that the program owns and ticks (decision 205).
+pub const shared = struct {
+    /// What a `.shared` client connects to, and where it runs: `ClientConfig`, with the reactor and
+    /// the group. A program writes it as a literal, so it has no public name (decision 156 ruling
+    /// 2).
+    pub const Config = struct {
+        /// The program's reactor, from its `shared()`. The program ticked it once before `init`,
+        /// with a wait of 0, so its clock has a reading. It holds `operations_max` operations for
+        /// this client, beside those of the program's other parts.
+        loop: *rotor_host_shared.SharedLoop,
+        /// The scheduling group that the client's turns run in. Its shares decide how often they run
+        /// while other groups of the reactor have work.
+        group: rotor_host_shared.SchedulingGroup,
+        destination: client.Destination,
+        pool: client.Config,
+        /// The seconds since 1970 at `init`, when the client starts.
+        unix_seconds: u64,
+    };
+
+    /// The pool's refusals, and a refusal of the reactor.
+    pub const InitError = client.StartError || errors.JoinError;
+    /// A shared client has no run and no fetch, so each set is empty.
+    pub const RunError = error{};
+    pub const FetchError = error{};
+
+    pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime slots: u32, comptime datagrams: bool) type {
+        if (datagrams) @compileError("colibri: a .shared Client holds no QUIC connection yet; set .quic = false (decision 205)");
+        return rotor_host_shared.Host(sockets_max, operations_max, slots);
+    }
+
+    /// Starts the pool at the reactor's instant, and joins the reactor. The pool opens no
+    /// connection before a request.
+    pub fn init(state: anytype, config: *const Config) InitError!void {
+        const now_ns = config.loop.now_ns();
+        if (now_ns == 0) return error.LoopNotTicked;
+        state.host.prepare();
+        state.unix_seconds = config.unix_seconds;
+        state.latest_ns = now_ns;
+        state.pool_config.protocols.h3 = false;
+        state.datagram_segments = false;
+        try start_pool(state, config.destination);
+        client_loop.start(state, now_ns);
+        try state.host.join(config.loop, config.group, state, client_loop);
+    }
+
+    /// Leaves the reactor. Before `stopped()` holds, an operation may still name the client's
+    /// memory, so the client halts (decision 159, rule 2).
+    pub fn deinit(state: anytype) void {
+        if (!state.stopped()) std.debug.panic("colibri: deinit of a .shared object before stopped() (decision 159, rule 2)", .{});
+        state.host.leave();
+    }
+};
+
 /// A client on the program's loop.
 pub const hosted = struct {
     /// What a `.hosted` client connects to (decision 159). It is `ClientConfig` plus the UDP
@@ -86,7 +144,7 @@ pub const hosted = struct {
     pub const FetchError = error{};
 
     /// A hosted client has no host of colibri's.
-    pub fn Host(comptime _: u16, comptime _: u32, comptime _: bool) type {
+    pub fn Host(comptime _: u16, comptime _: u32, comptime _: u32, comptime _: bool) type {
         return void;
     }
 
