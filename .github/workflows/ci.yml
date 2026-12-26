@@ -19,9 +19,12 @@ on:
   # design §8 steps 15d and 9e), and the TLA+ job, every night (decision 47 as amended on
   # 2026-11-05). Each job's condition names its own cron line, because a scheduled run starts every
   # job whose condition holds.
-  schedule:
-    - cron: "0 6 * * 1"
-    - cron: "0 4 * * *"
+  #
+  # The owner paused the schedule on 2026-12-26, so the three jobs start by hand alone. To start the
+  # scheduled runs again, take the "# " off these three lines.
+  # schedule:
+  #   - cron: "0 6 * * 1"
+  #   - cron: "0 4 * * *"
 permissions:
   contents: read
 env:

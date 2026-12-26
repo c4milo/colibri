@@ -563,6 +563,7 @@ Everything below exists. Change this section when a step adds or renames a comma
   Mac before a step is called done. The job `zig build tla and tools/*_trace.sh
   (x86-64 Linux, nightly)` runs them by hand and every night. Each job of `CI` and `Bench` is
   named `<command> (<machine>[, <schedule>])`, and a workflow's name is its file's.
+  The schedule is paused since 2026-12-26, so a person starts the weekly and the nightly jobs.
 - Ports: no check `tools/ci.sh` runs binds a fixed port, so two runs on one machine do not collide
   (https://github.com/c4milo/colibri/issues/94). Each peer a script starts binds port 0 and prints
   `listening on port <port>` once its socket is bound. `tools/listening_port.sh <log> [seconds]`
