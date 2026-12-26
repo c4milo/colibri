@@ -28,3 +28,6 @@ Amended by [decision 188](0188-cocuyo-takes-dnssecs-checks-from-stdx.md) on 2026
 decision 174, stdx builds chapulin's objects, so cocuyo takes DNSSEC's checks from
 `stdx.crypto.dnssec`. colibri removes `dnssec` once cocuyo has moved, in a release that breaks
 names.
+
+Amended by [design §8 step 149](../design/steps/step-149.md) on 2026-12-26: each call that hashes or
+checks takes the program's `stdx.crypto.Context` first, as `stdx.crypto.dnssec` does.

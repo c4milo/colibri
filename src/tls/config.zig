@@ -1,8 +1,9 @@
 //! Step 16c's values converted, once, into one chapulin object's values (decision 97 as amended).
 //! chapulin takes the chains and the ALPN names as the caller's slices
-//! (https://github.com/c4milo/chapulin/issues/213). Its anchors are a type of each object, so a
-//! configuration holds them, at colibri's limit, and every session of the object borrows it. The
-//! caller places a configuration and does not move it after `init`: its values point into it.
+//! (https://github.com/c4milo/chapulin/issues/213). Its anchors are C values of each object, so
+//! a configuration holds them, at colibri's limit, and every session of the object borrows them. The
+//! caller places a configuration and does not move it after `init`: its values point into it. The
+//! caller also does not call `init` again while a session uses the configuration.
 //!
 //! Each object's module is a type of its own, so each configuration is a function of the module:
 //! `record` takes the TCP object's, `stdx.crypto.tls`, and `quic` the QUIC object's,
@@ -62,7 +63,10 @@ pub fn ClientConfig(comptime chapulin: type) type {
         pub const anchors_max: usize = constants.limits.anchors_max;
         pub const protocols_max: usize = c.CH_ALPN_MAX;
 
-        anchors: [anchors_max]chapulin.TrustAnchor,
+        /// The anchors as chapulin's C array in `anchor_entries`. Each session points at them, so a pool
+        /// of sessions holds one array (chapulin's decision 324).
+        anchors: chapulin.Anchors,
+        anchor_entries: [anchors_max]chapulin.Anchors.Entry,
         suites: [constants.limits.cipher_suites_max]chapulin.Suite,
         /// The program's context, which each session's `init` takes (decision 175): stdx maps its
         /// features to chapulin's description of the CPU, and the session draws from its source.
@@ -97,10 +101,12 @@ pub fn ClientConfig(comptime chapulin: type) type {
                 .web_pki => |judged| {
                     // RFC 9846 §4.5.1.3: the trusted CAs a chain must reach, copied into a list of
                     // `constants.limits.anchors_max`.
-                    if (judged.anchors.len > config.anchors.len) return error.TooManyAnchors;
-                    const anchors = config.anchors[0..judged.anchors.len];
-                    for (judged.anchors, anchors) |anchor, *converted| converted.* = .{ .name = anchor.subject, .spki = anchor.spki };
-                    return .{ .web_pki = .{ .anchors = anchors, .server_name = judged.server_name, .clock = no_clock(chapulin), .pins = judged.pins } };
+                    if (judged.anchors.len > config.anchor_entries.len) return error.TooManyAnchors;
+                    for (judged.anchors, config.anchor_entries[0..judged.anchors.len]) |anchor, *entry| {
+                        _ = chapulin.Anchors.init(&.{.{ .name = anchor.subject, .spki = anchor.spki }}, entry[0..1]) catch unreachable;
+                    }
+                    config.anchors = .{ .entries = config.anchor_entries[0..judged.anchors.len] };
+                    return .{ .web_pki = .{ .anchors = &config.anchors, .server_name = judged.server_name, .clock = no_clock(chapulin), .pins = judged.pins } };
                 },
                 .pins => |pinned| return .{ .pins = .{ .pins = pinned.pins, .server_name = pinned.server_name } },
             }
@@ -265,24 +271,12 @@ fn certificates(chain: []const []const u8) IdentityError![]const []const u8 {
     return chain;
 }
 
-/// The lengths a client session of the object takes, colibri's: the longest chain, the most
-/// anchors, and no revocation lists, which only a server reads (chapulin's `Limits`, design §8
-/// step 115).
+/// The lengths a session of the object takes, colibri's: the longest chain, and no revocation lists,
+/// which only a server that judges a client's chain fills (chapulin's `Limits`, design §8 step 115).
+/// chapulin leaves out the room of a client's certificate, and `tls.record.Server` adds it.
 pub fn limits_of(comptime chapulin: type) chapulin.Limits {
     return .{
         .chain_max = constants.limits.certificate_chain_len_max,
-        .anchors_max = constants.limits.anchors_max,
-        .crls_max = constants.limits.crls_max,
-    };
-}
-
-/// The lengths a server session of the object takes: the longest chain, no anchors and no
-/// revocation lists, which only a server that judges a client's chain fills. colibri's judges a
-/// client by its pin (design §8 steps 63 and 115, decision 202).
-pub fn server_limits_of(comptime chapulin: type) chapulin.Limits {
-    return .{
-        .chain_max = constants.limits.certificate_chain_len_max,
-        .anchors_max = constants.limits.server_anchors_max,
         .crls_max = constants.limits.crls_max,
     };
 }

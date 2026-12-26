@@ -146,7 +146,7 @@ pub const Client = struct {
 };
 
 pub const Server = struct {
-    session: chapulin.Server(constants.limits.receive_len, config_module.server_limits_of(chapulin)),
+    session: chapulin.Server(constants.limits.receive_len, config_module.limits_of(chapulin)),
     /// The server_name the client sent, which chapulin copies here (RFC 9846 §9.2).
     server_name: [constants.limits.server_name_len_max]u8,
     /// The values this connection starts from, which chapulin reads when its session starts.
@@ -229,17 +229,16 @@ pub const Server = struct {
 };
 
 test "design §8 step 63: a server session takes the server's limits, and a client the client's" {
-    // A server's limits hold no trust anchors, which only a client fills.
-    const server_limits = comptime config_module.server_limits_of(chapulin);
-    try std.testing.expectEqual(0, server_limits.anchors_max);
-    try std.testing.expect(@FieldType(Server, "session") == chapulin.Server(constants.limits.receive_len, server_limits));
-    try std.testing.expect(@FieldType(Client, "session") == chapulin.Client(constants.limits.receive_len, config_module.limits_of(chapulin)));
+    // A QUIC server asks its client for no certificate, so its session holds no room for one.
+    const limits = comptime config_module.limits_of(chapulin);
+    try std.testing.expectEqual(false, limits.client_auth);
+    try std.testing.expect(@FieldType(Server, "session") == chapulin.Server(constants.limits.receive_len, limits));
+    try std.testing.expect(@FieldType(Client, "session") == chapulin.Client(constants.limits.receive_len, limits));
 }
 
 test "design §8 step 115: no session holds a certificate revocation list" {
     // chapulin's default is 16 lists. Only a server that judges a client's chain reads one.
     try std.testing.expectEqual(0, comptime config_module.limits_of(chapulin).crls_max);
-    try std.testing.expectEqual(0, comptime config_module.server_limits_of(chapulin).crls_max);
 }
 
 test "decision 115: a client's and a server's public calls are these" {

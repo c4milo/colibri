@@ -29,3 +29,6 @@ The alternatives refused:
 
 Cost: every TLS session and client configuration grows by about 7.8 KB. The anchors are still
 copied once, from chapulin's type of the object into `tls.Anchor`.
+
+Amended by [design §8 step 149](../design/steps/step-149.md) on 2026-12-26: a session reads the anchors of
+its client configuration and holds none, and each anchor costs seven words in the configuration.

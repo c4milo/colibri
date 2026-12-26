@@ -14,7 +14,8 @@
 const std = @import("std");
 const colibri = @import("colibri");
 const dnssec = colibri.dnssec;
-const platform = @import("stdx").platform;
+const stdx = @import("stdx");
+const platform = stdx.platform;
 
 comptime {
     // Zig 0.16's memset stores one byte at a time on Linux, so the program exports stdx's
@@ -46,6 +47,10 @@ pub fn main() !void {
     try std.base64.standard.Decoder.decode(&key, key_text);
     try std.base64.standard.Decoder.decode(&signature, signature_text);
 
+    // The program's one context (stdx's `crypto.init`). A DNSSEC check draws no random bytes.
+    var unused_stream: UnusedStream = .{};
+    const crypto = stdx.crypto.init(.detect(), .init(&unused_stream, UnusedStream.fill));
+
     // A record names its algorithm and its digest type by number; colibri says whether it can
     // check them.
     const algorithm = dnssec.algorithm(13) orelse return error.AlgorithmUnchecked;
@@ -53,17 +58,17 @@ pub fn main() !void {
 
     var data: [data_len_max]u8 = undefined;
     const signed = try signed_data(&data, algorithm);
-    try check(algorithm, &key, &signature, signed);
+    try check(crypto, algorithm, &key, &signature, signed);
     std.debug.print("dnssec_check: the RRSIG over www.example.net/A verifies\n", .{});
     data[signed.len - 1] ^= 1;
-    if (check(algorithm, &key, &signature, signed)) |_| return error.ChangedDataVerified else |failure| {
+    if (check(crypto, algorithm, &key, &signature, signed)) |_| return error.ChangedDataVerified else |failure| {
         if (failure != error.SignatureVerificationFailed) return failure;
     }
 
     var expected: [32]u8 = undefined;
     _ = try std.fmt.hexToBytes(&expected, ds_digest_text);
     var input: [data_len_max]u8 = undefined;
-    var ds = dnssec.Hash.digest(digest_type);
+    var ds = dnssec.Hash.digest(crypto, digest_type);
     ds.update(try dnskey_of(&input, algorithm, &key));
     var digest: [dnssec.constants.protocol.digest_len_max]u8 = undefined;
     if (!std.mem.eql(u8, &expected, ds.final(&digest))) return error.DigestWrong;
@@ -71,11 +76,11 @@ pub fn main() !void {
 }
 
 /// Hashes the signed data under the DNSKEY's key and checks the RRSIG's signature over it.
-fn check(algorithm: dnssec.Algorithm, key: []const u8, signature: []const u8, data: []const u8) dnssec.Error!void {
-    var hash = try dnssec.Hash.init(algorithm, key, signature);
+fn check(crypto: stdx.crypto.Context, algorithm: dnssec.Algorithm, key: []const u8, signature: []const u8, data: []const u8) dnssec.Error!void {
+    var hash = try dnssec.Hash.init(crypto, algorithm, key, signature);
     hash.update(data);
     var digest: [dnssec.constants.protocol.digest_len_max]u8 = undefined;
-    try dnssec.verify(algorithm, key, hash.final(&digest), signature);
+    try dnssec.verify(crypto, algorithm, key, hash.final(&digest), signature);
 }
 
 /// RFC 4034 §3.1.8.1: the RRSIG's RDATA before its Signature, then the A record in canonical form.
@@ -108,3 +113,10 @@ fn dnskey_of(out: []u8, algorithm: dnssec.Algorithm, key: []const u8) ![]const u
     try writer.writeAll(key);
     return writer.buffered();
 }
+
+/// The random source of the context. No check draws from it: a program with TLS gives its own.
+const UnusedStream = struct {
+    fn fill(_: *UnusedStream, _: []u8) void {
+        @panic("a DNSSEC check drew random bytes");
+    }
+};

@@ -7,15 +7,15 @@
         // `zig fetch --save git+https://github.com/c4milo/colibri` writes this, as it does for any
         // project. Inside colibri's tree, `zig build examples` builds the tree in its place.
         .colibri = .{
-            .url = "git+https://github.com/c4milo/colibri#e27b05264259f00b7422927f611a4fff9a029101",
-            .hash = "colibri-0.30.0-Wo-AvlC53gTvujtsWEQD6oJRDqcRqP3EN9SKGwkwwZyQ",
+            .url = "git+https://github.com/c4milo/colibri#bd854c555a01a9fddb7dce30726e2472b9b3d66b",
+            .hash = "colibri-0.30.0-Wo-Aviq83gRWRJf6zaRrnEyALuPAfgSEnhAwvCgYHC9K",
         },
         // The in-memory links, which stand in for sockets. A program of your own has sockets.
         .harness = .{ .path = "../harness" },
         // The stdx colibri pins, so Zig gives both requests one package.
         .stdx = .{
-            .url = "git+https://github.com/c4milo/stdx#d1d208f19c108d93e6250ee9b310a695bb483eeb",
-            .hash = "stdx-0.14.0-BD60tnP-cQDWGXUeO6A0JNSyUVow6s2SwH1VSvQrkGSF",
+            .url = "git+https://github.com/c4milo/stdx#656486d181921231099f928fa3fc5ff1365faab9",
+            .hash = "stdx-0.14.0-BD60tuhucgBzJmelVTFOHks85IYHhFDlTkp-ES5HQAPp",
         },
     },
     .paths = .{ "build.zig", "build.zig.zon", "README.md", "main.zig", "peers.zig", "resume.zig", "tls" },

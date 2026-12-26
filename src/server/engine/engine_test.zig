@@ -51,14 +51,13 @@ const server_event = @import("../event.zig");
 const retry_key: [tls.quic.token_key_len]u8 = @splat(retry_key_octet);
 const retry_key_octet: u8 = 0x2e;
 const retry_lifetime_seconds: u64 = 10;
-threadlocal var retry: tls.quic.Retry align(@alignOf(tls.quic.Retry)) = undefined;
+const retry: tls.quic.Retry = .{ .crypto = tcp_support.crypto, .key = &retry_key, .lifetime_seconds = retry_lifetime_seconds };
 
 test "RFC 9000 §8.1.2: with Retry set, the Initial that returns the Retry's token starts the connection" {
     // RFC 9369 §4.1: a Retry and its token are in the client's original version, whichever it is.
     defer support.client_version = .v1;
     for ([_]quic.packet.header.Version{ .v1, .v2 }) |version| {
         support.client_version = version;
-        retry = .{ .key = &retry_key, .lifetime_seconds = retry_lifetime_seconds };
         try support.start_engine(&retry);
         try support.connect();
         // RFC 9000 §7.3: the server sends back the Retry's Source Connection ID.
@@ -211,7 +210,6 @@ test "RFC 9000 §9.3: a client that moves is followed, and PATH_CHALLENGE valida
 }
 
 test "RFC 9000 §8.1.2: a Retry token returned from another address starts no connection" {
-    retry = .{ .key = &retry_key, .lifetime_seconds = retry_lifetime_seconds };
     try support.start_engine(&retry);
     // The first round carries the client's Initial and the Retry back.
     try support.pump(1);
@@ -251,7 +249,6 @@ const padded_payload_len: usize = quic.constants.protocol.datagram_len_min;
 
 test "RFC 9000 §7.2: a first Initial whose Destination Connection ID is under 8 octets starts no connection" {
     for ([_]bool{ false, true }) |with_retry| {
-        retry = .{ .key = &retry_key, .lifetime_seconds = retry_lifetime_seconds };
         try support.start_engine(if (with_retry) &retry else null);
         // Seven bytes is one under the RFC's eight, written apart from the constant it checks.
         for ([_]usize{ 0, short_id.len - 1 }) |dcid_len| {
@@ -306,7 +303,6 @@ fn answers_with_retry() !bool {
 
 test "decision 110 as amended: with retry_from_percent, a client gets a Retry only once that share of QUIC slots hold a connection" {
     for ([_]u8{ share_of_one, share_of_one + 1 }) |percent| {
-        retry = .{ .key = &retry_key, .lifetime_seconds = retry_lifetime_seconds };
         try support.start_engine(&retry);
         engine_support.engine_config.retry_from_percent = percent;
         try engine_support.restart();
@@ -319,7 +315,6 @@ test "decision 110 as amended: with retry_from_percent, a client gets a Retry on
 }
 
 test "decision 110 as amended: at the default of 0 percent, every client gets a Retry" {
-    retry = .{ .key = &retry_key, .lifetime_seconds = retry_lifetime_seconds };
     try support.start_engine(&retry);
     try testing.expectEqual(0, engine_support.engine_config.retry_from_percent);
     try testing.expect(try answers_with_retry());
@@ -330,7 +325,6 @@ const retry_source_id: [constants.policy.quic_id_len]u8 = @splat(retry_source_oc
 const retry_source_octet: u8 = 0x6b;
 
 test "RFC 9000 §7.2: a Retry token naming a first Destination Connection ID under 8 octets starts nothing" {
-    retry = .{ .key = &retry_key, .lifetime_seconds = retry_lifetime_seconds };
     try support.start_engine(&retry);
     // A build that took a short first Destination Connection ID sealed it into its Retry token
     // under the same key, so the token opens: the start checks the ID it names (INV-24). Seven
@@ -355,7 +349,6 @@ test "RFC 9000 §7.2: a Retry token naming a first Destination Connection ID und
 }
 
 test "decision 110 as amended: under the share, a client that returns with a Retry token starts with it" {
-    retry = .{ .key = &retry_key, .lifetime_seconds = retry_lifetime_seconds };
     try support.start_engine(&retry);
     engine_support.engine_config.retry_from_percent = share_of_one;
     try engine_support.restart();

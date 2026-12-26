@@ -3405,6 +3405,8 @@ const hello = try tls_client.handshake(&.{}, &output);
 - When `handshake` fails, send the first `failure_written()` bytes of the output, then close
   (RFC 9846 §6.2).
 - Once the handshake completes, pass the session's `provider()` to the connection's `attach_tls`.
+- Keep a configuration in place, and do not call its `init` again, while a session uses it. Each
+  session reads the configuration's trust anchors.
 - Each configuration takes at most `anchors_max` anchors and `protocols_max` ALPN protocols.
 - The TLS stack bounds a run of KeyUpdates; a server's `Ended.reason` names it as the limit
   `key_updates`.
@@ -3534,7 +3536,8 @@ const host = server.client_pin_index() orelse return error.ClientUnknown;
 
 - A `tls.quic.Client` or `tls.quic.Server` hands `provider()` and `suite()` to the
   `quic.Connection`.
-- A server that sends Retry packets mints and checks their tokens with a `tls.quic.Retry`.
+- A server that sends Retry packets mints and checks their tokens with a `tls.quic.Retry`,
+  which holds the program's `stdx.crypto.Context` beside the key.
 
 The crypto module defines `ch_assert_fail`, which panics by default ([decision
 172](decisions/0172-colibri-asks-chapulin-once-and-chapulins.md)). A program that reports the
@@ -3561,11 +3564,11 @@ const digest_type = dnssec.digest_type(2) orelse return error.DigestUnchecked;
 It then streams an RRSIG's signed data into a hash and checks the signature:
 
 ```zig
-fn check(algorithm: dnssec.Algorithm, key: []const u8, signature: []const u8, data: []const u8) dnssec.Error!void {
-    var hash = try dnssec.Hash.init(algorithm, key, signature);
+fn check(crypto: stdx.crypto.Context, algorithm: dnssec.Algorithm, key: []const u8, signature: []const u8, data: []const u8) dnssec.Error!void {
+    var hash = try dnssec.Hash.init(crypto, algorithm, key, signature);
     hash.update(data);
     var digest: [dnssec.constants.protocol.digest_len_max]u8 = undefined;
-    try dnssec.verify(algorithm, key, hash.final(&digest), signature);
+    try dnssec.verify(crypto, algorithm, key, hash.final(&digest), signature);
 }
 ```
 
@@ -3579,8 +3582,10 @@ fn check(algorithm: dnssec.Algorithm, key: []const u8, signature: []const u8, da
 - `verify` returns `error.SignatureVerificationFailed` for a signature the key does not verify.
 - `verify` returns `error.InvalidEncoding` for a key, digest or signature of the wrong form.
 - colibri sets no floor on an RSA key's length; the resolver sets it.
-- `dnssec.Hash.digest(digest_type)` starts a plain digest for a DS record (RFC 4034 §5.1.4) or one
-  NSEC3 round (RFC 5155 §5).
+- `dnssec.Hash.digest(crypto, digest_type)` starts a plain digest for a DS record (RFC 4034 §5.1.4)
+  or one NSEC3 round (RFC 5155 §5).
+- `crypto` is the program's one `stdx.crypto.init(features, random)`. It picks the code for the CPU,
+  and no check draws random bytes from it.
 
 ## QUIC and h3
 

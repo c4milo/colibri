@@ -175,7 +175,7 @@ pub const Secure = struct {
         secure.server_random = Random.init(seeds.next());
         secure.client_random = Random.init(seeds.next());
         secure.tls_buffer = @splat(0);
-        secure.retry = .{ .key = &token_key, .lifetime_seconds = limits.retry_lifetime_seconds };
+        secure.retry = .{ .crypto = identity.crypto(.init(&secure.server_random, fill)), .key = &token_key, .lifetime_seconds = limits.retry_lifetime_seconds };
         for (&secure.client_configs, std.enums.values(Offer)) |*config, offer| {
             config.init(.{
                 .trust = .{ .web_pki = .{ .anchors = &identity.anchors, .server_name = identity.authority } },

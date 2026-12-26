@@ -7,6 +7,7 @@ const std = @import("std");
 const dnssec = @import("dnssec.zig");
 const protocol = @import("constants.zig").protocol;
 const algorithm_file = @import("algorithm.zig");
+const stdx = @import("stdx");
 
 const testing = std.testing;
 const Algorithm = dnssec.Algorithm;
@@ -100,14 +101,25 @@ const Example = struct {
     signature: []const u8,
 };
 
+/// A random source that no check draws from: a hash and a signature check need no random bytes.
+const NoRandom = struct {
+    fn fill(_: *NoRandom, _: []u8) void {
+        @panic("a DNSSEC check drew random bytes");
+    }
+};
+var no_random: NoRandom align(@alignOf(NoRandom)) = .{};
+
+/// The context of every check here, for the CPU that the tests are built for.
+const crypto: stdx.crypto.Context = stdx.crypto.init(.target(), .init(&no_random, NoRandom.fill));
+
 /// Whether the example's signature verifies over `data`.
 fn check(example: Example, data: []const u8) dnssec.Error!void {
-    var hash = try dnssec.Hash.init(example.signed.algorithm, example.key, example.signature);
+    var hash = try dnssec.Hash.init(crypto, example.signed.algorithm, example.key, example.signature);
     // The data in two pieces, as a caller that builds it streams it.
     hash.update(data[0 .. data.len / pieces]);
     hash.update(data[data.len / pieces ..]);
     var digest: [protocol.digest_len_max]u8 = undefined;
-    return dnssec.verify(example.signed.algorithm, example.key, hash.final(&digest), example.signature);
+    return dnssec.verify(crypto, example.signed.algorithm, example.key, hash.final(&digest), example.signature);
 }
 
 /// The example's signature verifies over its signed data, and not over the data one byte off.
@@ -185,7 +197,7 @@ fn expect_ds(digest_type: dnssec.DigestType, owner: []const u8, flags: u16, algo
     try writer.writeByte(dnskey_protocol);
     try writer.writeByte(@intFromEnum(algorithm));
     try writer.writeAll(key);
-    var hash = dnssec.Hash.digest(digest_type);
+    var hash = dnssec.Hash.digest(crypto, digest_type);
     hash.update(writer.buffered());
     var digest: [protocol.digest_len_max]u8 = undefined;
     try testing.expectEqualSlices(u8, expected, hash.final(&digest));
@@ -214,6 +226,6 @@ test "decision 142: an algorithm or a digest type colibri cannot check is null" 
 test "RFC 8080 §3 and §4: an Ed25519 key or signature of the wrong length is refused" {
     if (comptime !algorithm_file.available) return error.SkipZigTest;
     const signature: [64]u8 = @splat(0);
-    try testing.expectError(error.InvalidEncoding, dnssec.Hash.init(.ed25519, ed25519_key[0 .. ed25519_key.len - 1], &signature));
-    try testing.expectError(error.InvalidEncoding, dnssec.Hash.init(.ed25519, &ed25519_key, signature[0 .. signature.len - 1]));
+    try testing.expectError(error.InvalidEncoding, dnssec.Hash.init(crypto, .ed25519, ed25519_key[0 .. ed25519_key.len - 1], &signature));
+    try testing.expectError(error.InvalidEncoding, dnssec.Hash.init(crypto, .ed25519, &ed25519_key, signature[0 .. signature.len - 1]));
 }
