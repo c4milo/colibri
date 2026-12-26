@@ -21,7 +21,7 @@
 //!    CRYPTO bytes (decision 64 as amended).
 //! 7. A PING, when a probe is due and nothing above elicits an acknowledgment (RFC 9002 §6.2.4).
 //!
-//! A packet the congestion window holds back carries the first two alone (`Room.in_flight_allowed`).
+//! A packet the congestion window holds back carries the first two alone (`Capacity.in_flight_allowed`).
 const std = @import("std");
 const core = @import("core");
 const tls_provider = @import("tls_provider");
