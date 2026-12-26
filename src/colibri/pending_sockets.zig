@@ -4,7 +4,7 @@
 //!
 //! - On `.private` and `.hosted`, a turn steps each socket until none waits. Nothing else runs on
 //!   the thread of `.private`, and a host decides how it uses its own.
-//! - On `.shared`, other parts of the program wait for the turn's end, so a turn steps
+//! - On `.attached`, other parts of the program wait for the turn's end, so a turn steps
 //!   `sockets_per_turn_max` sockets at most, and each half of it handles `events_per_half_turn_max`
 //!   events (decision 205). It goes in rounds: a round holds the sockets that waited when it began,
 //!   and one that asks again waits for the next round. So a busy socket at a low index never holds
@@ -13,7 +13,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("constants.zig");
 
-/// Whether a turn of an object of the type `State` has a bound, as on `.shared`. An object with none
+/// Whether a turn of an object of the type `State` has a bound, as on `.attached`. An object with none
 /// holds no round.
 pub fn is_bounded(comptime State: type) bool {
     return @FieldType(State, "round") != void;
@@ -79,7 +79,7 @@ test "decision 205: a socket that asks again waits until each other one had its 
     try testing.expect(!left(&state));
 }
 
-test "decision 205: only an object on a shared reactor bounds its turn" {
+test "decision 205: only an object on the program's reactor bounds its turn" {
     var bounded: Waiting(Bits) = .{ .round = .initEmpty() };
     try testing.expectEqual(constants.limits.sockets_per_turn_max, steps_max(&bounded));
     allow_events(&bounded);

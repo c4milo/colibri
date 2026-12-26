@@ -174,7 +174,7 @@ pub fn turn(run: anytype, now_ns: u64, operations: []host.Operation) host.Turn {
     return .{ .operations = out.len, .wait = wait(state, out.full) };
 }
 
-/// Asks the reactor of `.shared` for a turn. A call from inside one leaves the pool's events to
+/// Asks the reactor of `.attached` for a turn. A call from inside one leaves the pool's events to
 /// read, so the turn brings the next one (`wait`).
 pub fn ask_turn(state: anytype) void {
     if (comptime !pending_sockets.is_bounded(@TypeOf(state.*))) return;
@@ -185,7 +185,7 @@ pub fn ask_turn(state: anytype) void {
 /// deadline and each connect's, or when a completion arrives. A turn that called the program's
 /// handler returns `.now` too: the handler may have changed what the program waits for, and the
 /// program reads it before it waits. The end of a `fetch` counts too, for the program that called
-/// it waits for that end (decision 183). On `.shared` the turn runs inside the program's own tick,
+/// it waits for that end (decision 183). On `.attached` the turn runs inside the program's own tick,
 /// which returns after it, so a handler brings no other turn.
 pub fn wait(state: anytype, full: bool) host.Wait {
     if (full or state.undrained or pending_sockets.left(state)) return .now;
@@ -230,7 +230,7 @@ pub fn pass_shutdown(state: anytype) void {
 
 /// Reads the pool's events until it reports none, and does what each asks. The reads are bounded
 /// by `receive_events_without_input_max` of the pool's counts, and one more read that reports no
-/// event, and on `.shared` by the turn's bound. A handler that calls `request` starts a new count,
+/// event, and on `.attached` by the turn's bound. A handler that calls `request` starts a new count,
 /// so a drain that reaches the bound leaves the rest for the next turn, which waits for nothing.
 pub fn drain(run: anytype, now_ns: u64) void {
     const state = run;

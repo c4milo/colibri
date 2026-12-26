@@ -453,11 +453,11 @@ pub fn add(
 }
 
 /// What `zig build --help` and a dependent's `b.dependency("colibri", ...)` read for `rotor`.
-const rotor_option_description = "Fetch Rotor, the loop of the .private and .shared kinds of colibri.Server and colibri.Client (decisions 159 and 205)";
+const rotor_option_description = "Fetch Rotor, the loop of the .private and .attached kinds of colibri.Server and colibri.Client (decisions 159 and 205)";
 
 /// Rotor's module at this build's target and mode. Rotor, like colibri, offers ReleaseSafe as
 /// `release`. It is null on the first run of a build that has not fetched the package: Zig then
-/// fetches it and runs the build again. Only the `.private` and `.shared` kinds of `colibri`,
+/// fetches it and runs the build again. Only the `.private` and `.attached` kinds of `colibri`,
 /// `src/testing/` and `examples/` run on it (decisions 159 and 205).
 pub fn rotor_module(
     b: *std.Build,

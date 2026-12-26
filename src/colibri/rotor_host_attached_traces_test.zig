@@ -1,4 +1,4 @@
-//! The test of a `.shared` trace exporter (decision 205, design §8 step 154) on real sockets. The
+//! The test of an `.attached` trace exporter (decision 205, design §8 step 154) on real sockets. The
 //! collector is a `colibri.Server` on the same reactor. Decision 150 ruling 7 lets this test bind
 //! loopback.
 const std = @import("std");
@@ -17,9 +17,9 @@ const Reactor = rotor.Reactor(rotor.Loop);
 
 const ring_bytes = 16_384;
 const batch_bytes = 4096;
-const Exporter = exporter_module.TraceExporter(.{ .ring_bytes = ring_bytes, .batch_bytes = batch_bytes, .kind = .shared });
+const Exporter = exporter_module.TraceExporter(.{ .ring_bytes = ring_bytes, .batch_bytes = batch_bytes, .reactor = .attached });
 const Work = trace.Span(.{ .scope = .{ .name = "test" }, .name = "work" });
-const Server = server_module.Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .shared);
+const Server = server_module.Server(.{ .tcp_connections = 1, .quic_connections = 0, .reactor = .attached });
 const reactor_options: Reactor.Options = .{ .loop = .{ .operations = Server.operations_max + Exporter.Client.operations_max } };
 
 const shares = 100;
@@ -115,7 +115,7 @@ fn start_reactor() !rotor.SchedulingGroup {
     return group;
 }
 
-test "decision 205: a shared exporter sends its spans on the program's reactor" {
+test "decision 205: an attached exporter sends its spans on the program's reactor" {
     const group = try start_reactor();
     defer reactor.deinit();
     try start(group);
@@ -133,7 +133,7 @@ fn expect_taken(now_ns: u64) !void {
     try testing.expectEqual(.ok, exporter.response.status);
 }
 
-test "decision 205: a shared exporter gives up a request that has no answer" {
+test "decision 205: an attached exporter gives up a request that has no answer" {
     const group = try start_reactor();
     defer reactor.deinit();
     try start(group);

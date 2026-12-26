@@ -8,7 +8,9 @@ the same day, with the answers at its end. This decision amends decisions 150 (r
 decision ships in v0.16.0.
 
 [Decision 205](0205-a-server-and-a-client-join-the-programs-reactor.md) amends this one on 2026-12-26: a
-build with Rotor has a third kind, `.shared`, whose configuration names Rotor's types.
+build with Rotor has a third kind, `.attached`, whose configuration names Rotor's types.
+[Decision 207](0207-the-option-reactor-names-who-runs-it.md) amends it on the same day: the kind is the option
+`reactor`, and not a second argument.
 
 Context:
 - Decision 156 put `*rotor.SharedLoop`, `rotor.BufferGroup` and `rotor.NamedSchedulingGroup`

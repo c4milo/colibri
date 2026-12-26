@@ -21,7 +21,7 @@ var output: [256]u8 = undefined;
 
 // A `colibri.Server` of one TCP connection on this program's loop, and the router that `init`
 // takes. `colibri.server` is the module `server`, which the root of `colibri` names.
-const Server = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .hosted);
+const Server = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0, .reactor = .hosted });
 var hosted_server: Server align(@alignOf(Server)) = undefined;
 const routes = .{
     .error_handler = on_route_error,
@@ -33,7 +33,7 @@ const Router = colibri.server.Router(void, routes, .{ .requests = 1, .response_b
 var router: Router align(@alignOf(Router)) = undefined;
 var router_context: void = {};
 // A `colibri.Client` of one TCP connection and no QUIC, on this program's loop.
-const Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = 1 }, .hosted);
+const Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = 1, .reactor = .hosted });
 var hosted_client: Client align(@alignOf(Client)) = undefined;
 // The room of the operations one turn writes: a host sizes it by `operations_max`.
 var operations: [Server.operations_max + Client.operations_max]colibri.Operation align(@alignOf(colibri.Operation)) = undefined;

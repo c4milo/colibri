@@ -12,11 +12,11 @@ comptime {
 }
 
 comptime {
-    _ = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .private);
+    _ = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0, .reactor = .private });
 }
 
 comptime {
-    _ = colibri.Client(.{ .quic = false }, .private);
+    _ = colibri.Client(.{ .quic = false, .reactor = .private });
 }
 
 pub fn main() void {}

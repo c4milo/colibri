@@ -2,7 +2,7 @@
 //! and h2 over TCP, and h3 over QUIC on a UDP socket. It is the counterpart of `colibri.Server`. It
 //! owns the TCP sockets, the UDP socket, and the pool. Its driver (`client_loop.zig`) does no I/O
 //! (decision 159). With `.private`, colibri's own Rotor host (`rotor_host.zig`) opens the sockets
-//! and runs the loop and its clock. With `.shared`, colibri opens the sockets, and works on a Rotor
+//! and runs the loop and its clock. With `.attached`, colibri opens the sockets, and works on a Rotor
 //! reactor that the program ticks (decision 205). With `.hosted`, the program's host opened the UDP
 //! sockets before `init`, and calls `turn` and `complete`. The client keeps its place while it runs.
 const std = @import("std");
@@ -46,39 +46,43 @@ pub const ClientConfig = struct {
 
 /// What a client holds, fixed at build time: whether it holds a QUIC connection, the TCP
 /// connections, and the requests at once.
-pub const ClientCapacity = struct {
+pub const ClientOptions = struct {
     quic: bool = true,
     tcp_connections: u16 = 1,
     requests: u16 = client.constants.limits.requests_max,
     /// Requests one connection holds at once, each a stream over h2 and h3: from 1 to
     /// `client.constants.limits.connection_requests_max` (decision 186).
     connection_requests: u16 = client.constants.limits.requests_max,
+    /// Who runs the client's reactor (decision 207).
+    reactor: host.ReactorKind = .private,
 };
 
-/// A client whose pool holds `capacity`'s connections and requests, on colibri's own loop
-/// (`.private`), on the program's Rotor reactor (`.shared`), or on any loop of the program's
+/// A client whose pool holds the connections and requests that `options` names. `options.reactor` says who runs it:
+/// colibri's own loop (`.private`), the program's Rotor reactor (`.attached`), or any loop of the program's
 /// (`.hosted`). Each kind has the same calls. A call that the kind does not have is a compile
-/// error with colibri's message (decision 156 ruling 4 as amended). `.private` and `.shared` run
+/// error with colibri's message (decision 156 ruling 4 as amended). `.private` and `.attached` run
 /// on Rotor, so a build with no Rotor refuses them the same way (decision 159).
-pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind) type {
-    comptime host.require_rotor(kind);
+pub fn Client(comptime options: ClientOptions) type {
+    comptime host.require_rotor(options.reactor);
     return struct {
         const Self = @This();
 
-        const Pool = client.ConnectionPool(.{ .quic = capacity.quic });
+        const kind = options.reactor;
+
+        const Pool = client.ConnectionPool(.{ .quic = options.quic });
         const pool_memory_len = Pool.memory_bytes(.{
-            .tcp_connections = capacity.tcp_connections,
-            .requests = capacity.requests,
-            .connection_requests = capacity.connection_requests,
+            .tcp_connections = options.tcp_connections,
+            .requests = options.requests,
+            .connection_requests = options.connection_requests,
         });
-        const ReceivePool = receive_pool_type(capacity.quic);
-        const tcp_connections = capacity.tcp_connections;
+        const ReceivePool = receive_pool_type(options.quic);
+        const tcp_connections = options.tcp_connections;
         const Bits = std.bit_set.IntegerBitSet(tcp_connections);
         /// What each kind does: `client_kinds.zig`.
         const Kinded = @field(kinds, @tagName(kind));
-        const Host = Kinded.Host(sockets_max, operations_max, client_loop.slot_count(tcp_connections, capacity.quic), capacity.quic);
+        const Host = Kinded.Host(sockets_max, operations_max, client_loop.slot_count(tcp_connections, options.quic), options.quic);
         comptime {
-            assert(capacity_valid(capacity));
+            assert(counts_valid(options));
         }
 
         /// What `init` returns: on `.private` the pool's refusals and the UDP socket's open, and on
@@ -94,7 +98,7 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// the client was shut down. A hosted client has no fetch, so the set is empty.
         pub const FetchError = Kinded.FetchError;
         /// The most operations in flight, which a host sizes its table of operations by.
-        pub const operations_max: u32 = client_loop.operations_max(tcp_connections, capacity.quic);
+        pub const operations_max: u32 = client_loop.operations_max(tcp_connections, options.quic);
         /// The size of the host's table of sockets.
         pub const sockets_max: u16 = client_loop.sockets_max(tcp_connections);
         /// The UDP socket of each family, which a hosted client's host opened before `init`.
@@ -117,21 +121,21 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// The UDP socket of each family that the host opened, which the client has when the pool
         /// offers QUIC, and whether its host sends segments (decision 156 ruling 13). A client with
         /// no QUIC holds no socket and no batch.
-        udp: if (capacity.quic) client_loop.Datagrams else client_loop.NoDatagrams,
+        udp: if (options.quic) client_loop.Datagrams else client_loop.NoDatagrams,
         datagram_segments: bool,
         /// Each TCP slot's socket, the bytes it holds to send (`socket_output.zig`), and what the
         /// client holds for it (`client_tcp.zig`), and the operations in flight.
         sockets: [tcp_connections]socket_module.Socket,
         outputs: [tcp_connections]socket_output.Output,
         connections: [tcp_connections]client_tcp.Connection,
-        operations: operation_table.Table(client_loop.slot_count(tcp_connections, capacity.quic)),
+        operations: operation_table.Table(client_loop.slot_count(tcp_connections, options.quic)),
         /// The sockets a completion named since their last step, and the sockets a turn changed.
         pending: Bits,
         touched: Bits,
         /// The events left of this half of the turn, and the sockets left of the round
         /// (`pending_sockets.zig`).
         events_left: usize,
-        round: if (kind == .shared) Bits else void,
+        round: if (kind == .attached) Bits else void,
         /// Whether a read of the pool's events stopped at its bound, or a call left events to
         /// read.
         undrained: bool,
@@ -166,7 +170,7 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// A `turn` or a `complete` runs, and the handler with it (decision 159, rule 4).
         in_turn: bool,
         /// colibri's own Rotor host: `.private`'s (`rotor_host.zig`), with the loop and the
-        /// descriptors, or `.shared`'s (`rotor_host_shared.zig`).
+        /// descriptors, or `.attached`'s (`rotor_host_attached.zig`).
         host: Host,
 
         /// Keeps the handler, prepares the pool for the destination, and takes the UDP socket of
@@ -177,7 +181,7 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// Each runs inside a turn, on the object's thread, and may call `request`, `cancel`,
         /// `set_destination` and `shutdown`.
         /// - `.private` opens the UDP socket.
-        /// - `.shared` works in the ticks of the reactor that the configuration names, which the
+        /// - `.attached` works in the ticks of the reactor that the configuration names, which the
         ///   program ticked once before (decision 205).
         /// - `.hosted` does no I/O. Its host opened the UDP sockets.
         /// colibri keeps no pointer to `config` after `init` (decision 158 ruling 2).
@@ -195,9 +199,9 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
             // false until a run ends.
             client_loop.reset(self);
             self.pool_config = config.pool;
-            self.pool_config.tcp_connections = capacity.tcp_connections;
-            self.pool_config.requests = capacity.requests;
-            self.pool_config.connection_requests = capacity.connection_requests;
+            self.pool_config.tcp_connections = options.tcp_connections;
+            self.pool_config.requests = options.requests;
+            self.pool_config.connection_requests = options.connection_requests;
             self.stopping = .init(false);
             return Kinded.init(self, config);
         }
@@ -207,7 +211,7 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// - `.private` stops the loop that a `fetch` made and no `run` ended: it calls
         ///   `shutdown`, and runs the loop until each exchange has finished and each connection
         ///   has closed (decision 156 ruling 10). Then it closes each UDP socket that is open.
-        /// - `.shared` and `.hosted`: the program calls it once `stopped()` holds (decision 159,
+        /// - `.attached` and `.hosted`: the program calls it once `stopped()` holds (decision 159,
         ///   rule 2).
         /// It wipes each session ticket the client kept (decision 161).
         pub fn deinit(self: *Self) void {
@@ -241,17 +245,17 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         ///   that time, and a handler never calls `fetch`.
         /// - The first `fetch` makes the loop, which stays made for the next `fetch` or `run`
         ///   until `deinit`. The program calls `fetch`, `run` and `deinit` on one thread.
-        /// - `options` and each slice it names stay the program's. The slices of the result
-        ///   point into the buffers that `options` names.
+        /// - `fetch_options` and each slice it names stay the program's. The slices of the result
+        ///   point into the buffers that `fetch_options` names.
         /// - A protocol failure is the result's `result`, not an error. After `shutdown` the
         ///   call returns `ShutDown`.
         /// - When the loop fails, the exchange ends with no result, and the program calls
         ///   `deinit`.
-        pub fn fetch(self: *Self, options: *const FetchOptions) FetchError!FetchResult {
-            comptime host.refuse(kind, .shared, "colibri: a .shared object has no fetch(); call request() and read on_finished (decision 205)");
+        pub fn fetch(self: *Self, fetch_options: *const FetchOptions) FetchError!FetchResult {
+            comptime host.refuse(kind, .attached, "colibri: an .attached object has no fetch(); call request() and read on_finished (decision 205)");
             comptime host.refuse(kind, .hosted, "colibri: a .hosted object has no fetch(); call request() and read on_finished (decision 159)");
             host.refuse_inside(self.in_turn, "fetch()");
-            return client_fetch.fetch(self, options);
+            return client_fetch.fetch(self, fetch_options);
         }
 
         /// Ends exchange `id`, which `request` returned, and the handler gets no `finished` for
@@ -261,14 +265,14 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// `request`. The pool counts an h11 drop's time from the instant of the cancel (decision
         /// 146 ruling 3).
         /// - `.private`: `cancel(id)`, at the instant of the last turn of colibri's loop.
-        /// - `.shared`: `cancel(id)`, at the reactor's instant.
+        /// - `.attached`: `cancel(id)`, at the reactor's instant.
         /// - `.hosted`: `cancel(id, now_ns)`, at the host's instant, which never goes back
         ///   (non-negotiable 3, decision 159 as amended on 2026-11-10). The host calls `turn`
         ///   after it: a connection may have bytes to send for the end, such as h2's
         ///   RST_STREAM (RFC 9113 §8.1).
         pub const cancel = switch (kind) {
             .private => cancel_at_latest,
-            .shared => cancel_now,
+            .attached => cancel_now,
             .hosted => cancel_at,
         };
 
@@ -338,7 +342,7 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
 
         /// Asks the client to stop: `request` returns `ShutDown` from now on, and `stopped()` holds
         /// and `run` returns once each exchange has finished and each connection has closed. On
-        /// `.private` any thread may call it, and on `.shared` the reactor's thread alone. A hosted
+        /// `.private` any thread may call it, and on `.attached` the reactor's thread alone. A hosted
         /// client's host calls `turn` after it.
         pub fn shutdown(self: *Self) void {
             self.stopping.store(true, .release);
@@ -348,7 +352,7 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// Whether the client stopped: the pool closed after `shutdown`, each TCP socket is free,
         /// and each operation had its final completion (decision 159, rule 1).
         pub fn stopped(self: *const Self) bool {
-            if (kind == .shared and self.host.has_turn_left()) return false;
+            if (kind == .attached and self.host.has_turn_left()) return false;
             return client_loop.finished(self);
         }
     };
@@ -359,12 +363,12 @@ fn receive_pool_type(quic: bool) type {
     return if (quic) client.ReceivePool(.{}) else void;
 }
 
-/// Whether each count of `capacity` is inside the pool's limits. The host checks that its loop
+/// Whether each count of `options` is inside the pool's limits. The host checks that its loop
 /// holds every operation the client has in flight.
-fn capacity_valid(capacity: ClientCapacity) bool {
-    if (capacity.tcp_connections == 0 or capacity.tcp_connections > client.constants.limits.pool_tcp_connections_max) return false;
-    if (capacity.connection_requests == 0 or capacity.connection_requests > client.constants.limits.connection_requests_max) return false;
-    return capacity.requests > 0 and capacity.requests <= client.constants.limits.pool_requests_max;
+fn counts_valid(options: ClientOptions) bool {
+    if (options.tcp_connections == 0 or options.tcp_connections > client.constants.limits.pool_tcp_connections_max) return false;
+    if (options.connection_requests == 0 or options.connection_requests > client.constants.limits.connection_requests_max) return false;
+    return options.requests > 0 and options.requests <= client.constants.limits.pool_requests_max;
 }
 
 const testing = std.testing;
@@ -401,7 +405,7 @@ test "design §8 step 42: a cleartext client opens no UDP socket" {
     try testing.expectEqual(8080, test_client.pool.values.port);
 }
 
-test "design §8 step 42: init takes the counts of the client's capacity" {
+test "design §8 step 42: init takes the counts of the client's options" {
     var config: client.Config = .{ .cpu_features = .none(), .authority = "localhost", .tcp_connections = 3, .requests = 2 };
     config.protocols.h3 = false;
     try test_client.init(&.{ .destination = fixture.loopback(fixture.https_port), .pool = config, .unix_seconds = now_seconds }, null);
@@ -412,7 +416,7 @@ test "design §8 step 42: init takes the counts of the client's capacity" {
     try testing.expect(!config.ecn and test_client.pool_config.ecn);
 }
 
-test "decision 186: init takes the requests of a connection from the client's capacity" {
+test "decision 186: init takes the requests of a connection from the client's options" {
     var config: client.Config = .{ .cpu_features = .none(), .authority = "localhost", .connection_requests = 2 };
     config.protocols.h3 = false;
     const wide_client = &fixture.wide_client;
@@ -422,8 +426,8 @@ test "decision 186: init takes the requests of a connection from the client's ca
     for (wide_client.pool.tcp) |*connection| try testing.expectEqual(fixture.wide_requests, connection.slots.slots.len);
     // The count is from 1 to the most one connection holds.
     const most = client.constants.limits.connection_requests_max;
-    try testing.expect(capacity_valid(.{ .connection_requests = 1 }) and capacity_valid(.{ .connection_requests = most }));
-    try testing.expect(!capacity_valid(.{ .connection_requests = 0 }) and !capacity_valid(.{ .connection_requests = most + 1 }));
+    try testing.expect(counts_valid(.{ .connection_requests = 1 }) and counts_valid(.{ .connection_requests = most }));
+    try testing.expect(!counts_valid(.{ .connection_requests = 0 }) and !counts_valid(.{ .connection_requests = most + 1 }));
 }
 
 test "decision 175: a client's sessions draw from the context in its pool's TLS values" {
@@ -439,8 +443,8 @@ test "decision 175: a client's sessions draw from the context in its pool's TLS 
 
 test "decision 124: a client with no QUIC holds no UDP socket and no batch" {
     // Its pool offers no QUIC, so the batches of a UDP socket are room that it never writes.
-    try testing.expectEqual(0, @sizeOf(@FieldType(Client(.{ .quic = false }, .hosted), "udp")));
-    try testing.expect(@sizeOf(Client(.{ .quic = false }, .hosted)) < @sizeOf(client_loop.Datagrams));
+    try testing.expectEqual(0, @sizeOf(@FieldType(Client(.{ .quic = false, .reactor = .hosted }), "udp")));
+    try testing.expect(@sizeOf(Client(.{ .quic = false, .reactor = .hosted })) < @sizeOf(client_loop.Datagrams));
 }
 
 test "decision 124: a client with no QUIC refuses h3" {

@@ -50,8 +50,8 @@ const sides = std.enums.values(Side).len;
 
 /// A server of one TCP connection and no QUIC, and a client of one TCP connection and three
 /// requests. The host opened no UDP socket, so neither speaks h3.
-const Server = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .hosted);
-const Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = requests_max }, .hosted);
+const Server = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0, .reactor = .hosted });
+const Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = requests_max, .reactor = .hosted });
 var hosted_server: Server align(@alignOf(Server)) = undefined;
 /// Room for the TLS session of the server's one TCP connection (decision 167).
 var tls_buffer: [server.Config.tls_buffer_len(1)]u8 = undefined;

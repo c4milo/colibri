@@ -4,7 +4,7 @@
 //!
 //! It holds the tracer that the program's spans go into, and a client. The program calls `follow` in
 //! each round of its loop. By default the client is `.hosted`, and the program's loop drives `http` as
-//! it drives any hosted client. With `.kind = .shared` it runs on the program's Rotor reactor
+//! it drives any hosted client. With `.reactor = .attached` it runs on the program's Rotor reactor
 //! (decision 205), and `follow` is all that the program calls. So the program needs no thread and no
 //! second loop.
 //!
@@ -18,7 +18,7 @@ const client = @import("client");
 const constants = @import("constants.zig");
 const host = @import("host.zig");
 const client_module = @import("client.zig");
-const rotor_host_shared = @import("rotor_host_shared.zig");
+const rotor_host_attached = @import("rotor_host_attached.zig");
 const TraceCollector = @import("trace_collector.zig").TraceCollector;
 
 /// The path that takes spans (OTLP, "OTLP/HTTP Request").
@@ -28,14 +28,14 @@ const content_type: client.Header = .{ .name = "content-type", .value = "applica
 const too_many_requests: client.Status = @enumFromInt(too_many_requests_code);
 const too_many_requests_code = 429;
 
-/// The memory of an exporter, fixed at build time.
-pub const TraceExporterCapacity = struct {
+/// What an exporter holds, fixed at build time, and who runs its client's reactor (decision 207).
+pub const TraceExporterOptions = struct {
     /// The spans that ended and wait: a power of two.
     ring_bytes: usize = constants.limits.trace_ring_bytes_default,
     /// The body of one request.
     batch_bytes: usize = constants.limits.trace_batch_bytes_default,
-    /// Who drives the client that sends them: `.hosted` or `.shared` (decision 205).
-    kind: host.ObjectKind = .hosted,
+    /// Who drives the client that sends them: `.hosted` or `.attached` (decision 205).
+    reactor: host.ReactorKind = .hosted,
 };
 
 /// What an exporter starts from.
@@ -53,14 +53,14 @@ pub const TraceExporterConfig = struct {
     unix_ns: u64,
 };
 
-/// What a `.shared` exporter starts from: `TraceExporterConfig`, with the place on the reactor, whose
+/// What an `.attached` exporter starts from: `TraceExporterConfig`, with the place on the reactor, whose
 /// clock gives the instant. A program writes it as a literal, so it has no public name (decision 156
 /// ruling 2).
-const SharedConfig = struct {
+const AttachedConfig = struct {
     /// The program's reactor, which ticked once, and the scheduling group of the client's turns. The
     /// reactor holds `Client.operations_max` operations for the exporter.
-    loop: *rotor_host_shared.SharedLoop,
-    group: rotor_host_shared.SchedulingGroup,
+    loop: *rotor_host_attached.SharedLoop,
+    group: rotor_host_attached.SchedulingGroup,
     collector: TraceCollector,
     service: []const u8,
     random: *const [trace.constants.random_len]u8,
@@ -89,16 +89,16 @@ pub const TraceNews = union(enum) {
 };
 
 /// Its memory is large, and it does not move.
-pub fn TraceExporter(comptime capacity: TraceExporterCapacity) type {
-    comptime host.refuse(capacity.kind, .private, "colibri: a TraceExporter has no loop of its own; its kind is .hosted or .shared (decision 205)");
-    comptime assert(capacity.batch_bytes >= trace.constants.batch_len_min and capacity.batch_bytes > constants.limits.trace_resource_bytes_max);
+pub fn TraceExporter(comptime options: TraceExporterOptions) type {
+    comptime host.refuse(options.reactor, .private, "colibri: a TraceExporter has no loop of its own; its reactor is .hosted or .attached (decision 205)");
+    comptime assert(options.batch_bytes >= trace.constants.batch_len_min and options.batch_bytes > constants.limits.trace_resource_bytes_max);
     return struct {
         const Self = @This();
 
         /// The type of `http`. The program's loop drives a `.hosted` one.
-        pub const Client = client_module.Client(.{ .quic = false, .requests = 1, .connection_requests = 1 }, capacity.kind);
-        const is_shared = capacity.kind == .shared;
-        const Config = config_type(capacity.kind);
+        pub const Client = client_module.Client(.{ .quic = false, .requests = 1, .connection_requests = 1, .reactor = options.reactor });
+        const is_attached = options.reactor == .attached;
+        const Config = config_type(options.reactor);
         pub const InitError = Client.InitError || error{ServiceTooLong};
 
         /// The tracer of the program's spans. `server.Trace` and `client.RequestSpan` take it.
@@ -124,9 +124,9 @@ pub fn TraceExporter(comptime capacity: TraceExporterCapacity) type {
         dropped: u64,
         resource_len: usize,
         resource: [constants.limits.trace_resource_bytes_max]u8,
-        body: [capacity.batch_bytes]u8,
+        body: [options.batch_bytes]u8,
         answer: [constants.limits.trace_answer_bytes_max]u8,
-        ring: [capacity.ring_bytes]u8 align(trace.constants.record_align),
+        ring: [options.ring_bytes]u8 align(trace.constants.record_align),
 
         /// Starts the tracer and the client. The program then gives a `.hosted` client to its loop. It
         /// keeps the exporter in place, and the text of `config.collector` too.
@@ -149,8 +149,8 @@ pub fn TraceExporter(comptime capacity: TraceExporterCapacity) type {
 
         /// Ends a request that has its answer, and sends the spans that ended since the last one.
         /// The loop calls it in each round, with its clock and the time since 1970, both in
-        /// nanoseconds. The clock of a `.shared` exporter is its reactor's. The two clocks drift apart, so each call corrects the times of the spans
-        /// that end after it. It only hands a request to `http`, so the loop turns a `.hosted` one
+        /// nanoseconds. The clock of an `.attached` exporter is its reactor's. The two clocks drift
+        /// apart, so each call corrects the times of the spans that end after it. It only hands a request to `http`, so the loop turns a `.hosted` one
         /// after it and before it waits. The program calls it again, at the latest, as `wait` says.
         pub fn follow(self: *Self, now_ns: u64, unix_ns: u64) ?TraceNews {
             self.tracer.set_unix_offset(unix_offset(now_ns, unix_ns));
@@ -182,8 +182,8 @@ pub fn TraceExporter(comptime capacity: TraceExporterCapacity) type {
     };
 }
 
-fn config_type(comptime kind: host.ObjectKind) type {
-    return if (kind == .shared) SharedConfig else TraceExporterConfig;
+fn config_type(comptime kind: host.ReactorKind) type {
+    return if (kind == .attached) AttachedConfig else TraceExporterConfig;
 }
 
 /// The instant of `init`, for a `config` of either kind.
@@ -200,7 +200,7 @@ fn start_client(exporter: anytype, config: anytype) @TypeOf(exporter.*).Client.I
     const destination: client.Destination = .{ .addresses = (&exporter.address)[0..1], .port = config.collector.port };
     const pool: client.Config = .{ .authority = config.collector.authority, .protocols = .{ .h2 = false, .h3 = false }, .cpu_features = config.cpu_features, .timeouts = timeouts };
     // In cleartext no certificate has dates to judge, so each client starts at second 0.
-    if (@TypeOf(exporter.*).is_shared) {
+    if (@TypeOf(exporter.*).is_attached) {
         return exporter.http.init(&.{ .loop = config.loop, .group = config.group, .destination = destination, .pool = pool, .unix_seconds = 0 }, exporter);
     }
     return exporter.http.init(&.{ .destination = destination, .pool = pool, .now = .{ .unix_seconds = 0, .monotonic_ns = config.now_ns } }, exporter);
@@ -221,7 +221,7 @@ fn end_request(exporter: anytype, now_ns: u64) void {
 /// The client's own instant can be later than that of the loop's round (decision 159,
 /// rule 6).
 fn cancel(exporter: anytype, id: client.RequestId, now_ns: u64) void {
-    if (@TypeOf(exporter.*).is_shared) return exporter.http.cancel(id);
+    if (@TypeOf(exporter.*).is_attached) return exporter.http.cancel(id);
     exporter.http.cancel(id, @max(now_ns, exporter.http.latest_ns));
 }
 
@@ -307,5 +307,5 @@ test "decision 115: a trace exporter's calls" {
 
 test {
     _ = @import("trace_exporter_test.zig");
-    if (host.rotor_present) _ = @import("rotor_host_shared_traces_test.zig");
+    if (host.rotor_present) _ = @import("rotor_host_attached_traces_test.zig");
 }

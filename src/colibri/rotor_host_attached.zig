@@ -1,4 +1,4 @@
-//! colibri's host for `.shared` (decision 205): it does each operation that a driver writes on a
+//! colibri's host for `.attached` (decision 205): it does each operation that a driver writes on a
 //! Rotor reactor that the program owns and ticks, beside the other parts of the program. It shares
 //! the sockets' table, the submits and the completions with the host of `.private`
 //! (`rotor_host.zig`, `rotor_host_submit.zig`). It ticks nothing and ends no loop.
@@ -12,7 +12,7 @@
 //! - A poller, which bounds the wait of each tick at the driver's next deadline.
 //!
 //! A UDP socket's datagrams wait in the receive buffers until a turn takes them
-//! (`rotor_host_shared_datagrams.zig`), so each route and handler runs inside a turn.
+//! (`rotor_host_attached_datagrams.zig`), so each route and handler runs inside a turn.
 //!
 //! The driver's object is erased, as its router is (`erased.zig`), because the type of an object
 //! holds the type of its host.
@@ -26,7 +26,7 @@ const rotor_host = @import("rotor_host.zig");
 const submit_module = @import("rotor_host_submit.zig");
 const udp = @import("rotor_host_udp.zig");
 const constants = @import("constants.zig");
-const Waiting = @import("rotor_host_shared_datagrams.zig").Waiting;
+const Waiting = @import("rotor_host_attached_datagrams.zig").Waiting;
 
 pub const SharedLoop = rotor.SharedLoop;
 pub const SchedulingGroup = rotor.SchedulingGroup;
@@ -226,10 +226,10 @@ fn host_leave(self: anytype) void {
 /// Queues the task that takes a turn, unless it is queued.
 fn host_ask_turn(self: anytype) void {
     // The program may free the object's memory after `deinit`, so the reactor gets no task there.
-    if (!self.joined) @panic("colibri: a call on a .shared object after deinit() (decision 205)");
+    if (!self.joined) @panic("colibri: a call on an .attached object after deinit() (decision 205)");
     if (self.has_turn_left()) return;
     // A group takes 65,536 tasks, and each object queues one.
-    self.shared.schedule_in(self.group, &self.turn_task) catch @panic("colibri: the scheduling group of a .shared object holds no more tasks (decision 205)");
+    self.shared.schedule_in(self.group, &self.turn_task) catch @panic("colibri: the scheduling group of an .attached object holds no more tasks (decision 205)");
 }
 
 /// Takes the turn that the task was queued for: the datagrams first, then the driver's turn.

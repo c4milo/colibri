@@ -44,7 +44,7 @@ var router: Router align(@alignOf(Router)) = undefined;
 /// A server that holds four TCP connections and four QUIC connections, on colibri's own loop. The
 /// program places the server once, outside any stack frame, and does not move it.
 const connections = 4;
-const Server = colibri.Server(.{ .tcp_connections = connections, .quic_connections = connections }, .private);
+const Server = colibri.Server(.{ .tcp_connections = connections, .quic_connections = connections, .reactor = .private });
 var http_server: Server align(@alignOf(Server)) = undefined;
 /// Room for the TLS session of each TCP connection over TLS the server holds at once (decision
 /// 167). A server that serves no TLS over TCP passes no buffer.
@@ -136,7 +136,7 @@ const colibri = b.dependency("colibri", .{ .target = target, .release = true });
 - `colibri` is the one module the package exports ([decision
   170](decisions/0170-the-package-exports-one-module-colibri.md)).
 - `.rotor = true` fetches [Rotor](https://github.com/c4milo/rotor), the loop of `.private` and
-  `.shared`. Without it, an object of either kind does not compile, and the compiler names the line to add
+  `.attached`. Without it, an object of either kind does not compile, and the compiler names the line to add
   ([decision 159](decisions/0159-colibriclient-and-colibriserver-take-a-host.md)).
 - `.release = true` builds ReleaseSafe. colibri offers Debug and ReleaseSafe only, because its
   assertions stay on in production.
@@ -236,15 +236,16 @@ stack as `stdx.crypto` ([decision 174](decisions/0174-colibri-takes-chapulin-thr
 ## colibri.Server
 
 ```zig
-const BoundServer = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .private);
+const BoundServer = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0, .reactor = .private });
 var bound_server: BoundServer align(@alignOf(BoundServer)) = undefined;
 ```
 
-From [`tools/consumer/main.zig`](../tools/consumer/main.zig): `colibri.Server(capacity, kind)` binds
+From [`tools/consumer/main.zig`](../tools/consumer/main.zig): `colibri.Server(options)` binds
 one port and runs `server.Engine` ([decision
-150](decisions/0150-colibri-binds-reads-its-files-and.md)). `kind` is `.private`, on colibri's own
-Rotor loop, `.shared`, on [your Rotor reactor](#share-one-rotor-reactor), or `.hosted`, on [your
-loop](#host-colibri-on-your-own-loop). The [quick
+150](decisions/0150-colibri-binds-reads-its-files-and.md)). The option `reactor` says who
+runs the event loop: colibri (`.private`, the default), your program with [its own Rotor
+reactor](#share-one-rotor-reactor) (`.attached`), or your program with [any
+loop](#host-colibri-on-your-own-loop) (`.hosted`). The [quick
 start](#quick-start-serve-a-route-and-fetch-it) shows `init` and `run`.
 
 - Place the server once, outside any stack frame, and do not move it.
@@ -287,7 +288,7 @@ std.crypto.secureZero(u8, &next_ticket_key);
 
 - The current key becomes the previous one, so a client keeps its ticket across one change.
 - Call `set_ticket_key` on the server's thread: between two calls on `.hosted`, between two ticks on
-  `.shared`, or from a route or a middleware.
+  `.attached`, or from a route or a middleware.
 - For more cores, start more servers on one port. Each binds with SO_REUSEPORT
   ([decision 173](decisions/0173-a-servers-udp-socket-shares-its.md)).
 - An h3 client whose address changes can then reach another server, and opens a new connection.
@@ -295,7 +296,7 @@ std.crypto.secureZero(u8, &next_ticket_key);
 ## colibri.Client
 
 ```zig
-const Client = colibri.Client(.{}, .private);
+const Client = colibri.Client(.{ .reactor = .private });
 var http_client: Client align(@alignOf(Client)) = undefined;
 ```
 
@@ -309,8 +310,8 @@ the count that `connection_requests` names, 100 at most ([decision
 From [`tools/consumer/main.zig`](../tools/consumer/main.zig), a client with no QUIC:
 
 ```zig
-const client_capacity: colibri.ClientCapacity = .{ .quic = false, .tcp_connections = 1, .requests = 4 };
-const BoundClient = colibri.Client(client_capacity, .private);
+const client_options: colibri.ClientOptions = .{ .quic = false, .tcp_connections = 1, .requests = 4 };
+const BoundClient = colibri.Client(client_options);
 var bound_client: BoundClient align(@alignOf(BoundClient)) = undefined;
 ```
 
@@ -389,7 +390,7 @@ http_client.cancel(id);
 
 - An h11 connection then reads and drops the rest of the response for `timeouts.drop_ns`
   ([decision 146](decisions/0146-an-h11-client-bounds-the-drop.md) ruling 3).
-- On `.private`, `cancel(id)` takes the instant of the last turn of colibri's loop. On `.shared`, it takes
+- On `.private`, `cancel(id)` takes the instant of the last turn of colibri's loop. On `.attached`, it takes
   the reactor's instant. A hosted client's call is `cancel(id, now_ns)`, with your loop's instant.
 
 `colibri.ClientConfig` holds three fields, each with no default:
@@ -464,18 +465,18 @@ The `server` and `client` modules name each concept once, the same for h11, h2 a
 ## Share one Rotor reactor
 
 A *reactor* is Rotor's event loop with a queue of tasks. Your program calls its `tick` again and again:
-each call waits for events, and then runs the tasks that are ready. A `.shared` server or client joins a
+each call waits for events, and then runs the tasks that are ready. An `.attached` server or client joins a
 `rotor.Reactor(rotor.Loop)` that your program owns ([decision
 205](decisions/0205-a-server-and-a-client-join-the-programs-reactor.md)). Several servers, clients and
 parts of your program then run on one thread, with no lock and no adapter of yours.
 
 Pass `.rotor = true` to the package. Depend on the Rotor that colibri pins, with the same URL and hash,
-as [the example's `build.zig.zon`](../examples/colibri_shared_rotor/build.zig.zon) does. Then name the
+as [the example's `build.zig.zon`](../examples/colibri_attached_rotor/build.zig.zon) does. Then name the
 kind and size the reactor:
 
 ```zig
-const Server = colibri.Server(.{ .tcp_connections = 2, .quic_connections = 0 }, .shared);
-const Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = requests_max }, .shared);
+const Server = colibri.Server(.{ .tcp_connections = 2, .quic_connections = 0, .reactor = .attached });
+const Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = requests_max, .reactor = .attached });
 ```
 
 ```zig
@@ -508,7 +509,7 @@ A *scheduling group* is a set of tasks with a share of the thread. Its shares co
 groups have work too. Each object names the group that its work runs in:
 
 ```zig
-try shared_server.init(&.{
+try attached_server.init(&.{
     .loop = reactor.shared(),
     .group = serving,
     .unix_seconds = unix_seconds,
@@ -544,7 +545,7 @@ const count = try reactor.tick(&events, tick_wait_ns_max);
   reactor's thread, from a handler, from a route or between two ticks. The next tick does not wait. The
   object acts on the call in its next turn, which comes in that tick or in a later one, as the shares
   allow.
-- `run`, `fetch`, `turn` and `complete` do not compile on a `.shared` object.
+- `run`, `fetch`, `turn` and `complete` do not compile on an `.attached` object.
 - To stop, call `shutdown`, tick until `stopped()` holds, and then call `deinit`. A call on the object
   after `deinit` halts the program.
 - A server that shuts down closes its listener as soon as no accept holds it. So the system refuses a new
@@ -573,7 +574,7 @@ operations it needs, and your loop gives back one completion for each ([decision
 and needs no Rotor.
 
 - It has the calls of `.private` except `run`, `fetch`, `port` and the bind.
-- On a Rotor loop of your own, use [`.shared`](#share-one-rotor-reactor), which needs no adapter.
+- On a Rotor loop of your own, use [`.attached`](#share-one-rotor-reactor), which needs no adapter.
 - Only `.private` has published numbers ([decision
   32](decisions/0032-real-numbers-come-from-linux-and.md)).
 
@@ -1531,7 +1532,7 @@ the owner has not ruled yet). From
 greeted = ctx.client_address();
 ```
 
-- A `.private` or `.shared` server asks the system for the address of each socket that it accepts. A `.hosted`
+- A `.private` or `.attached` server asks the system for the address of each socket that it accepts. A `.hosted`
   server gets it from its host. A program on `server.Engine` gives it to `accept`, and
   `engine.client_address(connection)` gives it back.
 - Treat null as a client that you do not know. A limit by address refuses such a request, or
@@ -3261,12 +3262,12 @@ if (exporter.follow(clock_ns, started_unix_ns + clock_ns)) |news| switch (news) 
   the spans are lost, and `follow` gives `.failed` once.
 - To stop, call `stop`, then turn `http` until `stopped()`, then call `http.deinit`. The spans of the
   last second are lost.
-- On a Rotor reactor of yours, pass `.kind = .shared` to `TraceExporter`. Its `init` takes `.loop` and
-  `.group` in place of `.now_ns`, as [a shared client](#share-one-rotor-reactor) does, and the ticks run
+- On a Rotor reactor of yours, pass `.reactor = .attached` to `TraceExporter`. Its `init` takes `.loop` and
+  `.group` in place of `.now_ns`, as [an attached client](#share-one-rotor-reactor) does, and the ticks run
   `http`. Your program still calls `follow` between two ticks, and waits no longer than `wait()` says.
   The first argument of `follow` is then `reactor.now_ns()`, because the deadlines are on that clock.
   Give the reactor `Exporter.Client.operations_max` operations for it.
-- `TraceExporterCapacity` sizes the ring that holds the spans, 1 MiB by default, and the body of one
+- `TraceExporterOptions` sizes the ring that holds the spans, 1 MiB by default, and the body of one
   request, 256 KiB. One thread has one exporter.
 
 ## The protocol modules

@@ -1,7 +1,7 @@
 //! A server that runs `server.Engine` (decision 150): h11 and h2 over TCP, and h3 over QUIC on a
 //! UDP socket. A program places one, as it places an engine, and keeps it in place while it runs.
 //! Its driver (`server_loop.zig`) does no I/O (decision 159). With `.private`, colibri's own Rotor
-//! host (`rotor_host.zig`) binds one port for TCP and UDP and runs the loop. With `.shared`, colibri
+//! host (`rotor_host.zig`) binds one port for TCP and UDP and runs the loop. With `.attached`, colibri
 //! binds the port, and serves on a Rotor reactor that the program ticks (decision 205). With `.hosted`, the
 //! program's host opened the sockets before `init`, and calls `turn` and `complete`.
 const std = @import("std");
@@ -13,6 +13,7 @@ const identity_module = @import("identity.zig");
 const socket_module = @import("socket.zig");
 const pump = @import("server_pump.zig");
 const server_loop = @import("server_loop.zig");
+const server_options = @import("server_options.zig");
 const server_udp = @import("server_udp.zig");
 const operation_table = @import("operation_table.zig");
 const errors = @import("errors.zig");
@@ -65,21 +66,18 @@ pub const InitError = identity_module.LoadError || errors.BindError;
 
 pub const RunError = errors.RunError;
 
-/// Whether a server of `kind` may hold `capacity`'s connections. Each one holds a TCP connection, but a
-/// `.shared` one may serve h3 alone (decision 205).
-fn may_hold(comptime capacity: server.Capacity, comptime kind: host.ObjectKind) bool {
-    return capacity.tcp_connections > 0 or (kind == .shared and capacity.quic_connections > 0);
-}
-
-/// A server whose engine holds `capacity`'s connections, on colibri's own loop (`.private`), on
-/// the program's Rotor reactor (`.shared`), or on any loop of the program's (`.hosted`). Each kind
+/// A server whose engine holds the connections that `options` names. `options.reactor` says who runs it: colibri's
+/// own loop (`.private`), the program's Rotor reactor (`.attached`), or any loop of the program's (`.hosted`). Each kind
 /// has the same calls. A call that the kind does not have is a compile error with colibri's
-/// message (decision 156 ruling 4 as amended). `.private` and `.shared` run on Rotor, so a build
+/// message (decision 156 ruling 4 as amended). `.private` and `.attached` run on Rotor, so a build
 /// with no Rotor refuses them the same way (decision 159).
-pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind) type {
-    comptime host.require_rotor(kind);
+pub fn Server(comptime options: server_options.ServerOptions) type {
+    comptime host.require_rotor(options.reactor);
     return struct {
         const Self = @This();
+
+        const kind = options.reactor;
+        const capacity = server_options.capacity_of(options);
 
         const tcp_connections = capacity.tcp_connections;
         const Bits = std.bit_set.IntegerBitSet(tcp_connections);
@@ -88,7 +86,7 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         const Kinded = @field(kinds, @tagName(kind));
         const Host = Kinded.Host(sockets_max, operations_max, server_loop.slot_count(tcp_connections), capacity.quic_connections > 0);
         comptime {
-            assert(may_hold(capacity, kind));
+            assert(server_options.may_hold(options));
         }
 
         /// What `init` returns: on `.private` the identity's PEM text refused or the bind
@@ -138,7 +136,7 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         /// The events left of this half of the turn, and the sockets left of the round
         /// (`pending_sockets.zig`).
         events_left: usize,
-        round: if (kind == .shared) Bits else void,
+        round: if (kind == .attached) Bits else void,
         /// Whether a read of the engine's events stopped at its bound.
         undrained: bool,
         /// Where each `receive` of the engine writes what it took and the event it reports
@@ -156,15 +154,15 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         /// A `turn` or a `complete` runs, and the router with it (decision 159, rule 4).
         in_turn: bool,
         /// colibri's own Rotor host: the loop and the descriptors of `.private`
-        /// (`rotor_host.zig`), or what `.shared` keeps on the program's reactor
-        /// (`rotor_host_shared.zig`).
+        /// (`rotor_host.zig`), or what `.attached` keeps on the program's reactor
+        /// (`rotor_host_attached.zig`).
         host: Host,
 
         /// Keeps the router, a pointer to the program's `server.Router`, and `context`, which
         /// each route's function takes, and reads the identity.
         /// - `.private` binds the listener and the UDP socket, so `port()` holds the port bound
         ///   once `init` returns. The server runs on Rotor's own loop (decision 150 ruling 10).
-        /// - `.shared` binds as `.private` does, and starts the engine. It serves in the ticks of
+        /// - `.attached` binds as `.private` does, and starts the engine. It serves in the ticks of
         ///   the reactor that the configuration names, which the program ticked once before
         ///   (decision 205).
         /// - `.hosted` starts the engine, and does no I/O. Its host opened the sockets.
@@ -188,7 +186,7 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         /// Closes the listener and the UDP socket of `.private`, and wipes the private key, the
         /// cookie key and both ticket keys. The program calls it after `init` returns, and after `run` returns when it
         /// calls `run`. It does not close a socket that `run` closed: the system can give that
-        /// number to another file of the program. The program calls it on a `.shared` or a hosted
+        /// number to another file of the program. The program calls it on an `.attached` or a hosted
         /// server once `stopped()` holds (decision 159, rule 2).
         pub fn deinit(self: *Self) void {
             Kinded.deinit(self);
@@ -260,22 +258,22 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
 
         /// Asks the server to stop: it takes no new connection, ends each one it holds, and
         /// `stopped()` then holds, and `run` returns. On `.private` any thread may call it, and
-        /// on `.shared` the reactor's thread alone. A hosted server's host calls `turn` after it.
+        /// on `.attached` the reactor's thread alone. A hosted server's host calls `turn` after it.
         pub fn shutdown(self: *Self) void {
             self.stopping.store(true, .release);
             self.ask_turn();
         }
 
-        /// Asks the reactor of `.shared` for a turn, after a program's call that left work. A call
+        /// Asks the reactor of `.attached` for a turn, after a program's call that left work. A call
         /// from a route needs none, since its turn goes on.
         fn ask_turn(self: *Self) void {
-            if (kind == .shared and !self.in_turn) self.host.ask_turn();
+            if (kind == .attached and !self.in_turn) self.host.ask_turn();
         }
 
         /// Whether the server stopped: the engine ended each connection after `shutdown`, each
         /// socket is free, and each operation had its final completion (decision 159, rule 1).
         pub fn stopped(self: *const Self) bool {
-            if (kind == .shared and self.host.has_turn_left()) return false;
+            if (kind == .attached and self.host.has_turn_left()) return false;
             return server_loop.finished(self);
         }
     };
@@ -432,16 +430,16 @@ test "decision 150: no identity serves cleartext" {
 
 test "design §8 step 37c: a server with no QUIC connection holds no UDP socket and no batch" {
     // It serves no h3, so the batches of a UDP socket are room that it never writes.
-    const TcpAlone = Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .hosted);
+    const TcpAlone = Server(.{ .tcp_connections = 1, .quic_connections = 0, .reactor = .hosted });
     try testing.expectEqual(0, @sizeOf(@FieldType(TcpAlone, "udp")));
     try testing.expect(@sizeOf(TcpAlone) < @sizeOf(server_loop.Datagrams));
 }
 
 test "decision 159 as amended: each kind of Server names the errors of its init" {
     // A hosted server binds nothing, and starts its engine in `init`.
-    const Hosted = Server(.{}, .hosted);
+    const Hosted = Server(.{ .reactor = .hosted });
     try testing.expect(Hosted.InitError == (identity_module.LoadError || server.StartError));
-    try testing.expect(Server(.{}, .private).InitError == InitError);
+    try testing.expect(Server(.{ .reactor = .private }).InitError == InitError);
 }
 
 test "decision 150: a host that is no IP literal is refused" {
@@ -462,8 +460,8 @@ test "decision 150: an init that fails after it reads the key wipes the key and 
 test {
     _ = @import("server_tcp_test.zig");
     _ = @import("rotor_host_server_test.zig");
-    _ = @import("rotor_host_shared_test.zig");
-    _ = @import("rotor_host_shared_quic_test.zig");
+    _ = @import("rotor_host_attached_test.zig");
+    _ = @import("rotor_host_attached_quic_test.zig");
     _ = @import("server_udp_test.zig");
     _ = @import("server_stream_test.zig");
     _ = @import("fake_host_test.zig");

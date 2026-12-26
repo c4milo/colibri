@@ -1,4 +1,4 @@
-//! The tests of `.shared` on real sockets (decision 205, design §8 step 151): a server and a client run
+//! The tests of `.attached` on real sockets (decision 205, design §8 step 151): a server and a client run
 //! on one Rotor reactor beside other work of the program. Decision 150 ruling 7 lets them bind loopback.
 const std = @import("std");
 const rotor = @import("rotor");
@@ -19,8 +19,8 @@ const Reactor = rotor.Reactor(rotor.Loop);
 /// More connections than one turn steps, so each side takes several turns to serve them all.
 const connections_left = 8;
 const connections = constants.limits.sockets_per_turn_max + connections_left;
-const Server = server_module.Server(.{ .tcp_connections = connections, .quic_connections = 0 }, .shared);
-const Client = client_module.Client(.{ .quic = false, .tcp_connections = connections, .requests = connections }, .shared);
+const Server = server_module.Server(.{ .tcp_connections = connections, .quic_connections = 0, .reactor = .attached });
+const Client = client_module.Client(.{ .quic = false, .tcp_connections = connections, .requests = connections, .reactor = .attached });
 
 /// The operations of both objects, and one of the test's own.
 const reactor_options: Reactor.Options = .{ .loop = .{ .operations = Server.operations_max + Client.operations_max + 1 } };
@@ -240,7 +240,7 @@ test "decision 205: a route of one object makes a request of another on the same
     try stop(&test_server);
 }
 
-test "decision 205: a shared server and client speak h2 over TLS" {
+test "decision 205: an attached server and client speak h2 over TLS" {
     const group = try start_reactor();
     defer reactor.deinit();
     try test_server.init(&.{

@@ -1,4 +1,4 @@
-//! The tests of `.shared` over QUIC (decision 205, design §8 step 152): a `colibri.Server` that serves
+//! The tests of `.attached` over QUIC (decision 205, design §8 step 152): a `colibri.Server` that serves
 //! h3 alone and a `colibri.Client` run on one Rotor reactor, on the thread of the test. Decision 150
 //! ruling 7 lets these tests bind loopback.
 const std = @import("std");
@@ -18,11 +18,11 @@ const Reactor = rotor.Reactor(rotor.Loop);
 
 /// More requests than one half of a turn has events for.
 const requests = client.constants.limits.connection_requests_max;
-const Server = server_module.Server(.{ .tcp_connections = 0, .quic_connections = 1 }, .shared);
-const Client = client_module.Client(.{ .tcp_connections = 1, .requests = requests, .connection_requests = requests }, .shared);
+const Server = server_module.Server(.{ .tcp_connections = 0, .quic_connections = 1, .reactor = .attached });
+const Client = client_module.Client(.{ .tcp_connections = 1, .requests = requests, .connection_requests = requests, .reactor = .attached });
 
 /// A server that answers over TCP and over QUIC on one port.
-const BothServer = server_module.Server(.{ .tcp_connections = 1, .quic_connections = 1 }, .shared);
+const BothServer = server_module.Server(.{ .tcp_connections = 1, .quic_connections = 1, .reactor = .attached });
 
 const h3_alone: client.Protocols = .{ .prefer = .quic, .h2 = false, .h11 = false };
 const h2_alone: client.Protocols = .{ .h3 = false, .h11 = false };

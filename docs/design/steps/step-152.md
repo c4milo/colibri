@@ -1,4 +1,4 @@
-# Design §8 step 152: a `.shared` object speaks HTTP/3, 2026-12-26
+# Design §8 step 152: an `.attached` object speaks HTTP/3, 2026-12-26
 
 [Design §8, the build plan](../../design.md#8-build-plan)
 
@@ -10,13 +10,13 @@ choices 10 to 13 of
 
 | Name | What it does |
 | --- | --- |
-| `Server(.{ .quic_connections = n }, .shared)` | It serves h3 beside h2 and h11, on one port. |
-| `Server(.{ .tcp_connections = 0, .quic_connections = n }, .shared)` | It serves h3 alone, and opens no listener. |
-| `Client(.{ .quic = true }, .shared)` | It opens QUIC, TCP or both, as on `.private`. |
+| `Server(.{ .quic_connections = n, .reactor = .attached })` | It serves h3 beside h2 and h11, on one port. |
+| `Server(.{ .tcp_connections = 0, .quic_connections = n, .reactor = .attached })` | It serves h3 alone, and opens no listener. |
+| `Client(.{ .quic = true, .reactor = .attached })` | It opens QUIC, TCP or both, as on `.private`. |
 | `error.BufferGroupsFull` | Why `init` refuses a reactor whose 16 buffer groups are in use. |
 
-- `src/colibri/rotor_host_shared_datagrams.zig` keeps the events of the datagrams that wait for a turn.
-- `src/colibri/rotor_host_shared.zig` gives the driver at most `datagrams_per_turn_max` of them in a turn.
+- `src/colibri/rotor_host_attached_datagrams.zig` keeps the events of the datagrams that wait for a turn.
+- `src/colibri/rotor_host_attached.zig` gives the driver at most `datagrams_per_turn_max` of them in a turn.
 - `src/colibri/server_udp.zig` and `client_udp.zig` stop at the last event of the turn. The engine and the
   pool keep the other events for the next one.
 - A server for h3 alone with port 0 asks for a free port with a socket that has no SO_REUSEPORT.
@@ -25,7 +25,7 @@ choices 10 to 13 of
 
 ## Tests
 
-`src/colibri/rotor_host_shared_quic_test.zig` runs both objects on one reactor over loopback:
+`src/colibri/rotor_host_attached_quic_test.zig` runs both objects on one reactor over loopback:
 
 - A server for h3 alone answers 101 requests, and each route runs inside a turn. A second pair then joins
   the same reactor.
@@ -67,7 +67,7 @@ make it do so.
 
 ## Checks met
 
-- `zig build test`, `zig build example-colibri_shared_rotor` and `bash tools/doc_snippets.sh` pass on
+- `zig build test`, `zig build example-colibri_attached_rotor` and `bash tools/doc_snippets.sh` pass on
   x86-64 Linux.
 - The instructions of one `.private` request go from 35,492 to 35,527, 0.1% more, counted with
   callgrind over epoll.

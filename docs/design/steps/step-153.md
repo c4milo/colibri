@@ -3,7 +3,7 @@
 [Design §8, the build plan](../../design.md#8-build-plan)
 
 This step adopts [decision 206](../../decisions/0206-a-client-can-bound-a-servers-silence.md). Two programs that
-run colibri on a loop of their own each wrote such a limit. With it in the pool, both can use `.shared`.
+run colibri on a loop of their own each wrote such a limit. With it in the pool, both can use `.attached`.
 
 ## The change
 

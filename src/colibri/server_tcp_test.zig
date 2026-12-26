@@ -50,7 +50,7 @@ fn on_error(_: *void, _: *server.RequestContext, _: *const server.Request, _: an
     response.status = internal_server_error;
 }
 
-const TestServer = server_module.Server(.{ .tcp_connections = connections, .quic_connections = 0 }, .private);
+const TestServer = server_module.Server(.{ .tcp_connections = connections, .quic_connections = 0, .reactor = .private });
 
 /// The server and its router, which the tests place outside any stack frame. Test-only.
 var test_server: TestServer align(@alignOf(TestServer)) = undefined;

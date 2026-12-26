@@ -1,7 +1,7 @@
 .{
-    .name = .colibri_shared_rotor,
+    .name = .colibri_attached_rotor,
     .version = "0.0.0",
-    .fingerprint = 0xfe1836b45508b581,
+    .fingerprint = 0x2cf441d1f3ebe3d5,
     .minimum_zig_version = "0.16.0",
     .dependencies = .{
         // `zig fetch --save git+https://github.com/c4milo/colibri` writes this, as it does for any

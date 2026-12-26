@@ -89,8 +89,8 @@ fn on_error(_: *void, _: *server.RequestContext, _: *const server.Request, _: an
 
 /// A hosted server and a hosted client, each with one TCP socket and QUIC, which the tests place
 /// outside any stack frame. Test-only.
-const PairServer = server_module.Server(.{ .tcp_connections = 1, .quic_connections = 1 }, .hosted);
-const PairClient = client_module.Client(.{ .tcp_connections = 1, .requests = fixture.requests_max }, .hosted);
+const PairServer = server_module.Server(.{ .tcp_connections = 1, .quic_connections = 1, .reactor = .hosted });
+const PairClient = client_module.Client(.{ .tcp_connections = 1, .requests = fixture.requests_max, .reactor = .hosted });
 pub var pair_server: PairServer align(@alignOf(PairServer)) = undefined;
 pub var pair_client: PairClient align(@alignOf(PairClient)) = undefined;
 var router: Router align(@alignOf(Router)) = .{};

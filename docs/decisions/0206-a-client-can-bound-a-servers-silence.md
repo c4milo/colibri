@@ -2,7 +2,7 @@
 
 [All decisions](../decisions.md) · Section: [The h2 connection](../decisions.md#the-h2-connection)
 
-The owner approved a limit that is off by default on 2026-12-26, in the design of `.shared`
+The owner approved a limit that is off by default on 2026-12-26, in the design of `.attached`
 ([decision 205](0205-a-server-and-a-client-join-the-programs-reactor.md)). Design §8 step 153 adopted it.
 
 A server can take a request and never answer. Over TCP, nothing told the client. Each program that ran
@@ -29,7 +29,7 @@ The choices:
 6. A connection that closes has the limit too, and so has the socket of a `colibri.Client` whose peer takes
    none of the last bytes. So a server that takes no byte cannot hold a slot or a `shutdown`.
 7. A turn of a `colibri.Client` reads what arrived before it applies a deadline. So a loop that wakes late
-   does not end a connection whose answer waits in its socket. On `.shared` a turn has a bound, so past 32
+   does not end a connection whose answer waits in its socket. On `.attached` a turn has a bound, so past 32
    sockets with an answer the rest can still end.
 8. A `colibri.TraceExporter` sets it to `trace_timeout_ns` for its own client. A collector that reads
    nothing would else hold the one connection, and no later span would leave.

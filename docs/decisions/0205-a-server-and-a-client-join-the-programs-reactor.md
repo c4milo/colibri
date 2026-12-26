@@ -1,4 +1,4 @@
-# Decision 205: a `.shared` server or client joins the program's own Rotor reactor
+# Decision 205: an `.attached` server or client joins the program's own Rotor reactor
 
 [All decisions](../decisions.md) · Section: [The h2 connection](../decisions.md#the-h2-connection)
 
@@ -6,7 +6,8 @@ Ruled by the owner on 2026-12-26, who approved a written design of it: a program
 clients and its own work on one loop of one thread. This decision amends
 [decision 159](0159-colibriclient-and-colibriserver-take-a-host.md), which kept every Rotor type out of
 colibri's public API. Design §8 step 151 adopts it over TCP, and
-step 152 over QUIC.
+step 152 over QUIC. [Decision 207](0207-the-option-reactor-names-who-runs-it.md) named the kind `.attached`, which was
+`.shared` first.
 
 Context:
 
@@ -14,15 +15,15 @@ Context:
   jobs of their own. None of them may hold a lock or a second thread.
 - `.private` cannot do that, because `run` keeps the thread until `shutdown`.
 - `.hosted` can, and each program then writes the same adapter to Rotor. The one of
-  `examples/colibri_shared_rotor/` was 140 lines, and it is easy to get wrong: it owns the descriptors,
+  `examples/colibri_attached_rotor/` was 140 lines, and it is easy to get wrong: it owns the descriptors,
   the cancels and the wait of each tick.
 - Rotor's reactor has what such a program needs since decision 159: scheduling groups with shares, tasks,
   and pollers that bound the wait of a tick.
 
 ## The choices
 
-1. **A third kind, `.shared`, stands beside `.private` and `.hosted`.** `colibri.Server(capacity, .shared)`
-   and `colibri.Client(capacity, .shared)` take `reactor.shared()` and a scheduling group in their
+1. **A third kind, `.attached`, stands beside `.private` and `.hosted`.** `colibri.Server(.{ .reactor = .attached })`
+   and `colibri.Client(.{ .reactor = .attached })` take `reactor.shared()` and a scheduling group in their
    configuration. `.hosted` stays as it is, so a program on libuv, libxev or `std.Io` loses nothing.
 2. **Only a build with `.rotor = true` has it.** Without Rotor, the kind does not compile, and the message
    names the line to add. So the API of a program that passes no Rotor still names no Rotor type.
@@ -34,7 +35,7 @@ Context:
    events, since an event can run a route or a handler of the program. The sockets go in rounds: a round
    holds the ones that waited when it began, and the next turn goes on with the rest of it. So a busy
    socket never keeps another one from its step. A turn that leaves work asks for another one at once,
-   behind the tasks that already wait. The bounds apply to `.shared` alone, since the other kinds have
+   behind the tasks that already wait. The bounds apply to `.attached` alone, since the other kinds have
    nothing to give way to.
 5. **A turn pays for its work.** It charges its group one unit for each operation that it wrote, and one
    for each datagram that it took. A turn that left work reached a bound, so it pays the most that Rotor
@@ -61,11 +62,11 @@ Context:
     takes none back, so `init` returns `error.BufferGroupsFull` for one more. A program that makes such
     objects again and again on one reactor uses them up. An `init` that fails after it took a group
     keeps that group too.
-13. **A `.shared` server may serve HTTP/3 alone,** with `.tcp_connections = 0`. It opens a UDP socket and no
+13. **An `.attached` server may serve HTTP/3 alone,** with `.tcp_connections = 0`. It opens a UDP socket and no
     listener. So a program can give HTTP/3 a reactor and a thread of its own. `.private` still needs a TCP
     connection, since no program asked for more. With port 0, a socket without SO_REUSEPORT finds the
     port. With the option, Linux may choose a port that another server of the user holds.
-14. **A trace exporter may have the kind `.shared`.** `colibri.TraceExporter(.{ .kind = .shared })` runs its
+14. **A trace exporter may have the kind `.attached`.** `colibri.TraceExporter(.{ .reactor = .attached })` runs its
     client on the reactor, so a program with traces needs no adapter for that client alone. The program
     still calls `follow`, since the exporter reads no date (non-negotiable 3). The default stays
     `.hosted`, so no program changes. Design §8 step 154 adopts it.
@@ -90,5 +91,5 @@ Context:
   protocol.
 - **A loop library of its own between the two.** It would hold these same lines, and each program would
   pin one more package.
-- **`.shared` in place of `.hosted`,** as decision 156 had it. A program on another loop could not use
+- **`.attached` in place of `.hosted`,** as decision 156 had it. A program on another loop could not use
   colibri.

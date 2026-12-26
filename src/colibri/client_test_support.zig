@@ -149,8 +149,8 @@ fn on_error(_: *void, _: *server.RequestContext, _: *const server.Request, _: an
 }
 
 /// The server the tests run: with QUIC slots, so an identity opens its UDP socket, or with none.
-pub const TestServer = server_module.Server(.{ .tcp_connections = connections, .quic_connections = connections }, .private);
-pub const TcpServer = server_module.Server(.{ .tcp_connections = connections, .quic_connections = 0 }, .private);
+pub const TestServer = server_module.Server(.{ .tcp_connections = connections, .quic_connections = connections, .reactor = .private });
+pub const TcpServer = server_module.Server(.{ .tcp_connections = connections, .quic_connections = 0, .reactor = .private });
 
 /// The servers, their router and the thread that runs one, which the tests place outside any
 /// stack frame. `udp_served` says which server runs.
@@ -162,20 +162,20 @@ var context: void = {};
 var server_thread: std.Thread align(@alignOf(std.Thread)) = undefined;
 
 /// The client the tests run: QUIC, one TCP connection, and `requests_max` requests.
-pub const TestClient = client_module.Client(.{ .tcp_connections = 1, .requests = requests_max }, .private);
+pub const TestClient = client_module.Client(.{ .tcp_connections = 1, .requests = requests_max, .reactor = .private });
 pub var test_client: TestClient align(@alignOf(TestClient)) = undefined;
 
 /// The clients `client.zig`'s tests place: one of the default capacity, and one with no QUIC.
 /// Neither is `threadlocal`: glibc places the static TLS of each new thread on that thread's
 /// stack, and these tests spawn threads (`server_test_support.zig`).
-pub const TcpClient = client_module.Client(.{ .quic = false }, .private);
-pub const DefaultClient = client_module.Client(.{}, .private);
+pub const TcpClient = client_module.Client(.{ .quic = false, .reactor = .private });
+pub const DefaultClient = client_module.Client(.{ .reactor = .private });
 pub var default_client: DefaultClient align(@alignOf(DefaultClient)) = undefined;
 pub var tcp_client: TcpClient align(@alignOf(TcpClient)) = undefined;
 /// A client whose connections each hold more requests than the default (decision 186).
 pub const wide_requests: u16 = 64;
 const wide_tcp_connections: u16 = 2;
-pub const WideClient = client_module.Client(.{ .quic = false, .tcp_connections = wide_tcp_connections, .requests = wide_requests, .connection_requests = wide_requests }, .private);
+pub const WideClient = client_module.Client(.{ .quic = false, .tcp_connections = wide_tcp_connections, .requests = wide_requests, .connection_requests = wide_requests, .reactor = .private });
 pub var wide_client: WideClient align(@alignOf(WideClient)) = undefined;
 
 /// Starts a server on 127.0.0.1 port 0 on a thread of its own: over TLS with the test identity
