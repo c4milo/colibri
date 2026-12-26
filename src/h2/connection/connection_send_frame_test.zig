@@ -33,7 +33,7 @@ fn write_block_reference(limit: usize, output: []u8, stream_id: u32, block: []co
 }
 
 /// Where the reference writes, where the change cuts the block in place, and the block itself.
-/// Room for the longest block and every header it needs. Test-only.
+/// Space for the longest block and every header it needs. Test-only.
 const output_len = constants.limits.send_block_len_max + frame_headers_max * constants.protocol.frame_header_len;
 const frame_headers_max = constants.limits.send_block_len_max / constants.protocol.max_frame_size_min + 1;
 threadlocal var reference_output: [output_len]u8 = undefined;
@@ -45,16 +45,16 @@ const frame_size_factor = 4;
 const frame_sizes = [_]u32{ constants.protocol.max_frame_size_min, constants.protocol.max_frame_size_min + 1, frame_size_factor * constants.protocol.max_frame_size_min };
 
 /// Requires both calls to write the same frames for a block of `block_len` bytes, or both to refuse
-/// it, in an output of `room` bytes. Test-only.
-fn expect_same_frames(limit: u32, block_len: usize, room: usize, end_stream: bool) !void {
+/// it, in an output of `space_len` bytes. Test-only.
+fn expect_same_frames(limit: u32, block_len: usize, space_len: usize, end_stream: bool) !void {
     test_connection.peer.max_frame_size = limit;
     const block = test_block_octets[0..block_len];
-    const expected = write_block_reference(limit, reference_output[0..room], 1, block, end_stream) catch null;
+    const expected = write_block_reference(limit, reference_output[0..space_len], 1, block, end_stream) catch null;
     // A block longer than the space after the first header is refused as it is encoded.
-    const space = connection_send.block_space(change_output[0..room]);
+    const space = connection_send.block_space(change_output[0..space_len]);
     const written = if (space.len < block_len) null else written: {
         @memcpy(space[0..block_len], block);
-        break :written connection_send.frame_block(test_connection, change_output[0..room], 1, block_len, end_stream) catch null;
+        break :written connection_send.frame_block(test_connection, change_output[0..space_len], 1, block_len, end_stream) catch null;
     };
     const length = expected orelse return testing.expectEqual(null, written);
     try testing.expectEqual(length, written.?);

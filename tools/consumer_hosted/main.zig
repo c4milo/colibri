@@ -35,7 +35,7 @@ var router_context: void = {};
 // A `colibri.Client` of one TCP connection and no QUIC, on this program's loop.
 const Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = 1, .reactor = .hosted });
 var hosted_client: Client align(@alignOf(Client)) = undefined;
-// The room of the operations one turn writes: a host sizes it by `operations_max`.
+// The space of the operations one turn writes: a host sizes it by `operations_max`.
 var operations: [Server.operations_max + Client.operations_max]colibri.Operation align(@alignOf(colibri.Operation)) = undefined;
 
 /// A random source over the operating system's entropy, which every TLS session of the program

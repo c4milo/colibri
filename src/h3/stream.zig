@@ -145,9 +145,9 @@ pub fn error_code(failure: Error) u64 {
 
 const testing = std.testing;
 
-/// Room for what a test writes, and the record it drives. Test-only.
-const test_room: usize = 64;
-threadlocal var test_octets: [test_room]u8 = undefined;
+/// Space for what a test writes, and the record it drives. Test-only.
+const test_space: usize = 64;
+threadlocal var test_octets: [test_space]u8 = undefined;
 threadlocal var test_opened: Opened align(@alignOf(Opened)) = undefined;
 
 /// Writes a header and reads it back. Test-only.
@@ -255,11 +255,11 @@ test "§8.1: every error names the code the connection closes with" {
 
 test "a header that does not fit writes nothing" {
     // A push stream header of type and a two-byte push ID takes three bytes.
-    var room: [3]u8 = undefined;
-    var tight = Writer.init(room[0..2]);
+    var space: [3]u8 = undefined;
+    var tight = Writer.init(space[0..2]);
     try testing.expectError(error.NoSpaceLeft, write_header(&tight, .{ .push = 0x100 }));
     try testing.expectEqual(0, tight.written().len);
-    var exact = Writer.init(&room);
+    var exact = Writer.init(&space);
     try write_header(&exact, .{ .push = 0x100 });
     try testing.expectEqual(3, exact.written().len);
 }

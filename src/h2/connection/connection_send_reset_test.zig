@@ -159,9 +159,9 @@ test "a RST_STREAM that does not fit stays unsent, and the GOAWAY waits for ever
     try open_streams(2);
     try reset_streams(2);
     test_connection.shutdown(constants.protocol.error_no_error);
-    // Room for one RST_STREAM and part of the next: one is written, whole.
-    const room = rst_stream_frame_len + constants.protocol.frame_header_len;
-    try testing.expectEqual(rst_stream_frame_len, test_connection.write_pending(test_output[0..room], 0));
+    // Space for one RST_STREAM and part of the next: one is written, whole.
+    const space = rst_stream_frame_len + constants.protocol.frame_header_len;
+    try testing.expectEqual(rst_stream_frame_len, test_connection.write_pending(test_output[0..space], 0));
     try testing.expect(test_connection.has_pending());
     const rest = support.write_queued();
     var ids: [1]u32 = undefined;

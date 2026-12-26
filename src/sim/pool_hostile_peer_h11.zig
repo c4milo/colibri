@@ -36,11 +36,11 @@ const False = enum {
     length_text,
     /// Two Content-Length lines that differ (RFC 9112 §6.3).
     length_twice,
-    /// A chunk size that is no hexadecimal number, and one past each room (RFC 9112 §7.1).
+    /// A chunk size that is no hexadecimal number, and one past each space (RFC 9112 §7.1).
     chunk_text,
     chunk_huge,
-    /// A content longer than each room the program gives.
-    past_room,
+    /// A content longer than each space the program gives.
+    past_space,
     /// A final status under 200, which only an interim response carries.
     status_interim,
     /// A 101 with no Upgrade line, which switches to no protocol (RFC 9110 §15.2.2).
@@ -164,8 +164,8 @@ fn sized(out: *Out, shape: *const Shape) void {
         .length_short => out.print("content-length: {d}\r\n", .{len / half}),
         .length_text => out.bytes("content-length: 1x\r\n"),
         .length_twice => out.print("content-length: {d}\r\ncontent-length: {d}\r\n", .{ len, len + 1 }),
-        .past_room => {
-            len = limits.piece_past_room;
+        .past_space => {
+            len = limits.piece_past_space;
             out.print("content-length: {d}\r\n", .{len});
         },
         else => out.print("content-length: {d}\r\n", .{len}),
@@ -182,7 +182,7 @@ const alt_svc_line = std.fmt.comptimePrint("alt-svc: h3=\":{d}\"\r\n", .{sim.con
 fn chunked(out: *Out, world: anytype, shape: *const Shape) void {
     out.bytes("transfer-encoding: chunked\r\n\r\n");
     const false_value = shape.false_value orelse .status_line;
-    const len: usize = if (false_value == .past_room) limits.piece_past_room else shape.len;
+    const len: usize = if (false_value == .past_space) limits.piece_past_space else shape.len;
     var written: usize = 0;
     for (0..len + 1) |_| {
         if (written == len) break;

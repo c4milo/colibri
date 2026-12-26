@@ -1,6 +1,6 @@
 //! The test of a tunnel whose client sends as fast as the worker reads (decision 196, design §8
 //! step 135). A read of the worker's socket brings more echoes than one send takes, so the
-//! tunnel's response waits for room. The engine then consumes no byte of the tunnel, and the
+//! tunnel's response waits for space. The engine then consumes no byte of the tunnel, and the
 //! socket holds the client's bytes until the response waits no more. The connection stays open,
 //! and each echo arrives in its order.
 const std = @import("std");

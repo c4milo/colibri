@@ -135,7 +135,7 @@ pub const Receiver = struct {
 
     /// The application consumed `len` bytes, as `release` counts them, but the credit stays in
     /// `released`, whatever its size, until a later `release` gives it back. The connection calls
-    /// it when it has no room to queue the WINDOW_UPDATE now.
+    /// it when it has no space to queue the WINDOW_UPDATE now.
     pub fn release_later(receiver: *Receiver, len: u32) void {
         assert(receiver.in_range());
         assert(len <= receiver.unreleased);

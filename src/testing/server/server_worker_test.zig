@@ -53,7 +53,7 @@ test "a peer that closes first ends its connection, and its socket and its slot 
     try testing.expect(worker.session.engine.live[connection.slot]);
     // The turn that accepted the socket arms it, with its first receive.
     try testing.expect(worker.touched.isSet(index));
-    // A receive of no bytes is the peer closing its side: the engine hears
+    // A receive of no bytes is the peer closing its side: the engine receives
     // `transport_closed`, reports the connection's `ended`, and frees its slot.
     handle(worker, &.{event_of(index, .receive, 0)}, null, constants.tick_ns);
     try testing.expect(worker.sockets[index].failed);
@@ -138,7 +138,7 @@ test "decision 176: a send that took part of the bytes in flight sends the rest 
     const taken_len = 10;
     send_took(worker, index, taken_len);
     try testing.expectEqualStrings(response[taken_len..], staged(worker, index));
-    // The engine heard of the ten bytes, so it returns no byte of them again.
+    // The engine learned of the ten bytes, so it returns no byte of them again.
     send_took(worker, index, response.len - taken_len);
     try testing.expectEqual(0, staged(worker, index).len);
 }
@@ -346,8 +346,8 @@ test "decision 160: after the half-close the socket receives again, and the peer
     // The shutdown ran, so the read ends at the end of the server's data, and waits for no clock.
     var read_buffer: [client_buffer_len]u8 = undefined;
     var reader = stream.reader(io, &read_buffer);
-    var answer_room: [answer_len_max]u8 = undefined;
-    const answer = answer_room[0..try reader.interface.readSliceShort(&answer_room)];
+    var answer_space: [answer_len_max]u8 = undefined;
+    const answer = answer_space[0..try reader.interface.readSliceShort(&answer_space)];
     try testing.expect(std.mem.startsWith(u8, answer, "HTTP/1.1 405 "));
     try testing.expect(std.mem.endsWith(u8, answer, "\r\n\r\n"));
     // RFC 9110 §10.1.1: the Content-Length is past the bound, so the 405 says that the server closes.

@@ -2,7 +2,7 @@
 //! (https://github.com/c4milo/colibri/issues/97, decision 141): a server's certificate chain and
 //! its key, P-256, RSA or ML-DSA-87 (decision 147), and a client's CA bundle. chapulin decodes each file (its decision 131), and
 //! this file shapes the result. None of the calls reads a file: the program reads it into a slice
-//! and passes the slice, with rooms it places and sizes. Decoding authenticates nothing; the files
+//! and passes the slice, with spaces it places and sizes. Decoding authenticates nothing; the files
 //! are trusted because the operator placed them.
 const std = @import("std");
 const assert = std.debug.assert;
@@ -14,16 +14,16 @@ const values = @import("values.zig");
 const Context = @import("stdx").crypto.Context;
 
 /// A file chapulin refuses: a block of a label other than the call's, an encrypted key, a key that
-/// is not P-256, RSA or ML-DSA-87, or that the leaf does not carry, or more than fits the rooms.
+/// is not P-256, RSA or ML-DSA-87, or that the leaf does not carry, or more than fits the spaces.
 /// The text lines around the blocks are skipped (RFC 7468 §2 and §5.2).
 pub const Error = error{Invalid};
 
 /// Reads the CERTIFICATE blocks of `file`, the end-entity first (RFC 9846 §4.5.1), into the DER
-/// room `der` and the slices of `room`, and returns the chain `Identity.chain` takes. A
-/// DER room of `file.len / 4 * 3` bytes holds any file. Both rooms stay in place while a session
+/// space `der` and the slices of `space`, and returns the chain `Identity.chain` takes. A
+/// DER space of `file.len / 4 * 3` bytes holds any file. Both spaces stay in place while a session
 /// uses the chain.
-pub fn chain(file: []const u8, der: []u8, room: [][]const u8) Error![]const []const u8 {
-    const fits = room[0..@min(room.len, constants.limits.certificate_chain_len_max)];
+pub fn chain(file: []const u8, der: []u8, space: [][]const u8) Error![]const []const u8 {
+    const fits = space[0..@min(space.len, constants.limits.certificate_chain_len_max)];
     // RFC 7468 §2, §5.1 and §5.2, and RFC 9846 §4.5.1: chapulin skips the text around the blocks,
     // and refuses a block of another label.
     const read = chapulin.Chain.from_pem(file, der, fits) catch return error.Invalid;
@@ -71,8 +71,8 @@ fn read_p256(crypto: Context, file: []const u8, leaf: []const u8, into: *values.
     return true;
 }
 
-/// Reads an RSA key into `into`: chapulin's `RsaKey` into the private room, whose alignment
-/// holds it, and the modulus into the public room.
+/// Reads an RSA key into `into`: chapulin's `RsaKey` into the private space, whose alignment
+/// holds it, and the modulus into the public space.
 fn read_rsa(crypto: Context, file: []const u8, leaf: []const u8, into: *values.Key) bool {
     var read: chapulin.RsaKey = .{};
     defer read.wipe();
@@ -96,7 +96,7 @@ fn read_mldsa87(crypto: Context, file: []const u8, leaf: []const u8, into: *valu
 }
 
 comptime {
-    // `read_p256`, `read_rsa` and `read_mldsa87` copy chapulin's keys into the rooms of a `Key`.
+    // `read_p256`, `read_rsa` and `read_mldsa87` copy chapulin's keys into the spaces of a `Key`.
     assert(@sizeOf(@FieldType(chapulin.EcdsaP256Key, "private_key")) == constants.protocol.p256_private_key_len);
     assert(@sizeOf(@FieldType(chapulin.EcdsaP256Key, "public_key")) == constants.protocol.p256_public_key_len);
     assert(@sizeOf(chapulin.RsaKey) <= constants.protocol.mldsa87_private_key_len);
@@ -109,23 +109,23 @@ comptime {
     }
 }
 
-/// Reads the CERTIFICATE blocks of a CA bundle into the DER room `der` and the anchors of `room`,
+/// Reads the CERTIFICATE blocks of a CA bundle into the DER space `der` and the anchors of `space`,
 /// each the certificate's subject Name and SubjectPublicKeyInfo (RFC 9846 §4.5.1.3), and returns
 /// the anchors `Trust.web_pki.anchors` takes. The text lines around the blocks are skipped, as a
-/// curl-style bundle carries them. Both rooms stay in place while a session uses the anchors.
-pub fn anchors(file: []const u8, der: []u8, room: []values.Anchor) Error![]const values.Anchor {
+/// curl-style bundle carries them. Both spaces stay in place while a session uses the anchors.
+pub fn anchors(file: []const u8, der: []u8, space: []values.Anchor) Error![]const values.Anchor {
     // chapulin's anchors are C values of the object, copied into colibri's after the call.
-    var read_room: [constants.limits.anchors_max]chapulin.Anchors.Entry = undefined;
-    const fits = read_room[0..@min(room.len, read_room.len)];
+    var read_space: [constants.limits.anchors_max]chapulin.Anchors.Entry = undefined;
+    const fits = read_space[0..@min(space.len, read_space.len)];
     // RFC 7468 §5.1 and §5.2, and RFC 9846 §4.5.1.3: chapulin skips the text around the blocks,
     // and refuses a bundle with a block of another label.
     const read = chapulin.Anchors.from_pem(file, der, fits) catch return error.Invalid;
     assert(read.entries.len > 0 and read.entries.len <= fits.len);
-    for (room[0..read.entries.len], 0..) |*kept, index| {
+    for (space[0..read.entries.len], 0..) |*kept, index| {
         const anchor = read.get(index);
         kept.* = .{ .subject = anchor.name, .spki = anchor.spki };
     }
-    return room[0..read.entries.len];
+    return space[0..read.entries.len];
 }
 
 test {

@@ -75,19 +75,19 @@ pub const wire_len: usize = 65_536;
 /// The bytes the program gives a write call at most. A head of the most field lines fits.
 pub const output_len: usize = 4096;
 
-/// The bytes after each room that a call must leave as they are.
+/// The bytes after each space that a call must leave as they are.
 pub const guard_len: usize = 16;
 
-/// The rooms the program gives a write call: none, one byte, less than a chunk's framing, less
+/// The spaces the program gives a write call: none, one byte, less than a chunk's framing, less
 /// than a head, and all of `output_len`.
-pub const room_short: usize = 8;
-pub const room_line: usize = 64;
-pub const write_rooms = [_]usize{ 0, 1, room_short, room_line, output_len };
+pub const space_short: usize = 8;
+pub const space_line: usize = 64;
+pub const write_spaces = [_]usize{ 0, 1, space_short, space_line, output_len };
 
-/// The rooms the program gives `receive` to decode a coded body into (decision 98).
+/// The spaces the program gives `receive` to decode a coded body into (decision 98).
 pub const decoded_len: usize = 4096;
-pub const decoded_room_short: usize = 16;
-pub const decoded_rooms = [_]usize{ 1, decoded_room_short, decoded_len };
+pub const decoded_space_short: usize = 16;
+pub const decoded_spaces = [_]usize{ 1, decoded_space_short, decoded_len };
 
 /// The body lengths the peer and the program draw: none, one byte, the five bytes that most of
 /// the driver's heads declare, and two longer ones.
@@ -113,7 +113,7 @@ pub const receive_calls_max: u32 = 8;
 
 /// The lengths of the lines the peer fills to pass a limit of h11: a start line, a chunk-size
 /// line, a field value, a trailer section and a head, each one byte past the limit, and a head
-/// of the longest length that `wire_len` leaves room for.
+/// of the longest length that `wire_len` leaves space for.
 pub const fill_short: usize = 100;
 pub const fill_chunk_line: usize = 4097;
 pub const fill_start_line: usize = 8193;
@@ -128,8 +128,8 @@ pub const lines_past_max: usize = 129;
 comptime {
     assert(check_seeds_default > 0 and steps > 0 and life_steps_max > after_end_steps);
     assert(honest_one_in > 1 and deaf_one_in > 1 and hostile_one_in > 1);
-    assert(write_rooms[write_rooms.len - 1] == output_len);
-    assert(decoded_rooms[decoded_rooms.len - 1] == decoded_len);
+    assert(write_spaces[write_spaces.len - 1] == output_len);
+    assert(decoded_spaces[decoded_spaces.len - 1] == decoded_len);
     assert(wire_len > fill_head + fill_trailers);
     assert(burst_short_max > 1 and burst_long > burst_short_max);
 }

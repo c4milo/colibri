@@ -10,7 +10,7 @@ why the keys did not share one shape, as `cipher_suites` names suites by their c
 
 The rulings:
 1. One shape. `tls.SignatureScheme` names a key's algorithm by its SignatureScheme code
-   point (RFC 9846 §4.3.3). `tls.Key` holds the scheme and the key pair in room for the
+   point (RFC 9846 §4.3.3). `tls.Key` holds the scheme and the key pair in space for the
    largest key, and `wipe` zeroes its secret. `tls.Identity` is a chain and the key it
    names. `tls.Server.identities` holds at most one identity for each scheme, and chapulin
    chooses among them. `tls.pem.key` reads a PEM key into a `tls.Key` and takes its scheme
@@ -37,7 +37,7 @@ Amended on 2026-11-03 (design §8 step 33d). chapulin `965668d2` (its decision 1
 RSA key from PEM with `ch_rsa_key_from_pem`, so ruling 3 is met:
 - `tls.SignatureScheme` gains `rsa_pss_rsae_sha256`, 0x0804 (RFC 9846 §4.3.3).
 - `tls.pem.key` reads a PKCS #8 rsaEncryption key of two primes and the exponent 65537. It
-  copies chapulin's key into the room of a `tls.Key`, whose private room is aligned to a
+  copies chapulin's key into the space of a `tls.Key`, whose private space is aligned to a
   machine word for it. chapulin signs once at load and verifies, so a key that does not
   match the leaf is refused there.
 - The owner ruled that every server object outside chapulin's `PROFILE=cnsa2` exports the

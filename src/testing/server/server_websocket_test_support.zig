@@ -31,11 +31,11 @@ pub const message_len_max = constants.websocket.message_len_max;
 pub const payload_len_max = constants.websocket.frame_payload_len;
 /// The most bytes of one run: what the worker's socket reads at once.
 pub const run_len_max: usize = constants.wire_read_len;
-/// Room for the frames a test's client writes before it hands them, and for what the worker
+/// Space for the frames a test's client writes before it hands them, and for what the worker
 /// sends back: the longest message this many times.
 const messages_held_max = 4;
 const frames_len_max = messages_held_max * message_len_max;
-/// Room for the bytes of a compressed echo that one call inflates.
+/// Space for the bytes of a compressed echo that one call inflates.
 const decoded_len = 4096;
 /// Calls that one message takes at most: of `write_data` for a frame of the client, of
 /// `receive` for an echo, and sends of the worker for one run.
@@ -147,7 +147,7 @@ pub var flood_sent_len: usize = 0;
 var flood_run: [run_len_max]u8 = undefined;
 
 /// One turn of a loop whose client sends as fast as the worker reads, when `sends` says so:
-/// the socket's receive fills the room that its input has, as `arm` submits it. Then the
+/// the socket's receive fills the space that its input has, as `arm` submits it. Then the
 /// socket's send takes each byte in flight. Test-only.
 pub fn flood_turn(tunnel: Tunnel, sends: bool) !void {
     const socket = &tunnel.worker.sockets[tunnel.index];

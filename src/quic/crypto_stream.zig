@@ -84,12 +84,12 @@ pub const CryptoStream = struct {
 
     /// Where the provider may write more of this level's flow. Empty when the window holds only
     /// bytes the peer may still need, which is the window doing its job.
-    pub fn send_room(stream: *CryptoStream) []u8 {
+    pub fn send_space(stream: *CryptoStream) []u8 {
         const held: usize = @intCast(stream.produced_len - stream.send_base);
         return stream.send_buffer[held..];
     }
 
-    /// Records that the provider wrote `len` bytes into `send_room`.
+    /// Records that the provider wrote `len` bytes into `send_space`.
     pub fn produced(stream: *CryptoStream, len: usize) void {
         assert(stream.produced_len + len - stream.send_base <= stream.send_buffer.len);
         stream.produced_len += len;
@@ -145,13 +145,13 @@ pub const CryptoStream = struct {
         assert(stream.unsent().len == stream.produced_len);
     }
 
-    /// Whether the window holds a whole buffer, so `send_room` is empty until
+    /// Whether the window holds a whole buffer, so `send_space` is empty until
     /// `forget_acknowledged` forgets bytes.
     pub fn send_full(stream: *const CryptoStream) bool {
         return stream.produced_len - stream.send_base == stream.send_buffer.len;
     }
 
-    /// Forgets the bytes the peer acknowledged, and only when the window has no room left.
+    /// Forgets the bytes the peer acknowledged, and only when the window has no capacity left.
     /// `in_flight_from` is the lowest Offset of a CRYPTO frame at this level in a packet still in
     /// flight, or `sent_len` when no such packet is. RFC 9000 §13.3 sends CRYPTO data again
     /// "until all data has been acknowledged", so a byte at or above either mark stays. An

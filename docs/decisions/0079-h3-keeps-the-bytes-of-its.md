@@ -6,8 +6,8 @@ Ruled by the owner on 2026-09-24, for design §8 step 12. Entry 57 left the byte
 for h3 to settle.
 - The control stream and QPACK's encoder and decoder streams are h3's. It writes them and
   holds each in a fixed buffer on the h3 connection. It drops the part below the stream's
-  acknowledged end (entry 78) and moves the rest to the front, so the free room is one slice
-  a writer can fill. A buffer with no room never drops a byte. The encoder then does not
+  acknowledged end (entry 78) and moves the rest to the front, so the free space is one slice
+  a writer can fill. A buffer with no space never drops a byte. The encoder then does not
   insert, and the decoder holds its unsent instructions, as entry 74 has it.
 - A request stream's bytes are the caller's: the HEADERS frame, each DATA frame's header, and
   the body. h3 writes the frames' bytes into the caller's buffer, as `h2`'s write path does.

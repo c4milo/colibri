@@ -20,7 +20,7 @@ stays in the pool, and h3 peeks it again when it unblocks. The cost is a second 
 section that blocked.
 
 The alternatives refused:
-- h3 copies each blocked section into storage of its own. That needs room for
+- h3 copies each blocked section into storage of its own. That needs space for
   `blocked_streams_max` sections per connection, which the pool already holds.
 - A read that hands out the pool's blocks in place. It saves the copy, but a frame across two
   blocks needs one anyway, and the caller would hold pointers into colibri's pool across calls.

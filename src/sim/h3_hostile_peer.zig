@@ -185,8 +185,8 @@ fn act(world: *World, kind: Kind) void {
 /// no bytes for the stream, the peer ended it, or its bytes are full.
 pub fn begin(world: *World, id: u64) ?Writer {
     const entry = world.table.find(id) orelse return null;
-    if (entry.peer.finished or entry.peer.free_len() < h3_hostile_wire.room) return null;
-    return Writer.init(entry.peer.bytes[entry.peer.len..][0..h3_hostile_wire.room]);
+    if (entry.peer.finished or entry.peer.free_len() < h3_hostile_wire.space) return null;
+    return Writer.init(entry.peer.bytes[entry.peer.len..][0..h3_hostile_wire.space]);
 }
 
 /// Keeps what `writer` wrote as the next bytes of the peer's side of stream `id`, and tells the
@@ -248,7 +248,7 @@ fn settings(world: *World) void {
     if (world.peer_control == null) open_typed(world, protocol.stream_control);
     const id = world.peer_control orelse return;
     var writer = begin(world, id) orelse return;
-    var payload_bytes: [h3_hostile_wire.room]u8 = undefined;
+    var payload_bytes: [h3_hostile_wire.space]u8 = undefined;
     var payload = Writer.init(&payload_bytes);
     if (world.coin()) setting(&payload, protocol.setting_qpack_max_table_capacity, world.pick(u64, &.{ 0, limits.table_capacity }));
     if (world.coin()) setting(&payload, protocol.setting_qpack_blocked_streams, world.pick(u64, &.{ 0, limits.blocked_streams }));

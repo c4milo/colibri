@@ -23,7 +23,7 @@ pub const DeadlineHeap = struct {
     len: u32,
     stale: Ready,
 
-    /// An empty heap with room for every slot: each slice holds one entry for each.
+    /// An empty heap with space for every slot: each slice holds one entry for each.
     pub fn init(heap: *DeadlineHeap, cached: []u64, position: []u32, order: []u32, stale_numbers: []u32, stale_queued: []bool) void {
         assert(cached.len == position.len and position.len == order.len);
         assert(order.len == stale_numbers.len and order.len > 0);

@@ -251,7 +251,7 @@ test "RFC 9000 §7.3: a server checks the one parameter §18.2 lets a client sen
 
 test "RFC 9000 §7.3: parameters that arrive before any packet of the peer's are refused" {
     client();
-    // A client has not heard from the server yet, so there is no Source Connection ID to hold the
+    // A client has not received from the server yet, so there is no Source Connection ID to hold the
     // parameter to. The handshake cannot reach here, and the check fails closed rather than
     // taking the peer's word for its own value.
     try testing.expectEqual(null, test_identity.peer_initial_source);

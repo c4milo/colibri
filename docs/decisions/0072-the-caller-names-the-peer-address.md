@@ -40,7 +40,7 @@ previous path. colibri sends the next each PTO without an answer, and a response
 them validates the path (§8.2.3).
 
 Amended again after the QUIC Interop Runner's rebind cases, where a colibri server lost the
-first challenge on a new path and then had no room to send another. The client's 117 bytes
+first challenge on a new path and then had no space to send another. The client's 117 bytes
 from its new port allowed 351, and the challenge's packet was filled with stream data. So,
 until a path the peer moved to is validated, colibri sends ACK and path frames alone there,
 and a datagram carrying a path frame is padded only when all 1,200 bytes fit (§8.2.1 excepts

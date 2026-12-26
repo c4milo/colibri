@@ -16,10 +16,10 @@ const constants = @import("constants.zig");
 pub const frame_len_max: usize = h2.constants.protocol.frame_header_len + h2.constants.limits.frame_size_max;
 
 /// Bytes of the protocol's stream that records opened and `receive` has not read: the longest
-/// unit that is not whole yet, and room to open one more record after it. So the next record always
+/// unit that is not whole yet, and space to open one more record after it. So the next record always
 /// opens while a unit waits for its last bytes, as the owner ruled on 2026-10-17. A provider opens
-/// a record into room for all that follows its header, and not only for its plaintext. RFC 9846
-/// §5.2 bounds that room by `record_ciphertext_len_max`.
+/// a record into space for all that follows its header, and not only for its plaintext. RFC 9846
+/// §5.2 bounds that space by `record_ciphertext_len_max`.
 pub const plaintext_in_len: usize = partial_unit_len_max + tls_provider.constants.protocol.record_ciphertext_len_max;
 
 /// The most bytes of a unit that is not whole yet: an h11 request head or an h2 frame, whichever
@@ -39,7 +39,7 @@ pub const chain_certificates_max: usize = 2;
 pub const flight_rest_len: usize = 4 * 1024;
 
 /// The most bytes the server's TLS flight takes. chapulin writes a flight whole or fails the
-/// handshake, so the handshake runs only while `output` has this much room.
+/// handshake, so the handshake runs only while `output` has this much space.
 pub const flight_len_max: usize = chain_certificates_max * certificate_len_max + flight_rest_len;
 
 /// Bytes a connection writes before `send` takes them: a response's field block cut into frames
@@ -190,10 +190,10 @@ comptime {
     // A response's head, the longest field section h3 encodes behind a frame header, fits.
     assert(quic_response_kept_len >= h3.constants.protocol.frame_header_len_max + h3.constants.protocol.section_prefix_len_max);
     assert(quic_connections_default > 0 and quic_replies_max > 0);
-    // Each request gets one `done` at most, and the ring that holds them has room for all.
+    // Each request gets one `done` at most, and the ring that holds them has space for all.
     assert(done_unreported_max >= quic_requests_max);
     // A unit that waits for its last bytes never stops the next record from opening: an h11 head
-    // (RFC 9112 §2.1) or an h2 frame (RFC 9113 §4.1), each one byte short of its limit, then room
+    // (RFC 9112 §2.1) or an h2 frame (RFC 9113 §4.1), each one byte short of its limit, then space
     // for the most that follows a record's header (RFC 9846 §5.2).
     assert(plaintext_in_len >= h11.constants.limits.request_head_len_max - 1 + tls_provider.constants.protocol.record_ciphertext_len_max);
     // A request's trailer section, which h11 reads whole as it reads a head (RFC 9112 §7.1.2).

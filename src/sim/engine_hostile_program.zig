@@ -259,7 +259,7 @@ fn connected(world: *World) ?*Peer {
     return if (peer.socket == .none) null else peer;
 }
 
-/// Takes what a connection has to send to its socket, when its peer reads: a copy into a room the
+/// Takes what a connection has to send to its socket, when its peer reads: a copy into a space the
 /// seed draws, or the bytes where the engine holds them.
 fn send(world: *World) Violation!void {
     const peer = connected(world) orelse return;
@@ -268,11 +268,11 @@ fn send(world: *World) Violation!void {
         const copies = peer.in_flight_len > 0 and world.coin();
         if (!copies) return output(world, peer);
     }
-    const room_len = world.pick(usize, &limits.send_rooms);
-    const written = world.engine.send_stream(peer.handle, world.output[0..room_len], world.now_ns);
-    if (written > room_len) return error.WrittenPastRoom;
-    for (world.output[room_len..][0..limits.guard_len]) |byte| {
-        if (byte != engine_hostile_world.guard_byte) return error.WrittenPastRoom;
+    const space_len = world.pick(usize, &limits.send_spaces);
+    const written = world.engine.send_stream(peer.handle, world.output[0..space_len], world.now_ns);
+    if (written > space_len) return error.WrittenPastBuffer;
+    for (world.output[space_len..][0..limits.guard_len]) |byte| {
+        if (byte != engine_hostile_world.guard_byte) return error.WrittenPastBuffer;
     }
     // `send_stream` writes nothing for a socket that closed.
     if (peer.socket != .open and written != 0) return error.StaleCallTaken;

@@ -210,7 +210,7 @@ test "a block the caller abandons leaves its size update unsent" {
     var output = Writer.init(&buffer);
     try test_encoder.begin_block(&output);
     try testing.expectEqualSlices(u8, "\x3f\x45", output.written());
-    // The caller found no room for a field line and threw the block away, so the peer never read
+    // The caller found no space for a field line and threw the block away, so the peer never read
     // the update. RFC 7541 §4.2: the decoder's table holds the capacity last declared to it, so
     // the next block carries the same update.
     output = Writer.init(&buffer);

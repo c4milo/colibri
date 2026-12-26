@@ -18,7 +18,7 @@ pub fn destination_of(datagram: []const u8) ?Destination {
     return switch (parsed) {
         // RFC 9000 §5.2.2: a packet in a version the server does not speak gets a Version
         // Negotiation packet or is dropped, and reaches no connection.
-        .long => |long| if (quic.version.speaks(@intFromEnum(long.version))) .{ .dcid = long.dcid, .short = false } else null,
+        .long => |long| if (quic.version.is_supported(@intFromEnum(long.version))) .{ .dcid = long.dcid, .short = false } else null,
         .short => |short| .{ .dcid = short.dcid, .short = true },
         else => null,
     };
@@ -52,7 +52,7 @@ pub fn version_negotiation(datagram: []const u8, output: []u8) ?[]const u8 {
     const long = invariant.read_long(datagram) catch return null;
     // RFC 8999 §6: a Version Negotiation packet is never answered with one, and RFC 9000 §6.1: a
     // version the server accepts starts a connection instead.
-    if (long.is_version_negotiation() or quic.version.speaks(long.version)) return null;
+    if (long.is_version_negotiation() or quic.version.is_supported(long.version)) return null;
     // RFC 9000 §5.2.2: a server drops a datagram too small to start a connection.
     if (datagram.len < quic.constants.protocol.datagram_len_min) return null;
     var writer = quic.core.Writer.init(output);
@@ -87,7 +87,7 @@ const test_id_octet: u8 = 0x0d;
 const test_payload_len: usize = 20;
 threadlocal var test_packet: [quic.constants.protocol.datagram_len_min]u8 = undefined;
 
-/// A long header of `long_type` followed by its payload's room, as colibri writes one. Test-only.
+/// A long header of `long_type` followed by its payload's space, as colibri writes one. Test-only.
 fn long_packet(long_type: quic.packet.header.LongType) ![]const u8 {
     var writer = quic.core.Writer.init(&test_packet);
     try quic.packet.header_write.write_long(&writer, .{

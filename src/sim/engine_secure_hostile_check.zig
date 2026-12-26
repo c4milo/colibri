@@ -15,7 +15,7 @@
 //! (`engine_secure_hostile_program.zig`).
 //!
 //! The check requires what the engine hostile check requires of each call and each event. It
-//! also requires that `send_datagram` stays inside its room and names a peer's address, and, in
+//! also requires that `send_datagram` stays inside its space and names a peer's address, and, in
 //! a seed of the `honest` shape, that no peer's TLS session or QUIC connection fails: there the
 //! peers read each byte the engine writes. Each seed runs twice and must do the same (invariant
 //! 6). The census counts what the seeds reached, and its test pins it.

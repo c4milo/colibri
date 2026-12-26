@@ -113,7 +113,7 @@ const routes = .{
 A server that needs no middleware leaves out `.Values` and `.middleware`.
 
 ```zig
-/// The router's pool: an entry for each request at once, with room for its response. No route
+/// The router's pool: an entry for each request at once, with space for its response. No route
 /// takes a request with a body, so the router keeps no copy of a header (`request_header_bytes`).
 const Router = server.Router(App, routes, .{ .requests = connections, .response_buffer_bytes = 256, .request_body_bytes = 0, .request_header_bytes = 0 });
 var router: Router align(@alignOf(Router)) = undefined;

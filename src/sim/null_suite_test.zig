@@ -42,7 +42,7 @@ const sample_dcid = "\x83\x94\xc8\xf0\x3e\x51\x57\x08";
 const payload = "\x06\x00\x40\xf1\x01\x00\x00\xed\x03\x03\xeb\xf8\xfa\x56\xf1\x29\x39\xb9\x58\x4a";
 
 /// Bytes of the Packet Number field in each header above, the number the short one carries, and
-/// the room the tests seal into. Test-only.
+/// the space the tests seal into. Test-only.
 const initial_packet_number = 2;
 const initial_packet_number_len = 4;
 const short_packet_number_len = 2;

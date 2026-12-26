@@ -100,7 +100,7 @@ pub const TlsServer = struct {
         server.offered_len = 0;
     }
 
-    /// The room for the bytes the pool writes next.
+    /// The space for the bytes the pool writes next.
     pub fn input_free(server: *TlsServer) usize {
         return server.input.len - server.input_len;
     }
@@ -336,8 +336,8 @@ fn seal(world: *World, server: *Server, session: *TlsServer) void {
     for (0..secure.seals_max) |_| {
         if (server.wire_len == 0) return;
         const drawn = world.pick(usize, &secure.seal_lens);
-        const room = @min(session.cipher.len - session.cipher_len, world.scratch.len);
-        const chunk = @min(@min(drawn, server.wire_len), provider.writable_len(room));
+        const space = @min(session.cipher.len - session.cipher_len, world.scratch.len);
+        const chunk = @min(@min(drawn, server.wire_len), provider.writable_len(space));
         if (chunk == 0) return;
         if (!seal_one(world, session, server.wire[0..chunk])) return;
         server.consume(chunk);

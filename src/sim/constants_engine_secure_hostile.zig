@@ -40,11 +40,11 @@ pub const cipher_len: usize = 131_072;
 /// than two records (RFC 9846 §5.2).
 pub const inbound_len: usize = 40_960;
 
-/// The room a peer's session needs to go on with its handshake: a ClientHello and an alert.
-pub const handshake_room_min: usize = 4096;
+/// The space a peer's session needs to go on with its handshake: a ClientHello and an alert.
+pub const handshake_space_min: usize = 4096;
 
-/// The room a peer's session needs to seal a record, a close_notify or an alert.
-pub const seal_room_min: usize = 512;
+/// The space a peer's session needs to seal a record, a close_notify or an alert.
+pub const seal_space_min: usize = 512;
 
 /// The plaintext one seal takes at most: one byte, a few, less than a record, a whole record
 /// (RFC 9846 §5.1), and several records.
@@ -72,13 +72,13 @@ pub const ticket_age_false_max_ms: u64 = 864_000_000;
 /// The QUIC peers. More peers than `engine_hostile.datagram_slots`, so a peer finds no slot.
 pub const datagram_peers: usize = 3;
 
-/// The room `send_datagram` writes into at most, and the rooms the program gives it: none, one
+/// The space `send_datagram` writes into at most, and the spaces the program gives it: none, one
 /// byte, less than a Version Negotiation packet, the least a path carries (RFC 9000 §14), and
-/// the whole room.
-pub const datagram_room_len: usize = 2048;
-pub const datagram_room_short: usize = 40;
-pub const datagram_room_path: usize = 1200;
-pub const datagram_rooms = [_]usize{ 0, 1, datagram_room_short, datagram_room_path, datagram_room_len, datagram_room_len };
+/// the whole space.
+pub const datagram_space_len: usize = 2048;
+pub const datagram_space_short: usize = 40;
+pub const datagram_space_path: usize = 1200;
+pub const datagram_spaces = [_]usize{ 0, 1, datagram_space_short, datagram_space_path, datagram_space_len, datagram_space_len };
 
 /// The datagrams the program takes from the engine in one step, and those a peer writes in one
 /// step, at most.
@@ -115,7 +115,7 @@ pub const uni_window: u64 = 65_536;
 pub const peer_idle_timeout_ms: u64 = 30_000;
 
 /// One QUIC peer in this many gives the small credit, reads nothing, acknowledges nothing, and
-/// hears nothing, each drawn by itself, in a seed that is not honest.
+/// learns nothing, each drawn by itself, in a seed that is not honest.
 pub const peer_trait_one_in: u64 = 6;
 
 /// One datagram of a peer in this many is lost, cut, changed, or sent twice, in a seed that is
@@ -139,8 +139,8 @@ pub const parameters_len_max: usize = 1024;
 pub const grease: u64 = 0x1f2e_3d4c;
 
 comptime {
-    assert(cipher_len >= engine_hostile.wire_len + handshake_room_min);
+    assert(cipher_len >= engine_hostile.wire_len + handshake_space_min);
     assert(turns > 0 and steps > 0);
     assert(datagram_peers > engine_hostile.datagram_slots);
-    assert(fetch_content_max < fetch_len and datagram_room_path <= datagram_room_len);
+    assert(fetch_content_max < fetch_len and datagram_space_path <= datagram_space_len);
 }

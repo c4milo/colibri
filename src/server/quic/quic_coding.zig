@@ -20,7 +20,7 @@ const Request = quic_request.Request;
 const SendError = quic_connection.SendError;
 
 /// Whether decision 101 plans `response`'s head: a final response on a connection that codes. Any
-/// other head goes out as the caller wrote it, and needs no room for rewritten field lines.
+/// other head goes out as the caller wrote it, and needs no space for rewritten field lines.
 pub fn plans(connection: *const QuicConnection, response: event.ResponseHeader) bool {
     return connection.config.encoders != null and @intFromEnum(response.status) >= final_min;
 }
@@ -40,7 +40,7 @@ pub fn write_body(connection: *QuicConnection, record: *Request, content: event.
     // RFC 9110 §6.4.1: the content ended, and nothing follows it.
     if (coded.finishing) return error.SectionOutOfOrder;
     var consumed: usize = 0;
-    // The room ends at the ring's end or at its oldest byte held, so two steps fill it.
+    // The space ends at the ring's end or at its oldest byte held, so two steps fill it.
     for (0..coding_response.steps_max) |_| {
         if (consumed == content.bytes.len) break;
         consumed += step(connection, record, content.bytes[consumed..]) orelse break;
@@ -57,7 +57,7 @@ pub fn write_body(connection: *QuicConnection, record: *Request, content: event.
 }
 
 /// Ends a coded response's content before its trailer section, or returns `error.Blocked` while
-/// the encoder's last bytes wait for room.
+/// the encoder's last bytes wait for space.
 pub fn end_before_trailers(connection: *QuicConnection, record: *Request) SendError!void {
     const coded = &record.coded.?;
     // RFC 9110 §6.5: a trailer section follows the content, and content that ended has none.
@@ -109,7 +109,7 @@ fn ends(record: *const Request) bool {
     return coded.finished and !coded.trailers;
 }
 
-/// Ends the coding as far as the ring and the response's runs have room.
+/// Ends the coding as far as the ring and the response's runs have space.
 fn finish(connection: *QuicConnection, record: *Request) void {
     assert(record.coded.?.finishing);
     for (0..coding_response.steps_max) |_| {
@@ -118,8 +118,8 @@ fn finish(connection: *QuicConnection, record: *Request) void {
     }
 }
 
-/// One step of the encoder into the ring's room, its output framed as DATA. Returns the bytes of
-/// `input` taken, or null when the ring or the response's runs have no room.
+/// One step of the encoder into the ring's space, its output framed as DATA. Returns the bytes of
+/// `input` taken, or null when the ring or the response's runs have no space.
 fn step(connection: *QuicConnection, record: *Request, input: []const u8) ?usize {
     const coded = &record.coded.?;
     const encoders = connection.config.encoders.?;
@@ -127,12 +127,12 @@ fn step(connection: *QuicConnection, record: *Request, input: []const u8) ?usize
     // RFC 9000 §3.1: the bytes stay until the peer acknowledges them, and a DATA frame takes two
     // runs: its header, which the response keeps, and the coded bytes, which stay in the ring.
     if (pieces.runs_len + data_runs > pieces.runs.len) return null;
-    // h3 writes a head only with room for its longest frame, which counts `field_line_overhead`
+    // h3 writes a head only with space for its longest frame, which counts `field_line_overhead`
     // for each line, and a coded head has three lines at least: `:status`, Content-Encoding and
-    // Vary. Each line takes far less, so the room left holds every DATA frame's header the runs
+    // Vary. Each line takes far less, so the space left holds every DATA frame's header the runs
     // allow.
-    assert(pieces.kept_room().len >= h3.constants.protocol.frame_header_len_max);
-    if (coded.room_len(encoders) == 0) return null;
+    assert(pieces.kept_space().len >= h3.constants.protocol.frame_header_len_max);
+    if (coded.space_len(encoders) == 0) return null;
     const stepped = coded.step(encoders, input);
     if (stepped.written.len > 0) frame(connection, record, stepped.written);
     return stepped.consumed;
@@ -150,18 +150,18 @@ const data_header_len_max: usize = 1 + h3.wire.constants.protocol.varint_len_max
 
 comptime {
     // What `step` asserts: after a coded head, the kept frames hold every DATA frame's header the
-    // runs allow. h3 writes a head only with room for `field_line_overhead` more than each line's
+    // runs allow. h3 writes a head only with space for `field_line_overhead` more than each line's
     // name and value, and a line takes `line_representation_len_max` more at most.
-    const head_room = coded_head_lines * (h3.core.constants.protocol.field_line_overhead - h3.constants.protocol.line_representation_len_max);
+    const head_space = coded_head_lines * (h3.core.constants.protocol.field_line_overhead - h3.constants.protocol.line_representation_len_max);
     const data_frames = (constants.limits.quic_response_pieces_max - 1) / data_runs;
-    assert(head_room >= (data_frames - 1) * data_header_len_max + h3.constants.protocol.frame_header_len_max);
+    assert(head_space >= (data_frames - 1) * data_header_len_max + h3.constants.protocol.frame_header_len_max);
 }
 
 /// Frames `octets`, the ring's newest, as one DATA frame of the response (RFC 9114 §7.2.1).
 fn frame(connection: *QuicConnection, record: *Request, octets: []const u8) void {
     const pieces = &record.response;
-    var writer = quic.core.Writer.init(pieces.kept_room());
-    // `step` left room for the frame's header, the longest h3 writes.
+    var writer = quic.core.Writer.init(pieces.kept_space());
+    // `step` left space for the frame's header, the longest h3 writes.
     connection.h3.write_data_header(record.stream_id, octets.len, &writer, connection.last_ns) catch unreachable;
     pieces.add_kept(writer.written().len);
     pieces.add_caller(octets);

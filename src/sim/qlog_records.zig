@@ -257,7 +257,7 @@ fn next(reader: *TextReader) Error!?Item {
 
 const testing = std.testing;
 
-/// Room for the records a test writes, and for the longest string of one. Test-only.
+/// Space for the records a test writes, and for the longest string of one. Test-only.
 const test_log_len: usize = 2048;
 const test_storage_len: usize = 256;
 

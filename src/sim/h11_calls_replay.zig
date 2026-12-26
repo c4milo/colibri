@@ -115,8 +115,8 @@ pub const Replay = struct {
     }
 
     fn keep(replay: *Replay, text: []const u8) Error!void {
-        const room = replay.walk_text.len - replay.walk_text_len;
-        if (text.len >= room) return error.WalkOutOfPlace;
+        const space = replay.walk_text.len - replay.walk_text_len;
+        if (text.len >= space) return error.WalkOutOfPlace;
         @memcpy(replay.walk_text[replay.walk_text_len..][0..text.len], text);
         replay.walk_text[replay.walk_text_len + text.len] = '\n';
         replay.walk_text_len += text.len + 1;

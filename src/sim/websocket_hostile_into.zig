@@ -50,7 +50,7 @@ pub fn observe(world: *World, event: Connection.Event) Violation!void {
 /// bytes or returned an event.
 pub fn receive_once(world: *World) Violation!bool {
     const input: []const u8 = world.wire[0..world.delivered_len];
-    const output = world.decoded_room();
+    const output = world.decoded_space();
     const input_crc32 = std.hash.Crc32.hash(input);
     world.counts.receives += 1;
     world.counts.receives_into += 1;
@@ -73,7 +73,7 @@ pub fn receive_once(world: *World) Violation!bool {
 }
 
 /// Takes the message at the start of the bytes the program holds in one call, when
-/// `peek_message` finds one that the program's room holds. Returns whether it found one. The
+/// `peek_message` finds one that the program's space holds. Returns whether it found one. The
 /// call stands for the message's three events, which the peer's records hold.
 pub fn take_once(world: *World) Violation!bool {
     const input: []const u8 = world.wire[0..world.delivered_len];

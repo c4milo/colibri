@@ -8,8 +8,8 @@
 //! bits is read one bit at a time, through `huffman.Partial`.
 //!
 //! A read of the table writes two bytes, and the second is scratch when one code is whole. When
-//! the output has room for the most bytes the input can decode to, and one more, a read writes
-//! into that room with no check of its own. Otherwise each symbol goes through the writer's
+//! the output has space for the most bytes the input can decode to, and one more, a read writes
+//! into that space with no check of its own. Otherwise each symbol goes through the writer's
 //! checked `write_byte`.
 //!
 //! The three errors keep their order (invariant 7). EOS is thirty bits, longer than the window, so
@@ -72,7 +72,7 @@ comptime {
 
 const window: [window_len]Entry = build_window();
 
-/// Branches the comptime build may take: 4,096 values of twelve bits each, with room to spare.
+/// Branches the comptime build may take: 4,096 values of twelve bits each, with space to spare.
 const window_eval_branch_quota = 1_000_000;
 
 fn build_window() [window_len]Entry {
@@ -102,42 +102,42 @@ fn build_window() [window_len]Entry {
 
 /// Decodes all of `encoded` into `output`, as `huffman.decode` does.
 pub fn decode(encoded: []const u8, output: *Writer) DecodeError!void {
-    // A read writes two bytes: room for the most symbols the input holds, and one byte more.
-    const room_len = huffman.decoded_len_max(encoded.len) + 1;
-    if (output.writable_slice_greedy(room_len)) |free| {
-        var room: Room = .{ .free = free.ptr };
-        try read(Room, &room, encoded);
-        assert(room.count < room_len);
-        output.advance(room.count);
+    // A read writes two bytes: space for the most symbols the input holds, and one byte more.
+    const space_len = huffman.decoded_len_max(encoded.len) + 1;
+    if (output.writable_slice_greedy(space_len)) |free| {
+        var space: Output = .{ .free = free.ptr };
+        try read(Output, &space, encoded);
+        assert(space.count < space_len);
+        output.advance(space.count);
     } else |_| {
         try decode_checked(encoded, output);
     }
 }
 
-/// `decode` when the room is short. Out of line, so the common path keeps its registers.
+/// `decode` when the space is short. Out of line, so the common path keeps its registers.
 noinline fn decode_checked(encoded: []const u8, output: *Writer) DecodeError!void {
     var checked: Checked = .{ .cursor = output.* };
     try read(Checked, &checked, encoded);
     output.* = checked.cursor;
 }
 
-/// Where the symbols go when the room holds every one the input can decode to, and one byte
-/// more. `decode` checked that room once, so a write here checks nothing.
-const Room = struct {
+/// Where the symbols go when the space holds every one the input can decode to, and one byte
+/// more. `decode` checked that space once, so a write here checks nothing.
+const Output = struct {
     free: [*]u8,
     count: usize = 0,
 
-    inline fn write_entry(room: *Room, entry: Entry) Writer.Error!void {
+    inline fn write_entry(space: *Output, entry: Entry) Writer.Error!void {
         // `first` is the low byte of the entry and `second` the next, so one store of sixteen
         // bits, least significant first, writes both in order.
         const pair: u16 = @truncate(@as(u32, @bitCast(entry)));
-        std.mem.writeInt(u16, room.free[room.count..][0..read_symbols_max], pair, .little);
-        room.count +%= entry.count;
+        std.mem.writeInt(u16, space.free[space.count..][0..read_symbols_max], pair, .little);
+        space.count +%= entry.count;
     }
 
-    inline fn write_symbol(room: *Room, symbol: u8) Writer.Error!void {
-        room.free[room.count] = symbol;
-        room.count +%= 1;
+    inline fn write_symbol(space: *Output, symbol: u8) Writer.Error!void {
+        space.free[space.count] = symbol;
+        space.count +%= 1;
     }
 };
 

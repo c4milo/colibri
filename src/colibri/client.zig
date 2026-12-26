@@ -442,7 +442,7 @@ test "decision 175: a client's sessions draw from the context in its pool's TLS 
 }
 
 test "decision 124: a client with no QUIC holds no UDP socket and no batch" {
-    // Its pool offers no QUIC, so the batches of a UDP socket are room that it never writes.
+    // Its pool offers no QUIC, so the batches of a UDP socket are space that it never writes.
     try testing.expectEqual(0, @sizeOf(@FieldType(Client(.{ .quic = false, .reactor = .hosted }), "udp")));
     try testing.expect(@sizeOf(Client(.{ .quic = false, .reactor = .hosted })) < @sizeOf(client_loop.Datagrams));
 }

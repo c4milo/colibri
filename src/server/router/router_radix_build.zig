@@ -231,7 +231,7 @@ fn text_max(comptime layout: anytype) usize {
     return layout.text.len + layout.nodes.len + 1;
 }
 
-/// The arrays of the tree of `layout`, with room for the most nodes and bytes it can hold.
+/// The arrays of the tree of `layout`, with space for the most nodes and bytes it can hold.
 pub fn Built(comptime layout: anytype) type {
     const capacity = drafts_bound(layout.nodes.len);
     return struct {

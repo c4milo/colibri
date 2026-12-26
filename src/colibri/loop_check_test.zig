@@ -158,10 +158,10 @@ const later: server.Timestamp = .{ .unix_seconds = 0, .monotonic_ns = later_ns }
 /// source of zeros.
 const zero_crypto: stdx.crypto.Context = stdx.crypto.init(.none(), zero_source);
 
-/// The room of the operations that one turn writes.
+/// The space of the operations that one turn writes.
 var operations: [HostedServer.operations_max + HostedClient.operations_max]colibri.Operation align(@alignOf(colibri.Operation)) = undefined;
 
-/// The room of the operations that a turn from inside a turn writes.
+/// The space of the operations that a turn from inside a turn writes.
 var inner_operations: [HostedServer.operations_max + HostedClient.operations_max]colibri.Operation align(@alignOf(colibri.Operation)) = undefined;
 
 /// A client's handler that calls `turn` or `run` of its own client from `on_finished`, which

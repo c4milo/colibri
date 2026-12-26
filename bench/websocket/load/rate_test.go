@@ -135,7 +135,7 @@ func TestSendCountsTheLateAndTheWaited(t *testing.T) {
 	// Messages 1 and 2 are due: the turn finds one 1.05 ms late, and one 0.05 ms, under lateFrom.
 	sendAt(2*millisecond + 50_000)
 	if counted.sent != 3 || counted.free != 3 || counted.late != 1 || counted.own.total != 3 {
-		t.Fatalf("after three sends with room: %+v", counted)
+		t.Fatalf("after three sends with space: %+v", counted)
 	}
 	if counted.own.max != millisecond+50_000 {
 		t.Fatalf("the longest lateness is %d ns", counted.own.max)
@@ -145,11 +145,11 @@ func TestSendCountsTheLateAndTheWaited(t *testing.T) {
 	if counted.sent != 4 || counted.free != 4 || counted.late != 2 || p.count != 4 {
 		t.Fatalf("after the window filled: %+v, %d on their way", counted, p.count)
 	}
-	// Messages 4, 5 and 6 are due, 2 ms and 1 ms late and on time, and have no room. The turn
+	// Messages 4, 5 and 6 are due, 2 ms and 1 ms late and on time, and have no space. The turn
 	// counts their lateness and sends none.
 	sendAt(6 * millisecond)
 	if counted.sent != 4 || counted.free != 4 || counted.late != 4 || counted.own.total != 7 || p.seen != 7 {
-		t.Fatalf("after three messages with no room: %+v, %d found", counted, p.seen)
+		t.Fatalf("after three messages with no space: %+v, %d found", counted, p.seen)
 	}
 	// A turn that finds no new message due counts nothing.
 	sendAt(6*millisecond + 500_000)
@@ -167,7 +167,7 @@ func TestSendCountsTheLateAndTheWaited(t *testing.T) {
 		t.Fatalf("the second latency of four reads %v µs, not 7,000", got)
 	}
 	// Messages 7, 8 and 9 are due at 9 ms, 2 ms and 1 ms late and on time. Messages 4 to 7
-	// leave: three of them waited since an earlier turn, and message 7 had room at its first.
+	// leave: three of them waited since an earlier turn, and message 7 had space at its first.
 	sendAt(9 * millisecond)
 	if counted.sent != 8 || counted.free != 5 || counted.late != 6 || counted.own.total != 10 || p.seen != 10 {
 		t.Fatalf("after the sends that waited: %+v, %d found", counted, p.seen)
@@ -177,7 +177,7 @@ func TestSendCountsTheLateAndTheWaited(t *testing.T) {
 	if counted.inTime != 4 || p.count != 0 {
 		t.Fatalf("after each echo: %d in time, %d on their way", counted.inTime, p.count)
 	}
-	// With room again, the two messages left leave. They waited too, and then no message stays
+	// With space again, the two messages left leave. They waited too, and then no message stays
 	// due.
 	sendAt(19 * millisecond)
 	if counted.sent != 10 || counted.free != 5 || counted.late != 6 || counted.own.total != 10 || p.next != p.planned {
@@ -245,7 +245,7 @@ func TestAnEchoOfNoMessageFails(t *testing.T) {
 }
 
 func TestResultCountsTheUnsentAsWaited(t *testing.T) {
-	// 100 planned, 40 found due and sent with room, none late: the 60 that never left waited.
+	// 100 planned, 40 found due and sent with space, none late: the 60 that never left waited.
 	counted := tally{sent: 40, free: 40, echoed: 40, inTime: 30}
 	for range 40 {
 		counted.own.add(0)
@@ -255,7 +255,7 @@ func TestResultCountsTheUnsentAsWaited(t *testing.T) {
 	if line.Waited != 0.6 || line.Late != 0 || line.Limit != "server" || line.Reached != 15 || line.Latency.Max != 2000 {
 		t.Fatalf("the step's line: %+v", line)
 	}
-	// The late share is of the messages that a turn found due, and not of the ones with room.
+	// The late share is of the messages that a turn found due, and not of the ones with space.
 	counted.late, counted.free = 4, 10
 	if line = resultOf(50, 2*time.Second, 100, &counted); line.Late != 0.1 || line.Waited != 0.9 || line.Limit != "tool" {
 		t.Fatalf("the step's line with 4 of 40 late: %+v", line)

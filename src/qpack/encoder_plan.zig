@@ -87,7 +87,7 @@ pub const Plan = struct {
 /// What a section on `stream_id` may do with the dynamic table (decision 76).
 pub fn usage(encoder: *const Encoder, stream_id: u64) Usage {
     // colibri's bound: a section with dynamic references needs a record until acknowledged.
-    if (!encoder.state.has_room()) return .{};
+    if (!encoder.state.has_space()) return .{};
     // §2.1.2: the encoder MUST hold the number of streams that could block to the peer's limit.
     const may_block = encoder.state.may_send(stream_id, encoder.state.known_received + 1);
     return .{ .dynamic = true, .may_block = may_block };
@@ -158,7 +158,7 @@ fn referenceable(encoder: *const Encoder, absolute: u64) bool {
 }
 
 /// Inserts the line and returns its absolute index, or null when decision 76 does not allow it:
-/// the entry is too large, making room would evict an entry that is not evictable, or the
+/// the entry is too large, making space would evict an entry that is not evictable, or the
 /// instructions do not fit the encoder stream.
 fn insert(encoder: *Encoder, name: []const u8, value: []const u8, static_name: ?u64, encoder_stream: *Writer) ?u64 {
     const capacity = encoder.capacity();
@@ -166,7 +166,7 @@ fn insert(encoder: *Encoder, name: []const u8, value: []const u8, static_name: ?
     // Decision 76: one line takes at most the capacity over `insert_size_divisor`. With RFC 9204
     // §3.2.3's maximum of zero, nothing fits and nothing is ever inserted.
     if (size > capacity / constants.policy.insert_size_divisor) return null;
-    if (!room_for(encoder, size, capacity)) return null;
+    if (!space_for(encoder, size, capacity)) return null;
     var cursor = encoder_stream.*;
     // RFC 9204 §3.2.2: the table's capacity starts at zero, and the encoder sets it before it
     // inserts the first entry.
@@ -195,7 +195,7 @@ fn insert(encoder: *Encoder, name: []const u8, value: []const u8, static_name: ?
 
 /// Whether an entry of `size` fits once the oldest entries are evicted, evicting none that
 /// RFC 9204 §2.1.1 keeps.
-fn room_for(encoder: *const Encoder, size: u64, capacity: u64) bool {
+fn space_for(encoder: *const Encoder, size: u64, capacity: u64) bool {
     const table = &encoder.table;
     const held = if (encoder.capacity_sent) table.size else 0;
     var free = capacity - held;

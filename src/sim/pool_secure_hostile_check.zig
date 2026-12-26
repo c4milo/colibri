@@ -14,7 +14,7 @@
 //!
 //! The check requires that each call returns: assertions stay on, so a halt stops the run. It
 //! requires what `pool_secure_hostile_events.zig` names of each event, and of each call that no
-//! write passes its room, that no `receive` consumes past its input, and that each refusal is
+//! write passes its space, that no `receive` consumes past its input, and that each refusal is
 //! the one its documentation states. A seed of the `honest` shape sends no false value, closes
 //! nothing and passes no deadline. There each handshake completes, each record the pool wrote
 //! opens at its server, and each exchange a server answered ends with that response, byte for
@@ -131,7 +131,7 @@ fn step(world: *World, record: *Record) Violation!void {
 
 /// Starts a new pool once the one before reported `closed` and took `after_closed_steps` more
 /// steps, or `after_shutdown_steps` after `shutdown` where an exchange keeps the pool from its
-/// end (decision 187 ruling 2), or once the QUIC server holds no room for one more response.
+/// end (decision 187 ruling 2), or once the QUIC server holds no space for one more response.
 fn after_step(world: *World) Violation!void {
     if (world.quic.spent) {
         world.counts.quic_spent += 1;
@@ -183,9 +183,9 @@ const testing = std.testing;
 
 var test_storage: Storage align(@alignOf(Storage)) = undefined;
 
-test "pool secure hostile check: a long header packet in a small room carries its Length, in the seed that found it" {
-    _ = run_seed(&test_storage, secure.seed_length_in_small_room) catch |failure| {
-        std.debug.print("pool secure hostile check: seed 0x{x} failed: {t}\n", .{ secure.seed_length_in_small_room, failure });
+test "pool secure hostile check: a long header packet in a small space carries its Length, in the seed that found it" {
+    _ = run_seed(&test_storage, secure.seed_length_in_small_space) catch |failure| {
+        std.debug.print("pool secure hostile check: seed 0x{x} failed: {t}\n", .{ secure.seed_length_in_small_space, failure });
         return failure;
     };
 }

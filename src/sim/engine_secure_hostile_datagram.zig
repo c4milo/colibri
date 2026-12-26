@@ -220,7 +220,7 @@ pub const Endpoint = struct {
     }
 
     /// Opens a request stream with a request of `content_len` bytes of content, and returns it.
-    /// Null when the server's limit on streams leaves no room (RFC 9000 §4.6), or the peer
+    /// Null when the server's limit on streams leaves no space (RFC 9000 §4.6), or the peer
     /// holds as many requests as it can.
     pub fn request(endpoint: *Endpoint, content_len: usize, now_ns: u64) Error!?*Fetch {
         assert(endpoint.h3_started and content_len <= content.len);

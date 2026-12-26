@@ -42,7 +42,7 @@ pub const Queue = struct {
         return queue.octets[0..queue.len];
     }
 
-    fn room(queue: *Queue) []u8 {
+    fn space(queue: *Queue) []u8 {
         return queue.octets[queue.len..];
     }
 
@@ -150,7 +150,7 @@ pub const Pair = struct {
     fn open(pair: *Pair, end: bool, plan: *const h2_trace_plan.Plan) void {
         // The model's client opens `N` streams at most.
         if (pair.seen.opened == plan.streams) return;
-        const sent = pair.client.write_request(pair.to_server.room(), &request, &.{}, &.{}, end) catch return pair.note_refused();
+        const sent = pair.client.write_request(pair.to_server.space(), &request, &.{}, &.{}, end) catch return pair.note_refused();
         pair.to_server.len += sent.written;
         pair.to_server.note_head(.head);
         const index = index_of(sent.stream_id);
@@ -165,7 +165,7 @@ pub const Pair = struct {
         const index = target.stream - 1;
         // The model's messages carry `Content` DATA frames at most.
         if (pair.seen.request_data[index] == plan.content) return;
-        const sent = pair.client.write_data(pair.to_server.room(), id_of(target.stream), content_octet, target.end) catch return pair.note_refused();
+        const sent = pair.client.write_data(pair.to_server.space(), id_of(target.stream), content_octet, target.end) catch return pair.note_refused();
         if (sent.written == 0) return;
         pair.to_server.len += sent.written;
         pair.seen.request_data[index] += 1;
@@ -174,7 +174,7 @@ pub const Pair = struct {
     }
 
     fn client_trailers(pair: *Pair, stream: u32) void {
-        const written = pair.client.write_trailers(pair.to_server.room(), id_of(stream), &trailers) catch return pair.note_refused();
+        const written = pair.client.write_trailers(pair.to_server.space(), id_of(stream), &trailers) catch return pair.note_refused();
         pair.to_server.len += written;
         pair.to_server.note_head(.trailers);
         pair.seen.request[stream - 1] = .ended;
@@ -185,7 +185,7 @@ pub const Pair = struct {
         const index = target.stream - 1;
         // The model's responses carry `Interims` interim heads at most.
         if (pair.seen.response_interims[index] == plan.interims) return;
-        const written = pair.server.write_response(pair.to_client.room(), id_of(target.stream), interim_status, &.{}, target.end) catch return pair.note_refused();
+        const written = pair.server.write_response(pair.to_client.space(), id_of(target.stream), interim_status, &.{}, target.end) catch return pair.note_refused();
         pair.to_client.len += written;
         pair.to_client.note_head(.interim);
         pair.seen.response_interims[index] += 1;
@@ -194,7 +194,7 @@ pub const Pair = struct {
     }
 
     fn server_final(pair: *Pair, target: Target) void {
-        const written = pair.server.write_response(pair.to_client.room(), id_of(target.stream), final_status, &.{}, target.end) catch return pair.note_refused();
+        const written = pair.server.write_response(pair.to_client.space(), id_of(target.stream), final_status, &.{}, target.end) catch return pair.note_refused();
         pair.to_client.len += written;
         pair.to_client.note_head(.head);
         pair.seen.response[target.stream - 1] = if (target.end) .ended else .final;
@@ -204,7 +204,7 @@ pub const Pair = struct {
     fn server_data(pair: *Pair, target: Target, plan: *const h2_trace_plan.Plan) void {
         const index = target.stream - 1;
         if (pair.seen.response_data[index] == plan.content) return;
-        const sent = pair.server.write_data(pair.to_client.room(), id_of(target.stream), content_octet, target.end) catch return pair.note_refused();
+        const sent = pair.server.write_data(pair.to_client.space(), id_of(target.stream), content_octet, target.end) catch return pair.note_refused();
         if (sent.written == 0) return;
         pair.to_client.len += sent.written;
         pair.seen.response_data[index] += 1;
@@ -213,7 +213,7 @@ pub const Pair = struct {
     }
 
     fn server_trailers(pair: *Pair, stream: u32) void {
-        const written = pair.server.write_trailers(pair.to_client.room(), id_of(stream), &trailers) catch return pair.note_refused();
+        const written = pair.server.write_trailers(pair.to_client.space(), id_of(stream), &trailers) catch return pair.note_refused();
         pair.to_client.len += written;
         pair.to_client.note_head(.trailers);
         pair.seen.response[stream - 1] = .ended;
@@ -299,7 +299,7 @@ pub const Pair = struct {
     fn flush(pair: *Pair, side: sim.network.Endpoint) void {
         const connection = pair.endpoint(side);
         const queue = pair.outgoing(side);
-        queue.len += connection.write_pending(queue.room(), pair.now_ns);
+        queue.len += connection.write_pending(queue.space(), pair.now_ns);
         assert(!connection.has_pending() or connection.has_failed());
     }
 

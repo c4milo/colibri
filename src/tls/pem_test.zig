@@ -9,8 +9,8 @@ const support = @import("record/record_test_support.zig");
 
 const testing = std.testing;
 
-/// The rooms the reads fill, outside any stack frame: each holds the test identity's files with
-/// room to spare. Test-only.
+/// The spaces the reads fill, outside any stack frame: each holds the test identity's files with
+/// space to spare. Test-only.
 var der: [der_len]u8 = undefined;
 var certificates: [constants.limits.certificate_chain_len_max][]const u8 = undefined;
 var anchors: [anchors_len]values.Anchor align(@alignOf(values.Anchor)) = undefined;
@@ -26,25 +26,25 @@ test "issue 97: a chain reads into the DER a server's identity takes, the end-en
     try testing.expectEqualSlices(u8, testdata.root, chain[1]);
 }
 
-test "issue 97: a chain that passes either room, or a file of another label, is refused" {
+test "issue 97: a chain that passes either space, or a file of another label, is refused" {
     try testing.expectError(error.Invalid, pem.chain(testdata.chain_pem, &der, certificates[0 .. chain_len - 1]));
     try testing.expectError(error.Invalid, pem.chain(testdata.chain_pem, der[0 .. testdata.leaf.len + testdata.root.len - 1], &certificates));
     try testing.expectError(error.Invalid, pem.chain(testdata.key_pem, &der, &certificates));
 }
 
-/// A chain longer than colibri's limit, the test chain nine times, and a DER room that holds it.
+/// A chain longer than colibri's limit, the test chain nine times, and a DER space that holds it.
 /// Test-only.
 const long_chain = testdata.chain_pem ** long_repeats;
 const long_repeats: usize = 9;
 var long_der: [long_der_len]u8 = undefined;
-var long_room: [long_room_len][]const u8 = undefined;
+var long_space: [long_space_len][]const u8 = undefined;
 const long_der_len: usize = 16384;
-const long_room_len: usize = 20;
+const long_space_len: usize = 20;
 
-test "issue 97: a chain past certificate_chain_len_max is refused, whatever room it is given" {
+test "issue 97: a chain past certificate_chain_len_max is refused, whatever space it is given" {
     comptime std.debug.assert(chain_len * long_repeats > constants.limits.certificate_chain_len_max);
-    comptime std.debug.assert(long_room_len >= chain_len * long_repeats);
-    try testing.expectError(error.Invalid, pem.chain(long_chain, &long_der, &long_room));
+    comptime std.debug.assert(long_space_len >= chain_len * long_repeats);
+    try testing.expectError(error.Invalid, pem.chain(long_chain, &long_der, &long_space));
 }
 
 /// The test identity's files with the text a tool writes around a block (RFC 7468 §5.2), and a
@@ -103,12 +103,12 @@ test "RFC 9846 §4.5.1.3: a CA bundle reads into anchors, past the title lines a
     try testing.expect(!std.mem.eql(u8, testdata.root_spki, both[0].spki));
     try testing.expectEqualSlices(u8, testdata.root_name, both[1].subject);
     try testing.expectEqualSlices(u8, testdata.root_spki, both[1].spki);
-    // A room of one anchor holds no bundle of two, and a key's label refuses the file.
+    // A space of one anchor holds no bundle of two, and a key's label refuses the file.
     try testing.expectError(error.Invalid, pem.anchors(testdata.chain_pem, &der, anchors[0 .. chain_len - 1]));
     try testing.expectError(error.Invalid, pem.anchors(testdata.key_pem, &der, &anchors));
 }
 
-/// The DER room of the client's anchors, apart from the server's chain, which both stay in use
+/// The DER space of the client's anchors, apart from the server's chain, which both stay in use
 /// for the handshake. Test-only.
 var anchor_der: [der_len]u8 = undefined;
 
@@ -141,7 +141,7 @@ fn handshake_of(bundle: []const u8) !void {
     try testing.expect(support.client.provider().handshake_complete());
 }
 
-/// The DER room of the ML-DSA-87 chain: two certificates of about 7,500 bytes each. Test-only.
+/// The DER space of the ML-DSA-87 chain: two certificates of about 7,500 bytes each. Test-only.
 const mldsa87_der_len: usize = constants.limits.certificate_chain_len_max * der_len;
 var mldsa87_der: [mldsa87_der_len]u8 = undefined;
 var mldsa87_certificates: [chain_len][]const u8 = undefined;
@@ -184,7 +184,7 @@ test "decision 147: a server holds one identity for each scheme, and chapulin's 
     try testing.expectError(error.IdentityUnfilled, support.server_config.init(.{ .identities = &.{.{ .chain = chain, .key = &unfilled }}, .cookie_key = &support.cookie_key, .crypto = support.crypto }));
 }
 
-/// The DER room of the RSA chain: two certificates of about 1,000 bytes each. Test-only.
+/// The DER space of the RSA chain: two certificates of about 1,000 bytes each. Test-only.
 var rsa_der: [der_len]u8 = undefined;
 var rsa_certificates: [chain_len][]const u8 = undefined;
 

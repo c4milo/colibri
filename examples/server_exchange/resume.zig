@@ -64,7 +64,7 @@ fn take(_: *anyopaque, address: server.Address, now_ns: u64) ?server.ResumeState
 }
 
 /// The entry of `address`'s host, which a host seen for the first time gets while the table has
-/// room. A full table keeps the hosts it has: a program could evict the oldest instead.
+/// space. A full table keeps the hosts it has: a program could evict the oldest instead.
 fn find_or_add(address: server.Address) ?*Entry {
     if (find(address)) |entry| return entry;
     if (entries_len == entries_max) return null;

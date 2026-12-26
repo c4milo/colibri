@@ -110,7 +110,7 @@ the owner has not ruled the points below, and may change or refuse each.
    13q), and such a bar gets no mark (decision 185, rule 5).
 3. **The latency run sends at fixed rates.** `bench/websocket/load` plans each message at an
    instant, and times it from that instant to the end of its echo. A connection keeps 64
-   messages on their way at most. A message that finds no room waits, and its time still counts
+   messages on their way at most. A message that finds no space waits, and its time still counts
    from its instant, so a server that falls behind shows the wait.
 4. **The latency chart draws one rate of each load.** Each server has a row, which counts its
    echoes by their time in bins of 1/20 of a decade, with a line at its p50 and at its p99. The
@@ -118,8 +118,8 @@ the owner has not ruled the points below, and may change or refuse each.
    the same messages. Each row is of the job where the server's p99 is the higher.
 5. **The load names the side that was the limit of each rate.** It takes the two shares and
    their order from paila's design §9. It differs in one point: it counts a message's lateness
-   at the turn that first finds it due, with room or without. paila counts the sends that found
-   room. Once a window stays full, a few sends find room, and in a trial their share named the
+   at the turn that first finds it due, with space or without. paila counts the sends that found
+   space. Once a window stays full, a few sends find space, and in a trial their share named the
    load the limit of a server whose core was 0.99 busy.
 6. **A row says how far to trust it.** A review of the first histograms found their faults, and
    design §8 step 131 records each. A bin that holds an echo draws a thin line at least, since

@@ -18,7 +18,7 @@ table, or is acknowledged (invariant 29). So the answer is the lowest offset tha
 in-flight record or a lost range of the stream holds, or the end of what was framed when
 neither holds any. It scans the application space's sent records and the lost table, at most
 `sent_packets_max` and `stream_lost_ranges_max` entries, and a caller asks only when it needs
-room. Entry 57 refused per-stream bookkeeping of acknowledged ranges, and this adds none.
+space. Entry 57 refused per-stream bookkeeping of acknowledged ranges, and this adds none.
 
 The alternatives refused:
 - Emptying h3's storage for a stream only when everything framed on it is acknowledged, which

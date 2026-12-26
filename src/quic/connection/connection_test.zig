@@ -3,7 +3,7 @@
 //!
 //! What they pin is the joining, not the pieces: every module a connection holds was tested on
 //! its own in steps 9a to 9d, and what is new is that one connection pairs them correctly and
-//! starts in the state RFC 9000 §7.4 leaves an endpoint that has not heard from its peer.
+//! starts in the state RFC 9000 §7.4 leaves an endpoint that has not received from its peer.
 const std = @import("std");
 const core = @import("core");
 const constants = @import("../constants.zig");
@@ -53,7 +53,7 @@ fn local_parameters() Parameters {
     return parameters;
 }
 
-test "a connection begins having heard nothing from its peer" {
+test "a connection begins having received nothing from its peer" {
     test_connection.init(.{ .role = .client, .local_parameters = local_parameters(), .now_ns = test_now_ns, .identity = test_identity });
     try testing.expectEqual(.client, test_connection.role);
     // RFC 9000 §7.4: the peer's parameters arrive during the handshake, so there are none yet.

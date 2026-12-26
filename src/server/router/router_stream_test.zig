@@ -29,7 +29,7 @@ const message_len_even = 32;
 const long_response_bytes = 8192;
 const long_messages = stream.messages_max;
 /// The messages of a route that flushes each one through an engine that holds every run, and
-/// bytes of each. They leave room for the trailer section after them in the memory.
+/// bytes of each. They leave space for the trailer section after them in the memory.
 const short_messages = 20;
 const short_message_len = 5;
 /// The acknowledgments a test gives at most before the response ends: two for each byte.
@@ -140,7 +140,7 @@ test "design §8 step 46: over an engine that holds runs, writes wait for late a
     try testing.expectEqual(0, fixture.app.roomless_calls);
 }
 
-test "design §8 step 46: the router calls next only when the writer has room" {
+test "design §8 step 46: the router calls next only when the writer has space" {
     var fixture: Fixture = .{
         .app = .{ .stream_len = stream_len, .message_len = message_len_even, .flush = true },
         .holder = .{ .holds = true },
@@ -149,7 +149,7 @@ test "design §8 step 46: the router calls next only when the writer has room" {
     // Four messages fill the memory exactly, and the engine holds each.
     try testing.expectEqual(response_buffer_bytes, fixture.holder.taken);
     try testing.expectEqual(1, fixture.app.calls);
-    // A `writable` that released nothing finds no room: the route is not called, and the response
+    // A `writable` that released nothing finds no space: the route is not called, and the response
     // waits again.
     fixture.writable();
     try testing.expectEqual(1, fixture.app.calls);
@@ -161,7 +161,7 @@ test "design §8 step 46: the router calls next only when the writer has room" {
 }
 
 test "design §8 step 46: a route writes after a write that failed, and its response still ends" {
-    // The sixth message finds no room, so the response asks the engine for a `writable` at a
+    // The sixth message finds no space, so the response asks the engine for a `writable` at a
     // release. The route then writes one byte, which fits, and flushes it. The engine takes that
     // run whole, which ends the wait it held, so the response asks again.
     var fixture: Fixture = .{
@@ -185,7 +185,7 @@ test "design §8 step 46: the test engine ends a wait at a write it takes whole,
     _ = try holder.write_body(id, .{ .bytes = "ab", .end = false });
     holder.wait_release(id);
     try testing.expect(holder.writable_unreported);
-    // `State.write_body`: a write that found room ends the wait of its request.
+    // `State.write_body`: a write that found space ends the wait of its request.
     _ = try holder.write_body(id, .{ .bytes = "c", .end = false });
     try testing.expect(!holder.writable_unreported);
 }
@@ -213,7 +213,7 @@ test "design §8 step 46: a route flushes 1,000 small messages while the engine 
 
 test "design §8 step 46: an engine that copies takes 1,000 flushed messages in one call" {
     // An engine that copies each run and takes all of it leaves no run in a slot, as h11 and h2 do
-    // while they have room. So no flush finds a run in every slot, and the route ends in one
+    // while they have space. So no flush finds a run in every slot, and the route ends in one
     // call, as it did before the ruling of 2026-11-09.
     var fixture: FixtureOf(LongPool) = .{
         .app = .{ .stream_len = stream.varied_stream_len(long_messages), .message_len = stream.message_len_max, .varied = true, .flush = true },

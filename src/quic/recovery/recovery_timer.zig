@@ -4,7 +4,7 @@
 //! QUIC runs one timer for all of loss detection, and what it means depends on what is
 //! outstanding. If any space has a packet that will age into loss, the timer is that instant and
 //! its expiry declares the packet lost. Otherwise it is the Probe Timeout: the point at which an
-//! endpoint that has heard nothing sends something to make the peer acknowledge, which is how a
+//! endpoint that has received nothing sends something to make the peer acknowledge, which is how a
 //! tail of lost packets is discovered when no later acknowledgment will arrive to reveal it.
 //!
 //! Choosing the timer is a pure function of what the spaces hold, so it is written as one. It

@@ -17,7 +17,7 @@ const qpack_protocol = h3.qpack.constants.protocol;
 
 /// The bytes one frame or one instruction of the peer takes at most: a DATA frame of the
 /// longest content the driver draws, and its header.
-pub const room: usize = limits.data_len_long + protocol.frame_header_len_max;
+pub const space: usize = limits.data_len_long + protocol.frame_header_len_max;
 
 /// What every DATA frame carries.
 pub const content: [limits.data_len_long]u8 = @splat('x');
@@ -113,7 +113,7 @@ pub fn frame(writer: *Writer, frame_type: u64, payload: []const u8) void {
 
 /// Writes a frame's header, which states `length` whatever follows it.
 pub fn header(writer: *Writer, frame_type: u64, length: u64) void {
-    // `room` holds the longest frame the driver draws.
+    // `space` holds the longest frame the driver draws.
     h3.frame.write_header(writer, frame_type, length) catch unreachable;
 }
 
@@ -208,7 +208,7 @@ pub const insert_size: u64 = insert_name.len + insert_value.len + qpack_protocol
 const testing = std.testing;
 
 test "RFC 7541 §5.1: a prefixed integer takes one byte under its prefix's limit, and more at it" {
-    var bytes: [room]u8 = undefined;
+    var bytes: [space]u8 = undefined;
     var writer = Writer.init(&bytes);
     // Appendix C.1's three examples: 10 and 1337 in a 5-bit prefix, and 42 in 8 bits.
     prefixed(&writer, 0, 5, 10);
@@ -223,7 +223,7 @@ test "RFC 9204 §4.5: each field section the peer sends decodes to the message i
         decoder.init(.{});
         var lines: h3.http.FieldSection = undefined;
         lines.init();
-        var strings_storage: [room]u8 = undefined;
+        var strings_storage: [space]u8 = undefined;
         var strings = Writer.init(&strings_storage);
         var reader = h3.core.Reader.init(section);
         try testing.expectEqual(.decoded, try decoder.read_section(0, &reader, &strings, &lines));

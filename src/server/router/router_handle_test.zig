@@ -153,7 +153,7 @@ test "RFC 9110 §15.5.5, §15.5.6, §15.6.2: the router answers 404, 405 with Al
 
 test "RFC 9110 §15.6.4: a request that finds no free entry gets 503, until a finished frees one" {
     var fixture: Fixture = .{};
-    fixture.recorder.room = 0;
+    fixture.recorder.space = 0;
     const first = fixture.request("GET", "/greetings/a");
     _ = fixture.request("GET", "/greetings/b");
     _ = fixture.request("GET", "/greetings/c");
@@ -167,10 +167,10 @@ test "RFC 9110 §15.6.4: a request that finds no free entry gets 503, until a fi
 
 test "decision 127: a writable sends what the engine did not take" {
     var fixture: Fixture = .{};
-    fixture.recorder.room = 4;
+    fixture.recorder.space = 4;
     const id = fixture.request("GET", "/greetings/x");
     try testing.expectEqualStrings("hell", fixture.recorder.request_body_bytes());
-    fixture.recorder.room = std.math.maxInt(usize);
+    fixture.recorder.space = std.math.maxInt(usize);
     const writable: event.Writable = .{ .id = id, .user_data = fixture.recorder.user_data };
     try testing.expect(fixture.pool.handle(&fixture.app, &fixture.recorder, &.{ .writable = writable }) == .taken);
     try testing.expectEqualStrings("hello, x x1", fixture.recorder.request_body_bytes());

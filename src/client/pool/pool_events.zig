@@ -1,6 +1,6 @@
 //! The steps the pool takes on its own and on its connections' events (decision 100, design §8
 //! step 17d), each named after the step of spec/tla/client_exchanges it is (decision 105): hand
-//! the waiting exchanges to an open connection with room, drain once shut down, close a slot whose
+//! the waiting exchanges to an open connection with space, drain once shut down, close a slot whose
 //! connection is over, open a connection or give up, and read what each connection reports. A
 //! pool holds a QUIC slot and several TCP slots (decision 125), and takes the QUIC slot first, as
 //! the model takes QUIC before TCP. `pool_links.zig` holds each link's life.
@@ -28,7 +28,7 @@ fn slot_at(pool: anytype, index: usize) u32 {
 
 /// Moves the pool on at `now_ns`, as the model's Assign, Drain, Close, Open and GiveUp do.
 pub fn plan(pool: anytype, now_ns: u64) void {
-    // A connection that drops a cancelled exchange's response frees its room and reports no
+    // A connection that drops a cancelled exchange's response frees its space and reports no
     // event, so the pool hands over the waiting exchanges here too.
     assign_waiting(pool);
     drain_if_shut(pool);
@@ -167,7 +167,7 @@ fn handle(pool: anytype, slot: u32, reported: event.Event) ?Event {
 }
 
 /// A connection's handshake completed (the model's Handshake): it takes the waiting exchanges it
-/// has room for, and ends the attempt. One the client abandoned has not sent its close yet, so
+/// has space for, and ends the attempt. One the client abandoned has not sent its close yet, so
 /// datagrams in flight may still complete its handshake, and it carries nothing.
 fn on_connected(pool: anytype, slot: u32, protocol: event.Protocol) ?Event {
     const link = pool_handle.link(pool, slot);
@@ -262,13 +262,13 @@ pub fn assign_waiting(pool: anytype) void {
     }
 }
 
-/// The open connection with room for another exchange, the QUIC one first, or null. A connection
-/// with room may still hold every exchange its slots take: then no other connection opens beside
+/// The open connection with space for another exchange, the QUIC one first, or null. A connection
+/// with space may still hold every exchange its slots take: then no other connection opens beside
 /// it, and the exchanges wait (`slot_taking`).
-fn slot_with_room(pool: anytype) ?u32 {
+fn slot_with_space(pool: anytype) ?u32 {
     for (0..pool_handle.slots_count(pool)) |index| {
         const slot = slot_at(pool, index);
-        if (pool.phase(slot) == .open and pool_connection.room(pool, slot)) return slot;
+        if (pool.phase(slot) == .open and pool_connection.space(pool, slot)) return slot;
     }
     return null;
 }
@@ -325,7 +325,7 @@ fn view_of(pool: anytype, now_ns: u64) choice.View {
         .tcp_opening = 0,
         .tcp_open = false,
         .waiting = count(pool, .waiting),
-        .room = slot_with_room(pool) != null,
+        .space = slot_with_space(pool) != null,
         .fallback = pool.fallback,
         .all_idle = all_idle(pool),
     };

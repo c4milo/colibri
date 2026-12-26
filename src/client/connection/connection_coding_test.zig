@@ -22,21 +22,21 @@ const text_repeats: usize = 8;
 /// Where the tests code content and where exchanges put their responses. Test-only.
 threadlocal var gzip_encoder: gzip.Encoder(.{ .level = 1 }) align(@alignOf(gzip.Encoder(.{ .level = 1 }))) = undefined;
 threadlocal var zlib_encoder: zlib.Encoder(.{ .level = 1 }) align(@alignOf(zlib.Encoder(.{ .level = 1 }))) = undefined;
-threadlocal var coded_room: [coded_len_max]u8 = undefined;
+threadlocal var coded_space: [coded_len_max]u8 = undefined;
 threadlocal var body: [body_len]u8 = undefined;
-/// Room for the text coded, which stored blocks never double, and for it decoded.
-const coded_len_max: usize = room_factor * text.len;
-const body_len: usize = room_factor * text.len;
-const room_factor: usize = 2;
+/// Space for the text coded, which stored blocks never double, and for it decoded.
+const coded_len_max: usize = space_factor * text.len;
+const body_len: usize = space_factor * text.len;
+const space_factor: usize = 2;
 
 fn gzip_of(content: []const u8) ![]u8 {
     gzip_encoder.init(.none());
-    return coded_room[0..try gzip_encoder.encode_all(content, &coded_room)];
+    return coded_space[0..try gzip_encoder.encode_all(content, &coded_space)];
 }
 
 fn zlib_of(content: []const u8) ![]u8 {
     zlib_encoder.init(.none());
-    return coded_room[0..try zlib_encoder.encode_all(content, &coded_room)];
+    return coded_space[0..try zlib_encoder.encode_all(content, &coded_space)];
 }
 
 /// Whether the bytes the client sent and the peer has not read hold `wanted`. Test-only.
@@ -341,9 +341,9 @@ const members_max: usize = 2;
 fn gzip_members(members: usize) ![]u8 {
     std.debug.assert(members > 0 and members <= members_max);
     const member = try gzip_of(text);
-    std.debug.assert(member.len * members_max <= coded_room.len);
-    @memcpy(coded_room[member.len..][0..member.len], member);
-    return coded_room[0 .. member.len * members];
+    std.debug.assert(member.len * members_max <= coded_space.len);
+    @memcpy(coded_space[member.len..][0..member.len], member);
+    return coded_space[0 .. member.len * members];
 }
 
 test "decision 169: over h11 and h2, a response's decoder runs on the configuration's CPU features" {

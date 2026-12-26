@@ -35,8 +35,8 @@ pub const Violation = error{
     FailureNotRecorded,
     /// `receive` read from a connection that had failed (RFC 9114 §8).
     ReadAfterFailure,
-    /// A call wrote past the room it was given, or returned content outside it.
-    WrittenPastRoom,
+    /// A call wrote past the space it was given, or returned content outside it.
+    WrittenPastBuffer,
 };
 
 /// Which end of the connection colibri is.
@@ -73,7 +73,7 @@ pub const World = struct {
     random: Random,
     plan: Plan,
     now_ns: u64,
-    /// The room `receive` and `peek_data` write content into, and one for a frame on a stream
+    /// The space `receive` and `peek_data` write content into, and one for a frame on a stream
     /// the driver keeps no bytes for.
     body: [limits.body_len + h3_hostile_streams.guard_len]u8,
     output: [limits.stream_len + h3_hostile_streams.guard_len]u8,

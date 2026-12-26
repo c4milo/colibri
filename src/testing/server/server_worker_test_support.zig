@@ -71,7 +71,7 @@ pub fn send_took(worker: *Worker, index: usize, count: usize) void {
 /// only when its event never comes, and the test then fails. Test-only.
 pub const turn_wait_ns: u64 = 10_000_000;
 pub const turns_max: usize = 1000;
-/// The buffers of the test client's reader and writer, and the room for an answer. Test-only.
+/// The buffers of the test client's reader and writer, and the space for an answer. Test-only.
 pub const client_buffer_len = 256;
 pub const answer_len_max = 1024;
 

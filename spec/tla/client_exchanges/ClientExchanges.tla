@@ -117,7 +117,7 @@
 (*   OneBudget          a move after a close and a move after a refusal    *)
 (*                      count against one budget, MovesMax (decision 124). *)
 (*                      A mutant in mutants/ turns each of the two off.    *)
-(*   TakeWithinRoom     a connection takes no more exchanges than it holds *)
+(*   TakeWithinCapacity     a connection takes no more exchanges than it holds *)
 (*                      at once (decision 125).                            *)
 (*   TryOncePerWait     a TCP slot opens once at most in each attempt, so  *)
 (*                      a slot that fails is not opened again until an     *)
@@ -164,7 +164,7 @@ CONSTANTS
     TcpDrops,       \* whether a TCP connection reads a cancelled response to its end, as h11 does
     ReleaseOnFail, CloseWhenDrained, ReportWhenReleased, CancelReleases, SentFailsClosed,
     MoveRefused, RetireStale, KeepAlive, TakeAtHandshake, TcpWhenAllowed, ResendIdempotent,
-    OneBudget, TakeWithinRoom, TryOncePerWait, EndWhenIdle, FinishWhenReleased,
+    OneBudget, TakeWithinCapacity, TryOncePerWait, EndWhenIdle, FinishWhenReleased,
     CreditAfterRelease, ResendBeforeTaken
 
 \* The connections a pool holds: its QUIC connection and one in each TCP slot. Each is named
@@ -179,7 +179,7 @@ ASSUME \A set \in {HandshakeFails, Breaks, Goaways, Refusals, Resets} : set \sub
 ASSUME \A rule \in {ReleaseOnFail, CloseWhenDrained, ReportWhenReleased, CancelReleases,
                     SentFailsClosed, MoveRefused, RetireStale, KeepAlive,
                     TakeAtHandshake, TcpWhenAllowed, ResendIdempotent,
-                    OneBudget, TakeWithinRoom, TryOncePerWait, EndWhenIdle,
+                    OneBudget, TakeWithinCapacity, TryOncePerWait, EndWhenIdle,
                     FinishWhenReleased, CreditAfterRelease, ResendBeforeTaken} : rule \in BOOLEAN
 
 Exchanges == 1..N
@@ -281,11 +281,11 @@ OpenOnes == {t \in Transports : phase[t] = "open"}
 QuicAllowed == QuicPolicy = "first" \/ (QuicPolicy = "learn" /\ learned)
 \* The exchanges connection t holds at once at most, and whether it has room for one more.
 Capacity(t) == IF t = "quic" THEN N ELSE TcpCapacity
-Room(t) == Cardinality(Held(t) \cup Dropping(t)) < Capacity(t)
+HasCapacity(t) == Cardinality(Held(t) \cup Dropping(t)) < Capacity(t)
 \* TCP carries the exchanges: a TCP connection is open, and the QUIC connection is not.
 TcpCarries == OpenOnes # {} /\ OpenOnes \subseteq TcpSlots
 \* An exchange waits and no open connection has room for it.
-Wanted == Waiting # {} /\ \A t \in OpenOnes : ~Room(t)
+Wanted == Waiting # {} /\ \A t \in OpenOnes : ~HasCapacity(t)
 
 -----------------------------------------------------------------------------
 (* The caller and the exchanges.                                           *)
@@ -303,7 +303,7 @@ Make(e) ==
 (* one step at a time, each exchange that waited for its handshake. The    *)
 (* exchange leaves the wait, which ends the attempt.                       *)
 Assign(e, t) ==
-    /\ stage[e] = "waiting" /\ phase[t] = "open" /\ (TakeWithinRoom => Room(t))
+    /\ stage[e] = "waiting" /\ phase[t] = "open" /\ (TakeWithinCapacity => HasCapacity(t))
     /\ stage' = [stage EXCEPT ![e] = "queued"]
     /\ carrier' = [carrier EXCEPT ![e] = t]
     /\ tried' = {}

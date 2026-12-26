@@ -196,9 +196,9 @@ fn ack_ranges(world: *World, ranges: *[ack_ranges_max]AckRange, first_smallest: 
         }
         // §19.3.1: a range ends two packets under the smallest of the range before it, at the
         // nearest, so no honest range fits under packet 1.
-        if (smallest < ack_gap_room) return index;
+        if (smallest < ack_gap_space) return index;
         const gap = world.random.below(smallest - 1);
-        const range_largest = smallest - gap - ack_gap_room;
+        const range_largest = smallest - gap - ack_gap_space;
         const len = world.random.below(range_largest + 1);
         ranges[index] = .{ .gap = gap, .len = len };
         smallest = range_largest - len;
@@ -222,7 +222,7 @@ fn ecn_counts(world: *World, payload: *Payload, index: usize) void {
 }
 
 /// RFC 9000 §19.15: a connection ID the peer issues. An honest peer issues the next sequence
-/// number while the subject's `active_connection_id_limit` has room. Then it retires every one
+/// number while the subject's `active_connection_id_limit` has space. Then it retires every one
 /// before the next, once in a connection: §5.1.2 lets the subject bound the retirements it has
 /// not sent. After that it sends its last frame again. Each connection ID is 8 bytes that no
 /// other sequence number has.
@@ -361,7 +361,7 @@ const ack_delay_max: u64 = 4096;
 
 /// RFC 9000 §19.3.1: a range ends two packets under the smallest of the range before it, at
 /// the nearest.
-const ack_gap_room: u64 = 2;
+const ack_gap_space: u64 = 2;
 
 /// A count that falls is this fraction of the true one.
 const ecn_fall: u64 = 2;

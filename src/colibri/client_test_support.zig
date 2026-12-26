@@ -33,13 +33,13 @@ pub fn loopback_ipv6_on(port_number: u16) client.Destination {
     return .{ .addresses = &loopback_ipv6, .port = port_number };
 }
 
-/// The requests a test makes at most, and the room of each response's body: the stream of
-/// `/stream`, `stream_turns` times the router's room for each response (design §8 step 46).
+/// The requests a test makes at most, and the space of each response's body: the stream of
+/// `/stream`, `stream_turns` times the router's space for each response (design §8 step 46).
 pub const requests_max = 4;
 const stream_turns = 16;
 pub const stream_len = stream_turns * response_buffer_bytes;
 const body_len = stream_len;
-/// The connections the test server holds, and the router's room for each response.
+/// The connections the test server holds, and the router's space for each response.
 const connections = 4;
 pub const response_buffer_bytes = 256;
 /// The bytes of each message of `/stream`, and the prime its bytes count modulo.
@@ -67,9 +67,9 @@ const routes = .{
         .{ .post, "/echo", echo },
     },
 };
-/// The room of a request's body that `/echo` takes.
+/// The space of a request's body that `/echo` takes.
 pub const request_body_bytes = 64;
-/// The room of the copy of a request's header that `/echo` takes (decision 163 ruling 5). The
+/// The space of the copy of a request's header that `/echo` takes (decision 163 ruling 5). The
 /// copy of the client's POST header takes less than 192 bytes, with its pseudo-header fields over
 /// h2 and h3.
 pub const request_header_bytes = 512;
@@ -104,7 +104,7 @@ fn greet_and_close(_: *void, _: *server.RequestContext, _: *const server.Request
 }
 
 /// Writes `stream_len` bytes through `body()`, one message at a time, each flushed: many times
-/// the router's room for the response (design §8 step 46). A message that does not fit is
+/// the router's space for the response (design §8 step 46). A message that does not fit is
 /// written again in the next call.
 const Stream = struct {
     pub const State = struct { written: usize = 0 };
@@ -231,7 +231,7 @@ pub fn pool_config(protocols: client.Protocols, secure: bool) client.Config {
     return config;
 }
 
-/// A GET of `/greeting`, and the room its response fills.
+/// A GET of `/greeting`, and the space its response fills.
 pub const Exchange = struct {
     request: client.Request = .{ .method = "GET", .path = "/greeting" },
     body: [body_len]u8 = undefined,

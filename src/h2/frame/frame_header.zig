@@ -173,24 +173,24 @@ fn write_by_parts(writer: *Writer, header: Header) core.Writer.Error!void {
 /// What a buffer holds before a write. Test-only.
 const untouched: u8 = 0xee;
 
-/// Fails, printing both, when `write` and the reference differ for `header` in `room` bytes.
-fn expect_same_header(header: Header, room: usize) !void {
+/// Fails, printing both, when `write` and the reference differ for `header` in `space` bytes.
+fn expect_same_header(header: Header, space: usize) !void {
     var changed_buffer: [constants.protocol.frame_header_len + 1]u8 = @splat(untouched);
     var reference_buffer: [constants.protocol.frame_header_len + 1]u8 = @splat(untouched);
-    var changed = Writer.init(changed_buffer[0..room]);
-    var reference = Writer.init(reference_buffer[0..room]);
+    var changed = Writer.init(changed_buffer[0..space]);
+    var reference = Writer.init(reference_buffer[0..space]);
     const changed_failed = if (write(&changed, header)) false else |_| true;
     const reference_failed = if (write_by_parts(&reference, header)) false else |_| true;
     const same = changed_failed == reference_failed and changed.offset == reference.offset and
         std.mem.eql(u8, changed.written(), reference.written());
     if (same) return;
-    std.debug.print("first difference: {any} in room {d}: write {} {x}, reference {} {x}\n", .{
-        header, room, changed_failed, changed.written(), reference_failed, reference.written(),
+    std.debug.print("first difference: {any} in space {d}: write {} {x}, reference {} {x}\n", .{
+        header, space, changed_failed, changed.written(), reference_failed, reference.written(),
     });
     return error.TestUnexpectedResult;
 }
 
-test "write writes what the reference writes, for each length, type, flags and stream, in every room" {
+test "write writes what the reference writes, for each length, type, flags and stream, in every space" {
     const lengths = [_]u32{ 0, 1, 0xff, 0x100, 0x4000, 0x123456, constants.protocol.frame_length_max };
     const octets = [_]u8{ 0, 1, 0x7f, 0x80, 0xff };
     const streams = [_]u32{ 0, 1, 0x7f, 0x12345678, constants.protocol.stream_id_max };
@@ -199,7 +199,7 @@ test "write writes what the reference writes, for each length, type, flags and s
             for (octets) |flags| {
                 for (streams) |stream_id| {
                     const header: Header = .{ .length = length, .type = @enumFromInt(kind), .flags = flags, .stream_id = stream_id };
-                    for (0..constants.protocol.frame_header_len + 2) |room| try expect_same_header(header, room);
+                    for (0..constants.protocol.frame_header_len + 2) |space| try expect_same_header(header, space);
                 }
             }
         }

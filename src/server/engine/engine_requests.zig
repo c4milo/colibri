@@ -8,8 +8,8 @@ const event = @import("../event.zig");
 
 const Number = event.Number;
 
-/// What a request's response found no room for: its head, more of its content, or its trailer
-/// section, or a head or trailer section larger than the room its earlier frames leave, which
+/// What a request's response found no space for: its head, more of its content, or its trailer
+/// section, or a head or trailer section larger than the space its earlier frames leave, which
 /// waits for the response to hold nothing unacknowledged. `release` waits for the connection to
 /// release some of the caller's bytes it reads in place (design §8 step 46). The engine reports
 /// `writable` once the connection can take it.
@@ -22,8 +22,8 @@ pub const Entry = struct {
     /// The unreported `cancelled` of the program's own `cancel`, reported before anything else of
     /// this request.
     cancelled_unreported: bool = false,
-    /// The value of the slot's room counter when the last write found no room, or null when the
-    /// request waits for no room (`writable`), and what that write was.
+    /// The value of the slot's space counter when the last write found no space, or null when the
+    /// request waits for no space (`writable`), and what that write was.
     waiting_since: ?u32 = null,
     waiting_for: Wait = .content,
     /// The bytes of content the program waits to write, which an h2 stream's window may hold only
@@ -61,7 +61,7 @@ pub fn Table(comptime capacity: usize, comptime step: Number) type {
         /// The open requests that hold no place: another request held theirs when they opened.
         /// While there is none, a number is open only at its place, and no lookup scans.
         placeless: u32,
-        /// The open requests whose `cancelled_unreported` is set, those that wait for room,
+        /// The open requests whose `cancelled_unreported` is set, those that wait for space,
         /// those with a timer, and those whose `wake_unreported` is set. A poll reads the table for
         /// each only while it counts one.
         unreported_cancelled_count: u32,
@@ -118,7 +118,7 @@ pub fn Table(comptime capacity: usize, comptime step: Number) type {
             entry.cancelled_unreported = true;
         }
 
-        /// A write of request `number`, which is open, found no room when the slot's room counter
+        /// A write of request `number`, which is open, found no space when the slot's space counter
         /// read `since`.
         pub fn wait(table: *Self, number: Number, since: u32, waiting_for: Wait, waiting_len: u32) void {
             const entry = table.find(number).?;
@@ -128,7 +128,7 @@ pub fn Table(comptime capacity: usize, comptime step: Number) type {
             entry.waiting_len = waiting_len;
         }
 
-        /// The request at `entry` waits for no room.
+        /// The request at `entry` waits for no space.
         pub fn stop_waiting(table: *Self, entry: *Entry) void {
             assert(table.waiting >= @intFromBool(entry.waiting_since != null));
             table.waiting -= @intFromBool(entry.waiting_since != null);
@@ -366,7 +366,7 @@ test "the table counts its unreported cancels and the requests that wait, until 
     try testing.expectEqual(1, table.waiting);
     try testing.expectEqual(6, table.find(2).?.waiting_since.?);
     try testing.expectEqual(.head, table.find(2).?.waiting_for);
-    // A request that found room waits no more, and one that never waited changes no count.
+    // A request that found space waits no more, and one that never waited changes no count.
     table.stop_waiting(table.find(2).?);
     table.stop_waiting(table.find(1).?);
     try testing.expectEqual(0, table.waiting);

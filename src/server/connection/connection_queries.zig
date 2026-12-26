@@ -124,27 +124,27 @@ fn protocol_pending(connection: *const Connection) bool {
 }
 
 /// Whether the output holds nothing `send` has not taken: what a head or a trailer section that
-/// found no room waits for.
+/// found no space waits for.
 pub fn takes_empty(connection: *const Connection) bool {
     return connection.output_len == 0;
 }
 
 /// Whether the response to request `id` takes more of the `waiting_len` bytes of content its
-/// program waits to write: room in a coded response's ring, a chunk's room in h11's output, or
+/// program waits to write: space in a coded response's ring, a chunk's space in h11's output, or
 /// what h2's windows let a DATA frame carry (RFC 9113 §6.9.1, decision 110's floor).
 pub fn takes_content(connection: *Connection, id: Number, waiting_len: usize) bool {
     if (connection_coding.coded_of(connection, id)) |coded| {
-        return !coded.finishing and coded.room_len(connection.config.encoders.?) > 0;
+        return !coded.finishing and coded.space_len(connection.config.encoders.?) > 0;
     }
-    const room_len = internal.room(connection).len;
+    const space_len = internal.space(connection).len;
     return switch (connection.session) {
         // RFC 9112 §7.1: a chunk is its size line, its data and a CRLF, and the last chunk may
         // follow it.
         .h11 => |*session| if (session.writer.kind == .chunked)
-            room_len > constants.limits.chunk_framing_len_max + constants.protocol.last_chunk_len
+            space_len > constants.limits.chunk_framing_len_max + constants.protocol.last_chunk_len
         else
-            room_len > 0,
-        .h2 => |*session| session.sendable_len(connection_h2.stream_of(id) catch return false, room_len, waiting_len) > 0,
+            space_len > 0,
+        .h2 => |*session| session.sendable_len(connection_h2.stream_of(id) catch return false, space_len, waiting_len) > 0,
         .none => false,
     };
 }

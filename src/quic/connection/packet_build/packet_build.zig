@@ -46,7 +46,7 @@ const Connection = connection_module.Connection;
 const ConnectionId = transport_parameters.ConnectionId;
 
 /// What one packet may hold, which `connection_send` decides by RFC 9002 §7's congestion window.
-pub const Room = packet_build_frames.Room;
+pub const Capacity = packet_build_frames.Capacity;
 
 /// Where one packet is framed before it is sealed. `crypto.Sealing` says every slice is colibri's
 /// and none overlaps the output, so the frames cannot be written at their final offset in the
@@ -162,7 +162,7 @@ pub fn plan(
     stream_provider: StreamProvider,
     level: Level,
     payload: []u8,
-    room: Room,
+    capacity: Capacity,
     now_ns: u64,
 ) Error!?Planned {
     // RFC 9001 §4.9 and invariant 21: a level colibri never installed or already discarded is not
@@ -175,13 +175,13 @@ pub fn plan(
     const truncated = packet_number.encode(number, space.largest_acknowledged) catch
         return Error.PacketNumbersExhausted;
 
-    const shape = try shape_of(connection, level, truncated.len, room.len);
-    var framed_room = room;
-    framed_room.len = shape.room;
+    const shape = try shape_of(connection, level, truncated.len, capacity.len);
+    var framed_space = capacity;
+    framed_space.len = shape.capacity;
     // Every application-level record names the head its ranges would start at, ranges or none,
     // so the oldest one is the ring's tail (INV-33).
     const ranges_from = connection.stream_ranges.head;
-    const framed = try packet_build_frames.write(connection, provider, stream_provider, space, level, number, payload, framed_room, now_ns);
+    const framed = try packet_build_frames.write(connection, provider, stream_provider, space, level, number, payload, framed_space, now_ns);
     if (framed.len == 0) return null;
     // The number is spent only once the packet exists, so a level with nothing to send leaves
     // no hole in its space (invariant 17).
@@ -245,12 +245,12 @@ pub const Shape = struct {
     /// Bytes of the header, which is everything before the payload (RFC 9000 §17.2, §17.3).
     header_len: usize,
     /// Bytes of frames this packet may carry.
-    room: usize,
+    capacity: usize,
 };
 
 fn shape_of(connection: *Connection, level: Level, packet_number_len: u8, output_len: usize) Error!Shape {
     const fixed = fixed_header_len(connection, level, packet_number_len);
-    // RFC 9001 §5.3: the tag follows the payload and the Length counts it, so a packet needs room
+    // RFC 9001 §5.3: the tag follows the payload and the Length counts it, so a packet needs capacity
     // for a header, the shortest legal payload and the tag before it is worth building.
     const overhead = fixed + constants.protocol.aead_tag_len;
     if (output_len <= overhead + 1) return Error.NoSpaceLeft;
@@ -264,10 +264,10 @@ fn shape_of(connection: *Connection, level: Level, packet_number_len: u8, output
     const header = fixed + length_len;
     if (output_len <= header + constants.protocol.aead_tag_len) return Error.NoSpaceLeft;
     // RFC 9001 §5.4.2: the number and payload reach four bytes, which a tiny packet meets by
-    // widening its number (decision 54), so the room holds that much whatever is framed.
+    // widening its number (decision 54), so the capacity holds that much whatever is framed.
     const sampled_len = header - packet_number_len + constants.protocol.protected_len_min + constants.protocol.aead_tag_len;
     if (output_len < sampled_len) return Error.NoSpaceLeft;
-    return .{ .length_len = length_len, .header_len = header, .room = output_len - header - constants.protocol.aead_tag_len };
+    return .{ .length_len = length_len, .header_len = header, .capacity = output_len - header - constants.protocol.aead_tag_len };
 }
 
 /// The header's bytes other than its Length field (RFC 9000 §17.2, §17.3).

@@ -315,7 +315,7 @@ test "RFC 9368 §4: a list longer than colibri keeps is checked whole, and still
     try testing.expectError(error.ParameterInvalid, read(&reader, .client));
 }
 
-/// Most bytes one fuzz input carries: room for a few parameters and one connection ID.
+/// Most bytes one fuzz input carries: capacity for a few parameters and one connection ID.
 const fuzz_input_len_max = 96;
 
 /// Reads the input as a client's extension and as a server's. What is accepted keeps RFC 9000

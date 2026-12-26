@@ -299,7 +299,7 @@ pub const Peer = struct {
 
     /// Opens a request stream and writes the request's frames into a fetch: its head, and the
     /// header of a DATA frame for `content_len` bytes. Null when the server's limit on streams
-    /// leaves no room (RFC 9000 §4.6), or the peer holds as many requests as it can.
+    /// leaves no space (RFC 9000 §4.6), or the peer holds as many requests as it can.
     pub fn stage(peer: *Peer, method: []const u8, content_len: usize, now_ns: u64) Error!?*Fetch {
         assert(peer.h3_started and content_len <= peer.content.len);
         if (peer.fetches_len == peer.fetches.len or !peer.active()) return null;

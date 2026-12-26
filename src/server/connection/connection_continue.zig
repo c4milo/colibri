@@ -27,7 +27,7 @@ fn write_unsent_continue(connection: *Connection, id: Number) bool {
         .h11 => connection_h11.write_continue(connection),
         .none => unreachable,
     } catch |failure| {
-        // No room: the caller sends, and the 100 goes out on the next call.
+        // No space: the caller sends, and the 100 goes out on the next call.
         if (failure == error.NoSpaceLeft) return false;
         // The request ended before the 100 could go out, and needs none.
         connection.continue_unsent = null;

@@ -34,13 +34,13 @@ it. The owner ruled on them on 2026-12-15, and accepted all five.
 5. **h11 keeps its pipeline's depth.** An h11 connection sends at most
    `h11.constants.limits.pipeline_depth_max` requests before a response
    ([decision 88](0088-colibri-builds-http11-as-h11-client.md)). A connection with more slots
-   holds the other requests in their slots until the pipeline has room.
+   holds the other requests in their slots until the pipeline has space.
 
 ## What it costs
 
 - A pool at the default counts takes 80 bytes more than it took. The slots moved from each
   connection's struct to the pool's memory: 224 bytes for each request of each connection, and
-  16,488 more for each request of the QUIC connection, whose request stream holds the room of a
+  16,488 more for each request of the QUIC connection, whose request stream holds the space of a
   HEADERS frame. A pool of one TCP connection and QUIC at 100 requests a connection takes
   1,422,624 bytes more than at 16. A pool with no QUIC takes 18,816 bytes more for each TCP
   connection.

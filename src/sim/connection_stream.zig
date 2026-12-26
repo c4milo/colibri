@@ -386,9 +386,9 @@ comptime {
     assert(continued_len <= constants.connection_check_frame_len_max);
     // The refusal that writes the most: a HEADERS frame and the PING frame inside its block.
     const refusal_len = 2 * h2_constants.protocol.frame_header_len + request_block.len + h2_constants.protocol.ping_len;
-    const refusal_room = constants.connection_check_refusal_frames_max *
+    const refusal_space = constants.connection_check_refusal_frames_max *
         constants.connection_check_frame_len_max;
-    assert(refusal_len <= refusal_room);
+    assert(refusal_len <= refusal_space);
     // A plan draws fewer frames than RFC 9113 §10.5's RST_STREAM rate limit admits, so no plan can
     // reach it: the instants the pipe supplies cannot decide a verdict, and neither can chunking.
     assert(constants.connection_check_frames_max < h2_constants.policy.rst_stream_rate_max);

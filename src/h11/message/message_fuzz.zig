@@ -11,7 +11,7 @@ const chunked = @import("../chunked/chunked.zig");
 const Smith = std.testing.Smith;
 const FieldSection = http.FieldSection;
 
-/// Most bytes one fuzz input carries: room for a start line, a few field lines and a body.
+/// Most bytes one fuzz input carries: space for a start line, a few field lines and a body.
 const fuzz_input_len_max = 96;
 
 /// The highest code that three digits hold (RFC 9112 §4: status-code = 3DIGIT).

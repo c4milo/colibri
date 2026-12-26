@@ -5,7 +5,7 @@
 //!
 //! The program keeps each call's documented contract and chooses only the order and the
 //! values. It cancels at any point, calls by ids and handles that ended, takes records and
-//! datagrams into a room of any length, passes instants at and long past the pool's deadline,
+//! datagrams into a space of any length, passes instants at and long past the pool's deadline,
 //! which holds the fallback delay, and goes on after `shutdown`.
 const std = @import("std");
 const assert = std.debug.assert;
@@ -23,7 +23,7 @@ const Pool = pool_secure_hostile_world.Pool;
 const guard_byte = pool_secure_hostile_world.guard_byte;
 
 comptime {
-    assert(secure.room_record == client.constants.limits.stream_output_len_min);
+    assert(secure.space_record == client.constants.limits.stream_output_len_min);
 }
 
 /// What the program does at one step.
@@ -150,7 +150,7 @@ fn cancel(world: *World) bool {
 /// the records of a TCP connection, or the datagrams of the QUIC connection.
 fn send(world: *World) Violation!bool {
     const drawn = world.random.below(world.config.tcp_connections + 1);
-    const room_drawn = world.pick(usize, &secure.send_rooms);
+    const space_drawn = world.pick(usize, &secure.send_spaces);
     const quic_open = world.quic.socket == .open;
     if (drawn == world.config.tcp_connections or world.servers[drawn].socket != .open) {
         if (!quic_open) return false;
@@ -161,42 +161,42 @@ fn send(world: *World) Violation!bool {
     const session = world.session_of(server);
     // A server that reads nothing takes no byte, so its socket's buffer stays full.
     if (!server.reads) return false;
-    const room = if (world.honest()) @max(room_drawn, secure.room_record) else room_drawn;
-    const taken = @min(room, session.input_free());
+    const space = if (world.honest()) @max(space_drawn, secure.space_record) else space_drawn;
+    const taken = @min(space, session.input_free());
     const written = try send_into(world, server.handle, taken);
     session.take(world.output[0..written]);
-    // The room was the pool's to write in, past the bytes it reports too.
+    // The space was the pool's to write in, past the bytes it reports too.
     @memset(world.output[0..taken], guard_byte);
     return true;
 }
 
-/// Takes the bytes the pool has to send on a TCP connection into a room of any length. The bytes
-/// after the room stay the program's, and the call reports no more bytes than the room holds.
-fn send_into(world: *World, handle: client.ConnectionHandle, room: usize) Violation!usize {
-    const written = world.pool.send_stream(handle, world.output[0..room], world.now_ns);
-    if (written > room or !std.mem.allEqual(u8, world.output[room..], guard_byte)) return error.WrittenPastRoom;
+/// Takes the bytes the pool has to send on a TCP connection into a space of any length. The bytes
+/// after the space stay the program's, and the call reports no more bytes than the space holds.
+fn send_into(world: *World, handle: client.ConnectionHandle, space: usize) Violation!usize {
+    const written = world.pool.send_stream(handle, world.output[0..space], world.now_ns);
+    if (written > space or !std.mem.allEqual(u8, world.output[space..], guard_byte)) return error.WrittenPastBuffer;
     world.counts.sends += 1;
     world.counts.bytes_out += written;
     world.fold(tag_sent, written);
     return written;
 }
 
-/// Takes the datagrams the pool has to send, each into a room of one drawn length, and passes each
-/// to the server. A seed that is not honest loses one now and then. An honest program gives a room
+/// Takes the datagrams the pool has to send, each into a space of one drawn length, and passes each
+/// to the server. A seed that is not honest loses one now and then. An honest program gives a space
 /// that holds a whole datagram (RFC 9000 §14.1).
 fn send_datagrams(world: *World) Violation!void {
     const server = &world.quic;
-    const drawn = world.pick(usize, &secure.datagram_rooms);
-    const room = if (world.honest()) @max(drawn, secure.datagram_len) else drawn;
+    const drawn = world.pick(usize, &secure.datagram_spaces);
+    const space = if (world.honest()) @max(drawn, secure.datagram_len) else drawn;
     for (0..secure.datagrams_step_max) |_| {
         const lost = world.one_in(secure.datagram_fate_one_in) and !world.honest();
-        const sent = world.pool.send_datagram(world.output[0..room], world.now_ns) orelse return;
+        const sent = world.pool.send_datagram(world.output[0..space], world.now_ns) orelse return;
         const len = sent.bytes.len;
-        if (len > room or (len > 0 and sent.bytes.ptr != world.output[0..].ptr)) return error.WrittenPastRoom;
-        if (!std.mem.allEqual(u8, world.output[room..], guard_byte)) return error.WrittenPastRoom;
+        if (len > space or (len > 0 and sent.bytes.ptr != world.output[0..].ptr)) return error.WrittenPastBuffer;
+        if (!std.mem.allEqual(u8, world.output[space..], guard_byte)) return error.WrittenPastBuffer;
         if (!sent.to.eql(&server.to)) return error.DatagramAddressWrong;
         if (!lost) server.take(world, world.output[0..len]);
-        @memset(world.output[0..room], guard_byte);
+        @memset(world.output[0..space], guard_byte);
         world.counts.datagrams_out += 1;
         world.counts.bytes_out += len;
         world.fold(tag_datagram, len);
@@ -301,8 +301,8 @@ fn stale_handle(world: *World, handle: client.ConnectionHandle) Violation!bool {
     switch (world.pick(StaleHandle, std.enums.values(StaleHandle))) {
         // `send_stream`: 0 for a handle that names no running TCP connection.
         .send => {
-            if (try send_into(world, handle, limits.room_frame) != 0) return error.ResultWrong;
-            @memset(world.output[0..limits.room_frame], guard_byte);
+            if (try send_into(world, handle, limits.space_frame) != 0) return error.ResultWrong;
+            @memset(world.output[0..limits.space_frame], guard_byte);
         },
         .start => world.pool.start_tcp(handle, world.now_seconds(), null) catch return error.ResultWrong,
         // `transport_closed`: a handle whose `close` went out names nothing.
@@ -351,7 +351,7 @@ fn crossed(world: *World) Violation!bool {
 
 /// `send_stream` with the handle of the QUIC connection that runs.
 fn crossed_send(world: *World) Violation!bool {
-    if (try send_into(world, world.quic.handle, limits.room_frame) != 0) return error.ResultWrong;
-    @memset(world.output[0..limits.room_frame], guard_byte);
+    if (try send_into(world, world.quic.handle, limits.space_frame) != 0) return error.ResultWrong;
+    @memset(world.output[0..limits.space_frame], guard_byte);
     return true;
 }

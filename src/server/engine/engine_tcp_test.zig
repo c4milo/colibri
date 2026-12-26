@@ -334,7 +334,7 @@ fn close_follows(handle: @import("../event.zig").ConnectionHandle, octets: []u8)
 
 test "RFC 9846 §6: a TLS slot's session is wiped at the engine's close, and at the program's" {
     // The engine closes: a record that does not authenticate fails the record layer, which
-    // sends its alert and no close_notify. The program hears `close` and makes no call before it
+    // sends its alert and no close_notify. The program receives `close` and makes no call before it
     // closes the socket, so the engine has wiped the session by then.
     try support.start(support.identity(), .{ .h2 = false });
     const closed = engine.accept(.{}, support.now_ns).?;

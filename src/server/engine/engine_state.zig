@@ -78,7 +78,7 @@ pub const Storage = struct {
     live: []bool,
     free: []u32,
     failed: []bool,
-    room: []u32,
+    space: []u32,
     ready_numbers: []u32,
     ready_queued: []bool,
     send_numbers: []u32,
@@ -123,11 +123,11 @@ pub const State = struct {
     quic_tables: []QuicTable,
     /// Whether colibri closed each slot's connection because its peer broke a protocol rule.
     failed: []bool,
-    /// Each slot's room counter, which moves with each call that may free room in its connection: a
+    /// Each slot's space counter, which moves with each call that may free space in its connection: a
     /// datagram, whose acknowledgments alone free a QUIC response's runs and ring (RFC 9000 §3.1),
-    /// and a TCP read, which may carry a WINDOW_UPDATE, or send. A request that found no room
+    /// and a TCP read, which may carry a WINDOW_UPDATE, or send. A request that found no space
     /// waits for the counter to move (`writable`).
-    room: []u32,
+    space: []u32,
     /// The program asked every connection to end, so no new one starts.
     shutting_down: bool,
     /// `closed` was reported once every connection had ended.
@@ -145,7 +145,7 @@ pub const State = struct {
         assert(storage.tcp.len + storage.quic.len == storage.generations.len);
         assert(storage.tcp.len == storage.tcp_tables.len and storage.tcp.len == storage.transports.len);
         assert(storage.quic.len == storage.quic_tables.len and storage.tcp.len == storage.send_outstanding.len);
-        assert(storage.generations.len == storage.failed.len and storage.failed.len == storage.room.len);
+        assert(storage.generations.len == storage.failed.len and storage.failed.len == storage.space.len);
         assert(storage.tcp.len == storage.empty_read_ns.len and storage.tcp.len == storage.tls_free.len);
         assert(storage.tcp.len == storage.empty_poll_ns.len and storage.tcp.len == storage.client_addresses.len);
         // Decision 167: a buffer of TLS sessions with no identity to serve them is a programmer
@@ -171,8 +171,8 @@ pub const State = struct {
         state.heap.init(storage.cached, storage.position, storage.order, storage.stale_numbers, storage.stale_queued);
         state.quic_tables = storage.quic_tables;
         state.failed = storage.failed;
-        state.room = storage.room;
-        @memset(storage.room, 0);
+        state.space = storage.space;
+        @memset(storage.space, 0);
         state.shutting_down = false;
         state.closed_reported = false;
         state.event = .closed;
@@ -254,7 +254,7 @@ pub const State = struct {
         return @call(.never_inline, engine_state_quic.poll, .{ state, slot, now_ns });
     }
 
-    /// Writes the head of the response to request `id`. One with no room waits for `writable`.
+    /// Writes the head of the response to request `id`. One with no space waits for `writable`.
     pub fn respond(state: *State, id: RequestId, response: event.ResponseHeader) SendError!void {
         const slot = try state.request_slot(id);
         defer touch(state, slot);
@@ -274,7 +274,7 @@ pub const State = struct {
         const written = if (state.is_tcp(slot)) state.tcp[slot].write_body(id.number, content) else state.connections.at(slot).write_body(id.number, content);
         const taken = written catch |failure| {
             if (failure == error.Blocked) state.arm(slot, id.number, .content, content.bytes.len);
-            // h2's end of content alone, with no room for its frame.
+            // h2's end of content alone, with no space for its frame.
             if (failure == error.NoSpaceLeft) state.arm(slot, id.number, state.wait_for_head(slot, id.number, .content), 0);
             return failure;
         };
@@ -282,7 +282,7 @@ pub const State = struct {
         return taken;
     }
 
-    /// Ends the response to request `id` with a trailer section (RFC 9110 §6.5). One with no room
+    /// Ends the response to request `id` with a trailer section (RFC 9110 §6.5). One with no space
     /// for its frame, or that waits for a coded response's last bytes, waits for `writable`.
     pub fn write_trailers(state: *State, id: RequestId, fields: []const http.Field) SendError!void {
         const slot = try state.request_slot(id);
@@ -298,17 +298,17 @@ pub const State = struct {
 
     /// What the router's response asks, with no call of `Engine` (`engine_state_response.zig`):
     /// the bytes that the engine still reads in place and the wait for their release (design §8
-    /// step 46), and room in a TCP connection's output for content written there (decision 195).
+    /// step 46), and space in a TCP connection's output for content written there (decision 195).
     pub const held_len = engine_state_response.held_len;
     pub const wait_release = engine_state_response.wait_release;
     pub const place_body = engine_state_response.place_body;
     pub const placed_body = engine_state_response.placed_body;
 
-    /// Notes that request `number` found no room for `wait`: its `writable` comes once the slot's
-    /// room counter moves and the connection takes it.
+    /// Notes that request `number` found no space for `wait`: its `writable` comes once the slot's
+    /// space counter moves and the connection takes it.
     pub fn arm(state: *State, slot: u32, number: event.Number, wait: Wait, waiting_len: usize) void {
         const len = std.math.cast(u32, waiting_len) orelse std.math.maxInt(u32);
-        const since = state.room[slot];
+        const since = state.space[slot];
         if (state.is_tcp(slot)) {
             engine_state_tcp.table_of(state, slot).wait(number, since, wait, len);
         } else {
@@ -316,14 +316,14 @@ pub const State = struct {
         }
     }
 
-    /// What a head or a trailer section that found no room waits for. A TCP connection writes it
+    /// What a head or a trailer section that found no space waits for. A TCP connection writes it
     /// into its output alone, which takes it once empty; a QUIC slot's kind says.
     fn wait_for_head(state: *State, slot: u32, number: event.Number, wait: Wait) Wait {
         if (state.is_tcp(slot)) return .empty;
         return engine_state_quic.wait_for_head(state, slot, number, wait);
     }
 
-    /// A write of request `number` found room, so the request waits for none.
+    /// A write of request `number` found space, so the request waits for none.
     fn unarm(state: *State, slot: u32, number: event.Number) void {
         if (state.is_tcp(slot)) {
             const table = engine_state_tcp.table_of(state, slot);

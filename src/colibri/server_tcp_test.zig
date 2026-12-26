@@ -15,13 +15,13 @@ const server_support = @import("server_test_support.zig");
 const testing = std.testing;
 
 const greeting = "hello from colibri";
-/// The connections the test server holds, the router's requests at once, and its response room.
+/// The connections the test server holds, the router's requests at once, and its response space.
 const connections = 2;
 const response_buffer_bytes = 256;
-/// The buffers of the test client's reader and writer, and the room for a response.
+/// The buffers of the test client's reader and writer, and the space for a response.
 const client_buffer_len = 256;
 const response_len = 1024;
-/// The buffers of the test client's TLS records: std's client needs room for one record.
+/// The buffers of the test client's TLS records: std's client needs space for one record.
 const record_buffer_len = std.crypto.tls.Client.min_buffer_len;
 /// RFC 9110 §15.6.1: 500 (Internal Server Error).
 const internal_server_error: server.Status = .internal_server_error;

@@ -298,7 +298,7 @@ fn colliding_ids(storage: stream_incoming.Storage, ids: []u64) !void {
     return error.TestUnexpectedResult;
 }
 /// Candidates the search may try: each falls in a given bucket about once in `block_count`, so
-/// this many find two with room to spare.
+/// this many find two with capacity to spare.
 const candidates_max: usize = candidate_rounds * block_count;
 const candidate_rounds: usize = 64;
 

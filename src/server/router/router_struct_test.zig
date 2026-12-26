@@ -249,13 +249,13 @@ test "decision 127 ruling 4: an error of on_data before the head goes to the err
 
 test "decision 163 ruling 6: next writes a response over many events, and ends it itself" {
     var fixture: Fixture = .{};
-    fixture.recorder.room = 1;
+    fixture.recorder.space = 1;
     fixture.head("GET", "/count", true);
     try testing.expectEqualStrings("0", fixture.recorder.request_body_bytes());
     // Bounded: each writable event lets the engine take one byte more.
     for (0..Counter.digits.len + 1) |_| {
         if (fixture.recorder.ended) break;
-        fixture.recorder.room = 1;
+        fixture.recorder.space = 1;
         fixture.handle(.{ .writable = .{ .id = @bitCast(@as(u128, 1)), .user_data = fixture.recorder.user_data } });
     }
     try testing.expectEqualStrings(Counter.digits, fixture.recorder.request_body_bytes());
@@ -271,8 +271,8 @@ test "RFC 9110 §15.5.1: a stream route whose query lacks a required pair gets 4
 }
 
 /// Reports the recorder's unreported `writable` once it takes every byte again.
-fn writable_after_room(fixture: *Fixture) void {
-    fixture.recorder.room = std.math.maxInt(usize);
+fn writable_after_space(fixture: *Fixture) void {
+    fixture.recorder.space = std.math.maxInt(usize);
     fixture.handle(.{ .writable = .{ .id = @bitCast(@as(u128, 1)), .user_data = fixture.recorder.user_data } });
 }
 
@@ -280,10 +280,10 @@ test "decision 127 as amended: next runs while the request body is open" {
     var fixture: Fixture = .{};
     fixture.head("POST", "/duplex", false);
     // The engine takes two of the four bytes, and the rest waits for `writable`.
-    fixture.recorder.room = 2;
+    fixture.recorder.space = 2;
     fixture.body("abcd", false);
     try testing.expectEqual(0, fixture.app.nexts);
-    writable_after_room(&fixture);
+    writable_after_space(&fixture);
     try testing.expectEqualStrings("abcd", fixture.recorder.request_body_bytes());
     // The call wrote nothing while the body is open: no second call, and no cancel.
     try testing.expectEqual(1, fixture.app.nexts);
@@ -297,10 +297,10 @@ test "decision 127 as amended: next runs while the request body is open" {
 test "decision 127 as amended: calls that write while the body is open do not cancel" {
     var fixture: Fixture = .{};
     fixture.head("POST", "/duplex", false);
-    fixture.recorder.room = 2;
+    fixture.recorder.space = 2;
     fixture.body("abcd", false);
     fixture.app.write_on_next = true;
-    writable_after_room(&fixture);
+    writable_after_space(&fixture);
     // Each call wrote a byte that the engine took, so the router calls the route as often as one
     // event allows, and waits for the next event with the body open.
     try testing.expect(fixture.app.nexts > 1);
@@ -311,7 +311,7 @@ test "decision 163 ruling 4: a writable event before the body's end calls no fun
     var fixture: Fixture = .{};
     fixture.head("POST", "/whole", false);
     fixture.body("ab", false);
-    writable_after_room(&fixture);
+    writable_after_space(&fixture);
     try testing.expectEqual(0, fixture.app.bodies);
     try testing.expectEqual(0, fixture.recorder.head_count);
     fixture.body("c", true);

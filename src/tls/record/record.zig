@@ -25,7 +25,7 @@ pub const IdentityError = config_module.IdentityError;
 pub const State = record_provider.State;
 
 /// Bytes of a sealed alert record, chapulin's `alert_record_len` (RFC 9846 §5.2, §6). A client's
-/// `handshake` reads the server's flight only into an output with this much room left, so the
+/// `handshake` reads the server's flight only into an output with this much space left, so the
 /// alert of a refused flight fits the call that fails.
 pub const alert_record_len: usize = chapulin.alert_record_len;
 
@@ -144,7 +144,7 @@ pub const Client = struct {
         var consumed: usize = 0;
         // RFC 9846 §4.2.4: a client whose second ClientHello is unsent reads nothing before sending
         // it, and chapulin refuses the records until it is collected. RFC 9846 §6.2: nor does it
-        // read before the output has room for the alert it sends the server for a refused flight,
+        // read before the output has space for the alert it sends the server for a refused flight,
         // whole.
         if (!client.handshake_unsent and input.len > 0 and output.len - written >= alert_record_len) {
             const progress = try client.read_flight(input, output, written);
@@ -179,7 +179,7 @@ pub const Client = struct {
     /// The alert record a failed read staged, sealed once the client's write key is installed.
     /// None follows the server's own fatal alert (RFC 9846 §6.2).
     fn failure_alert(client: *Client, output: []u8) usize {
-        // The records of a presented certificate may have taken the room. The peer then reads the end
+        // The records of a presented certificate may have taken the space. The peer then reads the end
         // of the connection alone.
         if (output.len < alert_record_len) return 0;
         const alert_len = client.session.record_out(output) catch return 0;
@@ -247,7 +247,7 @@ pub const Client = struct {
     }
 };
 
-/// The lengths a server's session takes. `require_client` needs the room of the client's certificate
+/// The lengths a server's session takes. `require_client` needs the space of the client's certificate
 /// (chapulin's decision 324), and judges it by its pin (decision 202).
 const server_limits: chapulin.Limits = limits: {
     var limits = config_module.limits_of(chapulin);
@@ -379,7 +379,7 @@ test {
     _ = @import("record_client_certificate_test.zig");
     _ = @import("record_ticket_test.zig");
     _ = @import("record_parts_test.zig");
-    _ = @import("record_room_test.zig");
+    _ = @import("record_space_test.zig");
     // Sealing a peer's KeyUpdate needs the traffic secrets, which only a `KEYLOG=on` object logs.
     if (@hasDecl(chapulin.c, "ch_keylog")) _ = @import("record_keylog_test.zig");
 }

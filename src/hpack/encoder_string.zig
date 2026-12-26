@@ -42,47 +42,47 @@ fn write_by_two_measures(output: *Writer, octets: []const u8) core.Writer.Error!
 /// prefix (RFC 7541 §5.1).
 const varied_len_max = 40;
 const run_len_max = 220;
-/// The rooms the tests give a string past its raw literal's length: its length's bytes, and one
+/// The spaces the tests give a string past its raw literal's length: its length's bytes, and one
 /// byte more.
-const rooms_past_string = 3;
-const room_max = run_len_max + rooms_past_string;
+const spaces_past_string = 3;
+const space_max = run_len_max + spaces_past_string;
 /// What a buffer holds before a call.
 const untouched: u8 = 0xee;
 /// The byte values, 0 to 255.
 const octet_values = std.math.maxInt(u8) + 1;
 
 /// Fails, printing both outcomes, when `write_shorter` and the reference differ on `octets` with
-/// `room` bytes of output: in whether they fail, or in the bytes they leave written.
-fn expect_same(octets: []const u8, room: usize) !void {
-    var changed_buffer: [room_max]u8 = @splat(untouched);
-    var reference_buffer: [room_max]u8 = @splat(untouched);
-    var changed = Writer.init(changed_buffer[0..room]);
-    var reference = Writer.init(reference_buffer[0..room]);
+/// `space` bytes of output: in whether they fail, or in the bytes they leave written.
+fn expect_same(octets: []const u8, space: usize) !void {
+    var changed_buffer: [space_max]u8 = @splat(untouched);
+    var reference_buffer: [space_max]u8 = @splat(untouched);
+    var changed = Writer.init(changed_buffer[0..space]);
+    var reference = Writer.init(reference_buffer[0..space]);
     const changed_failed = if (write_shorter(&changed, octets)) false else |_| true;
     const reference_failed = if (write_by_two_measures(&reference, octets)) false else |_| true;
     const same = changed_failed == reference_failed and changed.offset == reference.offset and
         std.mem.eql(u8, &changed_buffer, &reference_buffer);
     if (same) return;
-    std.debug.print("first difference: string {x}, room {d}: write_shorter {} {x}, reference {} {x}\n", .{
-        octets, room, changed_failed, changed.written(), reference_failed, reference.written(),
+    std.debug.print("first difference: string {x}, space {d}: write_shorter {} {x}, reference {} {x}\n", .{
+        octets, space, changed_failed, changed.written(), reference_failed, reference.written(),
     });
     return error.TestUnexpectedResult;
 }
 
-/// Compares on `octets` in each room from none to one byte past its raw literal.
-fn expect_same_in_every_room(octets: []const u8) !void {
-    for (0..octets.len + rooms_past_string + 1) |room| try expect_same(octets, room);
+/// Compares on `octets` in each space from none to one byte past its raw literal.
+fn expect_same_in_every_space(octets: []const u8) !void {
+    for (0..octets.len + spaces_past_string + 1) |space| try expect_same(octets, space);
 }
 
 test "write_shorter writes what the reference writes for every string of up to two octets" {
     var octets: [2]u8 = undefined;
-    try expect_same_in_every_room(octets[0..0]);
+    try expect_same_in_every_space(octets[0..0]);
     for (0..octet_values) |first| {
         octets[0] = @intCast(first);
-        try expect_same_in_every_room(octets[0..1]);
+        try expect_same_in_every_space(octets[0..1]);
         for (0..octet_values) |second| {
             octets[1] = @intCast(second);
-            try expect_same_in_every_room(&octets);
+            try expect_same_in_every_space(&octets);
         }
     }
 }
@@ -92,13 +92,13 @@ test "write_shorter writes what the reference writes for strings that mix code l
     // Bytes that step through the table by a stride, so that the strings mix short and long codes.
     for ([_]usize{ 1, 7, 29, 131 }) |stride| {
         for (&octets, 0..) |*octet, index| octet.* = @truncate((index + 1) * stride);
-        for (0..octets.len + 1) |len| try expect_same_in_every_room(octets[0..len]);
+        for (0..octets.len + 1) |len| try expect_same_in_every_space(octets[0..len]);
     }
 }
 
 test "write_shorter writes what the reference writes for the strings a response carries" {
     const strings = [_][]const u8{ "", "8", "200", "text/plain; charset=utf-8", "colibri", "302", "307" };
-    for (strings) |text| try expect_same_in_every_room(text);
+    for (strings) |text| try expect_same_in_every_space(text);
 }
 
 test "write_shorter writes what the reference writes for runs that Huffman-code past a one-octet length" {
@@ -106,6 +106,6 @@ test "write_shorter writes what the reference writes for runs that Huffman-code 
     // RFC 7541 Appendix B: 'a', 'e' and '0' have codes of five bits, so their runs code shorter.
     for ("ae0") |octet| {
         @memset(&run, octet);
-        for (0..run.len + 1) |len| try expect_same_in_every_room(run[0..len]);
+        for (0..run.len + 1) |len| try expect_same_in_every_space(run[0..len]);
     }
 }

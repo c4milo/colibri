@@ -117,7 +117,7 @@ pub const Connection = struct {
     /// The frames colibri has to send to the peer (`connection_reply.zig`).
     replies: reply.Replies,
     /// Whether a stream that holds its credit keeps a WINDOW_UPDATE back, because the reply queue
-    /// had no room when the caller released it (`connection_data_release.zig`).
+    /// had no space when the caller released it (`connection_data_release.zig`).
     stream_credit_waiting: bool,
     /// Whether the section of the field block in progress is dropped once it is decoded: the
     /// stream it belongs to was refused, reset or never opened (`connection_headers.zig`).
@@ -290,7 +290,7 @@ pub const Connection = struct {
         return connection_request.write_request(connection, output, request.*, fields, indexing, end_stream);
     }
 
-    /// Writes as much of `payload` as the windows and the room allow: see `connection_send.zig`.
+    /// Writes as much of `payload` as the windows and the space allow: see `connection_send.zig`.
     pub fn write_data(
         connection: *Connection,
         output: []u8,
@@ -308,21 +308,21 @@ pub const Connection = struct {
     pub fn write_data_header(
         connection: *Connection,
         header: *[constants.protocol.frame_header_len]u8,
-        room_len: usize,
+        space_len: usize,
         stream_id: u32,
         payload_len: usize,
         end_stream: bool,
     ) SendError!DataWritten {
         connection.assert_preface_written();
-        return connection_send_data.write_data_header(connection, header, room_len, stream_id, payload_len, end_stream);
+        return connection_send_data.write_data_header(connection, header, space_len, stream_id, payload_len, end_stream);
     }
 
     /// The bytes of `payload_len` that `write_data` sends now on `stream_id` into a buffer of
-    /// `room_len` bytes: what both flow-control windows (RFC 9113 §6.9.1), the largest frame
+    /// `space_len` bytes: what both flow-control windows (RFC 9113 §6.9.1), the largest frame
     /// (§4.2) and the floor of decision 110 allow. 0 for a stream that takes no DATA frame now.
     /// A server's endpoint asks it to say when a response takes more (decision 119).
-    pub fn sendable_len(connection: *Connection, stream_id: u32, room_len: usize, payload_len: usize) usize {
-        return connection_send_window.sendable_len(connection, stream_id, room_len, payload_len);
+    pub fn sendable_len(connection: *Connection, stream_id: u32, space_len: usize, payload_len: usize) usize {
+        return connection_send_window.sendable_len(connection, stream_id, space_len, payload_len);
     }
 
     /// Writes a trailer section on `stream_id`, which ends colibri's side of the stream (RFC 9113
@@ -373,7 +373,7 @@ pub const Connection = struct {
     }
 
     /// Queues a RST_STREAM for `stream_id` (RFC 9113 §6.4), which `write_pending` writes:
-    /// see `connection_send.zig`. It needs no room, so a caller may reset every stream it holds
+    /// see `connection_send.zig`. It needs no space, so a caller may reset every stream it holds
     /// between two writes.
     pub fn reset_stream(connection: *Connection, stream_id: u32, error_code: u32) SendError!void {
         return connection_send.reset(connection, stream_id, error_code);
@@ -404,7 +404,7 @@ pub const Connection = struct {
         if (!connection.preface_done() or connection.tls_failed) return 0;
         const written = connection.replies.write(&connection.streams, output);
         if (!connection.stream_credit_waiting) return written;
-        // The first write made room for the credit a full queue kept back.
+        // The first write made space for the credit a full queue kept back.
         connection_data_release.queue_waiting(connection);
         return written + connection.replies.write(&connection.streams, output[written..]);
     }

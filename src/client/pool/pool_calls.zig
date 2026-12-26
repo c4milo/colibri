@@ -211,7 +211,7 @@ pub fn send_stream(pool: anytype, connection: ConnectionHandle, output: []u8, no
         pool.quiet = null;
         written = tcp.send(output, now_ns);
     }
-    // Decision 125: a call that leaves room in `output` wrote everything the connection could, and
+    // Decision 125: a call that leaves space in `output` wrote everything the connection could, and
     // one that writes nothing into the least output finds the connection blocked.
     if (written < output.len) link.send_outstanding = false;
     if (written == 0 and output.len >= constants.limits.stream_output_len_min) link.send_blocked = true;

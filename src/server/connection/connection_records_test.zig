@@ -221,7 +221,7 @@ test "RFC 9846 §5.1: a record that has not all arrived waits for its last octet
 }
 
 /// A request whose content is more than `plaintext_in_len` holds at once: records of the largest
-/// plaintext, then a record one byte longer than the room they leave in `plaintext_in_len`.
+/// plaintext, then a record one byte longer than the space they leave in `plaintext_in_len`.
 /// Test-only.
 const upload_records: usize = constants.limits.plaintext_in_len / tls_provider.constants.protocol.record_plaintext_len_max;
 const upload_tail_len: usize = constants.limits.plaintext_in_len % tls_provider.constants.protocol.record_plaintext_len_max + 1;
@@ -230,7 +230,7 @@ const upload_head = std.fmt.comptimePrint("POST / HTTP/1.1\r\nHost: a\r\nContent
 });
 var upload_content: [tls_provider.constants.protocol.record_plaintext_len_max]u8 = @splat('u');
 
-test "RFC 9846 §5.1: records open while the protocol's octets have room, and the rest wait" {
+test "RFC 9846 §5.1: records open while the protocol's octets have space, and the rest wait" {
     try attach_plain();
     var sealed = try record_at(0, plain_support.content_application_data, upload_head);
     for (0..upload_records) |_| sealed += try record_at(sealed, plain_support.content_application_data, &upload_content);
@@ -298,20 +298,20 @@ test "decision 169: an h11 request's decoder runs on the configuration's CPU fea
 }
 
 /// The bytes the output leaves free past records a send has not taken, in the test of a KeyUpdate
-/// read after the protocol's bytes filled the room. Test-only.
+/// read after the protocol's bytes filled the space. Test-only.
 const nearly_full_free: usize = 64;
 
-test "decision 182: a KeyUpdate read after the protocol's bytes filled the room still lets them seal, its answer first" {
+test "decision 182: a KeyUpdate read after the protocol's bytes filled the space still lets them seal, its answer first" {
     try attach_plain();
     // Records a send has not taken fill the output but for a few bytes, as when the socket is slow.
     const records_len = connection.output.len - nearly_full_free;
     connection.records_len = records_len;
     connection.output_len = records_len;
-    // The protocol's bytes fill the room that `room` gives.
-    const room = internal.room(connection);
-    try testing.expect(room.len > 0);
-    @memset(room, 'x');
-    internal.wrote(connection, room.len);
+    // The protocol's bytes fill the space that `space` gives.
+    const space = internal.space(connection);
+    try testing.expect(space.len > 0);
+    @memset(space, 'x');
+    internal.wrote(connection, space.len);
     // h2 notes a WINDOW_UPDATE it wrote at the end of the run, as `note_pending_write` does.
     connection.update_held_len = connection.output_len;
     // RFC 9846 §4.7.3: a KeyUpdate that asks for an answer arrives before the seal, and the
@@ -326,23 +326,23 @@ test "decision 182: a KeyUpdate read after the protocol's bytes filled the room 
     try testing.expectEqualSlices(u8, &plain_support.key_update_not_requested, update.content);
     const data = plain_support.open(sealed[header_len + update.content.len ..]).?;
     try testing.expectEqual(plain_support.content_application_data, data.content_type);
-    try testing.expectEqual(room.len, data.content.len);
+    try testing.expectEqual(space.len, data.content.len);
 }
 
-/// The bytes of records a send has not taken, in the test of the room's end. Test-only.
+/// The bytes of records a send has not taken, in the test of the space's end. Test-only.
 const records_in_flight: usize = 100;
 
-test "decision 182: over TLS the room asks the provider once for each length of the records" {
+test "decision 182: over TLS the space asks the provider once for each length of the records" {
     try attach_plain();
     plain_support.writable_calls = 0;
-    const first = internal.room(connection).len;
+    const first = internal.space(connection).len;
     try testing.expect(first > 0);
-    try testing.expectEqual(first, internal.room(connection).len);
+    try testing.expectEqual(first, internal.space(connection).len);
     try testing.expectEqual(1, plain_support.writable_calls);
-    // Records that a send has not taken move the room's end, and the provider answers again.
+    // Records that a send has not taken move the space's end, and the provider answers again.
     connection.records_len = records_in_flight;
     connection.output_len = records_in_flight;
-    _ = internal.room(connection);
-    _ = internal.room(connection);
+    _ = internal.space(connection);
+    _ = internal.space(connection);
     try testing.expectEqual(2, plain_support.writable_calls);
 }

@@ -103,7 +103,7 @@ const codings_max = std.enums.values(Coding).len;
 
 /// Takes a decoder of `coding` for the slot's response, or finds one it took already, and returns
 /// false when the coding's pool has none free. `gzip` and `deflate` share one decoder, and a head
-/// that waits for room offers again with the decoders its first try took.
+/// that waits for space offers again with the decoders its first try took.
 fn reserve(slot: *Slot, pools: Pools, coding: Coding) bool {
     switch (coding) {
         .gzip, .deflate => {
@@ -233,16 +233,16 @@ pub fn decode(slot: *Slot, octets: []const u8, cpu_features: h11.coding.CpuFeatu
     const response = slot.response;
     slot.coded_len += octets.len;
     var taken: usize = 0;
-    // The last bytes of a stream, its checksum, decode to nothing, so they are fed with room for
+    // The last bytes of a stream, its checksum, decode to nothing, so they are fed with space for
     // one byte that must stay unwritten.
     var spill: [1]u8 = undefined;
     // Bounded: each pass takes a byte or writes one, and the body holds `body.len`.
     for (0..octets.len + response.body.len + 1) |_| {
         if (taken == octets.len) return;
-        const room = response.body[response.body_len..];
-        const output = if (room.len > 0) room else &spill;
+        const space = response.body[response.body_len..];
+        const output = if (space.len > 0) space else &spill;
         const progress = try step(slot, octets[taken..], output, cpu_features);
-        if (room.len == 0 and progress.written > 0) return error.NoSpaceLeft;
+        if (space.len == 0 and progress.written > 0) return error.NoSpaceLeft;
         taken += progress.consumed;
         response.body_len += progress.written;
     }

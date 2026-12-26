@@ -156,7 +156,7 @@ test "RFC 7838 §3: an h2 response's Alt-Svc over TLS names h3 for take_alt_svc"
     try testing.expectEqual(@as(u16, 443), advert.h3.port);
 }
 
-/// Room for an ALTSVC frame the tests' server writes. Test-only.
+/// Space for an ALTSVC frame the tests' server writes. Test-only.
 const altsvc_frame_len: usize = 64;
 
 /// What the client learned from an ALTSVC frame on `stream_id` naming `origin`, which the server

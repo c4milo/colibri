@@ -13,7 +13,7 @@ const filler: u8 = 0x55;
 
 /// The entries of each router the tests start: more than one, so `init` writes past the first.
 const requests = 2;
-/// Each buffer of the small router: room enough that each nested field holds one.
+/// Each buffer of the small router: space enough that each nested field holds one.
 const small_bytes = 64;
 /// Each buffer of the large router: large enough that `.{}` copies its default from a constant, as
 /// a program's router does.

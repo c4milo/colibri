@@ -18,7 +18,7 @@
 //! count, and delivers the blocks in file order. A request block that blocks is kept, and decoded
 //! once `ready_stream` names its stream. The sections, in stream ID order, must be the input's
 //! header sets, line for line. The acknowledgment mode is what the encoder assumed of a decoder
-//! it could not hear, so a decoder reading the file needs nothing from it, and the decoder's own
+//! it could not receive, so a decoder reading the file needs nothing from it, and the decoder's own
 //! instructions are written and dropped.
 //!
 //! Two things come from the format rather than RFC 9204. The page starts the table at its maximum
@@ -58,8 +58,8 @@ const file_bytes_max = 16 << 20;
 /// The encoder stream's ID in the offline format.
 pub const encoder_stream_id: u64 = 0;
 
-/// Room for every instruction the decoder may have to send at once, each a few bytes.
-const decoder_stream_room: usize = 4096;
+/// Space for every instruction the decoder may have to send at once, each a few bytes.
+const decoder_stream_space: usize = 4096;
 
 const exit_mismatch: u8 = 1;
 const exit_usage: u8 = 2;
@@ -318,7 +318,7 @@ pub fn decode(arena: Allocator, stream_id: u64, octets: []const u8) !?[]const Li
 }
 
 pub fn drop_decoder_stream() void {
-    var sink: [decoder_stream_room]u8 = undefined;
+    var sink: [decoder_stream_space]u8 = undefined;
     var writer = Writer.init(&sink);
     decoder.write_decoder_stream(&writer);
 }

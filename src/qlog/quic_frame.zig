@@ -255,7 +255,7 @@ pub fn transport_error(text: *TextWriter, name: []const u8, error_code: u64) Err
 
 const testing = std.testing;
 
-/// Room for the longest frame a test writes.
+/// Space for the longest frame a test writes.
 const test_buffer_len = 256;
 
 fn expect_frame(expected: []const u8, comptime write: anytype, arguments: anytype) !void {

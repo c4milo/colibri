@@ -74,7 +74,7 @@ test "RFC 9114 §4.1.2: a request whose stream ends short of its content-length 
     const declared = [_]support.Field{.{ .name = "content-length", .value = "5" }};
     _ = try support.request_with_fields("POST", "/upload", &declared);
     try support.pump(support.rounds_default);
-    // Decision 116 as amended: h3 refuses the stream before the caller hears of its request.
+    // Decision 116 as amended: h3 refuses the stream before the caller learns of its request.
     try testing.expectEqual(null, support.nth(.request, 0));
     try testing.expectEqual(null, support.nth(.cancelled, 0));
     try testing.expectEqual(1, connection.resets_sent);

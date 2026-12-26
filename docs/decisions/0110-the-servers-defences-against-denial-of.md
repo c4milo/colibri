@@ -159,7 +159,7 @@ the same limits whichever protocol carries a request.
 - **A request body over h3.** Its wait starts at the call that reads its request's head,
   also when the request waits for a 100 (Continue) (decision 116), and ends with its content
   or its stream. Only the data of its DATA frames counts (RFC 9114 §7.2.1), and only while
-  the caller still hears of the request. A body under the rate or past the cap ends its
+  the caller still learns of the request. A body under the rate or past the cap ends its
   request alone:
   - with no final response begun, a 408 and a STOP_SENDING with H3_NO_ERROR;
   - with a final response begun and not ended, a reset with H3_REQUEST_CANCELLED;
@@ -213,7 +213,7 @@ The alternatives refused:
   connection after some number of late heads. It needs a second limit and a count, and a
   client that stays under the count holds the connection for as long as it likes.
 - Leaving a connection that brings partial heads alone to the caller. The caller never
-  hears of a request whose head is not whole, so it has nothing to decide with.
+  learns of a request whose head is not whole, so it has nothing to decide with.
 - Resetting a response that ended when its request's body falls short. Over TCP the
   response's bytes are ahead of the RST_STREAM and arrive. A QUIC stream that is reset
   sends its bytes no more (RFC 9000 §3.1), so the client would lose a whole response.

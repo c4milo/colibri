@@ -286,7 +286,7 @@ fn on_piece(connection: *QuicConnection, stream_id: u64, len: u64) void {
         connection.h3.release_data(&connection.transport, stream_id, len);
         return;
     };
-    const copied = connection.h3.peek_data(&connection.transport, stream_id, response_write.piece_room(slot));
+    const copied = connection.h3.peek_data(&connection.transport, stream_id, response_write.piece_space(slot));
     response_write.hold_len(slot, copied);
 }
 

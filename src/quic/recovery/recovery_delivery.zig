@@ -264,7 +264,7 @@ test "§4.1.2.4: the mark of an application limit holds until its packets are de
     delivery.check_application_limited(false, 10 * test_datagram_len, 10 * test_datagram_len);
     delivery.check_application_limited(true, test_datagram_len, 10 * test_datagram_len);
     try testing.expectEqual(0, delivery.application_limited_until);
-    // The sender ran out of data with room in the window.
+    // The sender ran out of data with capacity in the window.
     delivery.check_application_limited(false, test_datagram_len, 10 * test_datagram_len);
     try testing.expectEqual(test_datagram_len, delivery.application_limited_until);
     const second = test_send(&delivery, 1, test_start_ns + test_millisecond_ns, test_datagram_len);

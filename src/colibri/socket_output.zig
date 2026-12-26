@@ -21,7 +21,7 @@ pub const Output = struct {
     }
 
     /// Where the connection writes what the socket sends next.
-    pub fn room(output: *Output) []u8 {
+    pub fn space(output: *Output) []u8 {
         return output.octets[output.len..];
     }
 
@@ -51,17 +51,17 @@ threadlocal var test_output: Output align(@alignOf(Output)) = undefined;
 
 test "design §8 step 79: a client's output appends after a send in flight, and empties once all went" {
     test_output.clear();
-    @memcpy(test_output.room()[0..3], "abc");
+    @memcpy(test_output.space()[0..3], "abc");
     test_output.wrote(3);
     const first = test_output.unsent();
     try testing.expectEqualStrings("abc", first);
     // While the send writes "abc", the connection writes after it.
-    @memcpy(test_output.room()[0..2], "de");
+    @memcpy(test_output.space()[0..2], "de");
     test_output.wrote(2);
     test_output.took(2);
     try testing.expectEqualStrings("cde", test_output.unsent());
     try testing.expectEqual(@intFromPtr(first.ptr) + 2, @intFromPtr(test_output.unsent().ptr));
     test_output.took(3);
     try testing.expectEqual(0, test_output.unsent().len);
-    try testing.expectEqual(constants.limits.socket_output_len, test_output.room().len);
+    try testing.expectEqual(constants.limits.socket_output_len, test_output.space().len);
 }

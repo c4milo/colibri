@@ -21,7 +21,7 @@ program, and so did one cancel after the peer's DATA filled the queue with WINDO
 - The queue holds the replies to the frames colibri reads, under the same limit. One frame
   requires at most one reply about one stream, which `receive` now asserts, so the free slot
   `is_full` leaves holds it.
-- `reset_stream` keeps its signature, and no longer depends on room.
+- `reset_stream` keeps its signature, and no longer depends on space.
 
 The alternatives refused:
 - A queue sized for every reply that can wait to be sent. A server's resets need active streams, so
@@ -36,4 +36,4 @@ The alternatives refused:
   the frames it has to send, and the simulator's bound on them, for no case the queue fails.
 
 `spec/tla/h2_flow_control` models the caller's resets: the queue stays within its limit with
-the resets on the records, and passes it with the resets queued and no room checked.
+the resets on the records, and passes it with the resets queued and no space checked.

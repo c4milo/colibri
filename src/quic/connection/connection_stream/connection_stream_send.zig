@@ -2,7 +2,7 @@
 //! their bytes read from the caller's stream provider (decision 57). Part of design §8 step 9e.
 //!
 //! The caller opens a stream and says how far its bytes reach with `supply`. It passes no
-//! bytes: `send` reads them through the provider when a packet has room, and reads a lost range
+//! bytes: `send` reads them through the provider when a packet has capacity, and reads a lost range
 //! again the same way. Lost ranges go first (RFC 9000 §13.3), and new bytes wait while any is
 //! unsent, which is what bounds the lost table (decision 57).
 //!
@@ -187,7 +187,7 @@ fn drop_unneeded(streams: *Streams) void {
 
 /// Frames the new bytes of the stream RFC 9000 §2.3's order puts first: the lowest priority
 /// value, and among streams of one value, the next after the one that sent last, so they take
-/// turns. A stream that frames nothing, for want of room or of bytes from the provider, gives way
+/// turns. A stream that frames nothing, for want of capacity or of bytes from the provider, gives way
 /// to the next.
 fn write_new(connection: *Connection, stream_provider: StreamProvider, output: []u8) Written {
     // Design §8 step 29d.16: only a marked slot may have new bytes to send, and a slot this call
@@ -309,7 +309,7 @@ fn frame(stream_provider: StreamProvider, range: Range, output: []u8) Written {
     if (range.len > 0 and data_len == 0) return .{};
     const fin = range.fin and data_len == range.len;
     var writer = Writer.init(output[0..header_len]);
-    // The header was measured for exactly this room, so it cannot fall short.
+    // The header was measured for exactly this capacity, so it cannot fall short.
     frame_stream.write_stream_header(&writer, .{
         .stream_id = range.stream_id,
         .offset = range.offset,

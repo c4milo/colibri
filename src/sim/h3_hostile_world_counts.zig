@@ -14,7 +14,7 @@ pub const Counts = struct {
     /// Datagrams carried, both ways.
     datagrams: u64 = 0,
     /// The events `receive` returned, and those of them that are a message's head, content
-    /// written to the caller's room, and content held in `quic` (`data_available`).
+    /// written to the caller's space, and content held in `quic` (`data_available`).
     events: u64 = 0,
     heads: u64 = 0,
     contents: u64 = 0,

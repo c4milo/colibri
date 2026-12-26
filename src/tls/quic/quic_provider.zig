@@ -194,13 +194,13 @@ fn pull_staged(role: anytype) void {
     const state = &role.state;
     // Bounded by the levels, of which RFC 9001 §4.1.4 names three.
     for (&state.outgoing, &state.outgoing_len, 0..) |*storage, *len, level| {
-        const room = storage[len.*..];
+        const space = storage[len.*..];
         // chapulin refuses a capacity of 0, and nothing is staged at a level with nothing to send.
-        const written = role.session.crypto_out(@enumFromInt(level), room) catch |failure| {
+        const written = role.session.crypto_out(@enumFromInt(level), space) catch |failure| {
             if (failure == error.Cap) state.overflowed = true;
             continue;
         };
-        assert(written <= room.len);
+        assert(written <= space.len);
         len.* += written;
     }
 }

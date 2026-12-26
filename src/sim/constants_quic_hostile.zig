@@ -116,21 +116,21 @@ pub const active_connection_ids: u64 = 4;
 pub const datagram_len: usize = 1500;
 pub const payload_len: usize = 1280;
 
-/// The bytes after each room the program gives a call. A call that writes past its room changes
+/// The bytes after each space the program gives a call. A call that writes past its space changes
 /// one of them.
 pub const guard_len: usize = 16;
 pub const guard_octet: u8 = 0xa5;
 
-/// The rooms the program gives `send`: none, less than a packet, RFC 9000 §14.1's smallest
+/// The spaces the program gives `send`: none, less than a packet, RFC 9000 §14.1's smallest
 /// datagram, and a whole datagram.
-pub const room_short: usize = 64;
-pub const room_smallest: usize = 1200;
-pub const send_rooms = [_]usize{ 0, room_short, room_smallest, datagram_len };
+pub const space_short: usize = 64;
+pub const space_smallest: usize = 1200;
+pub const send_spaces = [_]usize{ 0, space_short, space_smallest, datagram_len };
 
-/// The rooms the program gives `read` and `peek`.
+/// The spaces the program gives `read` and `peek`.
 pub const read_short: usize = 64;
 pub const read_len: usize = 4096;
-pub const read_rooms = [_]usize{ 0, 1, read_short, read_len };
+pub const read_spaces = [_]usize{ 0, 1, read_short, read_len };
 
 /// The bytes a STREAM or CRYPTO frame of the peer carries, and the bytes one `supply` adds.
 pub const data_short: u64 = 64;
@@ -152,8 +152,8 @@ comptime {
     assert(check_seeds_default > 0 and steps > 0 and known_streams_max > 0);
     assert(stalled_one_in > 0 and silent_one_in > 0 and no_ecn_one_in > 0 and hostile_one_in > 0);
     assert(burst_one_in > 0 and burst_short_max > 1 and burst_long_one_in > 0);
-    assert(send_rooms[send_rooms.len - 1] == datagram_len);
-    assert(read_rooms[read_rooms.len - 1] == read_len);
+    assert(send_spaces[send_spaces.len - 1] == datagram_len);
+    assert(read_spaces[read_spaces.len - 1] == read_len);
     assert(data_long + guard_len <= payload_len and payload_len < datagram_len);
     assert(two_minutes_ns > idle_timeout_ms * millisecond_ns);
 }

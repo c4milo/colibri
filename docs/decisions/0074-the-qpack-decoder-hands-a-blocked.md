@@ -31,7 +31,7 @@ none of the section's bytes:
   high blocks a stream for nothing.
 
 The alternatives refused:
-- The decoder copies a blocked section's bytes. That needs room for `blocked_streams_max`
+- The decoder copies a blocked section's bytes. That needs space for `blocked_streams_max`
   sections, and the caller already holds the bytes.
 - A callback when a stream unblocks. Design §4 forbids colibri a call into the caller at a
   time of its choosing.

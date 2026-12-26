@@ -1,7 +1,7 @@
 //! How the program of the endpoint check answers one request (design §8 step 21b.5, decision
 //! 119): the word it sets, the content it writes in pieces of drawn lengths, the trailer section
 //! some answers over h2 and h3 end with, and the requests it cancels part way. A write that finds
-//! no room waits for the request's `writable`, and P6 repeats it once nothing moves: it must take
+//! no space waits for the request's `writable`, and P6 repeats it once nothing moves: it must take
 //! nothing still.
 //!
 //! Every draw comes from the program's own stream, in the order the requests' events arrive.
@@ -46,7 +46,7 @@ pub const Answer = struct {
     trailers: bool = false,
     /// The program cancels the request once this many pieces went out: 0 before its head.
     cancel_after: ?u32 = null,
-    /// The last write found no room, so the request waits for its `writable`.
+    /// The last write found no space, so the request waits for its `writable`.
     waiting: bool = false,
     /// The instant of the run the program starts the answer at, at the earliest.
     due_ms: u64 = 0,
@@ -107,7 +107,7 @@ const h2_major: u8 = 2;
 /// What one write did to an answer.
 const Step = enum { more, moved, stopped };
 
-/// Writes the unsent part of the request's answer, until it is whole, waits for room, or is
+/// Writes the unsent part of the request's answer, until it is whole, waits for space, or is
 /// cancelled. Returns whether the endpoint took anything.
 pub fn write(program: *Program, request: *Request, random: *Random) Violation!bool {
     if (request.answer.waiting or !request.open or program.now_ms < request.answer.due_ms) return false;
@@ -186,7 +186,7 @@ fn write_trailer_section(program: *Program, request: *Request) Violation!Step {
     return .more;
 }
 
-/// A write found no room, so the request waits for its `writable`; or its connection closes and
+/// A write found no space, so the request waits for its `writable`; or its connection closes and
 /// writes no more, so the program waits for its `cancelled`.
 fn refused(program: *Program, request: *Request, failure: server.SendError) Violation!Step {
     switch (failure) {
@@ -209,7 +209,7 @@ pub fn due_ms(request: *const Request, now_ms: u64) ?u64 {
     };
 }
 
-/// P6: repeats the write a waiting request found no room for. Returns whether the endpoint took
+/// P6: repeats the write a waiting request found no space for. Returns whether the endpoint took
 /// it, which it may not with no `writable` first.
 pub fn probe(program: *Program, request: *Request) Violation!bool {
     const answer = &request.answer;

@@ -48,7 +48,7 @@ pub fn end_content(connection: *Connection, slot: *Slot) bool {
     // RFC 9112 §6.2: a body of a declared length ends with its last byte, and RFC 9112 §7.1: a
     // chunked body ends with the last chunk. The next head may follow.
     // RFC 9112 §7.1.2: the last chunk carries the request's trailer section (decision 152).
-    if (session.writer.open()) connection.output_len += session.write_end(internal.room(connection), slot.request.trailers) catch {
+    if (session.writer.open()) connection.output_len += session.write_end(internal.space(connection), slot.request.trailers) catch {
         // `check_request` refused every trailer h11 refuses, and a section past
         // `field_section_size_max`, which an empty output holds whole (see the comptime block).
         assert(connection.output_len > 0);
@@ -72,9 +72,9 @@ pub fn write_content(connection: *Connection, slot: *Slot) void {
     // trailer section goes as one chunk, with no copy too (RFC 9112 §7.1.2).
     if (slot.request.streamed.request or event_internal.chunked(slot.request)) return open_chunk(connection, slot);
     const left = slot.piece.len - slot.piece_sent;
-    const take = @min(left, internal.room(connection).len, internal.record_fill(connection));
+    const take = @min(left, internal.space(connection).len, internal.record_fill(connection));
     if (take == 0) return;
-    const written = connection.session.h11.write_body(internal.room(connection), slot.piece[slot.piece_sent..][0..take]) catch {
+    const written = connection.session.h11.write_body(internal.space(connection), slot.piece[slot.piece_sent..][0..take]) catch {
         // RFC 9112 §9.6: the connection closed, and no more of the body goes out.
         slot.content_stopped = true;
         return;
@@ -93,7 +93,7 @@ fn open_chunk(connection: *Connection, slot: *Slot) void {
     const left = slot.piece.len - slot.piece_sent;
     // RFC 9112 §7.1: a chunk-size of 0 is the last chunk, which `end_content` writes.
     if (left == 0) return;
-    const written = session.write_chunk_head(internal.room(connection), left) catch |failure| switch (failure) {
+    const written = session.write_chunk_head(internal.space(connection), left) catch |failure| switch (failure) {
         // The head goes out once `send` has taken what the output holds.
         error.OutputTooSmall => return,
         // The writer is chunked, its last chunk went out whole, and the piece is not empty.

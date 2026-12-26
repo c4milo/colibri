@@ -52,9 +52,9 @@ test "decision 103: content the output took in part gets no done until its last 
     _ = try support.receive_copy(try h2_support.request_frame(1, "/", true));
     try connection.respond(1, .{ .status = ok, .end = false });
     _ = support.drain();
-    // Room for a DATA frame's header and three bytes of its payload.
-    const room: usize = h2.constants.protocol.frame_header_len + 3;
-    connection.output_len = support.server_constants.limits.output_len - room;
+    // Space for a DATA frame's header and three bytes of its payload.
+    const space: usize = h2.constants.protocol.frame_header_len + 3;
+    connection.output_len = support.server_constants.limits.output_len - space;
     try testing.expectEqual(3, try connection.write_body(1, .{ .bytes = "hello", .end = true }));
     try expect_nothing();
     connection.output_len = 0;

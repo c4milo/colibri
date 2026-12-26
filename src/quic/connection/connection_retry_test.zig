@@ -58,7 +58,7 @@ const datagram_len: usize = 512;
 var datagram: [datagram_len]u8 = undefined;
 /// Where a built packet goes, apart from the Retry `datagram` holds.
 pub var output: [datagram_len]u8 = undefined;
-/// More handshake bytes than a packet can hold, so what bounds a payload is the room the header
+/// More handshake bytes than a packet can hold, so what bounds a payload is the capacity the header
 /// left rather than what the provider has to write.
 const filler_octet: u8 = 0x6d;
 const filler: [datagram_len]u8 = @splat(filler_octet);
@@ -247,7 +247,7 @@ fn parameters() Parameters {
     return held;
 }
 
-/// A client that has sent its first Initial to S1 and heard nothing back, which is the state
+/// A client that has sent its first Initial to S1 and received nothing back, which is the state
 /// RFC 9000 §17.2.5.2 has a Retry arrive in.
 pub fn open_as(role: connection_module.Role) void {
     checker.init();
@@ -413,7 +413,7 @@ test "RFC 9000 §17.2.2: the Token Length and Token are counted when the header 
     suite_holder.init();
     var provider_holder: build_test.Fake = .{ .unsent_handshake = &filler, .unsent_handshake_level = .initial };
     var scratch: packet_build.DefaultScratch = .{};
-    // A header sized without its Token leaves room for bytes the packet cannot hold, so the
+    // A header sized without its Token leaves capacity for bytes the packet cannot hold, so the
     // payload overruns the output and the suite refuses to seal. Building at all is the check.
     const built = (try packet_build.build(
         &test_connection,

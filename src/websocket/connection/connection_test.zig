@@ -19,10 +19,10 @@ const ping_unmasked = "\x89\x05\x48\x65\x6c\x6c\x6f";
 /// RFC 6455 §5.7: the masked Pong that answers it.
 const pong_masked = "\x8a\x85\x37\xfa\x21\x3d\x7f\x9f\x4d\x51\x58";
 
-/// Room for the frames a test writes.
-const room = 512;
-/// The room for decompressed bytes of a connection that reads no compressed message.
-var no_room: [0]u8 = .{};
+/// Space for the frames a test writes.
+const space = 512;
+/// The space for decompressed bytes of a connection that reads no compressed message.
+var no_space: [0]u8 = .{};
 
 test "RFC 6455 §5.7: a client reads the unmasked text message" {
     var first = support.init(.client);
@@ -55,7 +55,7 @@ test "RFC 6455 §5.5.3: the Pong carries the Ping's payload, masked by a client"
     var log: Log = .{};
     try support.feed(&connection, ping_unmasked, 1, &log);
     try testing.expectEqualStrings("ping(Hello);", log.text());
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     const written = connection.write_pending(&output, support.example_key);
     try testing.expectEqualSlices(u8, pong_masked, output[0..written]);
     try testing.expect(!connection.has_unsent_frames());
@@ -65,13 +65,13 @@ test "RFC 6455 §5.5.3: the Pong carries the Ping's payload, masked by a client"
 test "RFC 6455 §5.5.3: a Pong answers the most recent Ping alone" {
     var connection = support.init(.server);
     var log: Log = .{};
-    var frames: [room]u8 = undefined;
+    var frames: [space]u8 = undefined;
     var client = support.init(.client);
     var len = try client.write_ping(&frames, "one", support.example_key);
     len += try client.write_ping(frames[len..], "two", support.example_key);
     try support.feed(&connection, frames[0..len], len, &log);
     try testing.expectEqualStrings("ping(one);ping(two);", log.text());
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     const written = connection.write_pending(&output, null);
     try testing.expectEqualSlices(u8, &.{ 0x8a, 0x03, 't', 'w', 'o' }, output[0..written]);
     try testing.expect(!connection.has_unsent_frames());
@@ -174,7 +174,7 @@ test "RFC 6455 §5.2: a message of no bytes, whole and in fragments" {
 }
 
 test "RFC 6455 §5.7: each role writes the example's frame" {
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     var server = support.init(.server);
     var sent = try server.write_data(&output, "Hello", .{ .kind = .text });
     try testing.expectEqualSlices(u8, hello_unmasked, output[0..sent.written]);
@@ -193,7 +193,7 @@ test "RFC 6455 §5.7: each role writes the example's frame" {
 }
 
 test "RFC 6455 §5.4: a payload that the output does not hold leaves in fragments" {
-    const text = "a message that is longer than the room of one frame";
+    const text = "a message that is longer than the space of one frame";
     for ([_]connection_module.Role{ .client, .server }) |role| {
         var sender = support.init(role);
         var receiver = support.init(if (role == .client) .server else .client);
@@ -215,21 +215,21 @@ test "RFC 6455 §5.4: a payload that the output does not hold leaves in fragment
     }
 }
 
-test "RFC 6455 §5.2: a frame that fills the room takes the header of its own length" {
+test "RFC 6455 §5.2: a frame that fills the space takes the header of its own length" {
     const payload: [1000]u8 = @splat('x');
-    // Each case: the role, the room, the payload bytes the frame takes, and the frame's bytes.
-    const Case = struct { role: connection_module.Role, room_len: usize, consumed: usize, written: usize };
+    // Each case: the role, the space, the payload bytes the frame takes, and the frame's bytes.
+    const Case = struct { role: connection_module.Role, space_len: usize, consumed: usize, written: usize };
     const cases = [_]Case{
-        .{ .role = .server, .room_len = 200, .consumed = 196, .written = 200 },
-        .{ .role = .server, .room_len = 129, .consumed = 125, .written = 127 },
-        .{ .role = .server, .room_len = 125, .consumed = 123, .written = 125 },
-        .{ .role = .client, .room_len = 200, .consumed = 192, .written = 200 },
+        .{ .role = .server, .space_len = 200, .consumed = 196, .written = 200 },
+        .{ .role = .server, .space_len = 129, .consumed = 125, .written = 127 },
+        .{ .role = .server, .space_len = 125, .consumed = 123, .written = 125 },
+        .{ .role = .client, .space_len = 200, .consumed = 192, .written = 200 },
     };
     for (cases) |case| {
         var sender = support.init(case.role);
         var output: [200]u8 = undefined;
         const key: ?frame.MaskKey = if (case.role == .client) support.example_key else null;
-        const sent = try sender.write_data(output[0..case.room_len], &payload, .{ .kind = .binary, .mask_key = key });
+        const sent = try sender.write_data(output[0..case.space_len], &payload, .{ .kind = .binary, .mask_key = key });
         try testing.expectEqual(Connection.Sent{ .consumed = case.consumed, .written = case.written, .ended = false }, sent);
     }
 }
@@ -248,7 +248,7 @@ test "RFC 6455 §5.2: the header's length takes two and eight bytes for longer p
         var received: usize = 0;
         var offset: usize = 0;
         for (0..len + 8) |_| {
-            const got = try receiver.receive(output[offset..sent.written], &no_room);
+            const got = try receiver.receive(output[offset..sent.written], &no_space);
             offset += got.consumed;
             const event = got.event orelse continue;
             if (event == .data) received += event.data.len;
@@ -258,9 +258,9 @@ test "RFC 6455 §5.2: the header's length takes two and eight bytes for longer p
     }
 }
 
-test "RFC 6455 §5.4: a message in progress refuses another kind, and no room is an error" {
+test "RFC 6455 §5.4: a message in progress refuses another kind, and no space is an error" {
     var connection = support.init(.server);
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     _ = try connection.write_data(&output, "a", .{ .kind = .text, .last = false });
     try testing.expectError(error.MessageInProgress, connection.write_data(&output, "b", .{ .kind = .binary }));
     try testing.expectError(error.NoSpaceLeft, connection.write_data(output[0..2], "b", .{ .kind = .text }));
@@ -276,7 +276,7 @@ test "RFC 6455 §5.4: a message in progress refuses another kind, and no room is
 
 test "RFC 6455 §5.5: a Ping's payload holds 125 bytes at most" {
     var connection = support.init(.server);
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     const payload: [126]u8 = @splat('p');
     try testing.expectError(error.PayloadTooLong, connection.write_ping(&output, &payload, null));
     try testing.expectError(error.PayloadTooLong, connection.write_pong(&output, &payload, null));

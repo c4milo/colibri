@@ -5,7 +5,7 @@
 //! memory the program supplies: `memory_bytes` of those counts gives its size (decisions 125 and
 //! 126). h11 carries one
 //! exchange at a time on a connection, so the pool opens another connection when an exchange
-//! waits and no open one has room for it. This pool speaks h11 alone, in cleartext, and holds no
+//! waits and no open one has space for it. This pool speaks h11 alone, in cleartext, and holds no
 //! QUIC state (decision 124).
 //!
 //! Each connection the pool opens is a socket of its own. Each `open` names the connection, by its
@@ -218,7 +218,7 @@ fn open_socket(open: client.Open) !void {
     pool.start_tcp(open.connection, 0, null) catch return error.ExchangeWrong;
 }
 
-/// Writes the bytes of `connection` into its socket, until a call leaves room in `output`: that
+/// Writes the bytes of `connection` into its socket, until a call leaves space in `output`: that
 /// call wrote all the bytes the connection had (decision 125).
 fn send_bytes(connection: client.ConnectionHandle, now_ns: u64) !void {
     if (!std.meta.eql(sockets[connection.slot], connection)) return error.ExchangeWrong;
@@ -231,7 +231,7 @@ fn send_bytes(connection: client.ConnectionHandle, now_ns: u64) !void {
 }
 
 /// Closes the socket of `connection`. The bytes it held are dropped with it, and the server
-/// hears the close.
+/// receives the close.
 fn close_socket(connection: client.ConnectionHandle) void {
     const slot = connection.slot;
     assert(std.meta.eql(sockets[slot], connection));

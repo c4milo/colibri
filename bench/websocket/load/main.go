@@ -6,7 +6,7 @@
 //	websocket-load -url ws://127.0.0.1:18480/echo -connections 8 -in-flight 16 -messages 200000 -bytes 64 [-deflate]
 //
 // Each connection keeps -in-flight messages on their way at most. It writes every message that
-// its window has room for in one write, then reads echoes, so a server reads several messages
+// its window has space for in one write, then reads echoes, so a server reads several messages
 // at once when it is the slower side. Every message of a run holds the same bytes. With
 // -deflate the client offers permessage-deflate with no context takeover on either side, sends
 // each message compressed, and requires each echo compressed.
@@ -225,12 +225,12 @@ func (c *connection) exchange(messages int) error {
 	buffer := make([]byte, 2*len(c.message)+readSpare)
 	held, sent := 0, 0
 	for c.echoed < messages {
-		room := min(c.run.inFlight-(sent-c.echoed), messages-sent)
-		if room > 0 {
-			if _, err := c.conn.Write(c.batch[:room*c.frameLen]); err != nil {
+		space := min(c.run.inFlight-(sent-c.echoed), messages-sent)
+		if space > 0 {
+			if _, err := c.conn.Write(c.batch[:space*c.frameLen]); err != nil {
 				return err
 			}
-			sent += room
+			sent += space
 		}
 		if held == len(buffer) {
 			return errors.New("a frame longer than the read buffer")

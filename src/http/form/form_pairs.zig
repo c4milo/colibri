@@ -109,7 +109,7 @@ fn flush_held(comptime Fields: type, pairs: *Pairs(Fields), writer: *core.Writer
 
 fn start_sequence(comptime Fields: type, pairs: *Pairs(Fields), writer: *const core.Writer, values: *const form_fields.Values(Fields)) ReadError!void {
     assert(!pairs.started and pairs.side == .name);
-    if (!form_fields.has_room(Fields, values)) return error.Full;
+    if (!form_fields.has_space(Fields, values)) return error.Full;
     pairs.started = true;
     pairs.name_len = 0;
     pairs.name_too_long = false;

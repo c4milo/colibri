@@ -45,7 +45,7 @@ pub const Direction = struct {
         return direction.octets[direction.consumed..direction.handed];
     }
 
-    pub fn room(direction: *Direction) []u8 {
+    pub fn space(direction: *Direction) []u8 {
         return direction.octets[direction.handed..];
     }
 
@@ -146,7 +146,7 @@ test "a reader that consumed whole sends over TLS opened what they sealed, and o
 test "decision 138: a send in cleartext hands out the protocol's octets, staged or not" {
     var direction: Direction = .{};
     direction.stage("HEAD");
-    @memcpy(direction.room()[0..5], "HEADx");
+    @memcpy(direction.space()[0..5], "HEADx");
     direction.note_send(false, 4, 5, "");
     try testing.expectEqualStrings("HEADx", direction.handed_plaintext());
     direction.consumed = 5;

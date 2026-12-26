@@ -273,8 +273,8 @@ test "a header that does not fit writes nothing" {
         .protected_payload_len = 17,
     };
     try write_long(&whole, header);
-    for (0..whole.written().len) |room| {
-        var writer = Writer.init(buffer[0..room]);
+    for (0..whole.written().len) |capacity| {
+        var writer = Writer.init(buffer[0..capacity]);
         try testing.expectError(error.NoSpaceLeft, write_long(&writer, header));
         try testing.expectEqual(0, writer.written().len);
     }

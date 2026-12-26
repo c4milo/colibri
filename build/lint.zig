@@ -39,6 +39,7 @@ const canary_rules = [_][]const u8{
     "slow-std",
     "memset-export",
     "dependency-pins",
+    "standard-terms",
 };
 
 /// The most lines a hand-written file may hold (tools/lint/file_length.zig).
@@ -60,6 +61,7 @@ const canary_source =
     \\    if (buffer.len == 0) return error.Empty;
     \\}
     \\var memory: Memory = undefined;
+    \\threadlocal var silence_ns: u64 = 0;
     \\pub fn parse(reader: *Reader, buffer: []u8) !void {
     \\    _ = buffer[0..try reader.take_int_big(u16)];
     \\}

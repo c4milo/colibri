@@ -273,7 +273,7 @@ fn refuse_head(connection: *QuicConnection, stream_id: u64) void {
         connection.requests.free(record);
         return reject(connection, stream_id);
     }
-    // The caller never heard of the request, so nothing is reported of it, and its record only
+    // The caller never learned of the request, so nothing is reported of it, and its record only
     // waits for the stream to close.
     record.over = true;
     record.ended = true;

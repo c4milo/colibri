@@ -114,7 +114,7 @@ pub fn write_request(
     // rather than cut. The block is not declared yet (RFC 7541 §4.2).
     const block = encode_request(target, connection_send.block_space(output), request, fields, indexing) catch return error.OutputTooSmall;
     // RFC 9113 §5.1.1: an identifier opened and never used is spent, so a request that finds no
-    // room is refused before its stream opens, and its HEADERS then goes out whole (§6.2).
+    // space is refused before its stream opens, and its HEADERS then goes out whole (§6.2).
     if (output.len < connection_send.block_frames_len(target, block.len)) return error.OutputTooSmall;
     const record = streams_open.open_local(
         &target.streams,
@@ -127,7 +127,7 @@ pub fn write_request(
         error.Full => error.Full,
     };
     const stream_id: u32 = @intCast(record.id);
-    // The room was checked above, so the frames go out whole.
+    // The space was checked above, so the frames go out whole.
     const written = connection_send.frame_block(target, output, stream_id, block.len, end_stream) catch unreachable;
     assert(written == connection_send.block_frames_len(target, block.len));
     // RFC 7541 §4.2: the block is on its way, so the capacity its size updates named is the

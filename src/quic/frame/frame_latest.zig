@@ -74,14 +74,14 @@ test "§13.3: a lost frame is queued again only when it was the most recent" {
     try testing.expectEqual(9, latest.sent_in);
 }
 
-test "§13.3: a frame with no room stays queued, and one that fits is recorded" {
+test "§13.3: a frame with no capacity stays queued, and one that fits is recorded" {
     var latest: Latest = .{};
     var none: [0]u8 = undefined;
     var full = Writer.init(&none);
     try testing.expect(!latest.write(&full, .handshake_done, 3));
     try testing.expect(latest.queued);
-    var room: [1]u8 = undefined;
-    var writer = Writer.init(&room);
+    var capacity: [1]u8 = undefined;
+    var writer = Writer.init(&capacity);
     try testing.expect(latest.write(&writer, .handshake_done, 3));
     try testing.expect(!latest.queued);
     try testing.expect(latest.carried_by(3));

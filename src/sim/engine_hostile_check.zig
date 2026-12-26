@@ -11,7 +11,7 @@
 //!
 //! The check requires that each call returns: assertions stay on, so a halt stops the run. It
 //! requires what `engine_hostile_world.zig` names of each call and each event: no call writes
-//! past its room, and no event names a request or a connection the program was told ended. A
+//! past its space, and no event names a request or a connection the program was told ended. A
 //! seed of the `honest` shape sends no false value, closes nothing early and passes no deadline,
 //! and there a connection the engine fails is a violation. Each seed runs twice and must do the
 //! same (invariant 6). The census counts what the seeds reached, and its test pins it.

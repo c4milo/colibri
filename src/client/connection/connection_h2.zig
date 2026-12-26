@@ -27,7 +27,7 @@ const Slot = slots_module.Slot;
 
 /// Reads frames from `plaintext` until an exchange ends or the connection has an event to report,
 /// h2 needs more bytes, or the replies h2 has to send must be written first and `output` has no
-/// room for them. Returns the bytes taken.
+/// space for them. Returns the bytes taken.
 pub fn receive(connection: *Connection, plaintext: []const u8, now_ns: u64) usize {
     const session = &connection.session.h2;
     var consumed: usize = 0;
@@ -283,7 +283,7 @@ fn write_trailers(connection: *Connection, slot: *Slot) void {
     // `request_fields` refused a request whose lines pass `request_fields_max`.
     assert(trailers.len <= lines.len);
     for (trailers, lines[0..trailers.len]) |field, *line| line.* = .{ .name = field.name, .value = field.value };
-    const written = connection.session.h2.write_trailers(internal.room(connection), @intCast(slot.stream_id), lines[0..trailers.len]) catch |failure| {
+    const written = connection.session.h2.write_trailers(internal.space(connection), @intCast(slot.stream_id), lines[0..trailers.len]) catch |failure| {
         // `check_request` refused every line h2 refuses, and a section past
         // `field_section_size_max`, which an empty output holds whole (see the comptime block).
         // A stream the server reset or ended ended its exchange, so it is not `.sent`.
@@ -298,7 +298,7 @@ fn write_trailers(connection: *Connection, slot: *Slot) void {
 }
 
 /// Writes the head of `slot`'s request, which opens its stream. Returns whether the next exchange
-/// may be written: false when this one waits for room or for the server's stream limit.
+/// may be written: false when this one waits for space or for the server's stream limit.
 fn open(connection: *Connection, slot: *Slot) bool {
     const request = slot.request;
     var lines: [constants.limits.request_fields_max]h2.hpack.Field = undefined;
@@ -325,7 +325,7 @@ fn open(connection: *Connection, slot: *Slot) bool {
     // RFC 9113 §8.1: a request with no content ends its stream with its HEADERS frame, as does a
     // streamed one whose only piece is an empty last one, unless a trailer section ends it.
     const ends = slot.ends_with_piece() and slot.piece.len == 0;
-    const sent = connection.session.h2.write_request(internal.room(connection), &head, fields, indexing[0..fields.len], ends) catch |failure| {
+    const sent = connection.session.h2.write_request(internal.space(connection), &head, fields, indexing[0..fields.len], ends) catch |failure| {
         return refused(connection, slot, failure);
     };
     connection.output_len += sent.written;

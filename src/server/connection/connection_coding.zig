@@ -151,12 +151,12 @@ pub fn write_body(connection: *Connection, id: Number, content: event.ResponseBo
     // RFC 9110 §6.4.1: the content ended, and nothing follows it.
     if (coded.finishing) return error.SectionOutOfOrder;
     const encoders = connection.config.encoders.?;
-    // What the ring holds goes out first, which leaves the encoder room.
+    // What the ring holds goes out first, which leaves the encoder space.
     _ = try copy_out(connection, entry);
     const consumed = coded.code(encoders, content.bytes);
     if (content.end and consumed == content.bytes.len) coded.finishing = true;
     try advance(connection, entry);
-    // RFC 9113 §6.9, RFC 9112 §7.1: the ring is full, and neither h2's window nor the room for
+    // RFC 9113 §6.9, RFC 9112 §7.1: the ring is full, and neither h2's window nor the space for
     // a chunk takes what it holds.
     if (consumed == 0 and content.bytes.len > 0) return error.Blocked;
     return consumed;
@@ -244,7 +244,7 @@ fn takes_content(connection: *Connection, id: Number, len: usize) bool {
     return switch (connection.session) {
         // h11 frames a chunk of what the output holds, and the output is empty.
         .h11 => true,
-        .h2 => connection.session.h2.sendable_len(connection_h2.stream_of(id) catch return false, internal.room(connection).len, len) > 0,
+        .h2 => connection.session.h2.sendable_len(connection_h2.stream_of(id) catch return false, internal.space(connection).len, len) > 0,
         .none => false,
     };
 }
@@ -285,7 +285,7 @@ fn ends_with(coded: *const Coded, len: usize) bool {
     return coded.finished and !coded.trailers and len == coded.ring.held();
 }
 
-/// No room, or h2's window is closed: the rest waits for the next `send`.
+/// No space, or h2's window is closed: the rest waits for the next `send`.
 fn blocked(failure: SendError) SendError!bool {
     if (failure == error.Blocked) return false;
     return failure;

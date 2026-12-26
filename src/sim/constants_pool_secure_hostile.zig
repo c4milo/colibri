@@ -10,10 +10,10 @@ pub const check_seeds_default: u64 = 256;
 /// Steps of one run. A TLS handshake takes several steps of each side, so a run is longer than
 /// one of the pool hostile check.
 pub const steps: u32 = 3072;
-/// A seed in which the program gives `send_datagram` a room of a few dozen bytes while the pool's
+/// A seed in which the program gives `send_datagram` a space of a few dozen bytes while the pool's
 /// QUIC connection has a Handshake packet to send (design §8 step 119). It is in the range of the
 /// nightly run of 2026-12-13, which stopped at a seed of the h3 hostile check before it.
-pub const seed_length_in_small_room: u64 = 0x6b1f1c5f;
+pub const seed_length_in_small_space: u64 = 0x6b1f1c5f;
 
 /// The port of the origin, the port an HTTPS record names, and the port Alt-Svc names.
 pub const port: u16 = 443;
@@ -67,12 +67,12 @@ pub const alternative_one_in: u64 = 4;
 /// A TCP server names h3 in Alt-Svc once in these responses.
 pub const alt_svc_one_in: u64 = 4;
 
-/// Bytes of a datagram's room, and the rooms `send_datagram` writes into. RFC 9000 §14.1: a
+/// Bytes of a datagram's space, and the spaces `send_datagram` writes into. RFC 9000 §14.1: a
 /// client's Initial packet takes a datagram of 1200 bytes.
 pub const datagram_len: usize = 1500;
 pub const datagram_initial: usize = 1200;
 pub const datagram_small: usize = 64;
-pub const datagram_rooms = [_]usize{ 0, 1, datagram_small, datagram_initial, datagram_len, datagram_len, datagram_len, pool_hostile.output_len };
+pub const datagram_spaces = [_]usize{ 0, 1, datagram_small, datagram_initial, datagram_len, datagram_len, datagram_len, pool_hostile.output_len };
 /// Datagrams the QUIC server wrote that the program has not passed to the pool.
 pub const queue_max: usize = 24;
 /// Datagrams one step of the program takes from the pool, and of the server writes, at most.
@@ -134,7 +134,7 @@ comptime {
 
 /// A TCP server does one harm once in these steps that draw one.
 pub const harm_one_in: u64 = 3;
-/// The least room in which a pool over TLS writes each record it has to send
-/// (`client.constants.limits.stream_output_len_min`), and the rooms `send_stream` writes into.
-pub const room_record: usize = 16_645;
-pub const send_rooms = pool_hostile.send_rooms ++ [_]usize{ room_record, room_record, pool_hostile.output_len };
+/// The least space in which a pool over TLS writes each record it has to send
+/// (`client.constants.limits.stream_output_len_min`), and the spaces `send_stream` writes into.
+pub const space_record: usize = 16_645;
+pub const send_spaces = pool_hostile.send_spaces ++ [_]usize{ space_record, space_record, pool_hostile.output_len };

@@ -32,7 +32,7 @@ const second_part = "c";
 const whole_body = first_piece ++ second_piece;
 const long_first = "01234567";
 const long_second = "89abcdef!";
-/// Messages through a wrapper: one whose window leaves less room than a long message takes, and
+/// Messages through a wrapper: one whose window leaves less space than a long message takes, and
 /// one that copies the kept bytes alone.
 const windowed_first = "\x01a\x07bcd";
 const windowed_second = "efgh";

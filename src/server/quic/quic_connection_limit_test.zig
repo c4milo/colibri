@@ -112,7 +112,7 @@ test "decision 110 as amended: the limit is the configuration's, which the engin
 }
 
 /// A request head that declares more content than the stream carries: h3 refuses it once the
-/// stream ends (RFC 9114 §4.1.2), after the caller heard of it. Test-only.
+/// stream ends (RFC 9114 §4.1.2), after the caller learned of it. Test-only.
 const declared = [_]support.Field{.{ .name = "content-length", .value = "5" }};
 
 /// The client sends `count` requests h3 refuses, then the datagrams move. Test-only.
@@ -130,7 +130,7 @@ test "decision 110 as amended: h3 counts each request it refuses, and past the l
     try testing.expectEqual(batch_len, connection.resets_sent);
     try testing.expect(!support.server_failed);
     try testing.expectEqual(null, connection.close_reason());
-    // Decision 116 as amended: h3 refused each one at its head, so the caller heard of none.
+    // Decision 116 as amended: h3 refused each one at its head, so the caller learned of none.
     try testing.expectEqual(null, support.nth(.request, 0));
     try broken_batch(1);
     try testing.expect(support.server_failed);
@@ -155,7 +155,7 @@ test "decision 110 as amended: the count of refused requests starts again each p
     try testing.expect(!support.server_failed);
 }
 
-test "decision 110 as amended: a request refused before the caller heard of it counts too" {
+test "decision 110 as amended: a request refused before the caller learned of it counts too" {
     try support.start();
     try support.connect();
     // RFC 9114 §4.1: a request stream that ends before a whole head is refused with

@@ -88,7 +88,7 @@ pub var tls_session: TlsSession align(@alignOf(TlsSession)) = undefined;
 pub var output: [output_len]u8 = undefined;
 pub var input: [input_len]u8 = undefined;
 
-/// Room for everything one test's connection sends, and for what its peer sends.
+/// Space for everything one test's connection sends, and for what its peer sends.
 pub const output_len: usize = 65_536;
 pub const input_len: usize = 65_536;
 
@@ -305,11 +305,11 @@ pub fn seal_all(offset: usize, plaintext: []const u8) !usize {
     for (0..plaintext.len) |_| {
         if (taken == plaintext.len) break;
         // The provider seals the plaintext where it lies, after a record's header (decision 182).
-        const room = input[sealed_len..];
-        const chunk = @min(plaintext.len - taken, provider.writable_len(room.len));
+        const space = input[sealed_len..];
+        const chunk = @min(plaintext.len - taken, provider.writable_len(space.len));
         if (chunk == 0) return error.NoSpaceLeft;
-        @memcpy(room[tls_provider.constants.protocol.record_header_len..][0..chunk], plaintext[taken..][0..chunk]);
-        sealed_len += try provider.encrypt_record(room, chunk);
+        @memcpy(space[tls_provider.constants.protocol.record_header_len..][0..chunk], plaintext[taken..][0..chunk]);
+        sealed_len += try provider.encrypt_record(space, chunk);
         taken += chunk;
     }
     return sealed_len;

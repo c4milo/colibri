@@ -136,7 +136,7 @@ fn draw(world: anytype, exchange: *Exchange) *const Shape {
         .streamed = streamed,
         .websocket = shape.upgrade != null,
     };
-    rooms(world, exchange, streamed.response);
+    spaces(world, exchange, streamed.response);
     exchange.handed = exchange.request.body.len;
     exchange.piece_held = false;
     exchange.pieces_ended = false;
@@ -147,24 +147,24 @@ fn draw(world: anytype, exchange: *Exchange) *const Shape {
     return shape;
 }
 
-/// The rooms of the response. An honest seed gives rooms that hold each response its servers
-/// write, or no room for a section, which drops it (`Response.headers`).
-fn rooms(world: anytype, exchange: *Exchange, streamed: bool) void {
-    var body_room = world.pick(usize, if (streamed) &limits.body_rooms_streamed else &limits.body_rooms);
-    var headers_room = world.pick(usize, &limits.lines_rooms);
-    var trailers_room = world.pick(usize, &limits.lines_rooms);
+/// The spaces of the response. An honest seed gives spaces that hold each response its servers
+/// write, or no space for a section, which drops it (`Response.headers`).
+fn spaces(world: anytype, exchange: *Exchange, streamed: bool) void {
+    var body_space = world.pick(usize, if (streamed) &limits.body_spaces_streamed else &limits.body_spaces);
+    var headers_space = world.pick(usize, &limits.lines_spaces);
+    var trailers_space = world.pick(usize, &limits.lines_spaces);
     if (world.honest()) {
-        if (!streamed) body_room = limits.body_room_large;
-        if (headers_room != 0) headers_room = limits.lines_room_large;
-        if (trailers_room != 0) trailers_room = limits.lines_room_large;
+        if (!streamed) body_space = limits.body_space_large;
+        if (headers_space != 0) headers_space = limits.lines_space_large;
+        if (trailers_space != 0) trailers_space = limits.lines_space_large;
     }
-    exchange.body_room = body_room;
-    exchange.headers_room = headers_room;
-    exchange.trailers_room = trailers_room;
+    exchange.body_space = body_space;
+    exchange.headers_space = headers_space;
+    exchange.trailers_space = trailers_space;
     exchange.response = .{
-        .headers = .{ .buffer = exchange.headers[0..headers_room] },
-        .trailers = .{ .buffer = exchange.trailers[0..trailers_room] },
-        .body = exchange.body[0..body_room],
+        .headers = .{ .buffer = exchange.headers[0..headers_space] },
+        .trailers = .{ .buffer = exchange.trailers[0..trailers_space] },
+        .body = exchange.body[0..body_space],
     };
 }
 

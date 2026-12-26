@@ -139,13 +139,13 @@ test "design §8 step 46: the body writes again over the bytes the engine releas
 test "decision 127: what the engine does not take waits for writable, in order" {
     var fixture: Fixture = .{};
     const response = fixture.start();
-    fixture.recorder.room = 3;
+    fixture.recorder.space = 3;
     try response.body().writeAll("0123456789");
     try response.end();
     try testing.expect(!internal.complete(response));
     // Bounded: each pass gives the recorder three more bytes.
     for (0..memory_len) |_| {
-        fixture.recorder.room = 3;
+        fixture.recorder.space = 3;
         if (try internal.resume_writes(response)) break;
     }
     try testing.expect(internal.complete(response));
@@ -155,7 +155,7 @@ test "decision 127: what the engine does not take waits for writable, in order" 
     try testing.expect(ended);
 }
 
-test "decision 127: a head the engine has no room for waits, and its status stays the program's" {
+test "decision 127: a head the engine has no space for waits, and its status stays the program's" {
     var fixture: Fixture = .{};
     const response = fixture.start();
     fixture.recorder.head_blocked = true;
@@ -243,12 +243,12 @@ test "decision 127: no call after the end, and the engine's other errors come ba
 test "decision 127: more runs than response_pieces_max wait refused" {
     var fixture: Fixture = .{};
     const response = fixture.start();
-    fixture.recorder.room = 0;
+    fixture.recorder.space = 0;
     for (0..constants.limits.response_pieces_max) |_| try response.write_kept("a");
     try testing.expectError(error.Full, response.write_kept("a"));
 }
 
-test "design §8 step 46: trailers with no room send the body first, and go once it is released" {
+test "design §8 step 46: trailers with no space send the body first, and go once it is released" {
     var fixture: Fixture = .{};
     const response = fixture.start();
     const writer = response.body();
@@ -275,14 +275,14 @@ test "design §8 step 46: a flush with a run in every slot adds its bytes to the
     const response = fixture.start();
     const writer = response.body();
     // The engine takes no content, so each flush leaves a run in a slot.
-    fixture.recorder.room = 0;
+    fixture.recorder.space = 0;
     for (0..slots) |index| {
         try writer.writeAll(&.{ 'a' + @as(u8, @intCast(index)), '.' });
         try writer.flush();
     }
     try testing.expectEqual(slots, response.piece_count);
     // The engine takes fourteen runs and one byte of the next, and holds each in place.
-    fixture.recorder.room = 2 * (slots - 2) + 1;
+    fixture.recorder.space = 2 * (slots - 2) + 1;
     try testing.expect(try internal.resume_writes(response) == false);
     // No slot is free. The engine took none of the newest run, so that run takes the bytes.
     try writer.writeAll("qr");
@@ -292,7 +292,7 @@ test "design §8 step 46: a flush with a run in every slot adds its bytes to the
     try testing.expect(!response.cut_pending);
     // The engine takes the run before the newest, and one byte of the newest. The run still
     // takes bytes at its end, and the byte the engine took stays where it was.
-    fixture.recorder.room = 2;
+    fixture.recorder.space = 2;
     try testing.expect(try internal.resume_writes(response) == false);
     const calls = fixture.recorder.count;
     try writer.writeAll("st");
@@ -301,7 +301,7 @@ test "design §8 step 46: a flush with a run in every slot adds its bytes to the
     try testing.expectEqual(slots, response.piece_count);
     try testing.expectEqualStrings("p", fixture.recorder.calls[calls - 1].body.bytes);
     // The rest of the run goes in one call, in the order the program wrote it.
-    fixture.recorder.room = std.math.maxInt(usize);
+    fixture.recorder.space = std.math.maxInt(usize);
     try testing.expect(try internal.resume_writes(response) == false);
     try testing.expectEqual(calls + 1, fixture.recorder.count);
     try testing.expectEqualStrings(".qrst", fixture.recorder.calls[calls].body.bytes);
@@ -337,7 +337,7 @@ test "design §8 step 46: a flush stays in the writer while the engine holds a r
     try writer.writeAll(rest[0..rest_len]);
     try testing.expectError(error.WriteFailed, writer.flush());
     try testing.expectError(error.WriteFailed, writer.writeAll("x"));
-    try testing.expect(!try internal.has_room(response));
+    try testing.expect(!try internal.has_space(response));
     try testing.expectEqual(calls, fixture.recorder.count);
     // The engine releases its runs. The `writable` cuts the bytes kept into one run, once.
     fixture.recorder.held = 0;
@@ -361,7 +361,7 @@ test "decision 127: bytes after a write_kept run stay in the writer until a slot
     const response = fixture.start();
     const writer = response.body();
     const kept: []const u8 = "KEPT";
-    fixture.recorder.room = 0;
+    fixture.recorder.space = 0;
     for (0..slots - 1) |_| {
         try writer.writeAll("ab");
         try writer.flush();
@@ -373,7 +373,7 @@ test "decision 127: bytes after a write_kept run stay in the writer until a slot
     try testing.expectEqual(2, writer.end);
     try testing.expectError(error.Full, response.write_kept("zz"));
     // The engine takes every run and holds each: no slot is free until it releases one.
-    fixture.recorder.room = std.math.maxInt(usize);
+    fixture.recorder.space = std.math.maxInt(usize);
     try testing.expect(try internal.resume_writes(response) == false);
     try testing.expectEqual(2, writer.end);
     try testing.expectEqual(1, fixture.recorder.release_waits);
@@ -400,18 +400,18 @@ test "design §8 step 46: the writer's region stays after the newest run while n
     }
     fixture.recorder.held = 0;
     // Sixteen runs that the engine does not take fill the rest of the memory, and every slot.
-    fixture.recorder.room = 0;
+    fixture.recorder.space = 0;
     for (0..slots) |_| {
         try writer.writeAll("b" ** 12);
         try writer.flush();
     }
     try testing.expectEqual(0, writer.unusedCapacityLen());
-    // The front has room. A run cut there would find no slot, and the newest run does not end
+    // The front has space. A run cut there would find no slot, and the newest run does not end
     // there, so it could not take the bytes. The write waits, as it does for a full memory.
     try testing.expectError(error.WriteFailed, writer.writeAll("c" ** 8));
     try testing.expectEqual(@intFromPtr(&fixture.memory) + memory_len, @intFromPtr(writer.buffer.ptr));
     // The engine takes every run and holds each, so no slot is free yet.
-    fixture.recorder.room = std.math.maxInt(usize);
+    fixture.recorder.space = std.math.maxInt(usize);
     try testing.expect(try internal.resume_writes(response) == false);
     try testing.expectError(error.WriteFailed, writer.writeAll("c" ** 8));
     try testing.expectEqual(1, fixture.recorder.release_waits);

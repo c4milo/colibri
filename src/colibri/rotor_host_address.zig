@@ -15,7 +15,7 @@ comptime {
     assert(builtin.os.tag == .linux or builtin.os.tag.isDarwin());
 }
 
-/// The room for the address of an IPv4 or an IPv6 socket, as the system writes it.
+/// The space for the address of an IPv4 or an IPv6 socket, as the system writes it.
 const SocketAddress = extern union {
     any: posix.sockaddr,
     ipv4: posix.sockaddr.in,

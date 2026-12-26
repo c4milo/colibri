@@ -31,8 +31,8 @@ pub const Violation = error{
     FailureNotRecorded,
     /// `receive` returned data that lies in neither buffer it was given.
     DataOutsideBuffers,
-    /// A call returned more bytes than its room, or wrote past its room.
-    WrittenPastRoom,
+    /// A call returned more bytes than its space, or wrote past its space.
+    WrittenPastBuffer,
     /// `receive` refused bytes of a peer that sends no false value.
     HonestPeerRefused,
 };
@@ -77,7 +77,7 @@ pub const Counts = struct {
     lives: u64 = 0,
     failures: u64 = 0,
     closes: u64 = 0,
-    /// The peer's units that it wrote, and those that found no room in `wire`.
+    /// The peer's units that it wrote, and those that found no space in `wire`.
     units: u64 = 0,
     units_blocked: u64 = 0,
     /// The calls of `receive`, the bytes they consumed and the events they returned.
@@ -108,7 +108,7 @@ pub const event_kinds = std.meta.fields(Connection.Event).len;
 /// What the peer's bodies and the program's carry.
 pub const payload: [limits.body_len_long]u8 = @splat('x');
 
-/// The place of a unit the peer writes, kept so that a unit with no room leaves no part.
+/// The place of a unit the peer writes, kept so that a unit with no space leaves no part.
 const Mark = struct {
     queued_len: usize,
     peer_mode: PeerMode,
@@ -128,7 +128,7 @@ pub const World = struct {
     wire: [limits.wire_len]u8,
     queued_len: usize,
     delivered_len: usize,
-    /// A write of the current unit found no room.
+    /// A write of the current unit found no space.
     wire_full: bool,
     mark: Mark,
     decoded: [limits.decoded_len + limits.guard_len]u8,
@@ -236,7 +236,7 @@ pub const World = struct {
         };
     }
 
-    /// Ends the unit: when a write of it found no room, the peer wrote none of it.
+    /// Ends the unit: when a write of it found no space, the peer wrote none of it.
     pub fn unit_end(world: *World) void {
         if (!world.wire_full) {
             world.counts.units += 1;
@@ -251,7 +251,7 @@ pub const World = struct {
         world.counts.units_blocked += 1;
     }
 
-    /// Writes `bytes` after the peer's last byte, or notes that the unit has no room.
+    /// Writes `bytes` after the peer's last byte, or notes that the unit has no space.
     pub fn append(world: *World, bytes: []const u8) void {
         if (world.wire_full) return;
         if (bytes.len > world.wire.len - world.queued_len) {
@@ -297,22 +297,22 @@ pub const World = struct {
     }
 
     /// The first `len` bytes of `output` for a call to write into, with the guard set after them.
-    pub fn room(world: *World, len: usize) []u8 {
+    pub fn space(world: *World, len: usize) []u8 {
         assert(len <= limits.output_len);
         @memset(world.output[len..][0..limits.guard_len], guard_byte);
         return world.output[0..len];
     }
 
-    /// Takes the count a write returned into a room of `room_len` bytes, or its refusal.
-    pub fn sent(world: *World, result: anyerror!usize, room_len: usize) Violation!void {
+    /// Takes the count a write returned into a space of `space_len` bytes, or its refusal.
+    pub fn sent(world: *World, result: anyerror!usize, space_len: usize) Violation!void {
         world.counts.calls += 1;
         const len = result catch |refusal| {
             world.counts.calls_refused += 1;
             world.fold(tag_refused, std.hash.Crc32.hash(@errorName(refusal)));
-            return check_guard(&world.output, room_len);
+            return check_guard(&world.output, space_len);
         };
-        if (len > room_len) return error.WrittenPastRoom;
-        try check_guard(&world.output, room_len);
+        if (len > space_len) return error.WrittenPastBuffer;
+        try check_guard(&world.output, space_len);
         world.crc32.update(world.output[0..len]);
         world.fold(tag_written, len);
     }
@@ -342,7 +342,7 @@ pub const World = struct {
     /// bytes or returned an event.
     pub fn receive_once(world: *World) Violation!bool {
         const input = world.wire[0..world.delivered_len];
-        const decoded = world.decoded_room();
+        const decoded = world.decoded_space();
         const failed_before = world.connection.failure != null;
         world.counts.receives += 1;
         const received = world.connection.receive(input, decoded) catch {
@@ -359,10 +359,10 @@ pub const World = struct {
         return received.consumed > 0 or received.event != null;
     }
 
-    /// The room `receive` decodes a coded body into. A caller that placed a decoder pool passes
-    /// room, and one that placed none may pass none (decision 98).
-    fn decoded_room(world: *World) []u8 {
-        var len = world.pick(usize, &limits.decoded_rooms);
+    /// The space `receive` decodes a coded body into. A caller that placed a decoder pool passes
+    /// space, and one that placed none may pass none (decision 98).
+    fn decoded_space(world: *World) []u8 {
+        var len = world.pick(usize, &limits.decoded_spaces);
         if (!world.has_pool and world.coin()) len = 0;
         @memset(world.decoded[len..][0..limits.guard_len], guard_byte);
         return world.decoded[0..len];
@@ -417,10 +417,10 @@ pub const World = struct {
     }
 };
 
-/// Requires the guard after a room of `room_len` bytes in `buffer` to be as the driver set it.
-fn check_guard(buffer: []const u8, room_len: usize) Violation!void {
-    for (buffer[room_len..][0..limits.guard_len]) |byte| {
-        if (byte != guard_byte) return error.WrittenPastRoom;
+/// Requires the guard after a space of `space_len` bytes in `buffer` to be as the driver set it.
+fn check_guard(buffer: []const u8, space_len: usize) Violation!void {
+    for (buffer[space_len..][0..limits.guard_len]) |byte| {
+        if (byte != guard_byte) return error.WrittenPastBuffer;
     }
 }
 
@@ -436,7 +436,7 @@ const coin_sides: u64 = 2;
 /// One client's connection in this many is one opened to retry (RFC 9112 §9.3.2).
 const retrying_one_in: u64 = 8;
 
-/// The byte the driver writes after each room, which no call may change.
+/// The byte the driver writes after each space, which no call may change.
 const guard_byte: u8 = 0xa5;
 
 const tag_life: u8 = 0xf0;

@@ -21,7 +21,7 @@ const Field = http.Field;
 const FieldSection = http.FieldSection;
 const Kind = message_lines.Kind;
 
-/// Most bytes one fuzz input carries: room for a few table lines and a 20-digit content-length.
+/// Most bytes one fuzz input carries: space for a few table lines and a 20-digit content-length.
 const fuzz_input_len_max = 32;
 
 /// The first pick byte that ends the input with a raw value.

@@ -15,7 +15,7 @@ const client_preface = h2.constants.protocol.client_preface ++ "\x00\x00\x00\x04
 /// A HEADERS frame on stream 1 ending it, whose block is the static table's `:method: GET` (2),
 /// `:scheme: https` (7) and `:path: /` (4), each an indexed field line (RFC 7541 §6.1, Appendix A).
 const get_frame = "\x00\x00\x03\x01\x05\x00\x00\x00\x01\x82\x87\x84";
-/// The bytes a forged record carries after its header: room for a content type and a 16-byte
+/// The bytes a forged record carries after its header: space for a content type and a 16-byte
 /// tag. Test-only.
 const forged_octets_len: usize = 32;
 /// Bytes that are no record chapulin will open: an application_data header over bytes no key
@@ -217,7 +217,7 @@ test "RFC 9846 §9.2: a configuration chapulin cannot serve from is refused at t
     try testing.expectError(error.TlsRefused, connection.init(&support.config, &support.tls_session, support.now_seconds, 0));
 }
 
-test "RFC 9846 §4.1: the handshake waits for room for a whole flight, and answers before a request" {
+test "RFC 9846 §4.1: the handshake waits for space for a whole flight, and answers before a request" {
     try support.server_config.init(.{
         .identities = &support.identities,
         .cookie_key = &support.cookie_key,
@@ -273,7 +273,7 @@ const post_frame = "\x00\x00\x03\x01\x04\x00\x00\x00\x01\x83\x87\x84";
 test "RFC 9846 §5.2: records open while a frame waits for its last octets, so content arrives whole" {
     try support.start_tls(&support.protocols_both, &support.protocols_h2);
     // The DATA frames start a record, so a whole record holds all of a frame but its last 9
-    // bytes, and the next record opens only into room for what follows its header.
+    // bytes, and the next record opens only into space for what follows its header.
     var sealed_len = try support.seal_all(0, client_preface ++ post_frame);
     var writer = h2.core.Writer.init(&upload);
     var content: [h2.constants.limits.frame_size_max]u8 = @splat('u');
@@ -319,7 +319,7 @@ test "RFC 9113 §6.8: a shutdown asked for during the handshake reaches the prot
 /// A request whose head nears h11's limit, then its content, which the client seals in records of
 /// an odd size. After two records, 24,000 bytes of the head wait in the connection, and the head
 /// ends in the third record. That record opens only while the connection holds the head's first two
-/// records beside room for a whole record (RFC 9112 §2.1, RFC 9846 §5.2). Test-only.
+/// records beside space for a whole record (RFC 9112 §2.1, RFC 9846 §5.2). Test-only.
 /// A request head near the server's limit, `request_head_len_max` (decision 166 as amended), and
 /// longer than one record, so the head spans records of an odd size.
 const long_head_len: usize = 23_000;

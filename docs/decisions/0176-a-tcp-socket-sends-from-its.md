@@ -63,13 +63,13 @@ The owner approved the rule of the proposal there, and chose the exact heap firs
   holds no bytes in flight. In cleartext it calls straight after its writes, before its next
   `receive`. The engine then reports no `send` for those bytes, and the program reads a `close`
   that the call brought before it starts the socket's next receive. Over TLS each call seals
-  the output into records, which frees the output's room. So it calls last in its turn, once
+  the output into records, which frees the output's space. So it calls last in its turn, once
   every connection was read, and the turn's responses leave in one record (decision 119 as
   amended). A call inside a connection's step let the steps of other connections read what the
-  freed room brought, in the same turn and before the socket sent. The judge's second run of
+  freed space brought, in the same turn and before the socket sent. The judge's second run of
   step 80 lost two inputs over TLS to that.
 - **Why once for each send.** After a call the engine may report a `send` at once, for bytes
-  that the call had no room for: records past the TLS session's buffer, or a coded response's
+  that the call had no space for: records past the TLS session's buffer, or a coded response's
   bytes past the output. A second call before the send ended returns no more of them, and the
   engine reports the `send` again. Two connections whose steps answered each such `send` with
   a call woke each other within one turn, and the judge's first run of step 80 failed on 256
@@ -79,9 +79,9 @@ The owner approved the rule of the proposal there, and chose the exact heap firs
   for the
   connection's send meter, and stops that meter when the output holds nothing. It starts and
   fires no deadline. INV-31 holds as it was: the call marks the slot's deadline for the next
-  `deadline_ns`. In cleartext the engine polls the connection only when room in the output
+  `deadline_ns`. In cleartext the engine polls the connection only when space in the output
   can bring an event. Over TLS the send took records of the session's buffer, and the output
-  holds what it held. So the engine counts no room and asks for no poll: the poll that
+  holds what it held. So the engine counts no space and asks for no poll: the poll that
   `output_stream` asked for read the connection as it is.
 - **The deadlines** read the same rule: decision 110 as amended a tenth time.
 - The alternatives refused:
@@ -103,7 +103,7 @@ uWebSockets on small WebSocket messages (design §8 step 140):
   about 400 instructions a turn.
 - **The poll at the noted instant returns at once.** The call's test reads the steps of the poll
   in order. The connection is h11 in cleartext, whose `receive` reads nothing with no input. Its
-  table holds no timer and no response that waits for room. It has not finished, and it holds no
+  table holds no timer and no response that waits for space. It has not finished, and it holds no
   byte that no call returned. `begin_send` fired the deadlines of that instant, so the skipped
   `receive` would fire none. h2 and TLS fail the first test.
 - **Two steps of the poll need no test.** An unreported `cancelled` of the program's own `cancel`

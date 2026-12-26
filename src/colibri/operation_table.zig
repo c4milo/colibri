@@ -83,13 +83,13 @@ pub const Outbox = struct {
     full: bool = false,
 
     /// Whether one more operation fits. A false answer records that the turn left work.
-    pub fn room(out: *Outbox) bool {
+    pub fn space(out: *Outbox) bool {
         if (out.len < out.operations.len) return true;
         out.full = true;
         return false;
     }
 
-    /// Writes one operation. The caller asked `room` first.
+    /// Writes one operation. The caller asked `space` first.
     pub fn put(out: *Outbox, operation: host.Operation) void {
         assert(out.len < out.operations.len);
         out.operations[out.len] = operation;
@@ -132,9 +132,9 @@ test "decision 159: a generation wraps after 256 issues of one slot" {
 test "decision 159: an outbox records that a turn found it full" {
     var operations: [1]host.Operation = undefined;
     var out: Outbox = .{ .operations = &operations };
-    try testing.expect(out.room());
+    try testing.expect(out.space());
     out.put(.{ .id = @enumFromInt(0), .kind = .{ .close = .{ .socket = @enumFromInt(0) } } });
     try testing.expect(!out.full);
-    try testing.expect(!out.room());
+    try testing.expect(!out.space());
     try testing.expect(out.full);
 }

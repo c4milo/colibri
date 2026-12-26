@@ -26,13 +26,13 @@ pub fn expand_last(connection: *Connection, plans: []packet_build.Planned, plann
     const wanted = constants.protocol.datagram_len_min - planned_len + widened_len;
     // The padding goes in the last packet's payload, so it is bounded by what that payload's
     // buffer still holds as well as by what the datagram needs.
-    last.padding_len = @min(wanted, room_for_padding(last, ceiling, planned_len - widened_len));
+    last.padding_len = @min(wanted, space_for_padding(last, ceiling, planned_len - widened_len));
 }
 
 /// How many bytes of PADDING the last packet can still take.
-fn room_for_padding(last: *const packet_build.Planned, ceiling: usize, planned_len: usize) usize {
+fn space_for_padding(last: *const packet_build.Planned, ceiling: usize, planned_len: usize) usize {
     const spare_in_datagram = ceiling - planned_len;
-    const spare_in_packet = last.shape.room - last.payload_len;
+    const spare_in_packet = last.shape.capacity - last.payload_len;
     return @min(spare_in_datagram, spare_in_packet);
 }
 

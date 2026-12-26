@@ -47,7 +47,7 @@ pub const Table = struct {
     }
 
     /// The entry of `peer`'s host, which a host seen for the first time gets while the table has
-    /// room. A full table keeps the hosts it has.
+    /// space. A full table keeps the hosts it has.
     fn find_or_add(table: *Table, peer: *const server.Address) ?*Entry {
         if (table.find(peer)) |entry| return entry;
         if (table.len == table.entries.len) return null;

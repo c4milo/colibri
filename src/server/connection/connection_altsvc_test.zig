@@ -67,7 +67,7 @@ fn count_of(found: []const Found, frame_type: u8) usize {
     return count;
 }
 
-/// Room for the frames the tests walk. Test-only.
+/// Space for the frames the tests walk. Test-only.
 const frames_max: usize = 16;
 
 test "RFC 7838 §3: each final h11 response over TLS carries Alt-Svc, and an interim one does not" {

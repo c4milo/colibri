@@ -81,7 +81,7 @@ pub const Response = struct {
     ended: bool = false,
     trailers_unsent: bool = false,
     complete: bool = false,
-    /// The bytes of the room that `place` gave, until `placed` gives it back (decision 195).
+    /// The bytes of the space that `place` gave, until `placed` gives it back (decision 195).
     place_len: usize = 0,
     /// The writer of the last middleware's `wrap_response`, which `body` returns in place of
     /// `writer` (design §8 step 25.6), or null.
@@ -132,34 +132,34 @@ pub const Response = struct {
         try internal.push_open(response);
     }
 
-    /// Room of `len_min` bytes or more where the connection's next bytes go, or null. The
+    /// Space of `len_min` bytes or more where the connection's next bytes go, or null. The
     /// program writes bytes of the body at its start and calls `placed` with their count,
     /// before any other call of the response. The engine then sends them with no copy of its
     /// own (decision 195).
     ///
-    /// Null says that the bytes go through `body`, as before. The response gives room once its
+    /// Null says that the bytes go through `body`, as before. The response gives space once its
     /// head went out, while no byte of the body waits in the writer or for the engine, no
-    /// middleware wraps the body, and the response is open. The connection gives room to an
+    /// middleware wraps the body, and the response is open. The connection gives space to an
     /// uncoded response over HTTP/1.1 whose content is not chunked: a tunnel, a body with a
     /// Content-Length, and one that the close ends.
     pub fn place(response: *Response, len_min: usize) ?[]u8 {
         assert(len_min > 0 and response.place_len == 0);
         if (!internal.places(response)) return null;
-        const room = response.sink.place_body(response.sink.context, response.id, len_min) orelse return null;
-        assert(room.len >= len_min);
-        response.place_len = room.len;
-        return room;
+        const space = response.sink.place_body(response.sink.context, response.id, len_min) orelse return null;
+        assert(space.len >= len_min);
+        response.place_len = space.len;
+        return space;
     }
 
-    /// Adds to the body the first `len` bytes of the room that the last `place` gave, which the
-    /// program wrote, and gives the room back. The bytes count against a Content-Length as
+    /// Adds to the body the first `len` bytes of the space that the last `place` gave, which the
+    /// program wrote, and gives the space back. The bytes count against a Content-Length as
     /// those of `body` do.
     pub fn placed(response: *Response, len: usize) Error!void {
         assert(response.place_len > 0 and len <= response.place_len);
         response.place_len = 0;
         if (len == 0) return;
         try response.sink.placed_body(response.sink.context, response.id, len);
-        // Only a TCP connection gives room, and it holds no byte of the response's memory, so
+        // Only a TCP connection gives space, and it holds no byte of the response's memory, so
         // each run the engine took stays released (`response_ring.reclaim`).
         response.taken_len += len;
     }
@@ -182,7 +182,7 @@ pub const Response = struct {
 
     /// Ends the response with a trailer section (RFC 9110 §6.5). Each name and value is copied into
     /// the entry's memory after the body. It returns `error.Full` as `end` does, and
-    /// `error.NoSpaceLeft` while that memory has no room for the section. After either, the
+    /// `error.NoSpaceLeft` while that memory has no space for the section. After either, the
     /// response is open and has no trailer, and the program calls `trailers` again.
     pub fn trailers(response: *Response, headers: []const http.Field) Error!void {
         // RFC 9110 §6.4.1: the content ended, and nothing follows it.

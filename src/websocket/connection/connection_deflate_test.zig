@@ -24,8 +24,8 @@ const hello_two_blocks = "\xc1\x0d\xf2\x48\x05\x00\x00\x00\xff\xff\xca\xc9\xc9\x
 
 /// The limit the tests' connections hold a message to.
 const message_len_max = 65536;
-/// Room for the frames a test writes.
-const room = 1024;
+/// Space for the frames a test writes.
+const space = 1024;
 /// Bytes of a frame that a feed hands a connection at a time, so that a call cuts a header.
 const feed_piece_len = 7;
 /// Copies of the sentence in `long_text`: enough for DEFLATE to use back-references.
@@ -137,7 +137,7 @@ test "RFC 6455 §10.4: a compressed message's payload holds the limit and zlib's
     try testing.expectEqual(@as(usize, support.pool_count), support.pool.storage().free_count());
     // `receive_into` holds the header to the same bound.
     var into = support.init_deflate(.client, padded_limit - 1);
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     try testing.expectError(error.ConnectionFailed, into.receive_into(padded_hello[0..hello_header_len], &output));
     try testing.expectEqual(@as(?Connection.Failure, error.MessageTooBig), into.failure);
     try testing.expectEqual(@as(usize, support.pool_count), support.pool.storage().free_count());
@@ -187,17 +187,17 @@ test "a compressed message with no free decoder fails the connection with 1011" 
 /// Text that DEFLATE shortens.
 const long_text = "colibri compresses each message from an empty window. " ** long_text_repeats;
 
-/// Sends `text` compressed from `sender` in frames of `room_len` bytes at most, `piece_len`
+/// Sends `text` compressed from `sender` in frames of `space_len` bytes at most, `piece_len`
 /// bytes of text a call, and feeds each frame to `receiver`. Returns the frames written.
-fn send_compressed(sender: *Connection, receiver: *Connection, encoder: *deflate.Encoder, text: []const u8, piece_len: usize, room_len: usize, log: *Log) !usize {
+fn send_compressed(sender: *Connection, receiver: *Connection, encoder: *deflate.Encoder, text: []const u8, piece_len: usize, space_len: usize, log: *Log) !usize {
     const key: ?frame.MaskKey = if (sender.role == .client) support.example_key else null;
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     var offset: usize = 0;
     var frames: usize = 0;
-    for (0..text.len * calls_per_byte + room) |_| {
+    for (0..text.len * calls_per_byte + space) |_| {
         const piece = text[offset..][0..@min(piece_len, text.len - offset)];
         const last = offset + piece.len == text.len;
-        const sent = try sender.write_data(output[0..room_len], piece, .{ .kind = .text, .last = last, .mask_key = key, .encoder = encoder });
+        const sent = try sender.write_data(output[0..space_len], piece, .{ .kind = .text, .last = last, .mask_key = key, .encoder = encoder });
         offset += sent.consumed;
         if (sent.written > 0) {
             frames += 1;
@@ -215,7 +215,7 @@ fn send_compressed(sender: *Connection, receiver: *Connection, encoder: *deflate
 test "RFC 6455 §10.4: the limit counts a compressed message's bytes after decompression" {
     var encoder: deflate.Encoder = undefined;
     var sender = support.init_deflate(.server, message_len_max);
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     const sent = try sender.write_data(&output, long_text, .{ .kind = .text, .encoder = &encoder });
     try testing.expect(sent.ended and sent.consumed == long_text.len);
     const bytes = output[0..sent.written];
@@ -244,31 +244,31 @@ test "RFC 7692 §7.2.1: each role's compressed message is the text at its peer" 
                 .cpu_features = support.cpu,
             });
             var log: Log = .{};
-            const frames = try send_compressed(&sender, &receiver, &encoder, long_text, piece_len, room, &log);
+            const frames = try send_compressed(&sender, &receiver, &encoder, long_text, piece_len, space, &log);
             try testing.expectEqualStrings("text:" ++ long_text ++ ";", log.text());
             try testing.expect(frames >= 1);
             // A second message starts from an empty window (`no_context_takeover`), so its
             // frames are the first one's.
-            _ = try send_compressed(&sender, &receiver, &encoder, "Hello", piece_len, room, &log);
+            _ = try send_compressed(&sender, &receiver, &encoder, "Hello", piece_len, space, &log);
             try testing.expectEqualStrings("text:" ++ long_text ++ ";text:Hello;", log.text());
         }
     }
 }
 
-test "RFC 7692 §7.2.1: a compressed message leaves in fragments when the room is small" {
+test "RFC 7692 §7.2.1: a compressed message leaves in fragments when the space is small" {
     var encoder: deflate.Encoder = undefined;
     var sender = support.init_deflate(.server, message_len_max);
     var receiver: Connection = undefined;
     receiver.init(.{ .role = .client, .deflate = .{}, .decoders = support.pool.storage(), .cpu_features = support.cpu });
     var log: Log = .{};
-    const small_room = 24;
-    const frames = try send_compressed(&sender, &receiver, &encoder, long_text, long_text.len, small_room, &log);
+    const small_space = 24;
+    const frames = try send_compressed(&sender, &receiver, &encoder, long_text, long_text.len, small_space, &log);
     try testing.expect(frames > 1);
     try testing.expectEqualStrings("text:" ++ long_text ++ ";", log.text());
 }
 
-/// A room that holds a frame of a few payload bytes: less than `long_text` compressed takes.
-const short_room = 16;
+/// A space that holds a frame of a few payload bytes: less than `long_text` compressed takes.
+const short_space = 16;
 
 test "RFC 7692 §7.2.1: a message whose payload already left ends with a frame of no payload" {
     var encoder: deflate.Encoder = undefined;
@@ -283,14 +283,14 @@ test "RFC 7692 §7.2.1: a message whose payload already left ends with a frame o
             .cpu_features = support.cpu,
         });
         var log: Log = .{};
-        var output: [room]u8 = undefined;
-        // The call names the text's end, and its room holds a part of the payload alone.
-        const first = try sender.write_data(output[0..short_room], long_text, .{ .kind = .text, .mask_key = key, .encoder = &encoder });
+        var output: [space]u8 = undefined;
+        // The call names the text's end, and its space holds a part of the payload alone.
+        const first = try sender.write_data(output[0..short_space], long_text, .{ .kind = .text, .mask_key = key, .encoder = &encoder });
         try testing.expect(first.consumed == long_text.len and first.written > 0 and !first.ended);
         try support.feed(&receiver, output[0..first.written], feed_piece_len, &log);
         // Calls that name no end write the rest of the payload: the encoder ends the block that
         // the first call asked for. The four bytes that RFC 7692 §7.2.1 removes stay held back.
-        for (0..room) |_| {
+        for (0..space) |_| {
             const more = try sender.write_data(&output, "", .{ .kind = .text, .last = false, .mask_key = key, .encoder = &encoder });
             try testing.expect(!more.ended);
             try support.feed(&receiver, output[0..more.written], feed_piece_len, &log);
@@ -309,7 +309,7 @@ test "RFC 7692 §7.2.1: a message whose payload already left ends with a frame o
         try support.feed(&receiver, output[0..last.written], feed_piece_len, &log);
         try testing.expectEqualStrings("text:" ++ long_text ++ ";", log.text());
         // The next message starts as any other does.
-        _ = try send_compressed(&sender, &receiver, &encoder, "Hello", "Hello".len, room, &log);
+        _ = try send_compressed(&sender, &receiver, &encoder, "Hello", "Hello".len, space, &log);
         try testing.expectEqualStrings("text:" ++ long_text ++ ";text:Hello;", log.text());
     }
 }
@@ -317,7 +317,7 @@ test "RFC 7692 §7.2.1: a message whose payload already left ends with a frame o
 test "RFC 7692 §7.2.3.1: the server writes \"Hello\" as a compressed frame the RFC's reader takes" {
     var encoder: deflate.Encoder = undefined;
     var sender = support.init_deflate(.server, message_len_max);
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     const sent = try sender.write_data(&output, "Hello", .{ .kind = .text, .encoder = &encoder });
     try testing.expect(sent.ended and sent.consumed == "Hello".len);
     const read = (try frame.read_header(output[0..sent.written])).?;
@@ -331,13 +331,13 @@ test "RFC 7692 §7.2.3.1: the server writes \"Hello\" as a compressed frame the 
 
 test "RFC 7692 §5: a compressed write needs an agreed extension, and one coding a message" {
     var encoder: deflate.Encoder = undefined;
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     var plain = support.init(.server);
     try testing.expectError(error.ExtensionNotAgreed, plain.write_data(&output, "x", .{ .kind = .text, .encoder = &encoder }));
     var connection = support.init_deflate(.server, message_len_max);
     _ = try connection.write_data(&output, "a", .{ .kind = .text, .last = false, .encoder = &encoder });
     try testing.expectError(error.MessageInProgress, connection.write_data(&output, "b", .{ .kind = .text }));
-    // Room for a header and the four bytes held back, and no more, holds no frame.
+    // Space for a header and the four bytes held back, and no more, holds no frame.
     try testing.expectError(error.NoSpaceLeft, connection.write_data(output[0..6], "b", .{ .kind = .text, .encoder = &encoder }));
 }
 
@@ -347,7 +347,7 @@ const open_block = "\xc2\x14" ++ "\x00\x01\x00\xfe\xff\x61\xec\xc1\x81\x00\x00\x
 /// The bytes of that message, each one "a".
 const open_block_len = 2599;
 
-test "RFC 7692 §7.2.2: the four appended bytes may decode to more bytes than a call's room" {
+test "RFC 7692 §7.2.2: the four appended bytes may decode to more bytes than a call's space" {
     var whole = support.init_deflate(.client, open_block_len);
     var cut = support.init_deflate(.client, open_block_len);
     try support.expect_events(&whole, &cut, open_block, "binary:" ++ "a" ** open_block_len ++ ";");

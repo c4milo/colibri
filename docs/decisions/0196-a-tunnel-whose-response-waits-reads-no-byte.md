@@ -1,4 +1,4 @@
-# Decision 196: a tunnel whose response waits for room reads no byte
+# Decision 196: a tunnel whose response waits for space reads no byte
 
 [All decisions](../decisions.md) · Section: [The h2 connection](../decisions.md#the-h2-connection)
 
@@ -34,12 +34,12 @@ failed first took 49,161 bytes in its last send, and the server's next call on i
 
 ## The choices
 
-1. **A tunnel whose response waits for room reads no byte.** While a request on an h11
+1. **A tunnel whose response waits for space reads no byte.** While a request on an h11
    connection that carries a tunnel waits for `writable`, the engine's `receive` consumes no byte
    of the connection's input, and reports no event of it. The program keeps the bytes and passes
    them again, as it does any bytes that the engine did not consume.
 2. **The `writable` comes first.** The poll that follows the read reports it, once a send gave
-   the output room. The read after the response stops waiting takes the bytes.
+   the output space. The read after the response stops waiting takes the bytes.
 3. **A request that opened no tunnel reads as before.** h11 bounds its content by the head, and
    h2 and h3 by their windows (RFC 9113 §5.2, RFC 9000 §4.1). A tunnel's bytes have no bound of
    their own, and an echo answers each with as many.
@@ -50,7 +50,7 @@ opened, so the test before the read holds TLS too.
 
 ## What it beat
 
-- **Hold the reads of any request whose response waits.** Over h2, the room that a response
+- **Hold the reads of any request whose response waits.** Over h2, the space that a response
   waits for comes in the input: a WINDOW_UPDATE (RFC 9113 §6.9). The engine would never read it,
   and the test of `writable` over h2 failed with this hold.
 - **The route reads no more while its response waits.** A stream route takes each piece where

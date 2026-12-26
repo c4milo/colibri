@@ -121,7 +121,7 @@ pub const DynamicTable = struct {
         if (size > table.capacity) return Error.EntryTooLarge;
         // §3.2.2: evict until the size is at or below the capacity less the new entry's size.
         table.evict_until_fits(size);
-        table.make_room(@intCast(name.len + value.len));
+        table.make_space(@intCast(name.len + value.len));
         const slot = (table.first + table.count) % constants.limits.dynamic_table_entries_max;
         table.entries[slot] = .{
             .offset = table.octets_end,
@@ -227,7 +227,7 @@ pub const DynamicTable = struct {
 
     /// Moves the live bytes to the front where `len` more will not fit after them. The entries
     /// hold offsets rather than slices, so moving them is a copy and a rebase.
-    fn make_room(table: *DynamicTable, len: u32) void {
+    fn make_space(table: *DynamicTable, len: u32) void {
         if (table.octets_end + len <= constants.limits.dynamic_table_capacity_max) return;
         const live = table.octets_end - table.octets_start;
         @memmove(table.octets[0..live], table.octets[table.octets_start..table.octets_end]);
@@ -332,7 +332,7 @@ test "§3.2.6: a post-Base index counts forward from the Base" {
     try testing.expectEqualStrings("b", test_table.get_relative_to_base(2, 0).?.name);
 }
 
-test "§3.2.2: eviction makes room from the oldest end, and an oversized entry is an error" {
+test "§3.2.2: eviction makes space from the oldest end, and an oversized entry is an error" {
     test_table.init(constants.limits.dynamic_table_capacity_max);
     try test_table.set_capacity(test_capacity);
     try fill(4);

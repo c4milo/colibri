@@ -342,7 +342,7 @@ test "each writer produces the octets its section draws, and the parser reads th
     try testing.expectEqual(1000, (try parse_window_update(header, reader.take_rest())).increment);
 }
 
-test "a writer with too little room commits nothing" {
+test "a writer with too little space commits nothing" {
     var buffer: [12]u8 = @splat(0xee);
     var writer = Writer.init(&buffer);
     try testing.expectError(error.NoSpaceLeft, write_rst_stream(&writer, 1, 0));

@@ -33,7 +33,7 @@ const long_messages = stream.messages_max;
 /// The rounds the long response takes at most, and the rounds from one datagram of the client
 /// that arrives to the next, so each acknowledgment is late.
 const long_rounds_max = 2048;
-const client_heard_every = 3;
+const client_receives_every = 3;
 const ok_code: u16 = 200;
 const internal_server_error: http.Status = .internal_server_error;
 
@@ -91,7 +91,7 @@ test "design §8 step 46: a struct route sends sixteen times response_buffer_byt
 }
 
 test "design §8 step 46: a struct route writes after a write that failed, over h3" {
-    // A message finds no room, so the response asks the engine for a `writable` at a release. The
+    // A message finds no space, so the response asks the engine for a `writable` at a release. The
     // route then writes one byte, which fits, and flushes it. The engine takes that run whole,
     // which ends the wait it held (`State.write_body`), so the response asks again. Before it did,
     // no `writable` came and the response stopped.
@@ -132,7 +132,7 @@ test "design §8 step 46: a struct route flushes 1,000 small messages over h3, a
         if (fetch.ended) break;
         // RFC 9000 §13.2: the client's datagrams of two rounds in three are lost, and the next
         // one that arrives acknowledges what they did.
-        quic_support.client_mute = round % client_heard_every != 0;
+        quic_support.client_mute = round % client_receives_every != 0;
         try quic_support.pump(1);
     }
     quic_support.client_mute = false;

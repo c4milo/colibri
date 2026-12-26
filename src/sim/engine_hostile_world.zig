@@ -30,8 +30,8 @@ pub const Violation = error{
     ConsumedPastInput,
     /// `receive` left bytes of a connection that reads no more, which it consumes and drops.
     DroppedNotConsumed,
-    /// `send_stream` returned more bytes than its room, or wrote past it.
-    WrittenPastRoom,
+    /// `send_stream` returned more bytes than its space, or wrote past it.
+    WrittenPastBuffer,
     /// `write_body` took more bytes than it was given.
     TakenPastContent,
     /// An event named a connection that the engine never gave the program, or whose `ended` it
@@ -459,7 +459,7 @@ pub const World = struct {
 /// An id that names no request: generation 0 names no connection.
 pub const no_request: RequestId = .{ .connection = .{ .slot = 0, .generation = 0 }, .number = 0 };
 
-/// What the bytes after a room hold, which no call may change.
+/// What the bytes after a space hold, which no call may change.
 pub const guard_byte: u8 = 0xa5;
 
 const coin_sides: u64 = 2;

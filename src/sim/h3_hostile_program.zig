@@ -2,7 +2,7 @@
 //! connection a step, or a burst of one, in the order the seed draws. A connection that failed
 //! or closed is called as an open one is, and each call must return.
 //!
-//! Each call keeps what its doc comment says of its arguments: a room of one byte or more for
+//! Each call keeps what its doc comment says of its arguments: a space of one byte or more for
 //! `receive`, a length that `release_data` was told of, the bytes of each frame kept as the
 //! stream's next. What the calls are for is the seed's: a stream that never opened, a response
 //! before a request, DATA after the stream ended.
@@ -176,11 +176,11 @@ fn refusable(world: *World, result: anyerror!void) Violation!void {
     };
 }
 
-/// Reads events until `receive` has none, into a room the seed draws.
+/// Reads events until `receive` has none, into a space the seed draws.
 fn receive(world: *World) Violation!void {
-    const room = world.pick(usize, &limits.body_rooms);
+    const space = world.pick(usize, &limits.body_spaces);
     for (0..limits.receives_per_step_max) |_| {
-        const body = h3_hostile_streams.guarded(&world.body, room);
+        const body = h3_hostile_streams.guarded(&world.body, space);
         const failed = world.h3.failure != null;
         const event = world.h3.receive(&world.colibri.connection, body, world.now_ns) catch {
             world.fold(tag_receive_failed, 0);
@@ -188,7 +188,7 @@ fn receive(world: *World) Violation!void {
         };
         // RFC 9000 §10.2: a connection that is closing reads nothing more from its peer.
         if (failed) return error.ReadAfterFailure;
-        if (!h3_hostile_streams.guard_holds(&world.body, room)) return error.WrittenPastRoom;
+        if (!h3_hostile_streams.guard_holds(&world.body, space)) return error.WrittenPastBuffer;
         try on_event(world, event orelse return, body);
     }
 }
@@ -208,8 +208,8 @@ fn on_event(world: *World, event: h3.Connection.Event, body: []const u8) Violati
             world.fold(tag_stream, taken.stream_id);
         },
         .data => |taken| {
-            // `receive` writes content to the front of the room it was given.
-            if (taken.octets.len > body.len or (taken.octets.len > 0 and taken.octets.ptr != body.ptr)) return error.WrittenPastRoom;
+            // `receive` writes content to the front of the space it was given.
+            if (taken.octets.len > body.len or (taken.octets.len > 0 and taken.octets.ptr != body.ptr)) return error.WrittenPastBuffer;
             world.counts.contents += 1;
             world.fold(tag_stream, taken.stream_id);
             world.fold(tag_len, taken.octets.len);
@@ -248,8 +248,8 @@ fn indexing(world: *World, storage: *[h3.core.constants.limits.field_count_max]I
 
 /// `write_request`: the program keeps the frame as the first bytes of the stream it opened.
 fn request(world: *World) Violation!void {
-    const room = world.pick(usize, &limits.write_rooms);
-    var writer = Writer.init(h3_hostile_streams.guarded(&world.output, room));
+    const space = world.pick(usize, &limits.write_spaces);
+    var writer = Writer.init(h3_hostile_streams.guarded(&world.output, space));
     fill(world, &requests);
     var storage: [h3.core.constants.limits.field_count_max]Indexing = undefined;
     const head: h3.Connection.RequestHead = .{
@@ -259,13 +259,13 @@ fn request(world: *World) Violation!void {
     };
     world.counts.calls += 1;
     const opened = world.h3.write_request(&world.colibri.connection, &head, &writer, world.now_ns);
-    if (!h3_hostile_streams.guard_holds(&world.output, room)) return error.WrittenPastRoom;
+    if (!h3_hostile_streams.guard_holds(&world.output, space)) return error.WrittenPastBuffer;
     const id = opened catch |refusal| return refused(world, refusal);
     world.note_stream(id);
     world.requests_opened += 1;
     const entry = world.table.find(id) orelse return;
     // The frame is the stream's first bytes: `quic` took none the program wrote for this
-    // identifier before the stream opened. A frame is no longer than its room.
+    // identifier before the stream opened. A frame is no longer than its space.
     entry.program.reset();
     const kept = entry.program.append(writer.written());
     assert(kept);
@@ -293,41 +293,41 @@ fn supply(world: *World, id: u64, entry: *h3_hostile_world.Entry, end: bool) voi
     entry.program.finished = end;
 }
 
-/// The stream of a write, the bytes the program keeps for it, and a writer on a room of them.
+/// The stream of a write, the bytes the program keeps for it, and a writer on a space of them.
 const Target = struct {
     id: u64,
     entry: ?*h3_hostile_world.Entry,
-    room: usize,
+    space: usize,
     writer: Writer,
 };
 
-/// Draws the stream of a write and a room for its frame, which leaves `after` bytes free after
-/// it. Null when the program ended the stream or keeps no room for it.
+/// Draws the stream of a write and a space for its frame, which leaves `after` bytes free after
+/// it. Null when the program ended the stream or keeps no space for it.
 fn target(world: *World, after: usize) ?Target {
     const id = world.stream_id(true);
-    var room = world.pick(usize, &limits.write_rooms);
+    var space = world.pick(usize, &limits.write_spaces);
     const entry = world.table.find(id) orelse {
         // The program keeps no bytes for this stream, so the frame goes nowhere.
-        return .{ .id = id, .entry = null, .room = room, .writer = Writer.init(h3_hostile_streams.guarded(&world.output, room)) };
+        return .{ .id = id, .entry = null, .space = space, .writer = Writer.init(h3_hostile_streams.guarded(&world.output, space)) };
     };
     const side = &entry.program;
     // A program that ended its stream writes no more on it.
     if (side.finished and !world.one_in(limits.hostile_one_in)) return null;
     if (side.free_len() < after) return null;
-    room = @min(room, side.free_len() - after);
-    return .{ .id = id, .entry = entry, .room = room, .writer = Writer.init(h3_hostile_streams.guarded(side.free(), room)) };
+    space = @min(space, side.free_len() - after);
+    return .{ .id = id, .entry = entry, .space = space, .writer = Writer.init(h3_hostile_streams.guarded(side.free(), space)) };
 }
 
-/// Checks the room of a write, and keeps the frame and `content` after it as the stream's next
+/// Checks the space of a write, and keeps the frame and `content` after it as the stream's next
 /// bytes when the call wrote it.
 fn finish(world: *World, held: *Target, result: anyerror!void, content: []const u8, end: bool) Violation!void {
     world.counts.calls += 1;
     const buffer: []const u8 = if (held.entry) |entry| entry.program.free() else &world.output;
-    if (!h3_hostile_streams.guard_holds(buffer, held.room)) return error.WrittenPastRoom;
+    if (!h3_hostile_streams.guard_holds(buffer, held.space)) return error.WrittenPastBuffer;
     result catch |refusal| return refused(world, refusal);
     const entry = held.entry orelse return;
     entry.program.len += held.writer.written().len;
-    // `target` left room for the content.
+    // `target` left space for the content.
     const kept = entry.program.append(content);
     assert(kept);
     supply(world, held.id, entry, end);
@@ -368,10 +368,10 @@ fn held_stream(world: *World) u64 {
 
 fn peek(world: *World) Violation!void {
     const id = held_stream(world);
-    const room = world.pick(usize, &limits.body_rooms);
-    const body = h3_hostile_streams.guarded(&world.body, room);
+    const space = world.pick(usize, &limits.body_spaces);
+    const body = h3_hostile_streams.guarded(&world.body, space);
     const len = world.h3.peek_data(&world.colibri.connection, id, body);
-    if (len > room or !h3_hostile_streams.guard_holds(&world.body, room)) return error.WrittenPastRoom;
+    if (len > space or !h3_hostile_streams.guard_holds(&world.body, space)) return error.WrittenPastBuffer;
     world.fold(tag_len, len);
 }
 

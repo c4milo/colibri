@@ -203,8 +203,8 @@ test "RFC 9000 §5.1.2: once the peer retires the ID in use, colibri addresses t
 test "RFC 9000 §12.4: neither frame goes below 1-RTT" {
     open_pair(transport_parameters.default_active_connection_id_limit);
     _ = try id_frames.issue(&client, &issued_id, &token);
-    var room: [constants.protocol.datagram_len_min]u8 = undefined;
-    var writer = Writer.init(&room);
+    var capacity: [constants.protocol.datagram_len_min]u8 = undefined;
+    var writer = Writer.init(&capacity);
     try testing.expect(!id_frames.write(&client, .handshake, &writer, 0));
     try testing.expectEqual(0, writer.written().len);
 }

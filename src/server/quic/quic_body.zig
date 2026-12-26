@@ -4,7 +4,7 @@
 //!
 //! A body's wait starts at the call that reads its request's head, and ends with the request's
 //! content or with its stream. Only the content's own bytes count: the data of its DATA frames
-//! (RFC 9114 §7.2.1), and only while the caller still hears of the request.
+//! (RFC 9114 §7.2.1), and only while the caller still learns of the request.
 //!
 //! A body that falls short ends its request alone, because h3's streams are independent:
 //! - with no final response begun, the request gets a 408, and the server asks the client to stop

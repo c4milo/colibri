@@ -36,12 +36,12 @@ pub const Tunnel = struct {
     placing: bool = false,
     placing_len: usize = 0,
     placed_len: usize = 0,
-    /// The room that the response gave this run of the tunnel's bytes, where the connection's
+    /// The space that the response gave this run of the tunnel's bytes, where the connection's
     /// next bytes go (decision 195), and the bytes at its start that hold echoes. `count_direct`
-    /// counts them and gives the room back before the route writes a byte another way.
+    /// counts them and gives the space back before the route writes a byte another way.
     direct: []u8 = &.{},
     direct_len: usize = 0,
-    /// The response gave no room in this run of bytes. It gives none before the run ends: bytes
+    /// The response gave no space in this run of bytes. It gives none before the run ends: bytes
     /// wait for the engine, or the connection's output is full.
     direct_refused: bool = false,
     /// The bytes of `cut` that wait for the next piece: the start of a header or of a control
@@ -56,29 +56,29 @@ pub const Tunnel = struct {
     message: [constants.websocket.message_len_max]u8 = undefined,
 };
 
-/// Room for an echo of `len` bytes: where the connection's next bytes go, while the response
+/// Space for an echo of `len` bytes: where the connection's next bytes go, while the response
 /// gives it (decision 195), or the response's memory at the writer. The route asks the
 /// response after the bytes that wait in the writer went to the engine, and asks no more in a
-/// run of the tunnel's bytes once the response refused. The room may hold fewer than `len`
+/// run of the tunnel's bytes once the response refused. The space may hold fewer than `len`
 /// bytes.
-pub fn echo_room(state: *Tunnel, response: *server.Response, len: usize) ![]u8 {
+pub fn echo_space(state: *Tunnel, response: *server.Response, len: usize) ![]u8 {
     assert(len > 0 and state.direct_len <= state.direct.len);
     if (state.direct.len - state.direct_len >= len) return state.direct[state.direct_len..];
-    // The room holds no echo more: the bytes after its echoes go through the writer.
+    // The space holds no echo more: the bytes after its echoes go through the writer.
     try count_direct(state, response);
     const writer = response.body();
     if (state.direct_refused) return writer.unusedCapacitySlice();
     if (writer.end > 0) try writer.flush();
-    if (response.place(len)) |room| {
-        state.direct = room;
-        return room;
+    if (response.place(len)) |space| {
+        state.direct = space;
+        return space;
     }
     state.direct_refused = true;
     return writer.unusedCapacitySlice();
 }
 
 /// Counts the echoes that the route wrote where the connection's next bytes go, as bytes of the
-/// response's body, and gives that room back. Each write through the writer comes after it.
+/// response's body, and gives that space back. Each write through the writer comes after it.
 pub fn count_direct(state: *Tunnel, response: *server.Response) !void {
     if (state.direct.len == 0) return;
     const len = state.direct_len;

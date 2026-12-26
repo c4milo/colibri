@@ -1,4 +1,4 @@
-//! The tests of a tunnel whose response waits for room, through the engine (decision 196,
+//! The tests of a tunnel whose response waits for space, through the engine (decision 196,
 //! design §8 step 135): the engine consumes no byte of the tunnel, reports the response's
 //! `writable` first, and reads the bytes once the response waits no more. A response of a
 //! request that opened no tunnel does not hold its connection's reads.
@@ -28,7 +28,7 @@ fn count(kind: support.Kind) usize {
     return total;
 }
 
-test "decision 196: a tunnel whose response waits for room reads no byte, and its writable comes first" {
+test "decision 196: a tunnel whose response waits for space reads no byte, and its writable comes first" {
     try support.start(null, .{});
     support.flushing = false;
     const handle = engine.accept(.{ .tls = false }, support.now_ns).?;
@@ -38,7 +38,7 @@ test "decision 196: a tunnel whose response waits for room reads no byte, and it
     // The tunnel reads while its response waits for nothing.
     try testing.expectEqual(0, support.give(handle, frame));
     try testing.expectEqual(1, count(.body));
-    // The output takes a part of the content, so the response waits for room.
+    // The output takes a part of the content, so the response waits for space.
     const taken = try engine.write_body(id, .{ .bytes = &long_content, .end = false });
     try testing.expect(taken < long_content.len);
     // The engine consumes no byte of the tunnel, and reports no event of its bytes.

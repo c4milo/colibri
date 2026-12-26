@@ -78,7 +78,7 @@ pub const World = struct {
     bodies: [limits.requests_max][body_len]u8,
     paths: [limits.requests_max][body_len]u8,
     ids: [limits.requests_max]?client.RequestId,
-    /// What the caller did with each exchange and heard of it, and with each piece of a streamed
+    /// What the caller did with each exchange and learned of it, and with each piece of a streamed
     /// one (decision 153).
     cancelled: [limits.requests_max]bool,
     reported: [limits.requests_max]bool,

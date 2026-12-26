@@ -1,5 +1,5 @@
 //! The tests of the echoes that `GET /echo` writes where the connection's next bytes go
-//! (decision 195, design §8 step 135): which echoes take that room, and that each byte written
+//! (decision 195, design §8 step 135): which echoes take that space, and that each byte written
 //! another way leaves in its place among them. A worker in the `--routes websocket` mode takes
 //! a client's frames as a socket's reads would bring them.
 const std = @import("std");
@@ -33,7 +33,7 @@ test "decision 195: the echoes of the messages that a run holds whole pass no by
     const tunnel = try open(false);
     const start = writer_start(tunnel);
     const lens = [_]usize{ 0, 1, 64, 125, 126, 1000, 16_384 };
-    // The second run asks for the room again, after the first gave it back.
+    // The second run asks for the space again, after the first gave it back.
     const runs = 2;
     for (0..runs) |_| {
         for (lens) |len| try add_frame(.binary, bytes_of(len), true, false);
@@ -44,7 +44,7 @@ test "decision 195: the echoes of the messages that a run holds whole pass no by
     }
 }
 
-test "decision 195: an echo after a Pong and a message in fragments takes the room again, after their bytes" {
+test "decision 195: an echo after a Pong and a message in fragments takes the space again, after their bytes" {
     defer server_mode.routes_mode = .none;
     const tunnel = try open(false);
     const start = writer_start(tunnel);
@@ -67,25 +67,25 @@ test "decision 195: an echo after a Pong and a message in fragments takes the ro
     try testing.expectEqual(1, tunnels.pongs);
     try expect_all_read();
     // The Pong and the echo of the message in fragments went through the writer. The route
-    // sent them to the engine, and the last echo took the room after them.
+    // sent them to the engine, and the last echo took the space after them.
     const pong_len = echo_len(tunnels.ping_payload.len);
     try testing.expectEqual(start + pong_len + echo_len(second), writer_start(tunnel));
 }
 
-test "decision 195: the echoes past the room of the connection's output go through the writer, in their order" {
+test "decision 195: the echoes past the space of the connection's output go through the writer, in their order" {
     defer server_mode.routes_mode = .none;
     const tunnel = try open(false);
     const start = writer_start(tunnel);
     const long = 16_000;
     const short = 100;
     // The output holds three of the long echoes and not four. The short one after them would
-    // fit the room that is left, and goes after the fourth.
+    // fit the space that is left, and goes after the fourth.
     const long_count = server.constants.limits.output_len / echo_len(long) + 1;
     try testing.expect(server.constants.limits.output_len - (long_count - 1) * echo_len(long) >= echo_len(short));
     for (0..long_count) |_| try add_frame(.binary, bytes_of(long), true, false);
     try add_frame(.binary, bytes_of(short), true, false);
     tunnels.hand_held(tunnel);
-    // The response refused the fourth echo, so the route asked no room for the short one: the
+    // The response refused the fourth echo, so the route asked no space for the short one: the
     // two wait in one run, which one flush cut.
     try testing.expectEqual(1, tunnels.runs_waiting(tunnel));
     try tunnels.take_sent(tunnel);
@@ -94,14 +94,14 @@ test "decision 195: the echoes past the room of the connection's output go throu
     try expect_all_read();
     const moved = start + echo_len(long) + echo_len(short);
     try testing.expectEqual(moved, writer_start(tunnel));
-    // The next run asks again, and the response gives the room.
+    // The next run asks again, and the response gives the space.
     try add_frame(.binary, bytes_of(short), true, false);
     try hand(tunnel, run_len_max);
     try expect_echo(.binary, bytes_of(short), 1, short);
     try testing.expectEqual(moved, writer_start(tunnel));
 }
 
-test "decision 195: the echo of a message that a run cut leaves first, and the next takes the room" {
+test "decision 195: the echo of a message that a run cut leaves first, and the next takes the space" {
     defer server_mode.routes_mode = .none;
     const tunnel = try open(false);
     const start = writer_start(tunnel);
@@ -119,7 +119,7 @@ test "decision 195: the echo of a message that a run cut leaves first, and the n
     try testing.expectEqual(start + echo_len(cut), writer_start(tunnel));
 }
 
-test "RFC 6455 §8.1: text that is not UTF-8 after an echo in the room gets the Close frame 1007 after that echo" {
+test "RFC 6455 §8.1: text that is not UTF-8 after an echo in the space gets the Close frame 1007 after that echo" {
     defer server_mode.routes_mode = .none;
     const tunnel = try open(false);
     const good = "colibri";

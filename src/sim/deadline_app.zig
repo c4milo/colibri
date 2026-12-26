@@ -25,9 +25,9 @@ pub const Answer = struct {
     read_ms: u64,
     body_end_ms: ?u64,
     answered_ms: ?u64,
-    /// Whether the server's output once had no room for the answer's head. The application then
+    /// Whether the server's output once had no space for the answer's head. The application then
     /// writes it when the peer has taken bytes, and no instant of its own is due for it.
-    waited_for_room: bool,
+    waited_for_space: bool,
     content_sent: u32,
     drained_ms: ?u64,
 };
@@ -73,7 +73,7 @@ pub const Application = struct {
             .read_ms = now_ms,
             .body_end_ms = if (ended) now_ms else null,
             .answered_ms = null,
-            .waited_for_room = false,
+            .waited_for_space = false,
             .content_sent = 0,
             .drained_ms = null,
         };
@@ -113,7 +113,7 @@ pub const Application = struct {
     pub fn next_ms(app: *const Application, plan: *const Plan, current: ?u64) ?u64 {
         var soonest = current;
         for (app.answers[0..app.answers_len], 0..) |pending, index| {
-            if (pending.answered_ms != null or pending.waited_for_room) continue;
+            if (pending.answered_ms != null or pending.waited_for_space) continue;
             const body_end_ms = pending.body_end_ms orelse continue;
             const due_ms = body_end_ms + plan.answer_delay_ms[index];
             soonest = @min(soonest orelse due_ms, due_ms);
@@ -135,9 +135,9 @@ fn write_answer(endpoint: *Engine, plan: *const Plan, pending: *Answer, content:
     if (pending.answered_ms == null) {
         endpoint.respond(pending.id, .{ .status = @enumFromInt(answer_status), .end = content.len == 0 }) catch |failure| {
             if (failure != error.NoSpaceLeft) return give_up(plan, pending, content, now_ms);
-            // `SendError.NoSpaceLeft`: the output has no room for the head, and the caller writes
+            // `SendError.NoSpaceLeft`: the output has no space for the head, and the caller writes
             // it again once the peer has taken bytes.
-            pending.waited_for_room = true;
+            pending.waited_for_space = true;
             return false;
         };
         pending.answered_ms = now_ms;
@@ -146,7 +146,7 @@ fn write_answer(endpoint: *Engine, plan: *const Plan, pending: *Answer, content:
     if (pending.content_sent == content.len) return false;
     const rest = content[pending.content_sent..];
     const taken = endpoint.write_body(pending.id, .{ .bytes = rest, .end = true }) catch |failure| {
-        // The output or the peer's window has no room, and the application writes again later.
+        // The output or the peer's window has no space, and the application writes again later.
         if (failure == error.Blocked) return false;
         return give_up(plan, pending, content, now_ms);
     };

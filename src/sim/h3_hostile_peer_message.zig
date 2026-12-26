@@ -101,7 +101,7 @@ fn dynamic(world: *World) bool {
 /// Writes a HEADERS frame whose section references the entry the peer inserted last, or once
 /// in `split_one_in` the one it inserts next, which blocks the stream (RFC 9204 §2.1.2).
 fn dynamic_frame(world: *World, writer: *Writer, lines: []const u8) void {
-    var payload_bytes: [h3_hostile_wire.room]u8 = undefined;
+    var payload_bytes: [h3_hostile_wire.space]u8 = undefined;
     var payload = Writer.init(&payload_bytes);
     var required = world.peer_inserts;
     if (world.one_in(limits.split_one_in)) required += 1;

@@ -267,7 +267,7 @@ fn Tests(comptime Pool: type) type {
             try testing.expectEqualStrings("hello", next.response.body_received());
         }
 
-        test "decision 120: a shut-down pool drops the open of a connection no caller heard of" {
+        test "decision 120: a shut-down pool drops the open of a connection no caller learned of" {
             var first = get(&bodies[0]);
             var second = get(&bodies[1]);
             try start(&first);

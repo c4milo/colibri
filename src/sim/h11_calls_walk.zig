@@ -24,8 +24,8 @@ pub const Error = error{
     WalkInvalid,
 };
 
-/// The room a write call gets: all of the replay's output buffer, or no byte.
-pub const Room = enum { full, zero };
+/// The space a write call gets: all of the replay's output buffer, or no byte.
+pub const OutputSpace = enum { full, zero };
 
 /// The tokens the program holds at a `receive`: those it held, one more, or all the peer sent.
 pub const More = enum { held, one, all };
@@ -62,28 +62,28 @@ pub const Response = struct {
     close: bool,
     /// The value of `request_body` when the call is made: `.keep_reading`, or `.discard`.
     keep: bool,
-    room: Room,
+    space: OutputSpace,
 };
 
-pub const Sized = struct { len: u8, room: Room };
-pub const End = struct { trailers: bool, room: Room };
+pub const Sized = struct { len: u8, space: OutputSpace };
+pub const End = struct { trailers: bool, space: OutputSpace };
 
 /// A 101 (Switching Protocols) head: whether its field lines name the websocket upgrade.
-pub const Switch = struct { named: bool, room: Room };
+pub const Switch = struct { named: bool, space: OutputSpace };
 
 pub const Event = union(enum) {
     init,
     peer: Unit,
     receive: More,
     response: Response,
-    interim: Room,
+    interim: OutputSpace,
     upgrade: Switch,
     badstatus,
     body: Sized,
     count: u8,
     chunkhead: Sized,
     end: End,
-    pending: Room,
+    pending: OutputSpace,
     closed,
     /// `fail` with this status, or with none at 0.
     fail: u16,
@@ -181,28 +181,28 @@ fn parse_event(text: []const u8) Error!Event {
     const kind = word(std.meta.Tag(Event), parts.first()) catch return error.WalkInvalid;
     return switch (kind) {
         .init => .init,
-        .upgrade => .{ .upgrade = .{ .named = try flag(try next(&parts), "n"), .room = try word(Room, try next(&parts)) } },
+        .upgrade => .{ .upgrade = .{ .named = try flag(try next(&parts), "n"), .space = try word(OutputSpace, try next(&parts)) } },
         .badstatus => .badstatus,
         .closed => .closed,
         .peer => .{ .peer = try parse_unit(try next(&parts)) },
         .receive => .{ .receive = try word(More, try next(&parts)) },
         .response => .{ .response = try parse_response(&parts) },
-        .interim => .{ .interim = try word(Room, try next(&parts)) },
-        .pending => .{ .pending = try word(Room, try next(&parts)) },
+        .interim => .{ .interim = try word(OutputSpace, try next(&parts)) },
+        .pending => .{ .pending = try word(OutputSpace, try next(&parts)) },
         .body => .{ .body = try parse_sized(&parts) },
         .chunkhead => .{ .chunkhead = try parse_sized(&parts) },
         .count => .{ .count = try number(u8, try next(&parts)) },
-        .end => .{ .end = .{ .trailers = try flag(try next(&parts), "t"), .room = try word(Room, try next(&parts)) } },
+        .end => .{ .end = .{ .trailers = try flag(try next(&parts), "t"), .space = try word(OutputSpace, try next(&parts)) } },
         .fail => .{ .fail = try number(u16, try next(&parts)) },
     };
 }
 
 fn parse_sized(parts: anytype) Error!Sized {
     const len = try number(u8, try next(parts));
-    return .{ .len = len, .room = try word(Room, try next(parts)) };
+    return .{ .len = len, .space = try word(OutputSpace, try next(parts)) };
 }
 
-/// `<status>:<framing>[<len>]:<c or ->:<k or ->:<room>`.
+/// `<status>:<framing>[<len>]:<c or ->:<k or ->:<space>`.
 fn parse_response(parts: anytype) Error!Response {
     const status = try number(u16, try next(parts));
     const framing_text = try next(parts);
@@ -214,7 +214,7 @@ fn parse_response(parts: anytype) Error!Response {
         .len = if (is_fixed) try number(u8, framing_text[fixed.len..]) else 0,
         .close = try flag(try next(parts), "c"),
         .keep = try flag(try next(parts), "k"),
-        .room = try word(Room, try next(parts)),
+        .space = try word(OutputSpace, try next(parts)),
     };
 }
 
@@ -325,11 +325,11 @@ test "a head's token names its shape, its length and the close option" {
     try std.testing.expectError(error.WalkInvalid, parse_event("stop"));
 }
 
-test "a 101's event names whether its field lines name the upgrade, and its room" {
+test "a 101's event names whether its field lines name the upgrade, and its space" {
     const named = (try parse_event("upgrade:n:full")).upgrade;
-    try std.testing.expect(named.named and named.room == .full);
+    try std.testing.expect(named.named and named.space == .full);
     const bare = (try parse_event("upgrade:-:zero")).upgrade;
-    try std.testing.expect(!bare.named and bare.room == .zero);
+    try std.testing.expect(!bare.named and bare.space == .zero);
     try std.testing.expectError(error.WalkInvalid, parse_event("upgrade"));
 }
 

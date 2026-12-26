@@ -6,7 +6,7 @@
 //! encoded with QPACK into the connection's scratch, and the frame's header and the section then
 //! go into the caller's buffer, because §7.1's Length comes before the section.
 //!
-//! **Room is checked before the encoder runs.** The encoder records each section it writes that
+//! **Space is checked before the encoder runs.** The encoder records each section it writes that
 //! references the dynamic table, and waits for the peer to acknowledge it (RFC 9204 §2.1.1). A
 //! section encoded and then not sent would hold its entries forever. So a call first checks that
 //! the caller's buffer holds the largest frame the section can make, and writes nothing if not.
@@ -154,9 +154,9 @@ fn write_headers(
     }
     if (output.remaining_len() < frame_len_max(section)) return error.NoSpaceLeft;
     // Design §8 step 29d.13: only a line that may insert writes an encoder instruction, so a
-    // section without one needs no room on the encoder stream and no walk for its credit.
+    // section without one needs no space on the encoder stream and no walk for its credit.
     var encoder_stream = if (may_insert(indexing))
-        try connection_local.encoder_room(connection, transport)
+        try connection_local.encoder_space(connection, transport)
     else
         Writer.init(&.{});
     var encoded = Writer.init(&connection.scratch);

@@ -18,7 +18,7 @@ const Result = event.Result;
 
 pub const Stage = enum {
     free,
-    /// Taken, and its head not written: it waits for the protocol, for room, for the peer's
+    /// Taken, and its head not written: it waits for the protocol, for space, for the peer's
     /// stream limit (RFC 9113 §5.1.2) or for h11's pipelining (RFC 9112 §9.3.2).
     queued,
     /// Its head is written. Its content may still be going out, and its response is awaited.
@@ -219,7 +219,7 @@ pub const Slots = struct {
     /// Takes a free slot for `request` and its `response`, and returns its id, or null when every
     /// slot is taken.
     pub fn take(slots: *Slots, request: *const Request, response: *Response) ?RequestId {
-        // Decision 153: a streamed response comes into `body` one piece at a time, so it has room.
+        // Decision 153: a streamed response comes into `body` one piece at a time, so it has space.
         assert(!request.streamed.response or response.body.len > 0);
         const slot = slots.first_free() orelse return null;
         slot.* = .{ .stage = .queued, .id = @enumFromInt(slots.next_id), .request = request, .response = response };

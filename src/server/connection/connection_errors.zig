@@ -37,10 +37,10 @@ pub const StartError = error{
 pub const InitError = StartError || error{TlsRefused};
 
 pub const SendError = error{
-    /// The output has no room for what the call writes. The request's `writable` says when to
+    /// The output has no space for what the call writes. The request's `writable` says when to
     /// call again.
     NoSpaceLeft,
-    /// `write_body` wrote nothing: no room, h2's flow-control window is closed (RFC 9113 §6.9), or
+    /// `write_body` wrote nothing: no space, h2's flow-control window is closed (RFC 9113 §6.9), or
     /// a coded response's ring is full. Or `write_trailers` found a coded response's bytes not all
     /// written. The request's `writable` says when to call again.
     Blocked,

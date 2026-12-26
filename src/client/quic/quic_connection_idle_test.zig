@@ -112,7 +112,7 @@ test "RFC 9114 §5.1: a connection already draining is not retired, and closes a
 
 test "RFC 9114 §5.1: a connection whose handshake has not completed is not retired" {
     try support.start(&support.alpn_h3, &support.alpn_h3, false);
-    // The server never hears the client, so the handshake never completes.
+    // The server never receives the client, so the handshake never completes.
     var datagram: [quic.constants.protocol.datagram_len_max]u8 = undefined;
     _ = connection.send(&datagram, support.now_ns);
     const acts_at = quic.Connection.idle_deadline_ns(&connection.transport).? - constants.policy.quic_idle_margin_ns_min;

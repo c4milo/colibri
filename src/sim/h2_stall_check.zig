@@ -23,7 +23,7 @@ pub const Violation = h2_stall_run.Error || error{
     /// Two runs of one seed did different things.
     ReplayDiverged,
     /// A run stalled although both endpoints write their connections' pending frames before their
-    /// own frames. An endpoint fills its reply queue only by reading, which frees room in its
+    /// own frames. An endpoint fills its reply queue only by reading, which frees space in its
     /// peer's output, and that peer's next writing turn puts its unsent replies there first.
     StalledPendingFirst,
 };
@@ -156,7 +156,7 @@ test "https://github.com/c4milo/colibri/issues/85: endpoints that write their ow
     try testing.expectEqual(.frames_first, result.plan.order());
     try testing.expectEqual(.stalled, result.record.outcome);
     // Decision 39: both reply queues are full, so neither endpoint reads, and neither direction has
-    // room for the WINDOW_UPDATE frames that would let the other read on.
+    // space for the WINDOW_UPDATE frames that would let the other read on.
     try testing.expect(result.record.client_queue_full and result.record.server_queue_full);
     try testing.expectEqual(result.plan.capacity, result.record.to_server_len);
     try testing.expect(result.plan.capacity - result.record.to_client_len < window_update_frame_len);

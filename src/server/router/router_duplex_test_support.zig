@@ -86,7 +86,7 @@ pub const Duplex = struct {
 
 /// Reads the whole body in its one call, and writes `App.head_len` bytes before it ends the
 /// response. The engine takes a part of them, and the router writes the rest once the
-/// engine has room.
+/// engine has space.
 pub fn whole(app: *App, _: *RequestContext, request: *const event.Request, response: *Response) !void {
     app.whole_calls += 1;
     var bytes: [request_body_bytes]u8 = undefined;

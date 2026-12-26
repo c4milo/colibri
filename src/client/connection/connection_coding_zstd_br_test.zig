@@ -15,14 +15,14 @@ const Exchange = support.Exchange;
 const Header = support.Header;
 
 const ok: u16 = 200;
-/// Where exchanges put their responses: room for the text, decoded. Test-only.
+/// Where exchanges put their responses: space for the text, decoded. Test-only.
 threadlocal var body: [coding_support.plain.len]u8 = undefined;
 threadlocal var first_body: [coding_support.plain.len]u8 = undefined;
 /// Where a test codes the text in gzip, which stored blocks never double. Test-only.
 threadlocal var gzip_encoder: GzipEncoder align(@alignOf(GzipEncoder)) = undefined;
-threadlocal var gzip_room: [room_factor * coding_support.plain.len]u8 = undefined;
+threadlocal var gzip_space: [space_factor * coding_support.plain.len]u8 = undefined;
 const GzipEncoder = gzip.Encoder(.{ .level = 1 });
-const room_factor: usize = 2;
+const space_factor: usize = 2;
 
 /// Whether the bytes the client sent and the peer has not read hold `wanted`. Test-only.
 fn sent(wanted: []const u8) bool {
@@ -116,7 +116,7 @@ test "decision 101 as amended: a response's head keeps its coding's decoder and 
     try support.start_offering_all(.h2, &.{ .zstd, .br, .gzip });
     support.peer_events_len = 0;
     gzip_encoder.init(.none());
-    const plain_gzip = gzip_room[0..try gzip_encoder.encode_all(coding_support.plain, &gzip_room)];
+    const plain_gzip = gzip_space[0..try gzip_encoder.encode_all(coding_support.plain, &gzip_space)];
     const names = [_][]const u8{ "zstd", "br", "gzip" };
     const coded = [_][]const u8{ coding_support.plain_zst, coding_support.plain_br, plain_gzip };
     // What each pool has free once the head arrives, before any content: the exchange holds the

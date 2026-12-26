@@ -67,8 +67,8 @@ name.
    - One write through `body()` goes into the memory whole, or fails with
      `error.WriteFailed` and writes nothing.
    - A write that fails while the engine holds the bytes waits. The router calls
-     `on_writable` again once the engine has released room, and only when the writer has
-     room.
+     `on_writable` again once the engine has released space, and only when the writer has
+     space.
    - Beat: a field `released_len` on the `writable` event, with `Engine.wait_release` and
      `ResponseWriter.released_len`. It added three public names and a count on each write
      over TCP, and each program had to build its own ring over `write_kept`.

@@ -28,7 +28,7 @@ pub const StreamProvider = struct {
     };
 
     pub fn read(held: StreamProvider, stream_id: u64, offset: u64, output: []u8) usize {
-        // A read with no room is colibri's defect: it sizes `output` from the packet's room and
+        // A read with no capacity is colibri's defect: it sizes `output` from the packet's capacity and
         // has no reason to call without any.
         assert(output.len > 0);
         const written = held.vtable.read(held.context, stream_id, offset, output);

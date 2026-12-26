@@ -432,7 +432,7 @@ Shorter is better. Its three panels are three loads:
 `bench/websocket/load`, a program of this tree, sends them from two other cores on 8
 connections, and compares each echo with what it sent. A run where one message has no echo gives
 no report. A panel has no bar for a server whose library lacks the extension, and the chart's
-subtitle names it. A bar's words end inside its panel: where they are longer than the room right
+subtitle names it. A bar's words end inside its panel: where they are longer than the space right
 of the bar, every bar of the panel draws shorter. colibri's echo goes through its test-only route, the `server` module and
 `websocket.Connection`.
 
@@ -450,7 +450,7 @@ that rate, and the bar gets no mark.
 **WebSocket latency.** `bench/run.sh --websocket --competitors --latency`: `bench/websocket/load`
 sends each load's messages at fixed rates, as one ladder on 8 connections, 5 s a rate. It plans
 each message at an instant, and times it from that instant to the end of its echo. A connection
-keeps 64 messages on their way at most, and a message that finds no room waits, with its time
+keeps 64 messages on their way at most, and a message that finds no space waits, with its time
 still counted from its instant. So a server that falls behind shows the wait. The rates rise from
 10,000 to 1,280,000 a second for the 64-byte messages, from 2,000 to 80,000 for the 16 KiB ones,
 and from 2,000 to 60,000 for the compressed ones.
@@ -484,7 +484,7 @@ and from 2,000 to 60,000 for the compressed ones.
 - **The load names the side that was the limit of each rate.** Each of its two threads sends
   what is due and reads what arrived, in turns. The turn that first finds a message due finds it
   late by the load's own work. Where a tenth of the messages were 100 µs late or more then, the
-  load was the limit, and the chart draws no such rate. Where a tenth had no room then, the
+  load was the limit, and the chart draws no such rate. Where a tenth had no space then, the
   server was.
 
 The report gives each rate's distribution, and each server's highest sustained rate, which the

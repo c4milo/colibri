@@ -39,17 +39,17 @@ pub const write_page: usize = 4096;
 pub const write_frame: usize = 16_392;
 pub const write_lens = [_]usize{ write_byte, write_small, write_part, write_page, write_frame, write_frame, wire_len };
 
-/// The rooms a send copies into, or the bytes a send in place takes: none, a byte, a part of a
+/// The spaces a send copies into, or the bytes a send in place takes: none, a byte, a part of a
 /// frame, a frame's payload, the server's output (`server.constants.limits.output_len`), and
 /// more than it.
-pub const room_part: usize = 100;
-pub const room_page: usize = 4096;
-pub const room_payload: usize = 16_384;
-pub const room_output: usize = 49_161;
-pub const send_room_max: usize = 65_536;
-pub const send_rooms = [_]usize{ 0, 1, room_part, room_page, room_payload, room_output, send_room_max };
+pub const space_part: usize = 100;
+pub const space_page: usize = 4096;
+pub const space_payload: usize = 16_384;
+pub const space_output: usize = 49_161;
+pub const send_space_max: usize = 65_536;
+pub const send_spaces = [_]usize{ 0, 1, space_part, space_page, space_payload, space_output, send_space_max };
 
-/// The bytes after a send's room that the driver checks no call wrote.
+/// The bytes after a send's space that the driver checks no call wrote.
 pub const guard_len: usize = 16;
 
 /// One send that a step draws in this many takes place, and each other is a poll. A plan draws
@@ -80,7 +80,7 @@ pub const run_max_ns: u64 = 10_000_000_000;
 
 comptime {
     // The drain sends at least what one delivery may read.
-    assert(send_room_max >= wire_len);
+    assert(send_space_max >= wire_len);
     // A write fits a socket's empty buffer.
     for (write_lens) |len| assert(len <= wire_len);
     // No deadline of decision 110 passes in a seed.

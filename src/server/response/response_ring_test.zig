@@ -89,7 +89,7 @@ test "design §8 step 46: a write goes to the start of the memory once the oldes
     try testing.expect(ended);
 }
 
-test "design §8 step 46: a flush that keeps its bytes fails only when no octet of room is left" {
+test "design §8 step 46: a flush that keeps its bytes fails only when no octet of space is left" {
     var fixture: Fixture = .{};
     const response = fixture.start();
     const writer = response.body();
@@ -171,12 +171,12 @@ test "decision 127: write_kept with no free slot goes on once the engine takes t
     var fixture: Fixture = .{ .recorder = .{ .copies = true } };
     const response = fixture.start();
     // RFC 9113 §6.9: the window is closed, so each run waits in a slot.
-    fixture.recorder.room = 0;
+    fixture.recorder.space = 0;
     for (0..slots) |_| try response.write_kept("a");
     try testing.expectError(error.Full, response.write_kept("b"));
     // The window opens before the request's `writable`. The call sends the runs that wait. The
     // engine copies each and releases it at once, so the slots are free for the program's bytes.
-    fixture.recorder.room = std.math.maxInt(usize);
+    fixture.recorder.space = std.math.maxInt(usize);
     try response.write_kept("b");
     try testing.expectEqual(0, fixture.recorder.release_waits);
     try response.end();

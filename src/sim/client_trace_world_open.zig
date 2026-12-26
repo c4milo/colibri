@@ -26,7 +26,7 @@ pub fn open_tcp(world: *World, connection: client.ConnectionHandle) void {
     world.to_server.clear();
     world.to_client.clear();
     if (world.plan.tcp == .refused) {
-        // The connect fails before a TLS session starts, so the pool hears of it as the end of
+        // The connect fails before a TLS session starts, so the pool learns of it as the end of
         // the transport, as a program tells it of a refused connect.
         world.tcp_server.stop();
         world.pool.transport_closed(connection);

@@ -1,5 +1,5 @@
 //! The tests that hold `huffman_decode.zig`'s decoder to `huffman.decode_by_bits`: for each input
-//! and each room, both return the same error, or both write the same bytes. Neither writes past
+//! and each space, both return the same error, or both write the same bytes. Neither writes past
 //! the writer's buffer.
 const std = @import("std");
 const core = @import("core");
@@ -11,18 +11,18 @@ const table = @import("huffman_table.zig");
 const Writer = core.Writer;
 const testing = std.testing;
 
-/// Room for what the longest input decodes to, and a room too small for most. Test-only.
-const room_max: usize = 64;
-const room_small: usize = 2;
+/// Space for what the longest input decodes to, and a space too small for most. Test-only.
+const space_max: usize = 64;
+const space_small: usize = 2;
 /// What the bytes past the writer's buffer hold before a decode, and after it. Test-only.
 const untouched: u8 = 0xee;
 
-/// Decodes `encoded` both ways into `room` bytes, and requires the same result. Test-only.
-fn expect_same(encoded: []const u8, room: usize) !void {
-    var by_bits: [room_max]u8 = undefined;
-    var by_window: [room_max + 1]u8 = @splat(untouched);
-    var bits_writer = Writer.init(by_bits[0..room]);
-    var window_writer = Writer.init(by_window[0..room]);
+/// Decodes `encoded` both ways into `space` bytes, and requires the same result. Test-only.
+fn expect_same(encoded: []const u8, space: usize) !void {
+    var by_bits: [space_max]u8 = undefined;
+    var by_window: [space_max + 1]u8 = @splat(untouched);
+    var bits_writer = Writer.init(by_bits[0..space]);
+    var window_writer = Writer.init(by_window[0..space]);
     const bits_result = huffman.decode_by_bits(encoded, &bits_writer);
     const window_result = huffman_decode.decode(encoded, &window_writer);
     if (bits_result) |_| {
@@ -33,24 +33,24 @@ fn expect_same(encoded: []const u8, room: usize) !void {
         // Neither moves its cursor on an error.
         try testing.expectEqual(0, window_writer.written().len);
     }
-    for (by_window[room..]) |octet| try testing.expectEqual(untouched, octet);
+    for (by_window[space..]) |octet| try testing.expectEqual(untouched, octet);
 }
 
-/// Decodes `encoded` into each room from none to one byte past what `decode` asks for, so each
+/// Decodes `encoded` into each space from none to one byte past what `decode` asks for, so each
 /// input runs both of its paths. Test-only.
-fn expect_same_in_each_room(encoded: []const u8) !void {
-    const room_asked = huffman.decoded_len_max(encoded.len) + 1;
-    for (0..@min(room_asked + 1, room_max) + 1) |room| try expect_same(encoded, room);
+fn expect_same_in_each_space(encoded: []const u8) !void {
+    const space_asked = huffman.decoded_len_max(encoded.len) + 1;
+    for (0..@min(space_asked + 1, space_max) + 1) |space| try expect_same(encoded, space);
 }
 
 test "decision 11: the decoder decodes every input of one and two octets as the bit decoder does" {
     for (0..1 << @bitSizeOf(u8)) |first| {
         const one = [_]u8{@intCast(first)};
-        try expect_same_in_each_room(&one);
+        try expect_same_in_each_space(&one);
         for (0..1 << @bitSizeOf(u8)) |second| {
             const two = [_]u8{ @intCast(first), @intCast(second) };
-            try expect_same(&two, room_max);
-            try expect_same(&two, room_small);
+            try expect_same(&two, space_max);
+            try expect_same(&two, space_small);
         }
     }
 }
@@ -72,11 +72,11 @@ test "decision 11: the decoder decodes longer inputs, and encoded strings, as th
             state = state *% sequence_multiplier +% sequence_increment;
             octet.* = @truncate(state >> (@bitSizeOf(u64) - @bitSizeOf(u8)));
         }
-        try expect_same(input[0..len], room_max);
-        try expect_same(input[0..len], room_small);
+        try expect_same(input[0..len], space_max);
+        try expect_same(input[0..len], space_small);
         var writer = Writer.init(&encoded);
         try huffman.encode(input[0..len], &writer);
-        try expect_same_in_each_room(writer.written());
+        try expect_same_in_each_space(writer.written());
     }
 }
 
@@ -106,9 +106,9 @@ test "RFC 7541 §5.2: EOS inside the data is found at every bit it can start at"
         for (encoded[0..len], 0..) |*octet, index| {
             octet.* = @truncate(bits >> @intCast(bit_count - @bitSizeOf(u8) * (index + 1)));
         }
-        var output: [room_max]u8 = undefined;
+        var output: [space_max]u8 = undefined;
         var writer = Writer.init(&output);
         try testing.expectError(error.HuffmanEosInData, huffman_decode.decode(encoded[0..len], &writer));
-        try expect_same(encoded[0..len], room_max);
+        try expect_same(encoded[0..len], space_max);
     }
 }

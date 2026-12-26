@@ -70,9 +70,9 @@ fn request(world: *World, peer: *Peer) void {
     // RFC 9112 §9.3.2: a client sends its next request after the whole of the one before.
     if (peer.body_rest > 0 and !hostile) return body(world, peer);
     const message = if (hostile) world.pick(Message, &false_values) else world.pick(Message, &honest);
-    const room = peer.free();
-    if (room.len < message.bytes.len) return;
-    @memcpy(room[0..message.bytes.len], message.bytes);
+    const space = peer.free();
+    if (space.len < message.bytes.len) return;
+    @memcpy(space[0..message.bytes.len], message.bytes);
     peer.wire_len += message.bytes.len;
     peer.body_rest = message.body_rest;
 }
@@ -83,9 +83,9 @@ fn body(world: *World, peer: *Peer) void {
     var len: u64 = world.pick(u32, &limits.peer_pieces);
     if (peer.body_rest == 0 and !world.hostile()) return request(world, peer);
     if (peer.body_rest > 0) len = @min(len, peer.body_rest);
-    const room = peer.free();
-    if (room.len < len) return;
-    @memcpy(room[0..len], engine_hostile_world.payload[0..len]);
+    const space = peer.free();
+    if (space.len < len) return;
+    @memcpy(space[0..len], engine_hostile_world.payload[0..len]);
     peer.wire_len += @intCast(len);
     peer.body_rest -= @min(peer.body_rest, len);
 }

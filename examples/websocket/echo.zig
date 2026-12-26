@@ -186,9 +186,9 @@ fn take_piece(app: *App, state: *Echo.State, piece: []const u8, response: *serve
     // frame's header or a control frame in `input`.
     for (0..piece.len) |_| {
         if (rest.len == 0) return;
-        const room = state.input[state.input_len..];
-        const len = @min(room.len, rest.len);
-        @memcpy(room[0..len], rest[0..len]);
+        const space = state.input[state.input_len..];
+        const len = @min(space.len, rest.len);
+        @memcpy(space[0..len], rest[0..len]);
         state.input_len += len;
         rest = rest[len..];
         try read_frames(app, state, response);

@@ -1,5 +1,5 @@
 //! The tests of a pool of several TCP slots (decision 125): a second h11 connection opens for an
-//! exchange that no open connection has room for, a waiting exchange goes to the connection that
+//! exchange that no open connection has space for, a waiting exchange goes to the connection that
 //! frees, a slot that fails is not opened again in the same wait, and no second connection opens
 //! beside an h2 one (RFC 9113 §9.1). `set_destination` gives the connections that open after it new
 //! addresses. The responses are bytes the tests write themselves.
@@ -14,7 +14,7 @@ const Event = pool_module.Event;
 const ConnectionPool = pool_module.ConnectionPool(.{ .quic = false });
 const ConnectionHandle = pool_module.ConnectionHandle;
 
-/// A pool of two TCP slots, and room for the exchanges of each test.
+/// A pool of two TCP slots, and space for the exchanges of each test.
 const slots_count: u16 = 2;
 const requests_count: u16 = 4;
 const two_slots: pool_module.ConnectionPool(.{}).Counts = .{ .tcp_connections = slots_count, .requests = requests_count };
@@ -151,7 +151,7 @@ test "decision 125: a second exchange opens a second h11 connection, once the fi
     try testing.expectEqual(.response, second.response.result);
 }
 
-test "decision 125: an exchange that waits for room goes to the connection that frees" {
+test "decision 125: an exchange that waits for space goes to the connection that frees" {
     try start(.{ .h2 = false, .h3 = false });
     var exchanges = [_]Exchange{ get(&bodies[0], "/a"), get(&bodies[1], "/b"), get(&bodies[2], "/c") };
     for (&exchanges) |*exchange| _ = try pool.request(&exchange.request, &exchange.response);
@@ -165,7 +165,7 @@ test "decision 125: an exchange that waits for room goes to the connection that 
     try testing.expectEqual(.pending, exchanges[2].response.result);
     try give(one, response);
     try testing.expectEqual(.response, exchanges[0].response.result);
-    // The first connection's room freed, and it takes the third exchange.
+    // The first connection's space freed, and it takes the third exchange.
     try testing.expect(std.mem.startsWith(u8, sent(one), "GET /c HTTP/1.1"));
     try testing.expectEqual(2, count(.open));
 }
@@ -217,7 +217,7 @@ test "decision 125: a waiting exchange goes to the connection a cancelled exchan
     try collect();
     try testing.expect(std.mem.startsWith(u8, sent(one), "GET /a HTTP/1.1"));
     // The connection reads the cancelled exchange's response and drops it, which reports no event
-    // and frees its room.
+    // and frees its space.
     pool.cancel(first_id, support.now_ns);
     try give(one, response);
     try testing.expectEqual(.pending, first.response.result);

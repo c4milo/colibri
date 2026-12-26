@@ -16,7 +16,7 @@ const testing = std.testing;
 
 /// RFC 9110 §15.6.1: 500 (Internal Server Error).
 const internal_server_error: server.Status = .internal_server_error;
-/// The room of the router's one response, which holds a head and no body.
+/// The space of the router's one response, which holds a head and no body.
 const response_buffer_bytes = 64;
 
 const routes = .{
@@ -93,7 +93,7 @@ const client_initial = hex("c000000001088394c8f03e5157080000449e7b9aec34d1b1c98d
     "7e78bfe706ca4cf5e9c5453e9f7cfd2b8b4c8d169a44e55c88d4a9a7f9474241" ++
     "e221af44860018ab0856972e194cd934");
 
-/// The room a test's turn writes into: an accept and the receive, then the sends.
+/// The space a test's turn writes into: an accept and the receive, then the sends.
 const operations_len = 8;
 
 test "design §8 step 37: the engine takes a datagram marked ECT(0) and counts its codepoint" {

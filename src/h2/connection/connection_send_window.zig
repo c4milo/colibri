@@ -28,8 +28,8 @@ pub const ShortBy = enum {
     connection_window,
     /// The largest frame the peer takes (RFC 9113 §4.2).
     frame_size,
-    /// The room in the caller's buffer.
-    room,
+    /// The space in the caller's buffer.
+    space,
 };
 
 pub const Sendable = struct {
@@ -38,8 +38,8 @@ pub const Sendable = struct {
 };
 
 /// The payload bytes of the next DATA frame on `record`'s stream, out of `payload_len`, in a
-/// buffer of `room_len` bytes, and what held it short.
-pub fn sendable(target: *const Connection, record: *const Stream, room_len: usize, payload_len: usize) Sendable {
+/// buffer of `space_len` bytes, and what held it short.
+pub fn sendable(target: *const Connection, record: *const Stream, space_len: usize, payload_len: usize) Sendable {
     const stream_window = record.send_window.sendable();
     const connection_window = target.send_window.sendable();
     var next: Sendable = .{ .len = payload_len, .short_by = .none };
@@ -56,15 +56,15 @@ pub fn sendable(target: *const Connection, record: *const Stream, room_len: usiz
     }
     // RFC 9113 §4.2: no frame is longer than the peer's SETTINGS_MAX_FRAME_SIZE.
     if (target.peer.max_frame_size < next.len) next = .{ .len = target.peer.max_frame_size, .short_by = .frame_size };
-    const room = if (room_len > constants.protocol.frame_header_len) room_len - constants.protocol.frame_header_len else 0;
-    if (room < next.len) next = .{ .len = room, .short_by = .room };
+    const space = if (space_len > constants.protocol.frame_header_len) space_len - constants.protocol.frame_header_len else 0;
+    if (space < next.len) next = .{ .len = space, .short_by = .space };
     assert(next.len <= payload_len);
     return next;
 }
 
 /// The bytes of `payload_len` that `write_data` sends now on `stream_id` into a buffer of
-/// `room_len` bytes, or 0 for a stream that takes no DATA frame now.
-pub fn sendable_len(target: *Connection, stream_id: u32, room_len: usize, payload_len: usize) usize {
+/// `space_len` bytes, or 0 for a stream that takes no DATA frame now.
+pub fn sendable_len(target: *Connection, stream_id: u32, space_len: usize, payload_len: usize) usize {
     if (!connection_send.names_stream(stream_id)) return 0;
     const found = target.streams.lookup(stream_id);
     // RFC 9113 §5.1: a stream the table holds no record for is idle or closed, and takes nothing.
@@ -74,7 +74,7 @@ pub fn sendable_len(target: *Connection, stream_id: u32, room_len: usize, payloa
     if (stream.on_send(record.state, record.closed, .data, false, target.role, record.peer_initiated) != .state) return 0;
     // RFC 9113 §8.1: a message's DATA frames follow its final header section.
     if (!record.final_sent) return 0;
-    return sendable(target, record, room_len, payload_len).len;
+    return sendable(target, record, space_len, payload_len).len;
 }
 
 /// Notes an increment the peer granted on the connection or a stream: one below the floor makes
@@ -131,16 +131,16 @@ test "decision 110: a payload the window holds goes out whole, however short" {
     try testing.expectEqual(.none, sent.short_by);
 }
 
-test "RFC 9113 §6.9.1: the connection's window, the frame size and the room each say they held a frame short" {
+test "RFC 9113 §6.9.1: the connection's window, the frame size and the space each say they held a frame short" {
     _ = try start(constants.protocol.window_max);
     test_connection.send_window = window_module.Window.init(floor_len);
     try testing.expectEqual(.connection_window, (try connection_send.write_data(test_connection, test_output, 1, test_body[0..body_len], false)).short_by);
     test_connection.send_window = window_module.Window.init(constants.protocol.window_max);
     const frame = try connection_send.write_data(test_connection, test_output, 1, &test_body, false);
     try testing.expectEqual(.frame_size, frame.short_by);
-    const room = try connection_send.write_data(test_connection, test_output[0 .. constants.protocol.frame_header_len + floor_len], 1, test_body[0..body_len], false);
-    try testing.expectEqual(floor_len, room.consumed);
-    try testing.expectEqual(.room, room.short_by);
+    const space = try connection_send.write_data(test_connection, test_output[0 .. constants.protocol.frame_header_len + floor_len], 1, test_body[0..body_len], false);
+    try testing.expectEqual(floor_len, space.consumed);
+    try testing.expectEqual(.space, space.short_by);
 }
 
 test "decision 110 as amended: a peer that asks for windows under the floor gets frames that fit them" {
@@ -194,21 +194,21 @@ test "decision 110 as amended: a new connection's floor waits for a small increm
     try testing.expect(!test_connection.tiny_update_read);
 }
 
-test "decision 119: sendable_len is what write_data sends, under the windows, the floor and the room" {
+test "decision 119: sendable_len is what write_data sends, under the windows, the floor and the space" {
     const record = try start(floor_len - 1);
     // A window below the floor holds no frame of a longer payload, and all of a shorter one.
     try testing.expectEqual(0, test_connection.sendable_len(1, test_output.len, body_len));
     try testing.expectEqual(floor_len - 1, test_connection.sendable_len(1, test_output.len, floor_len - 1));
     record.send_window = window_module.Window.init(floor_len);
     try testing.expectEqual(floor_len, test_connection.sendable_len(1, test_output.len, body_len));
-    // RFC 9113 §4.1: the room holds the frame's header before its payload.
-    try testing.expectEqual(room_payload_len, test_connection.sendable_len(1, constants.protocol.frame_header_len + room_payload_len, body_len));
+    // RFC 9113 §4.1: the space holds the frame's header before its payload.
+    try testing.expectEqual(space_payload_len, test_connection.sendable_len(1, constants.protocol.frame_header_len + space_payload_len, body_len));
     const sent = try connection_send.write_data(test_connection, test_output, 1, test_body[0..body_len], false);
     try testing.expectEqual(floor_len, sent.consumed);
 }
 
-/// Payload bytes a test's room holds after a frame's header. Test-only.
-const room_payload_len: usize = 10;
+/// Payload bytes a test's space holds after a frame's header. Test-only.
+const space_payload_len: usize = 10;
 
 test "RFC 9113 §5.1, §8.1: a stream before its final head, unknown, or reset, has nothing to send" {
     _ = try start(floor_len);

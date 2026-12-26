@@ -21,7 +21,7 @@ const Smith = std.testing.Smith;
 const testing = std.testing;
 
 /// Most bytes one fuzz input carries: past the longest fixed frame, a NEW_CONNECTION_ID with a
-/// 20-byte connection ID, with room for a second frame after it.
+/// 20-byte connection ID, with capacity for a second frame after it.
 const fuzz_input_len_max = 128;
 
 /// Where a frame that was read is written again. A frame is never longer written than read, but

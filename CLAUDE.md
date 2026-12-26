@@ -175,6 +175,10 @@ is added to the root and to the list in its test, which prints the name that dif
 - Names spell words out. `field_section_size`, not `fss`. No vowel-dropping. Domain vocabulary
   the RFCs use stays as the RFCs spell it (`alpn`, `aead`, `hkdf`, `psk`, `dcid`, `scid`,
   `pto`, `rtt`, `ack`). One-letter names only for loop indices. `_len` always counts bytes.
+- Use the standard term. Before you name a thing, look up its term in an RFC, nginx, PostgreSQL or
+  the operating system: `idle_timeout_ns`, and not `silence_ns`. Make up a word only when no term
+  exists. The lint rule `standard-terms` refuses the words that it knows, and a review asks about
+  each new name.
 - Functions stay at cognitive complexity 15 or less, scored by `tools/cognitive_complexity.zig`.
   `test` blocks are scored under the same limit. Split the function; never raise the threshold.
 - A hand-written source file stays at or under 500 lines, its tests included, enforced by
@@ -317,7 +321,7 @@ tree. Design §11 holds the method and the numbers.
   syscall and a network round trip are orders of magnitude apart. Say which of the four a change
   moves, and by how much.
 - **Cross the caller's boundary in bulk.** One call reads a whole frame; one call writes every
-  reply colibri owes. A per-byte entry point is a per-byte cost.
+  unsent reply. A per-byte entry point is a per-byte cost.
 - **The hot path allocates nothing**, which non-negotiable 4 already requires. What is left to
   judge a change on is syscalls, copies, cache misses and branches.
 - **Lay out structs for the cache.** Keep the fields one function touches together, hold hot
@@ -388,8 +392,9 @@ Everything below exists. Change this section when a step adds or renames a comma
   `std.mem.copyForwards` or `std.mem.copyBackwards`, which copy one byte a step in Zig 0.16;
   `@memmove` in their place, design §8 step 55) and memset-export (each program whose build
   links stdx exports stdx's vector `memset` from its root file, and a new program that links no
-  stdx joins the rule's `excluded_programs`; decision 198) and dependency-pins (each project of the
-  tree pins the version of a package that the root `build.zig.zon` pins). The io rule exempts `src/testing/` and,
+  stdx joins the rule's `excluded_programs`; decision 198), dependency-pins (each project of the
+  tree pins the version of a package that the root `build.zig.zon` pins) and standard-terms (no name has
+  a word for which a standard term exists). The io rule exempts `src/testing/` and,
   of `src/colibri/`, the Rotor adapter and the tests of `.private` and `.attached` on loopback. Every rule
   `tools/lint/main.zig` registers runs, and a canary tree in `build/lint.zig` proves it. A third
   run over the files rotor-import allows must exit 0. The
@@ -1092,7 +1097,7 @@ run, on what, and what it printed.
 
 ## Where the work stands
 
-Progress is not tracked here. Open work, what comes next, and what is owed by whom are GitHub
+Progress is not tracked here. Open work, what comes next, and what each person must do are GitHub
 issues at `https://github.com/c4milo/colibri/issues`. A check met is recorded once, in its step's
 entry in design §8, with what was run, on what, and what it printed. Rulings are numbered in
 docs/decisions.md. This file holds rules only.

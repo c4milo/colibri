@@ -272,10 +272,10 @@ threadlocal var test_zlib: zlib.Encoder(.{ .level = 1 }) align(@alignOf(zlib.Enc
 const test_text_repeats = 8;
 /// The text the tests code. Test-only.
 const test_text = "colibri decodes gzip and deflate transfer codings. " ** test_text_repeats;
-/// Room for any coded or decoded form of `test_text`: stored blocks never double it. Test-only.
-const test_room = test_text.len * test_room_factor + test_room_margin;
-const test_room_factor = 2;
-const test_room_margin = 64;
+/// Space for any coded or decoded form of `test_text`: stored blocks never double it. Test-only.
+const test_space = test_text.len * test_space_factor + test_space_margin;
+const test_space_factor = 2;
+const test_space_margin = 64;
 /// RFC 1952 §2.3: a member ends with CRC32 and ISIZE, four bytes each, so its CRC32 starts this
 /// far from its end. Test-only.
 const crc32_offset_from_end = 8;
@@ -309,12 +309,12 @@ fn decode_in_pieces(decoding: *Decoding, storage: Storage, coded: []const u8, pi
 test "RFC 9110 §8.4.1.3: a gzip body decodes in any pieces, and the decoder goes back" {
     test_pool.init();
     const storage = test_pool.storage();
-    var coded_room: [test_room]u8 = undefined;
-    const coded = try gzip_of(test_text, &coded_room);
+    var coded_space: [test_space]u8 = undefined;
+    const coded = try gzip_of(test_text, &coded_space);
     for ([_]usize{ 1, 7, coded.len }) |piece_len| {
         var decoding: Decoding = .{};
         try decoding.start(storage, .gzip, CpuFeatures.none());
-        var decoded: [test_room]u8 = undefined;
+        var decoded: [test_space]u8 = undefined;
         const written = try decode_in_pieces(&decoding, storage, coded, piece_len, &decoded);
         try testing.expectEqualStrings(test_text, decoded[0..written]);
         try decoding.finish(storage);
@@ -334,13 +334,13 @@ test "RFC 9110 §8.4.1.3: a gzip body decodes in any pieces, and the decoder goe
 test "RFC 1952 §2.2: a gzip body of two members decodes to both" {
     test_pool.init();
     const storage = test_pool.storage();
-    var coded_room: [2 * test_room]u8 = undefined;
-    const first = try gzip_of("first member, ", coded_room[0..test_room]);
-    const second = try gzip_of("second member", coded_room[first.len..]);
+    var coded_space: [2 * test_space]u8 = undefined;
+    const first = try gzip_of("first member, ", coded_space[0..test_space]);
+    const second = try gzip_of("second member", coded_space[first.len..]);
     var decoding: Decoding = .{};
     try decoding.start(storage, .gzip, CpuFeatures.none());
-    var decoded: [test_room]u8 = undefined;
-    const written = try decode_in_pieces(&decoding, storage, coded_room[0 .. first.len + second.len], 5, &decoded);
+    var decoded: [test_space]u8 = undefined;
+    const written = try decode_in_pieces(&decoding, storage, coded_space[0 .. first.len + second.len], 5, &decoded);
     try testing.expectEqualStrings("first member, second member", decoded[0..written]);
     try decoding.finish(storage);
 }
@@ -348,11 +348,11 @@ test "RFC 1952 §2.2: a gzip body of two members decodes to both" {
 test "RFC 9110 §8.4.1.2: deflate is zlib, and octets after its stream are refused" {
     test_pool.init();
     const storage = test_pool.storage();
-    var coded_room: [test_room]u8 = undefined;
-    const coded = try zlib_of(test_text, &coded_room);
+    var coded_space: [test_space]u8 = undefined;
+    const coded = try zlib_of(test_text, &coded_space);
     var decoding: Decoding = .{};
     try decoding.start(storage, .deflate, CpuFeatures.none());
-    var decoded: [test_room]u8 = undefined;
+    var decoded: [test_space]u8 = undefined;
     const written = try decode_in_pieces(&decoding, storage, coded, 3, &decoded);
     try testing.expectEqualStrings(test_text, decoded[0..written]);
     try testing.expectError(error.CodingTrailing, decoding.decode(storage, "x", &decoded, CpuFeatures.none()));
@@ -362,9 +362,9 @@ test "RFC 9110 §8.4.1.2: deflate is zlib, and octets after its stream are refus
 test "decision 91: a corrupt body, a refused feature and a stream cut short each have their verdict" {
     test_pool.init();
     const storage = test_pool.storage();
-    var coded_room: [test_room]u8 = undefined;
-    const coded = try gzip_of(test_text, &coded_room);
-    var decoded: [test_room]u8 = undefined;
+    var coded_space: [test_space]u8 = undefined;
+    const coded = try gzip_of(test_text, &coded_space);
+    var decoded: [test_space]u8 = undefined;
     var decoding: Decoding = .{};
     // RFC 1952 §2.3.1: a wrong CRC32 in the trailer.
     coded[coded.len - crc32_offset_from_end] +%= 1;
@@ -387,8 +387,8 @@ test "decision 91: a corrupt body, a refused feature and a stream cut short each
 test "decision 101: a decoder reserved before the coding is known starts on it, or goes back unused" {
     test_pool.init();
     const storage = test_pool.storage();
-    var coded_room: [test_room]u8 = undefined;
-    const coded = try zlib_of(test_text, &coded_room);
+    var coded_space: [test_space]u8 = undefined;
+    const coded = try zlib_of(test_text, &coded_space);
     var reserved: Decoding = .{};
     var unused: Decoding = .{};
     var third: Decoding = .{};
@@ -399,7 +399,7 @@ test "decision 101: a decoder reserved before the coding is known starts on it, 
     try testing.expectEqual(0, storage.free_count());
     try testing.expect(!third.reserve(storage));
     reserved.begin(storage, .deflate, CpuFeatures.none());
-    var decoded: [test_room]u8 = undefined;
+    var decoded: [test_space]u8 = undefined;
     const written = try decode_in_pieces(&reserved, storage, coded, coded.len, &decoded);
     try testing.expectEqualStrings(test_text, decoded[0..written]);
     try reserved.finish(storage);
@@ -422,11 +422,11 @@ test "decision 158 ruling 10: init frees every slot, and a gzip body decodes" {
     test_pool.init();
     const storage = test_pool.storage();
     try testing.expectEqual(test_pool_count, storage.free_count());
-    var coded_room: [test_room]u8 = undefined;
-    const coded = try gzip_of(test_text, &coded_room);
+    var coded_space: [test_space]u8 = undefined;
+    const coded = try gzip_of(test_text, &coded_space);
     var decoding: Decoding = .{};
     try decoding.start(storage, .gzip, CpuFeatures.none());
-    var decoded: [test_room]u8 = undefined;
+    var decoded: [test_space]u8 = undefined;
     const written = try decode_in_pieces(&decoding, storage, coded, coded.len, &decoded);
     try testing.expectEqualStrings(test_text, decoded[0..written]);
     try decoding.finish(storage);
@@ -435,9 +435,9 @@ test "decision 158 ruling 10: init frees every slot, and a gzip body decodes" {
 test "decision 169: a decoder runs on the CPU features of the connection that starts it, each member too" {
     test_pool.init();
     const storage = test_pool.storage();
-    var coded_room: [test_room]u8 = undefined;
-    const member = try gzip_of(test_text, &coded_room);
-    var decoded: [test_room]u8 = undefined;
+    var coded_space: [test_space]u8 = undefined;
+    const member = try gzip_of(test_text, &coded_space);
+    var decoded: [test_space]u8 = undefined;
     var reference: gzip.Decoder = undefined;
     // The CRC-32 path a gzip decoder takes shows the features it started with. Where the build
     // target holds a carry-less multiply, the two sets take two paths.
@@ -474,7 +474,7 @@ fn expect_fill_ignored(coding: message.Coding, coded: []const u8) !void {
         @memset(&storage.slots[storage.header.free_head].decoder, fill);
         var decoding: Decoding = .{};
         try decoding.start(storage, coding, CpuFeatures.none());
-        var decoded: [test_room]u8 = undefined;
+        var decoded: [test_space]u8 = undefined;
         const written = try decode_in_pieces(&decoding, storage, coded, test_piece_len, &decoded);
         try testing.expectEqualStrings(test_text, decoded[0..written]);
         try decoding.finish(storage);
@@ -482,7 +482,7 @@ fn expect_fill_ignored(coding: message.Coding, coded: []const u8) !void {
 }
 
 test "design §8 step 69: what a slot held before a message changes no octet its decoder writes" {
-    var coded_room: [test_room]u8 = undefined;
-    try expect_fill_ignored(.gzip, try gzip_of(test_text, &coded_room));
-    try expect_fill_ignored(.deflate, try zlib_of(test_text, &coded_room));
+    var coded_space: [test_space]u8 = undefined;
+    try expect_fill_ignored(.gzip, try gzip_of(test_text, &coded_space));
+    try expect_fill_ignored(.deflate, try zlib_of(test_text, &coded_space));
 }

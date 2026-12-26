@@ -223,10 +223,10 @@ test "§4.6: a count of zero admits no stream, and has no MAX_STREAMS frame to s
     try testing.expectEqual(test_limit, test_streams.len());
 }
 
-test "§4.6: more room for the peer is offered as its streams close" {
+test "§4.6: more capacity for the peer is offered as its streams close" {
     test_streams.init(.server, both_limits, both_limits);
     _ = try test_streams.open_peer(peer_id(.server, .unidirectional, test_limit - 1));
-    // Nothing has been finished with, so there is no more room to offer.
+    // Nothing has been finished with, so there is no more capacity to offer.
     try testing.expectEqual(null, test_streams.peer_limit_frame(.unidirectional, 0));
     // Half the limit's worth of streams end, which is worth telling the peer about.
     for (0..test_limit / 2) |index| {

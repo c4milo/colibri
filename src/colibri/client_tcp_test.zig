@@ -321,7 +321,7 @@ const h2_frame_head_len = 9;
 const h2_length_len = 3;
 const h2_headers: u8 = 0x1;
 const h2_goaway: u8 = 0x7;
-/// The room an h2 peer reads the client's bytes into.
+/// The space an h2 peer reads the client's bytes into.
 const h2_received_len = raw_read_len;
 
 /// What an h2 peer writes once it reads the request: its SETTINGS with no parameter, the ACK of the

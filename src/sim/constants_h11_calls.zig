@@ -14,7 +14,7 @@ pub const walk_len_max: usize = 65_536;
 pub const tokens_max: usize = 64;
 pub const wire_len: usize = 4096;
 
-/// The bytes the program gives a write call whose room the model names `full`. Each head and
+/// The bytes the program gives a write call whose space the model names `full`. Each head and
 /// each body piece of the replay fits.
 pub const output_len: usize = 256;
 

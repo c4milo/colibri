@@ -188,7 +188,7 @@ fn request(storage: *Storage, planned: *const plan_module.Exchange, index: usize
     message.* = .{ .method = if (planned.head) "HEAD" else "GET", .path = "/" };
     response.* = .{ .body = &storage.bodies[index] };
     // A body the client decodes or takes as it came is one byte short of the content when the
-    // plan says so; one it passes on coded gets all its room.
+    // plan says so; one it passes on coded gets all its space.
     const expected = plan_module.expect_short(planned);
     if (expected) response.body = storage.bodies[index][0 .. planned.content_len - 1];
     if (planned.own_offer.value()) |value| {
@@ -280,7 +280,7 @@ fn write_content(storage: *Storage, answer: *Answer, planned: *const plan_module
         const left = content[answer.written..];
         const octets = left[0..@min(left.len, limits.write_len_max)];
         const taken = storage.endpoint.write_body(answer.id, .{ .bytes = octets, .end = octets.len == left.len }) catch |failure| {
-            // No room, or the ring or h2's window is full: `send`, `receive`, then write again.
+            // No space, or the ring or h2's window is full: `send`, `receive`, then write again.
             if (failure == error.Blocked) return false;
             return error.ExchangeRefused;
         };

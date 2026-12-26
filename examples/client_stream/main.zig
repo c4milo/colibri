@@ -120,7 +120,7 @@ var socket: ?client.ConnectionHandle align(@alignOf(client.ConnectionHandle)) = 
 /// body, and whether the call finished and the shut-down pool is over.
 var handed: u32 = 0;
 var taken: u32 = 0;
-var heard_headers: bool = false;
+var received_headers: bool = false;
 var received: [chat.len]u8 = undefined;
 var received_len: usize = 0;
 var finished: bool = false;
@@ -225,13 +225,13 @@ fn on_headers(id: client.RequestId) !void {
         if (std.ascii.eqlIgnoreCase(line.name, "content-type")) content_types += 1;
     }
     if (content_types != 1) return error.ExchangeWrong;
-    heard_headers = true;
+    received_headers = true;
 }
 
 /// `body` holds a piece of the response. The program copies it out and releases it, and the
 /// pool reads no more of the response until then.
 fn on_piece(held: client.Event.Piece) !void {
-    if (held.id != call_id or !heard_headers) return error.ExchangeWrong;
+    if (held.id != call_id or !received_headers) return error.ExchangeWrong;
     if (received_len + held.len > received.len) return error.ExchangeWrong;
     @memcpy(received[received_len..][0..held.len], response.body[0..held.len]);
     received_len += held.len;
@@ -266,7 +266,7 @@ fn send_bytes(connection: client.ConnectionHandle, now_ns: u64) !void {
     return error.ExchangeWrong;
 }
 
-/// Closes the socket: the server hears the close.
+/// Closes the socket: the server receives the close.
 fn close_socket(connection: client.ConnectionHandle) void {
     std.debug.assert(std.meta.eql(socket, connection));
     peer.closed();

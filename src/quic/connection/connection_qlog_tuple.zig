@@ -76,7 +76,7 @@ fn remote_of(address: *const PeerAddress) ?quic_event.TupleEndpointInfo {
 
 const testing = std.testing;
 
-/// Room for the records a test writes. Test-only.
+/// Capacity for the records a test writes. Test-only.
 const test_log_len: usize = 4096;
 const test_port: u16 = 443;
 const test_schemas = [_][]const u8{qlog.quic_event_schema};

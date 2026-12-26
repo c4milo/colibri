@@ -8,9 +8,9 @@
 //! bytes below it are dropped.
 //!
 //! The buffer holds the stream's bytes from `start_offset` to `end_offset` at the front of a
-//! fixed array. Dropping acknowledged bytes moves the rest to the front, so the free room is one
+//! fixed array. Dropping acknowledged bytes moves the rest to the front, so the free space is one
 //! slice at the end, which a `core.Writer` can write an instruction into whole. The move copies
-//! only unacknowledged bytes, and it happens only when a write finds too little room.
+//! only unacknowledged bytes, and it happens only when a write finds too little space.
 const std = @import("std");
 const assert = std.debug.assert;
 const core = @import("core");
@@ -50,7 +50,7 @@ pub fn SendBuffer(comptime capacity: usize) type {
             buffer.len -= dropped;
         }
 
-        /// A writer over the free room. What it writes becomes the stream's next bytes once
+        /// A writer over the free space. What it writes becomes the stream's next bytes once
         /// `commit` counts them.
         pub fn free(buffer: *Buffer) Writer {
             return Writer.init(buffer.octets[buffer.len..]);
@@ -58,7 +58,7 @@ pub fn SendBuffer(comptime capacity: usize) type {
 
         /// Counts the bytes a writer from `free` wrote.
         pub fn commit(buffer: *Buffer, written: []const u8) void {
-            // The writer wrote into the free room, from its start.
+            // The writer wrote into the free space, from its start.
             assert(written.len <= capacity - buffer.len);
             assert(written.len == 0 or written.ptr == buffer.octets[buffer.len..].ptr);
             buffer.len += written.len;
@@ -104,7 +104,7 @@ test "decision 79: octets written are read back by stream offset" {
     try testing.expectEqual(0, test_buffer.read(8, &test_output));
 }
 
-test "decision 79: a write that does not fit writes nothing, and dropping acknowledged octets makes room" {
+test "decision 79: a write that does not fit writes nothing, and dropping acknowledged octets makes space" {
     test_buffer.init();
     try test_buffer.write("0123456789abcdef");
     try testing.expectError(error.NoSpaceLeft, test_buffer.write("x"));
@@ -122,7 +122,7 @@ test "decision 79: a write that does not fit writes nothing, and dropping acknow
     try testing.expectEqual(10, test_buffer.len);
 }
 
-test "decision 79: a writer over the free room commits what it wrote" {
+test "decision 79: a writer over the free space commits what it wrote" {
     test_buffer.init();
     try test_buffer.write("abc");
     var writer = test_buffer.free();

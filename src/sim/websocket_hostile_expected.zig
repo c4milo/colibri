@@ -33,8 +33,8 @@ pub const Expected = struct {
         expected.len = 0;
     }
 
-    /// The bytes the ring has room for.
-    pub fn room(expected: *const Expected) usize {
+    /// The bytes the ring has space for.
+    pub fn space(expected: *const Expected) usize {
         return expected.bytes.len - expected.len;
     }
 
@@ -45,7 +45,7 @@ pub const Expected = struct {
     }
 
     fn push(expected: *Expected, bytes: []const u8) void {
-        assert(bytes.len <= expected.room());
+        assert(bytes.len <= expected.space());
         const start = (expected.first + expected.len) % expected.bytes.len;
         const head_len = @min(bytes.len, expected.bytes.len - start);
         @memcpy(expected.bytes[start..][0..head_len], bytes[0..head_len]);
@@ -180,5 +180,5 @@ test "websocket hostile check: the records go around the end of the ring, and a 
     try testing.expect(expected.takes(.{ .message = .binary }));
     try testing.expect(expected.takes(.{ .data = "abcd" }));
     try testing.expectEqual(@as(usize, 0), expected.len);
-    try testing.expectEqual(expected.bytes.len, expected.room());
+    try testing.expectEqual(expected.bytes.len, expected.space());
 }

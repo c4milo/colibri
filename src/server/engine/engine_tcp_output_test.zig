@@ -163,16 +163,16 @@ test "design §8 step 80: a send that took every byte in flight reports nothing,
     support.check_deadline();
     support.collect();
     const reported = support.seen_len;
-    // h11 in cleartext reads nothing with no bytes, and no response waits for room.
+    // h11 in cleartext reads nothing with no bytes, and no response waits for space.
     send_whole(handle, to_send);
     try testing.expectEqual(0, engine.state.ready.len);
     support.collect();
     try testing.expectEqual(reported, support.seen_len);
-    // A send from the output in place frees no room, and leaves a `receive` with no bytes nothing
+    // A send from the output in place frees no space, and leaves a `receive` with no bytes nothing
     // new to read at this instant.
-    const room = engine.state.room[handle.slot];
+    const space = engine.state.space[handle.slot];
     try testing.expectEqual(0, engine.output_stream(handle, support.now_ns).len);
-    try testing.expectEqual(room, engine.state.room[handle.slot]);
+    try testing.expectEqual(space, engine.state.space[handle.slot]);
     try testing.expectEqual(@as(?u64, support.instant_ns), engine.state.empty_read_ns[handle.slot]);
 }
 
@@ -201,17 +201,17 @@ fn start_coded() !event.ConnectionHandle {
     return handle;
 }
 
-test "decision 101: an output_stream that writes a coded ring's bytes out frees room, and ends a response" {
+test "decision 101: an output_stream that writes a coded ring's bytes out frees space, and ends a response" {
     const handle = try start_coded();
     const id = support.id_of(handle, support.nth(.request, 0).?.number);
     try engine.respond(id, .{ .status = ok, .end = false, .codable = true });
-    // The ring holds less than the content, and the rest waits for room.
+    // The ring holds less than the content, and the rest waits for space.
     const content = tcp_support.incompressible[0..];
     const taken = try engine.write_body(id, .{ .bytes = content, .end = false });
     try testing.expect(taken < content.len);
     support.collect();
     try testing.expectEqual(null, support.nth(.writable, 0));
-    // The call writes ring bytes into the output, so the ring has room again.
+    // The call writes ring bytes into the output, so the ring has space again.
     try testing.expect(engine.output_stream(handle, support.now_ns).len > 0);
     support.collect();
     try testing.expect(support.nth(.writable, 0) != null);
@@ -240,7 +240,7 @@ test "decision 101: the response whose last coded bytes an output_stream writes 
 /// whole, and so does an h2 stream's first window.
 const coded_past_len: usize = 4_096;
 
-test "decision 101: a coded h2 response past the output brings a send once a send freed its room" {
+test "decision 101: a coded h2 response past the output brings a send once a send freed its space" {
     try support.start(null, .{});
     tcp_support.fill_incompressible();
     tcp_support.pool.init();
@@ -254,14 +254,14 @@ test "decision 101: a coded h2 response past the output brings a send once a sen
     support.flushing = false;
     const id = support.id_of(handle, 1);
     try engine.respond(id, .{ .status = ok, .end = false, .codable = true });
-    // The ring takes the whole response, so no write waits for room.
+    // The ring takes the whole response, so no write waits for space.
     const content = tcp_support.incompressible[0 .. long_content.len + coded_past_len];
     try testing.expectEqual(content.len, try engine.write_body(id, .{ .bytes = content, .end = true }));
     const first = engine.output_stream(handle, support.now_ns);
     support.collect();
     const before = sends();
     try testing.expectEqual(null, support.nth(.done, 0));
-    // The send frees the output. h2 frames content only into room, so the ring's next bytes bring
+    // The send frees the output. h2 frames content only into space, so the ring's next bytes bring
     // their `send` now, and no response waits that would ask for the poll.
     send_whole(handle, first);
     support.collect();
@@ -277,8 +277,8 @@ test "decision 182: over TLS h11 content past the output is writable once a send
     try engine.respond(id, .{ .status = ok, .end = false });
     const taken = try engine.write_body(id, .{ .bytes = &long_content, .end = true });
     try testing.expect(taken < long_content.len);
-    // `output_stream` seals the output where it lies, so the records take the room the plaintext
-    // took, and the response gets room once a send took them, as in cleartext.
+    // `output_stream` seals the output where it lies, so the records take the space the plaintext
+    // took, and the response gets space once a send took them, as in cleartext.
     const to_send = engine.output_stream(handle, support.now_ns);
     support.collect();
     try testing.expectEqual(null, support.nth(.writable, 0));

@@ -204,17 +204,17 @@ fn write_int_by_bytes(writer: *Writer, comptime T: type, value: T) Writer.Error!
 const untouched: u8 = 0xee;
 /// The values each width is written with: its edges, and a pattern in each byte.
 const pattern: u64 = 0x0123456789abcdef;
-/// Bytes a test buffer holds: room for the widest integer after as many bytes before it, and
+/// Bytes a test buffer holds: space for the widest integer after as many bytes before it, and
 /// one byte more.
 const test_buffer_len = @sizeOf(u64) + @sizeOf(u64) + 1;
 
-/// Fails, printing both, when `write_int_big` and the reference differ for `value` in `room` bytes,
+/// Fails, printing both, when `write_int_big` and the reference differ for `value` in `space` bytes,
 /// after `before` bytes already written.
-fn expect_same_int(comptime T: type, value: T, before: usize, room: usize) !void {
+fn expect_same_int(comptime T: type, value: T, before: usize, space: usize) !void {
     var changed_buffer: [test_buffer_len]u8 = @splat(untouched);
     var reference_buffer: [test_buffer_len]u8 = @splat(untouched);
-    var changed = Writer.init(changed_buffer[0 .. before + room]);
-    var reference = Writer.init(reference_buffer[0 .. before + room]);
+    var changed = Writer.init(changed_buffer[0 .. before + space]);
+    var reference = Writer.init(reference_buffer[0 .. before + space]);
     changed.offset = before;
     reference.offset = before;
     const changed_failed = if (changed.write_int_big(T, value)) false else |_| true;
@@ -222,17 +222,17 @@ fn expect_same_int(comptime T: type, value: T, before: usize, room: usize) !void
     const same = changed_failed == reference_failed and changed.offset == reference.offset and
         std.mem.eql(u8, &changed_buffer, &reference_buffer);
     if (same) return;
-    std.debug.print("first difference: {s} {x} after {d} in room {d}: write_int_big {} {x}, reference {} {x}\n", .{
-        @typeName(T), value, before, room, changed_failed, changed.written(), reference_failed, reference.written(),
+    std.debug.print("first difference: {s} {x} after {d} in space {d}: write_int_big {} {x}, reference {} {x}\n", .{
+        @typeName(T), value, before, space, changed_failed, changed.written(), reference_failed, reference.written(),
     });
     return error.TestUnexpectedResult;
 }
 
-test "write_int_big writes what the reference writes, at every width, offset and room" {
+test "write_int_big writes what the reference writes, at every width, offset and space" {
     inline for ([_]type{ u8, u16, u32, u64 }) |T| {
         for ([_]T{ 0, 1, std.math.maxInt(T), @truncate(pattern) }) |value| {
             for (0..@sizeOf(T) + 1) |before| {
-                for (0..@sizeOf(T) + 2) |room| try expect_same_int(T, value, before, room);
+                for (0..@sizeOf(T) + 2) |space| try expect_same_int(T, value, before, space);
             }
         }
     }

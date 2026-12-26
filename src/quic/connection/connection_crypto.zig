@@ -148,9 +148,9 @@ pub fn write_crypto(
     // The provider gives its bytes up once, so they go into the level's own window before they
     // go into a packet: RFC 9000 §13.3 retransmits them and §17.2.5.3 repeats them after a Retry.
     if (stream.send_full()) stream.forget_acknowledged(lowest_in_flight(connection, level) orelse stream.sent_len);
-    const room = stream.send_room();
-    if (room.len > 0) {
-        const produced = provider.write_handshake(level, room) catch |failure|
+    const capacity = stream.send_space();
+    if (capacity.len > 0) {
+        const produced = provider.write_handshake(level, capacity) catch |failure|
             return provider_failure(connection, provider, failure);
         stream.produced(produced);
     }
@@ -158,7 +158,7 @@ pub fn write_crypto(
     const waiting = stream.unsent();
     if (waiting.len == 0) return .{};
     // The frame's own header costs bytes, so the payload cannot have all of `output`. The
-    // Offset it reserves room for is the one `write_frame` will write: RFC 9000 §19.6 makes it
+    // Offset it reserves capacity for is the one `write_frame` will write: RFC 9000 §19.6 makes it
     // how many bytes colibri has sent at this level, which is a different number from how many
     // it has read out of the peer's flow at the same level.
     const header_len = crypto_frame_header_len(stream.sent_len, output.len);
@@ -250,10 +250,10 @@ fn write_frame(connection: *Connection, level: Level, payload: []const u8, outpu
 }
 
 /// What a CRYPTO frame's type, offset and length cost before its payload (RFC 9000 §19.6). It is
-/// an upper bound: the length is encoded for the whole of `room`, so the payload never overruns.
-fn crypto_frame_header_len(offset: u64, room: usize) usize {
+/// an upper bound: the length is encoded for the whole of `capacity`, so the payload never overruns.
+fn crypto_frame_header_len(offset: u64, capacity: usize) usize {
     return frame_type_len + wire.varint.encoded_len_minimal(offset) +
-        wire.varint.encoded_len_minimal(room);
+        wire.varint.encoded_len_minimal(capacity);
 }
 
 /// A CRYPTO frame's type is 0x06, one byte as a variable-length integer (RFC 9000 §19.6).

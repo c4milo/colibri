@@ -94,7 +94,7 @@ fn submit_receive_datagram(self: anytype, id: host.OperationId, socket: host.Soc
     submit_one(self, self.udp.receive(data, self.descriptor_of(socket)), .{ .socket = socket, .id = id });
 }
 
-/// Submits a send of datagrams. A send the loop has no room for fails, and its datagrams are lost
+/// Submits a send of datagrams. A send the loop has no space for fails, and its datagrams are lost
 /// on the way, as on a path that drops them (RFC 9002 §6 recovers them).
 fn submit_send_datagram(self: anytype, id: host.OperationId, send: anytype) void {
     if (!@TypeOf(self.*).has_datagrams) unreachable;

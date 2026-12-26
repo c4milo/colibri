@@ -39,7 +39,7 @@ The alternatives refused:
 - Waiting for content, or for the request's end, before deciding. RFC 9110 §10.1.1: the
   server "MUST NOT wait for the content before sending the 100 (Continue) response".
 - One unsent 100 for each connection, as over TCP, with `receive` reporting nothing while it
-  waits for room. A TCP connection has one output for every stream. Over QUIC one
+  waits for space. A TCP connection has one output for every stream. Over QUIC one
   request's response would delay the events of every other stream.
 
 Cost: 8 bytes for each request a QUIC connection holds, 256 for a connection, and a branch
@@ -62,7 +62,7 @@ reports `request.end` true over h3, as h2 reports `end_stream` (RFC 9113 §8.1).
   it ended gets no 100, as over h2: "the framing indicates that there is no content" (RFC
   9110 §10.1.1).
 - A head with a content-length above zero and a FIN with it is refused before the program
-  hears of it. Before, the program read the request and then its cancellation.
+  learns of it. Before, the program read the request and then its cancellation.
 
 What it gains: one event and one call of `receive` less for each such request. Callgrind on
 a laptop counted about 340 of the server's instructions for each event on h3-many, where

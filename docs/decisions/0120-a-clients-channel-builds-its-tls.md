@@ -58,7 +58,7 @@ The rulings:
     - hold several TCP connections to one origin: a program makes several channels;
     - send before any receive, or open a connection before its first request;
     - start with no address;
-    - hear `draining`, or a connection's `closed` without a shutdown;
+    - receive `draining`, or a connection's `closed` without a shutdown;
     - poll `should_close` and `protocol`;
     - read the raw Alt-Svc advert;
     - see a refused exchange with no retry;
@@ -98,7 +98,7 @@ left open:
   `receive` for the channel's events. The TCP trace run does so.
 - The test-only client counts a connection a success only when its channel closed with
   every exchange answered and every socket it opened ended before the run did.
-- A shut-down channel that abandons a connection whose `open` no caller heard of drops the
+- A shut-down channel that abandons a connection whose `open` no caller learned of drops the
   `open`, and reports no `close` for it.
 - A program drops the bytes it still holds from a socket when the channel says `close`:
   they are that connection's, and the next connection on the transport must not get them.

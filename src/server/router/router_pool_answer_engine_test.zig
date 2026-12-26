@@ -1,5 +1,5 @@
 //! The test of an answer with no entry over h2, on the engine of the TCP tests (design §8 step
-//! 53): a 404 whose HEADERS frame finds no room in the connection's output is not reset, and goes
+//! 53): a 404 whose HEADERS frame finds no space in the connection's output is not reset, and goes
 //! once the output empties.
 const std = @import("std");
 const h2 = @import("h2");
@@ -55,7 +55,7 @@ const not_found_code: u16 = 404;
 /// The rounds of send and poll that the test runs at most until the 404 goes.
 const rounds_max = 4;
 
-test "RFC 9110 §15.5.5: over h2, a 404 with no room in the output is not reset, and goes once the output empties" {
+test "RFC 9110 §15.5.5: over h2, a 404 with no space in the output is not reset, and goes once the output empties" {
     try tcp_support.start(null, .{});
     tcp_support.program = take_tcp;
     defer tcp_support.program = null;
@@ -67,7 +67,7 @@ test "RFC 9110 §15.5.5: over h2, a 404 with no room in the output is not reset,
     _ = tcp_support.give(handle, h2_support.client_preface);
     _ = tcp_support.give(handle, try h2_support.request_frame(fill_stream, "/fill", true));
     _ = tcp_support.give(handle, try h2_support.request_frame(missing_stream, "/missing", true));
-    // The head of the 404 found no room: it waits in a slot, and the stream is not reset.
+    // The head of the 404 found no space: it waits in a slot, and the stream is not reset.
     try testing.expect(engine_router.answers.slots[0].used);
     try testing.expectEqual(null, tcp_support.nth(.cancelled, 0));
     // A head waits for an empty output, and the other stream may write there first, so the 404

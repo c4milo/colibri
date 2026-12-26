@@ -25,7 +25,7 @@ const Tracker = state_module.Tracker;
 pub const Violation = world_module.Error || error{
     /// The world refused to start.
     Stuck,
-    /// The caller heard `refused` for an exchange a server processed, two servers processed a
+    /// The caller received `refused` for an exchange a server processed, two servers processed a
     /// request that is not idempotent, or an exchange moved more than `moves_max` times
     /// (decision 124).
     RefusedProcessed,
@@ -142,7 +142,7 @@ fn check_safe(state: *const State, plan: *const Plan) Violation!void {
     for (0..plan.requests) |index| {
         try check_processed(state, index, plan.idempotent(index));
         const carrier = state.carrier[index] orelse continue;
-        // The model's Held(t) and Dropping(t): an h11 connection keeps a cancelled exchange's room
+        // The model's Held(t) and Dropping(t): an h11 connection keeps a cancelled exchange's space
         // until it drops the response.
         const carried = state.stage[index] == .queued or state.stage[index] == .sent or state.stage[index] == .ended;
         if (!carried and !state.drops[index]) continue;
@@ -155,7 +155,7 @@ fn check_safe(state: *const State, plan: *const Plan) Violation!void {
     }
 }
 
-/// Safe's rules of what a server processed and how often an exchange moved. The caller hears
+/// Safe's rules of what a server processed and how often an exchange moved. The caller receives
 /// `refused` only for an exchange no server processed. Decision 124: the pool sends an idempotent
 /// request again once, so two servers may process it, and no other request is processed twice.
 fn check_processed(state: *const State, index: usize, idempotent: bool) Violation!void {

@@ -23,7 +23,7 @@ pub const stream_len_max: u32 = requests_max * (content_len_max + response_overh
 /// and the containers' headers and trailers (RFC 1951 §3.2.4, RFC 1952 §2.3).
 const response_overhead_max: u32 = 16_384;
 
-/// Room for a body the client passes on coded: the content, coded, never passes this.
+/// Space for a body the client passes on coded: the content, coded, never passes this.
 pub const coded_len_max: u32 = content_len_max + response_overhead_max;
 
 /// The rounds one run takes at most: each moves bytes both ways, and a response of the longest

@@ -79,22 +79,22 @@ test "RFC 9659 §3 and RFC 7932 §9.1: a window past the coding's limit fails, a
 
 test "RFC 7932 §9.2 and RFC 8878 §3.1: octets after a stream, or a stream cut short, are corrupt" {
     support.reset_pools();
-    var room: [support.plain_zst.len + support.plain_br.len + 1]u8 = undefined;
+    var space: [support.plain_zst.len + support.plain_br.len + 1]u8 = undefined;
     // A br stream ends with its last meta-block, so a byte after it is no coding's.
-    @memcpy(room[0..support.plain_br.len], support.plain_br);
-    room[support.plain_br.len] = 0;
+    @memcpy(space[0..support.plain_br.len], support.plain_br);
+    space[support.plain_br.len] = 0;
     var br_held: BrotliHeld = .{};
     try testing.expect(br_held.reserve(support.br_pool.storage()));
     br_held.begin(.none());
-    try testing.expectError(error.CodingCorrupt, decode_in_pieces(&br_held, room[0 .. support.plain_br.len + 1], piece_lens[2]));
+    try testing.expectError(error.CodingCorrupt, decode_in_pieces(&br_held, space[0 .. support.plain_br.len + 1], piece_lens[2]));
     br_held.release();
     // Bytes after a zstd frame must start another, and a zero byte starts no magic number.
-    @memcpy(room[0..support.plain_zst.len], support.plain_zst);
-    room[support.plain_zst.len] = 0;
+    @memcpy(space[0..support.plain_zst.len], support.plain_zst);
+    space[support.plain_zst.len] = 0;
     var zstd_held: ZstdHeld = .{};
     try testing.expect(zstd_held.reserve(support.zstd_pool.storage()));
     zstd_held.begin(.none());
-    try testing.expectError(error.CodingCorrupt, decode_in_pieces(&zstd_held, room[0 .. support.plain_zst.len + 1], piece_lens[2]));
+    try testing.expectError(error.CodingCorrupt, decode_in_pieces(&zstd_held, space[0 .. support.plain_zst.len + 1], piece_lens[2]));
     zstd_held.release();
     // A frame without its last byte, its checksum's, never ends.
     try testing.expect(zstd_held.reserve(support.zstd_pool.storage()));

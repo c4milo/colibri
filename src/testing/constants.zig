@@ -147,7 +147,7 @@ pub const websocket = @import("constants_websocket.zig");
 
 /// Bytes of each request's copy of its header in the `--routes` mode. A POST route takes the
 /// copy, because its body comes after the header (decision 163 ruling 5). h2load's POST header
-/// holds about 171 bytes of live parts, so this leaves room for a larger header.
+/// holds about 171 bytes of live parts, so this leaves space for a larger header.
 pub const routes_request_header_bytes: usize = 1024;
 
 /// Most steps one session takes between two reads from the socket. A step that neither consumes
@@ -321,7 +321,7 @@ pub const udp_batches: usize = 16;
 pub const udp_payload_len_min: u32 = 1500;
 
 /// The peer's transport parameters the QUIC provider keeps (RFC 9001 §8.2). RFC 9000 §18 sets no
-/// bound, and this holds every parameter §18.2 defines with room for a peer's own.
+/// bound, and this holds every parameter §18.2 defines with space for a peer's own.
 pub const quic_peer_params_len_max: usize = 1024;
 
 /// The NSS key log the QUIC check writes to SSLKEYLOGFILE: four lines per endpoint, each a label
@@ -330,7 +330,7 @@ pub const quic_peer_params_len_max: usize = 1024;
 pub const quic_keylog_len: usize = 2048;
 
 /// The largest datagram the QUIC check moves between its two endpoints: RFC 9000 §14's 1,200
-/// bytes plus the room a path of Ethernet's MTU leaves.
+/// bytes plus the space a path of Ethernet's MTU leaves.
 pub const quic_datagram_len_max: usize = udp_payload_len_min;
 
 /// Rounds the QUIC check runs before it calls the run stuck. A round moves every datagram each

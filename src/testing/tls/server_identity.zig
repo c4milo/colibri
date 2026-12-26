@@ -32,7 +32,7 @@ pub const Storage = struct {
     mldsa87: PemStorage,
 };
 
-/// The rooms an identity read from PEM takes (decision 147): the files, the chain's DER, and the
+/// The spaces an identity read from PEM takes (decision 147): the files, the chain's DER, and the
 /// key. A chain of two ML-DSA-87 certificates, the largest, is about 15,000 bytes of DER.
 pub const PemStorage = struct {
     file: [pem_file_len_max]u8,
@@ -59,10 +59,10 @@ pub fn load_pem(prefix: []const u8, scheme: tls.SignatureScheme, storage: *PemSt
 /// Adds the identity of `prefix`, of `scheme`, to the server `load` returned, after the
 /// identities it holds.
 pub fn add_pem(prefix: []const u8, scheme: tls.SignatureScheme, storage: *Storage, server: *tls.Server) !void {
-    const room = if (scheme == .mldsa87) &storage.mldsa87 else &storage.rsa;
+    const space = if (scheme == .mldsa87) &storage.mldsa87 else &storage.rsa;
     const count = server.identities.len;
     std.debug.assert(count < storage.identities.len);
-    storage.identities[count] = try load_pem(prefix, scheme, room, server.crypto);
+    storage.identities[count] = try load_pem(prefix, scheme, space, server.crypto);
     server.identities = storage.identities[0 .. count + 1];
 }
 

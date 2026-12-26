@@ -101,12 +101,12 @@ pub const trailers_one_in: u64 = 4;
 pub const output_len: usize = 65_536;
 pub const guard_len: usize = 16;
 
-/// The rooms the program gives `send_stream`: none, one byte, less than an h2 frame header, a
+/// The spaces the program gives `send_stream`: none, one byte, less than an h2 frame header, a
 /// few frames, and all of `output_len`.
-pub const room_under_header: usize = 8;
-pub const room_few_frames: usize = 64;
-pub const room_frame: usize = 4096;
-pub const send_rooms = [_]usize{ 0, 1, room_under_header, room_few_frames, room_frame, output_len };
+pub const space_under_header: usize = 8;
+pub const space_few_frames: usize = 64;
+pub const space_frame: usize = 4096;
+pub const send_spaces = [_]usize{ 0, 1, space_under_header, space_few_frames, space_frame, output_len };
 
 /// The lengths of the pieces of content the peers and the program write: none, one byte, the
 /// five bytes the driver's requests declare, and longer ones up to a whole h2 frame and past the
@@ -168,6 +168,6 @@ comptime {
     assert(peers > slots and slots > 0);
     assert(requests_max >= slots * requests_most);
     assert(steps * durations_honest_ns[durations_honest_ns.len - 1] < honest_run_max_ns);
-    assert(send_rooms[send_rooms.len - 1] == output_len);
+    assert(send_spaces[send_spaces.len - 1] == output_len);
     assert(wire_len > piece_frame + piece_frame);
 }

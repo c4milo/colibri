@@ -32,7 +32,7 @@ pub const Config = struct {
     /// stays empty: the engine names the protocol `versions` allows, "h3" over QUIC (RFC 9114
     /// §3.1).
     tls: ?tls.Server = null,
-    /// Room for the TLS sessions of the TCP connections over TLS that the engine holds at once:
+    /// Space for the TLS sessions of the TCP connections over TLS that the engine holds at once:
     /// `tls_buffer_len(n)` bytes hold `n` of them, at any alignment (decision 167). A connection
     /// over TLS takes one at `accept`, and gives it back when its slot is released. Empty by
     /// default, so no TCP connection speaks TLS, while a QUIC connection still does. A buffer with

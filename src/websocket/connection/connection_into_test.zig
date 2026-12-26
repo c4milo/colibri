@@ -26,8 +26,8 @@ const ping_unmasked = "\x89\x05\x48\x65\x6c\x6c\x6f";
 /// RFC 7692 §7.2.3.1: a compressed text message that holds "Hello", in one unmasked frame.
 const hello_compressed = "\xc1\x07\xf2\x48\xcd\xc9\xc9\x07\x00";
 
-/// Room for the frames a test writes, and for the events one call gives.
-const room = 512;
+/// Space for the frames a test writes, and for the events one call gives.
+const space = 512;
 /// Calls of `receive_into` one feed makes at most.
 const steps_max = 65536;
 /// The limit the property's connections hold a message to, so that a few bytes of DEFLATE
@@ -55,8 +55,8 @@ const Feed = struct {
     /// output a call, and logs each event. The bytes a call did not read are presented again
     /// with the next piece, where they are: the connection writes none of them.
     fn run(self: *Feed, piece_len: usize, output_len: usize, log: *Log) !void {
-        std.debug.assert(piece_len > 0 and output_len <= room);
-        var output: [room]u8 = undefined;
+        std.debug.assert(piece_len > 0 and output_len <= space);
+        var output: [space]u8 = undefined;
         var arrived_len: usize = @min(piece_len, self.bytes.len);
         for (0..steps_max) |_| {
             const received = try self.connection.receive_into(self.bytes[self.read_len..arrived_len], output[0..output_len]);
@@ -126,8 +126,8 @@ fn expect_same(bytes: []const u8, role: Role, agreed: bool, piece_len: usize, ou
         if (expected != actual) return;
     }
     try testing.expectEqual(reference.closed(), subject.closed());
-    var reference_unsent: [support.frame_room]u8 = undefined;
-    var subject_unsent: [support.frame_room]u8 = undefined;
+    var reference_unsent: [support.frame_space]u8 = undefined;
+    var subject_unsent: [support.frame_space]u8 = undefined;
     try testing.expectEqualSlices(u8, support.unsent_frame_of(&reference, &reference_unsent), support.unsent_frame_of(&subject, &subject_unsent));
     _ = reference.transport_closed();
     _ = subject.transport_closed();
@@ -140,7 +140,7 @@ const pair_len = 2;
 const few_len = 5;
 const short_output_len = 3;
 const piece_lens = [_]usize{ 1, pair_len, few_len, fuzz_input_len_max };
-const output_lens = [_]usize{ 1, short_output_len, protocol.control_payload_len_max, room };
+const output_lens = [_]usize{ 1, short_output_len, protocol.control_payload_len_max, space };
 
 /// Reads the input's bytes in each role, with and without the extension, cut at each piece
 /// length, through `receive` and through `receive_into`.
@@ -179,7 +179,7 @@ test "sweep: receive_into gives what receive gives on every input of up to two b
 test "design §8 step 132: receive_into writes no byte of its input, and gives a payload in its output" {
     var connection = support.init(.server);
     const input: [hello_masked.len]u8 = hello_masked.*;
-    var output: [room]u8 = @splat(0xee);
+    var output: [space]u8 = @splat(0xee);
     const header_len = frame.header_len("Hello".len, true);
     const first = try connection.receive_into(&input, &output);
     try testing.expectEqual(header_len, first.consumed);
@@ -195,27 +195,27 @@ test "design §8 step 132: receive_into writes no byte of its input, and gives a
     try testing.expectEqualSlices(u8, hello_masked, &input);
 }
 
-test "design §8 step 132: receive_into waits for room, and gives a payload as the room holds it" {
+test "design §8 step 132: receive_into waits for space, and gives a payload as the space holds it" {
     var connection = support.init(.server);
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     const header_len = frame.header_len("Hello".len, true);
     _ = try connection.receive_into(hello_masked, output[0..0]);
     const payload = hello_masked[header_len..];
-    // No room is no event, and no byte read.
+    // No space is no event, and no byte read.
     const waits = try connection.receive_into(payload, output[0..0]);
     try testing.expectEqual(@as(usize, 0), waits.consumed);
     try testing.expectEqual(@as(?Connection.Event, null), waits.event);
-    // Room for two bytes takes two, from the key's place in the payload each time.
+    // Space for two bytes takes two, from the key's place in the payload each time.
     const head = try connection.receive_into(payload, output[0..2]);
     try testing.expectEqualStrings("He", head.event.?.data);
-    const tail = try connection.receive_into(payload[head.consumed..], output[0..room]);
+    const tail = try connection.receive_into(payload[head.consumed..], output[0..space]);
     try testing.expectEqualStrings("llo", tail.event.?.data);
     try testing.expectEqual(Connection.Event.end, (try connection.receive_into("", output[0..0])).event.?);
 }
 
-test "RFC 6455 §5.5: receive_into reads a control frame whatever room the output has" {
+test "RFC 6455 §5.5: receive_into reads a control frame whatever space the output has" {
     var connection = support.init(.client);
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     const read = try connection.receive_into(ping_unmasked, output[0..0]);
     try testing.expectEqual(ping_unmasked.len, read.consumed);
     try testing.expectEqualStrings("Hello", read.event.?.ping);
@@ -279,7 +279,7 @@ test "RFC 7692 §7.2.2: receive_into decompresses a masked message longer than o
     try testing.expect(sent.ended and sent.consumed == message.len);
     try testing.expect(sent.written > long_payload_len);
     for ([_]usize{ 1, 7, constants.policy.unmask_len, sent.written }) |piece_len| {
-        // The decoder ends a message into room for one byte at least.
+        // The decoder ends a message into space for one byte at least.
         var read: [long_payload_len + 1]u8 = undefined;
         const read_len = try read_message(&server, frames[0..sent.written], piece_len, &read);
         try testing.expectEqualSlices(u8, &message, read[0..read_len]);
@@ -287,14 +287,14 @@ test "RFC 7692 §7.2.2: receive_into decompresses a masked message longer than o
     }
 }
 
-test "RFC 7692 §7.2.2: receive_into reads no byte of a compressed payload into no room" {
+test "RFC 7692 §7.2.2: receive_into reads no byte of a compressed payload into no space" {
     support.pool.init();
-    var client = support.connection_of(.client, true, room);
-    var output: [room]u8 = undefined;
+    var client = support.connection_of(.client, true, space);
+    var output: [space]u8 = undefined;
     const opened = try client.receive_into(hello_compressed, &output);
     try testing.expect(opened.event.? == .message);
     const payload = hello_compressed[opened.consumed..];
-    // The decoder writes a message's bytes into room alone, so a call with none takes no byte.
+    // The decoder writes a message's bytes into space alone, so a call with none takes no byte.
     const waited = try client.receive_into(payload, output[0..0]);
     try testing.expectEqual(@as(usize, 0), waited.consumed);
     try testing.expect(waited.event == null);
@@ -303,7 +303,7 @@ test "RFC 7692 §7.2.2: receive_into reads no byte of a compressed payload into 
 }
 
 test "design §8 step 132: message_len is the length a header stated, for a message that is not compressed" {
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     // A message of one frame: from its `message` event to its `end`.
     var whole = support.init(.server);
     try testing.expectEqual(@as(?u64, null), whole.message_len());
@@ -329,14 +329,14 @@ test "design §8 step 132: message_len is the length a header stated, for a mess
     var empty = support.init(.client);
     _ = try empty.receive_into("\x82\x00", &output);
     try testing.expectEqual(@as(?u64, 0), empty.message_len());
-    var compressed = support.init_deflate(.client, room);
+    var compressed = support.init_deflate(.client, space);
     _ = try compressed.receive_into(hello_compressed, &output);
     try testing.expectEqual(@as(?u64, null), compressed.message_len());
     _ = compressed.transport_closed();
 }
 
 test "RFC 6455 §7.1.7: message_len states no length once the connection reads no more" {
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     // A frame past the limit fails the connection after its header named a message.
     var too_big = support.init(.client);
     too_big.message_len_max = "Hello".len - 1;
@@ -374,7 +374,7 @@ test "design §8 step 132: write_data_header writes the header that write_data w
                 try testing.expectEqual(header_len + len, sent.written);
                 var subject = support.init(role);
                 var header: [protocol.frame_header_len_max]u8 = undefined;
-                // Room for one byte less than the header is no room, and writes no state.
+                // Space for one byte less than the header is no space, and writes no state.
                 if (header_len > 0) try testing.expectError(error.NoSpaceLeft, subject.write_data_header(header[0 .. header_len - 1], len, .{ .kind = kind, .mask_key = key }));
                 const written = try subject.write_data_header(header[0..header_len], len, .{ .kind = kind, .mask_key = key });
                 try testing.expectEqualSlices(u8, Frames.whole[0..header_len], header[0..written]);
@@ -385,7 +385,7 @@ test "design §8 step 132: write_data_header writes the header that write_data w
 
 test "RFC 6455 §5.4: write_data_header holds a frame to the order of a message's frames" {
     var connection = support.init(.server);
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     // The first frame of a message in fragments, a continuation, and the frame that ends it.
     try testing.expectEqualSlices(u8, &.{ 0x01, 0x03 }, output[0..try connection.write_data_header(&output, 3, .{ .kind = .text, .last = false })]);
     try testing.expectError(error.MessageInProgress, connection.write_data_header(&output, 1, .{ .kind = .binary }));
@@ -402,15 +402,15 @@ test "RFC 6455 §5.4: write_data_header holds a frame to the order of a message'
 
 test "RFC 7692 §6: write_data_header refuses a frame inside a compressed message" {
     var encoder: deflate.Encoder = undefined;
-    var connection = support.init_deflate(.server, room);
-    var output: [room]u8 = undefined;
+    var connection = support.init_deflate(.server, space);
+    var output: [space]u8 = undefined;
     const sent = try connection.write_data(&output, "Hello, Hello, Hello", .{ .kind = .text, .last = false, .encoder = &encoder });
     try testing.expect(!sent.ended);
     try testing.expectError(error.MessageInProgress, connection.write_data_header(&output, 1, .{ .kind = .text }));
 }
 
 test "RFC 6455 §5.5.1: write_data_header writes no frame after a Close frame" {
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     var sent = support.init(.server);
     _ = try sent.write_close(&output, .{ .code = .normal }, null);
     try testing.expectError(error.Closing, sent.write_data_header(&output, 1, .{ .kind = .text }));

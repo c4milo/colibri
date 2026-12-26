@@ -149,20 +149,20 @@ pub fn respond(connection: *Connection, id: Number, status: u16, fields: []const
     var lines: [core.constants.limits.field_count_max]Field = unfilled_lines();
     const framed = try complete(connection, status, fields, end, &lines);
     const interim = status >= http.constants.protocol.status_code_min and status < @intFromEnum(Code.ok);
-    // A response that ends with its head keeps room for the last chunk a caller's own
+    // A response that ends with its head keeps space for the last chunk a caller's own
     // Transfer-Encoding would need, so the end never fails after the head went out.
     const reserve: usize = if (end and !interim) constants.protocol.last_chunk_len else 0;
-    const room = internal.room(connection);
-    if (room.len <= reserve) return error.NoSpaceLeft;
+    const space = internal.space(connection);
+    if (space.len <= reserve) return error.NoSpaceLeft;
     // RFC 9110 §15.2.2: h11 writes a 101 to a request that asked the websocket upgrade alone, and
     // the connection is a tunnel after it (decision 191). It refuses each other 101.
-    const written = session.write_response(room[0 .. room.len - reserve], status, reason.of(status), framed) catch |failure| {
+    const written = session.write_response(space[0 .. space.len - reserve], status, reason.of(status), framed) catch |failure| {
         return send_error(connection, failure);
     };
     internal.wrote(connection, written);
     // An interim response leaves no body open, and neither does one without content.
     if (!end or !session.writer.open()) return;
-    internal.wrote(connection, session.write_end(internal.room(connection), &.{}) catch |failure| return send_error(connection, failure));
+    internal.wrote(connection, session.write_end(internal.space(connection), &.{}) catch |failure| return send_error(connection, failure));
     end_tunnel(connection);
 }
 
@@ -258,26 +258,26 @@ pub fn write_body(connection: *Connection, id: Number, octets: []const u8, end: 
     const chunked = session.writer.kind == .chunked;
     const framing_len: usize = if (chunked) constants.limits.chunk_framing_len_max else 0;
     const reserve: usize = if (end and chunked) constants.protocol.last_chunk_len else 0;
-    const room = internal.room(connection);
-    // RFC 9112 §7.1: a chunk is its size line, its data and a CRLF, so room for less holds none.
-    if (room.len <= framing_len + reserve) return error.Blocked;
-    const taken = @min(octets.len, room.len - framing_len - reserve);
+    const space = internal.space(connection);
+    // RFC 9112 §7.1: a chunk is its size line, its data and a CRLF, so space for less holds none.
+    if (space.len <= framing_len + reserve) return error.Blocked;
+    const taken = @min(octets.len, space.len - framing_len - reserve);
     var written: usize = 0;
-    if (taken > 0) written = session.write_body(room, octets[0..taken]) catch |failure| return send_error(connection, failure);
+    if (taken > 0) written = session.write_body(space, octets[0..taken]) catch |failure| return send_error(connection, failure);
     internal.wrote(connection, written);
     if (end and taken == octets.len) {
-        internal.wrote(connection, session.write_end(internal.room(connection), &.{}) catch |failure| return send_error(connection, failure));
+        internal.wrote(connection, session.write_end(internal.space(connection), &.{}) catch |failure| return send_error(connection, failure));
         end_tunnel(connection);
     }
     return taken;
 }
 
-/// The room where the connection's next bytes go, for content of the response to request `id`,
+/// The space where the connection's next bytes go, for content of the response to request `id`,
 /// or null when it holds fewer than `len_min` bytes or the content cannot go there as the
 /// program writes it (decision 195): the response is not the current one, or its content has
 /// not started or has ended. Chunked content gives none either.
-pub fn body_room(connection: *Connection, id: Number, len_min: usize) ?[]u8 {
-    // h11 alone names a current request, so a connection over h2 gets no room here.
+pub fn body_space(connection: *Connection, id: Number, len_min: usize) ?[]u8 {
+    // h11 alone names a current request, so a connection over h2 gets no space here.
     check_current(connection, id) catch return null;
     assert(connection.session == .h11);
     const writer = &connection.session.h11.writer;
@@ -287,18 +287,18 @@ pub fn body_room(connection: *Connection, id: Number, len_min: usize) ?[]u8 {
     // coded response is chunked, since an HTTP/1.0 request gets no coding (decision 101), so
     // its encoder reads each byte of its content.
     if (writer.kind == .chunked) return null;
-    const room = internal.room(connection);
-    return if (room.len < len_min) null else room;
+    const space = internal.space(connection);
+    return if (space.len < len_min) null else space;
 }
 
-/// Counts the `len` bytes that the caller wrote at the start of the room `body_room` gave, as
+/// Counts the `len` bytes that the caller wrote at the start of the space `body_space` gave, as
 /// content of the response to request `id` (decision 195). h11 counts them as it counts a
 /// client's own bytes (decision 95), and writes nothing.
 pub fn body_placed(connection: *Connection, id: Number, len: usize) SendError!void {
     // h11 alone names a current request, so a connection over h2 counts no byte here.
     try check_current(connection, id);
-    // The caller wrote the bytes in the room, which has not moved since `body_room` gave it.
-    assert(len <= internal.room(connection).len);
+    // The caller wrote the bytes in the space, which has not moved since `body_space` gave it.
+    assert(len <= internal.space(connection).len);
     // RFC 9112 §6.2: the bytes count against the Content-Length that the head declared.
     connection.session.h11.count_body(len) catch |failure| return send_error(connection, failure);
     internal.wrote(connection, len);
@@ -309,7 +309,7 @@ pub fn write_trailers(connection: *Connection, id: Number, fields: []const Field
     defer note_done(connection, id);
     // RFC 9110 §6.5: a trailer section follows the content, after a final response. h11 refuses
     // one anywhere else with `NoBody`.
-    internal.wrote(connection, connection.session.h11.write_end(internal.room(connection), fields) catch |failure| return send_error(connection, failure));
+    internal.wrote(connection, connection.session.h11.write_end(internal.space(connection), fields) catch |failure| return send_error(connection, failure));
     end_tunnel(connection);
 }
 
@@ -370,7 +370,7 @@ fn send_error(connection: *const Connection, failure: h11.Connection.SendError) 
 /// Writes the 100 (Continue) the current request waits for (RFC 9110 §10.1.1), an interim
 /// response.
 pub fn write_continue(connection: *Connection) SendError!usize {
-    return connection.session.h11.write_response(internal.room(connection), continue_status, reason.of(continue_status), &.{}) catch |failure| {
+    return connection.session.h11.write_response(internal.space(connection), continue_status, reason.of(continue_status), &.{}) catch |failure| {
         return send_error(connection, failure);
     };
 }

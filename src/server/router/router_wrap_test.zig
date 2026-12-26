@@ -165,7 +165,7 @@ fn read_failing(_: *App, _: *RequestContext, request: *const event.Request, _: *
 
 fn left_open(_: *App, _: *RequestContext, _: *const event.Request, _: *Response) !void {}
 
-/// Bytes that, with the trailers, fill the response memory, so `Outer`'s "!" finds no room.
+/// Bytes that, with the trailers, fill the response memory, so `Outer`'s "!" finds no space.
 const full_len = response_buffer_bytes - "x-sum".len - "1".len;
 
 fn full(_: *App, _: *RequestContext, _: *const event.Request, response: *Response) !void {
@@ -292,7 +292,7 @@ test "design §8 step 25.6: a wrapped response that next ends ends once" {
 test "design §8 step 25.6: a wrapper's last bytes do not write over the trailers" {
     var fixture: Fixture = .{};
     fixture.send("GET", "/full", true);
-    // The trailers hold the end of the memory, so "!" finds no room, and the request is cancelled.
+    // The trailers hold the end of the memory, so "!" finds no space, and the request is cancelled.
     try testing.expectEqual(1, fixture.recorder.cancelled);
     try testing.expectEqualStrings("", fixture.recorder.trailer_name);
 }

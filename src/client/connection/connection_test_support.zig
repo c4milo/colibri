@@ -77,7 +77,7 @@ pub const protocols_both = [_][]const u8{ "h2", "http/1.1" };
 pub const protocols_h11 = [_][]const u8{"http/1.1"};
 pub const protocols_h2 = [_][]const u8{"h2"};
 
-/// Room for everything one test's connection sends, and for what its peer sends.
+/// Space for everything one test's connection sends, and for what its peer sends.
 pub const buffer_len: usize = 262_144;
 /// Events one test collects at most, and rounds of moving bytes it takes at most.
 pub const events_max: usize = 64;

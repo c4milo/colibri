@@ -17,7 +17,7 @@ pub const TlsSession = struct {
 };
 
 /// The bytes a buffer takes to hold `connections` sessions at any address: each session's,
-/// and the room to align the first, so the program declares a plain array of `u8`.
+/// and the space to align the first, so the program declares a plain array of `u8`.
 pub fn buffer_len(connections: usize) usize {
     if (connections == 0) return 0;
     return connections * @sizeOf(TlsSession) + @alignOf(TlsSession) - 1;
@@ -34,7 +34,7 @@ pub fn sessions_in(buffer: []u8, sessions_max: usize) []TlsSession {
 const testing = std.testing;
 
 test "decision 167: a buffer of buffer_len(n) octets holds n sessions at any alignment" {
-    // Room for two sessions and one byte of shift past each alignment the buffer can start at.
+    // Space for two sessions and one byte of shift past each alignment the buffer can start at.
     const held = 2;
     const Buffer = struct {
         threadlocal var octets: [buffer_len(held) + @alignOf(TlsSession)]u8 align(@alignOf(TlsSession)) = undefined;
@@ -58,10 +58,10 @@ test "decision 167: no connections take no octets, and a short buffer holds no s
     try testing.expectEqual(0, sessions_in(Buffer.octets[1..], 1).len);
     try testing.expectEqual(1, sessions_in(Buffer.octets[0 .. buffer_len(1) - 1], 1).len);
     // At most `sessions_max`, though the buffer holds more.
-    const Room = struct {
+    const Storage = struct {
         threadlocal var octets: [buffer_len(3)]u8 = undefined;
     };
-    try testing.expectEqual(2, sessions_in(&Room.octets, 2).len);
+    try testing.expectEqual(2, sessions_in(&Storage.octets, 2).len);
 }
 
 comptime {

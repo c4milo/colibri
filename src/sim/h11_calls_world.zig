@@ -19,10 +19,10 @@ const limits = sim.constants.h11_calls;
 const Connection = h11.Connection;
 const Field = h11.http.Field;
 const Event = h11_calls_walk.Event;
-const Room = h11_calls_walk.Room;
+const OutputSpace = h11_calls_walk.OutputSpace;
 
 pub const Error = error{
-    /// The peer's tokens or their bytes pass the world's room.
+    /// The peer's tokens or their bytes pass the world's space.
     WireFull,
     /// `receive` consumed bytes that end inside a token.
     ConsumedInsideToken,
@@ -86,20 +86,20 @@ pub const World = struct {
             .peer => |unit| world.send(unit),
             .receive => |more| world.receive(more),
             .response => |response| world.respond(response),
-            .interim => |named| written(connection.write_response(world.room_of(named), limits.status_interim, "Continue", &.{})),
-            .upgrade => |switched| written(connection.write_response(world.room_of(switched.room), limits.status_upgrade, "Switch", if (switched.named) &upgrade_fields else &.{})),
+            .interim => |named| written(connection.write_response(world.space_of(named), limits.status_interim, "Continue", &.{})),
+            .upgrade => |switched| written(connection.write_response(world.space_of(switched.space), limits.status_upgrade, "Switch", if (switched.named) &upgrade_fields else &.{})),
             .badstatus => written(connection.write_response(&world.output, limits.status_invalid, "None", &.{})),
-            .body => |body| written(connection.write_body(world.room_of(body.room), try data(body.len))),
+            .body => |body| written(connection.write_body(world.space_of(body.space), try data(body.len))),
             .count => |len| written(counted(connection.count_body(len))),
-            .chunkhead => |head| written(connection.write_chunk_head(world.room_of(head.room), head.len)),
-            .end => |end| written(connection.write_end(world.room_of(end.room), if (end.trailers) &trailer_fields else &.{})),
-            .pending => |named| written(connection.write_pending(world.room_of(named))),
+            .chunkhead => |head| written(connection.write_chunk_head(world.space_of(head.space), head.len)),
+            .end => |end| written(connection.write_end(world.space_of(end.space), if (end.trailers) &trailer_fields else &.{})),
+            .pending => |named| written(connection.write_pending(world.space_of(named))),
             .closed => world.transport_closed(),
             .fail => |status| world.fail(status),
         };
     }
 
-    fn room_of(world: *World, named: Room) []u8 {
+    fn space_of(world: *World, named: OutputSpace) []u8 {
         return if (named == .full) &world.output else world.output[0..0];
     }
 
@@ -238,7 +238,7 @@ pub const World = struct {
         }
         if (response.close) count += 1;
         world.connection.request_body = if (response.keep) .keep_reading else .discard;
-        return written(world.connection.write_response(world.room_of(response.room), response.status, "Reason", fields[0..count]));
+        return written(world.connection.write_response(world.space_of(response.space), response.status, "Reason", fields[0..count]));
     }
 
     /// The field lines of a response at most: a Content-Length, a Transfer-Encoding and the

@@ -37,7 +37,7 @@ pub const Violation = error{
     CancelWrong,
     /// P3: `done` came before the program's write that ended the response returned.
     DoneEarly,
-    /// P3: `writable` came for a request whose last write found room.
+    /// P3: `writable` came for a request whose last write found space.
     WritableUnasked,
     /// P3: `timer` came for a request, and this program sets no timer (decision 192).
     TimerUnset,
@@ -64,7 +64,7 @@ pub const Violation = error{
     /// A deadline or a limit cut an honest peer: a request of its own ended for one, or its
     /// connection did for one other than idle. Only the drain after `shutdown` may cut it.
     HonestCut,
-    /// The run holds as many requests or connections as its ledger has room for.
+    /// The run holds as many requests or connections as its ledger has space for.
     LedgerFull,
 };
 
@@ -283,7 +283,7 @@ pub const Ledger = struct {
         return request;
     }
 
-    /// P3: `writable` comes only for a request whose last write found no room.
+    /// P3: `writable` comes only for a request whose last write found no space.
     fn note_writable(ledger: *Ledger, writable: server.Writable, now_ms: u64) Violation!void {
         const request = try ledger.open_request(writable.id, writable.user_data, "writable", now_ms);
         if (!request.answer.waiting) return ledger.fail(error.WritableUnasked, "writable", writable.id.connection, writable.id.number, now_ms);

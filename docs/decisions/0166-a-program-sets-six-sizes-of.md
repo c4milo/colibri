@@ -56,15 +56,15 @@ affected. The names of design §8 step 62a were withdrawn before any code landed
 
 **Amended by the owner on 2026-11-19, and refused by the judge.** The owner asked to try a
 server output sized for one h2 frame of header block in place of two, and then, after the
-trial, to floor a DATA frame that the room cuts short (design §8 step 65).
+trial, to floor a DATA frame that the space cuts short (design §8 step 65).
 - The note above was wrong in part. The server bounds a response's header section by its
   count of lines and by the output alone, not by `field_section_size_max`, so a block can
   pass one frame, and colibri sends CONTINUATION for it.
 - The trial held a HEADERS frame and a DATA frame in the output, 32,786 bytes in place of
-  49,161, and cut no DATA frame at the room below `data_frame_len_min`. Without that floor,
+  49,161, and cut no DATA frame at the space below `data_frame_len_min`. Without that floor,
   a full output went out in DATA frames of a few hundred bytes.
 - The judge refused it, in run 44541453452: a response of 256 KiB, `h2-large-many` (design §8
   step 13n), lost in both jobs, at 1.1164 and 1.1129 of the base's instructions. Its user
   instructions went from 119,077 to 146,980 a request: each response took more passes.
-- So the output stays 49,161 bytes, and no floor on the room lands. The branch
+- So the output stays 49,161 bytes, and no floor on the space lands. The branch
   `one-frame-65b` keeps the trial.

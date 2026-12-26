@@ -4,7 +4,7 @@
 //!   - its reading takes frames while `receive` consumes them. When `receive` consumes nothing and
 //!     the connection has pending frames, the reading writes them, and reads on only if they fit;
 //!   - its writing writes the connection's pending frames, then the client's requests and bodies,
-//!     or the server's responses and bodies, in turn over the streams as the windows and the room
+//!     or the server's responses and bodies, in turn over the streams as the windows and the space
 //!     allow.
 //! The server answers a request as soon as it reads the head, so both directions carry DATA at
 //! once.
@@ -31,7 +31,7 @@ pub const Error = error{
     ConnectionFailed,
     /// An endpoint reported a reset, a refusal, a GOAWAY or a message the run never sends.
     EventUnexpected,
-    /// A write call failed for a reason other than room or window.
+    /// A write call failed for a reason other than space or window.
     WriteRefused,
     /// A body arrived with other than the bytes its sender sent.
     BodyMismatch,
@@ -72,7 +72,7 @@ const Queue = struct {
         return queue.octets[0..queue.len];
     }
 
-    fn room(queue: *Queue) []u8 {
+    fn space(queue: *Queue) []u8 {
         return queue.octets[queue.len..queue.capacity];
     }
 
@@ -308,11 +308,11 @@ pub const Storage = struct {
         return moved;
     }
 
-    /// Opens the next stream with its request's head, when a stream is left and the room holds it.
+    /// Opens the next stream with its request's head, when a stream is left and the space holds it.
     fn open_next(storage: *Storage, plan: *const Plan) Error!bool {
         const index = std.mem.indexOfScalar(bool, storage.requests.headed[0..plan.streams], false) orelse return false;
         const end = plan.request_len[index] == 0;
-        const sent = storage.client.write_request(storage.to_server.room(), &request, &.{}, &.{}, end) catch |failure| {
+        const sent = storage.client.write_request(storage.to_server.space(), &request, &.{}, &.{}, end) catch |failure| {
             return if (failure == error.OutputTooSmall) false else error.WriteRefused;
         };
         // RFC 9113 §5.1.1: the client's streams take the odd identifiers in order.
@@ -328,7 +328,7 @@ pub const Storage = struct {
         for (0..plan.streams) |index| {
             if (!storage.requests.head_read[index] or storage.responses.headed[index]) continue;
             const end = plan.response_len[index] == 0;
-            const written = storage.server.write_response(storage.to_client.room(), stream_id_of(index), status_ok, &.{}, end) catch |failure| {
+            const written = storage.server.write_response(storage.to_client.space(), stream_id_of(index), status_ok, &.{}, end) catch |failure| {
                 return if (failure == error.OutputTooSmall) false else error.WriteRefused;
             };
             storage.to_client.put(written);
@@ -370,13 +370,13 @@ pub const Storage = struct {
 
 /// Writes the pending frames of `connection` into `output`, and whether any of them fit.
 fn write_pending(connection: *Connection, output: *Queue) bool {
-    const written = connection.write_pending(output.room(), now_ns);
+    const written = connection.write_pending(output.space(), now_ns);
     output.put(written);
     return written > 0;
 }
 
 /// Writes one DATA frame on the first stream, from the cursor on, that has body bytes to send and
-/// the window and room to send some: the whole body in a random seed, and in an aligned seed the
+/// the window and space to send some: the whole body in a random seed, and in an aligned seed the
 /// first part until every stream has sent it, then the rest.
 fn send_body(sender: Sender, plan: *const Plan) Error!bool {
     const second_parts = every_first_part_sent(sender.messages, sender.body_len, plan);
@@ -390,18 +390,18 @@ fn send_body(sender: Sender, plan: *const Plan) Error!bool {
 }
 
 /// Writes one DATA frame of stream `index`'s body, when the part being sent has bytes left and the
-/// window and the room let some go. Whether it wrote one.
+/// window and the space let some go. Whether it wrote one.
 fn send_chunk(sender: Sender, plan: *const Plan, index: usize, second_parts: bool) Error!bool {
     const messages = sender.messages;
     if (!messages.headed[index]) return false;
     const body_len = sender.body_len[index];
     const limit = if (second_parts) body_len else plan.first_part_len(body_len);
     if (messages.sent[index] >= limit) return false;
-    // A first part goes in frames as large as the room allows, and the rest in chunks.
+    // A first part goes in frames as large as the space allows, and the rest in chunks.
     const chunk_max: u32 = if (second_parts or plan.shape == .random) plan.chunk_len else limits.chunk_len_max;
     const len = @min(limit - messages.sent[index], chunk_max);
     const end = messages.sent[index] + len == body_len;
-    const sent = sender.connection.write_data(sender.output.room(), stream_id_of(index), payload[0..len], end) catch return error.WriteRefused;
+    const sent = sender.connection.write_data(sender.output.space(), stream_id_of(index), payload[0..len], end) catch return error.WriteRefused;
     if (sent.written == 0) return false;
     sender.output.put(sent.written);
     messages.sent[index] += @intCast(sent.consumed);

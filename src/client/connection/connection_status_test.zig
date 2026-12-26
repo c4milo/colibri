@@ -36,9 +36,9 @@ const status_name_literal: u8 = 0x08;
 const status_text_len_max: usize = 4;
 /// Bytes of a field line before its value: the index byte and the length byte.
 const line_prefix_len: usize = 2;
-/// Room for one HEADERS frame of one `:status` line.
+/// Space for one HEADERS frame of one `:status` line.
 const frame_len_max: usize = h2.constants.protocol.frame_header_len + line_prefix_len + status_text_len_max;
-/// Room for one h11 status line and its Content-Length line.
+/// Space for one h11 status line and its Content-Length line.
 const head_len_max: usize = 64;
 
 /// Sends one GET over `protocol`, so a response can answer it. Test-only.

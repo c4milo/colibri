@@ -35,9 +35,9 @@ const ipv4_len: usize = 4;
 const close_fields = [_]server.Header{.{ .name = "connection", .value = "close" }};
 
 pub const Error = error{
-    /// A pipe, a table or an endpoint's slot had no room, which a plan within its limits never
+    /// A pipe, a table or an endpoint's slot had no space, which a plan within its limits never
     /// fills.
-    NoRoom,
+    NoSpaceLeft,
     /// The endpoint or the pool refused what an honest caller does.
     Refused,
     /// One side reported more than `turn_events_max` events in one turn.
@@ -50,7 +50,7 @@ pub const Pipe = struct {
     len: usize = 0,
 
     fn push(pipe: *Pipe, octets: []const u8) Error!void {
-        if (octets.len > pipe.octets.len - pipe.len) return error.NoRoom;
+        if (octets.len > pipe.octets.len - pipe.len) return error.NoSpaceLeft;
         @memcpy(pipe.octets[pipe.len..][0..octets.len], octets);
         pipe.len += octets.len;
     }
@@ -61,8 +61,8 @@ pub const Pipe = struct {
         pipe.len -= consumed;
     }
 
-    /// Room for one write of a connection.
-    fn room(pipe: *Pipe) []u8 {
+    /// Space for one write of a connection.
+    fn space(pipe: *Pipe) []u8 {
         return pipe.octets[pipe.len..];
     }
 };
@@ -74,7 +74,7 @@ pub const Socket = struct {
     server: server.ConnectionHandle = .{ .slot = 0, .generation = 0 },
     to_server: Pipe = .{},
     to_client: Pipe = .{},
-    /// The server closed its side, and the pool hears it once it read what is in flight.
+    /// The server closed its side, and the pool receives it once it read what is in flight.
     server_closed: bool = false,
     /// Times the pool opened this slot.
     opens: u32 = 0,
@@ -223,25 +223,25 @@ pub const World = struct {
             world.pool.transport_closed(open.connection);
             return;
         }
-        const accepted = world.endpoint.accept(.{ .tls = false }, now_ns) orelse return error.NoRoom;
+        const accepted = world.endpoint.accept(.{ .tls = false }, now_ns) orelse return error.NoSpaceLeft;
         socket.* = .{ .connected = true, .client = open.connection, .server = accepted, .opens = socket.opens };
         world.pool.start_tcp(open.connection, 0, null) catch return error.Refused;
     }
 
-    /// Writes what the pool's connection has to send, until a write leaves room.
+    /// Writes what the pool's connection has to send, until a write leaves space.
     fn client_send(world: *World, connection: client.ConnectionHandle) Error!void {
         const socket = &world.sockets[connection.slot];
-        // Bounded: each pass writes a byte or leaves room.
+        // Bounded: each pass writes a byte or leaves space.
         for (0..limits.pipe_len + 1) |_| {
-            const room = socket.to_server.room();
-            const written = world.pool.send_stream(connection, room, now_ns);
+            const space = socket.to_server.space();
+            const written = world.pool.send_stream(connection, space, now_ns);
             socket.to_server.len += written;
-            if (written < room.len) return;
+            if (written < space.len) return;
         }
-        return error.NoRoom;
+        return error.NoSpaceLeft;
     }
 
-    /// The pool is done with the connection, and the caller closes its socket: the server hears
+    /// The pool is done with the connection, and the caller closes its socket: the server receives
     /// the close, and what was in flight reaches no one.
     fn client_close(world: *World, connection: client.ConnectionHandle) void {
         const socket = &world.sockets[connection.slot];
@@ -293,7 +293,7 @@ pub const World = struct {
             .respond => world.endpoint.respond(request.id, .{ .status = @enumFromInt(ok), .end = true }) catch return error.Refused,
             .close => world.endpoint.respond(request.id, .{ .status = @enumFromInt(ok), .headers = &close_fields, .end = true }) catch return error.Refused,
             .@"break" => {
-                // The server closes before any of the response: the pool hears the close once it
+                // The server closes before any of the response: the pool receives the close once it
                 // read what is in flight.
                 world.endpoint.transport_closed(socket.server);
                 socket.server_closed = true;
@@ -303,14 +303,14 @@ pub const World = struct {
 
     fn server_send(world: *World, connection: server.ConnectionHandle) Error!void {
         const socket = world.socket_of(connection) orelse return;
-        // Bounded: each pass writes a byte or leaves room.
+        // Bounded: each pass writes a byte or leaves space.
         for (0..limits.pipe_len + 1) |_| {
-            const room = socket.to_client.room();
-            const written = world.endpoint.send_stream(connection, room, now_ns);
+            const space = socket.to_client.space();
+            const written = world.endpoint.send_stream(connection, space, now_ns);
             socket.to_client.len += written;
-            if (written < room.len) return;
+            if (written < space.len) return;
         }
-        return error.NoRoom;
+        return error.NoSpaceLeft;
     }
 
     fn socket_of(world: *World, connection: server.ConnectionHandle) ?*Socket {

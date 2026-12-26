@@ -71,7 +71,7 @@ const class_tables = tables: {
 };
 const class_count = @typeInfo(Class).@"enum".fields.len;
 const octet_values = std.math.maxInt(u8) + 1;
-/// The comptime branches `in_class` takes for one byte, with room to spare.
+/// The comptime branches `in_class` takes for one byte, with space to spare.
 const table_branches_per_octet = 64;
 
 /// True when every byte of `octets` is of `class` or starts a `pct-encoded` of `"%" HEXDIG

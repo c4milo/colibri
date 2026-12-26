@@ -41,7 +41,7 @@ const other_id: [id_len]u8 = @splat(other_octet);
 /// One byte of made-up payload, repeated. Nothing reads its value.
 const payload_octet: u8 = 0x33;
 /// A payload long enough that the Packet Number field and it reach RFC 9001 §5.4.2's sample, plus
-/// room for the tag this opener pretends to strip.
+/// capacity for the tag this opener pretends to strip.
 const payload_len: usize = 8;
 const tag_len: usize = constants.protocol.aead_tag_len;
 pub const protected_len: usize = payload_len + tag_len;

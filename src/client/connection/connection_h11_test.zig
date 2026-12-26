@@ -444,7 +444,7 @@ test "RFC 9112 §6.2: a cancel while the content is going out ends the connectio
     var post: Exchange = .{ .request = .{ .method = "POST", .path = "/", .body = &upload }, .response = .{ .body = &bodies[0] } };
     const id = try connection.request(&post.request, &post.response);
     support.client_send();
-    // The head leaves no room for all of the content, so some of it is still to go.
+    // The head leaves no space for all of the content, so some of it is still to go.
     try testing.expect(post.response.body_sent < upload.len);
     connection.cancel(id, support.now_ns);
     try support.client_receive();

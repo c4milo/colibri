@@ -3,10 +3,10 @@
 [All decisions](../decisions.md) · Section: [The h2 connection](../decisions.md#the-h2-connection)
 
 Adopted on 2026-09-24 for design §8 step 12; the owner may overrule it. It carries out entry 76,
-whose encoder takes the room of the encoder stream's writer as "the flow-control credit §2.1.3 asks
+whose encoder takes the space of the encoder stream's writer as "the flow-control credit §2.1.3 asks
 the encoder to respect".
 
-h3 gave the encoder its buffer's free room instead of the credit. `spec/tla/h3_connection`
+h3 gave the encoder its buffer's free space instead of the credit. `spec/tla/h3_connection`
 then found the deadlock RFC 9204 §2.1.3 warns of:
 1. The encoder wrote an insert while the encoder stream had no credit.
 2. The section that referenced the insert went out on a request stream, which had credit, and

@@ -2,11 +2,11 @@
 //! §15.5.6, §15.6.2, §15.6.4), each a head with no content. Split out of `router_pool.zig` for
 //! length.
 //!
-//! A head that the engine has no room for waits in a slot of the pool, and goes on the request's
+//! A head that the engine has no space for waits in a slot of the pool, and goes on the request's
 //! `writable` (design §8 step 53). A slot names its request by its id, so the request's
 //! `user_data` stays 0, as that of each request with no entry. The pool has one slot for each of
 //! its `requests`. With an answer in each slot, the router cancels the request, as it did for
-//! each head with no room before.
+//! each head with no space before.
 //!
 //! No call here is inline: a request that a route serves runs none of this code, and the pool's
 //! `handle` stays as small as it was (design §8 step 53).
@@ -15,7 +15,7 @@ const assert = std.debug.assert;
 const http = @import("http");
 const event = @import("../event.zig");
 
-/// A head that waits for room in the engine: its request, its status, and the Allow value of a
+/// A head that waits for space in the engine: its request, its status, and the Allow value of a
 /// 405, which is a constant of the route table.
 pub const Waiting = struct {
     used: bool = false,
@@ -37,7 +37,7 @@ pub fn Answers(comptime count: usize) type {
 /// 9110 §15.5.6), and empty for each other status.
 pub noinline fn answer(answers: anytype, engine: anytype, id: event.RequestId, status: http.Status, allow: []const u8) void {
     write(engine, id, status, allow) catch |failure| switch (failure) {
-        // The engine sends the request's `writable` once it has room for the head.
+        // The engine sends the request's `writable` once it has space for the head.
         error.NoSpaceLeft => hold(answers, engine, id, status, allow),
         else => engine.cancel(id),
     };
@@ -74,7 +74,7 @@ fn same(left: event.RequestId, right: event.RequestId) bool {
     return @as(u128, @bitCast(left)) == @as(u128, @bitCast(right));
 }
 
-/// Writes the answer that waits for request `id`, which now has room. A head that finds no room
+/// Writes the answer that waits for request `id`, which now has space. A head that finds no space
 /// again waits for the next `writable`.
 pub noinline fn on_writable(answers: anytype, engine: anytype, id: event.RequestId) void {
     const slot = slot_of(answers, id) orelse return;

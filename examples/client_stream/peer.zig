@@ -77,7 +77,7 @@ pub fn accept() !void {
     accepted = engine.accept(.{ .tls = false }, link.now_ns(.server)) orelse return error.ExchangeWrong;
 }
 
-/// The client closed its socket, and the engine hears it.
+/// The client closed its socket, and the engine receives it.
 pub fn closed() void {
     const connection = accepted orelse return;
     engine.transport_closed(connection);
@@ -120,7 +120,7 @@ fn serve(event: *const server.Event, now_ns: u64) !void {
         // The client closes the socket, so the server is never the first to say `close`, and
         // it reads each request whole, so it never closes in stages (decision 160).
         .half_close, .close => return error.ExchangeWrong,
-        // Each write of the server finds room.
+        // Each write of the server finds space.
         .writable => return error.ExchangeWrong,
         // Only a shutdown ends in `closed`, and only a request whose timer the program set
         // reports `timer`.

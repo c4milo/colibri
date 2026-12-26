@@ -85,22 +85,22 @@ pub const scratch_len: usize = 70_000;
 /// The bytes the program gives a write call at most: the longest payload and its header.
 pub const output_len: usize = 70_000;
 
-/// The bytes after each room that a call must leave as they are.
+/// The bytes after each space that a call must leave as they are.
 pub const guard_len: usize = 16;
 
-/// The rooms the program gives a write call: none, less than a header, a header alone, a
+/// The spaces the program gives a write call: none, less than a header, a header alone, a
 /// masked header and one byte, a short frame, and all of `output_len`.
-pub const room_header: usize = 2;
-pub const room_masked: usize = 7;
-pub const room_short: usize = 16;
-pub const room_line: usize = 64;
-pub const write_rooms = [_]usize{ 0, 1, room_header, room_masked, room_short, room_line, payload_len_medium, output_len };
+pub const space_header: usize = 2;
+pub const space_masked: usize = 7;
+pub const space_short: usize = 16;
+pub const space_line: usize = 64;
+pub const write_spaces = [_]usize{ 0, 1, space_header, space_masked, space_short, space_line, payload_len_medium, output_len };
 
-/// The rooms the program gives `receive` to decompress a message into: none, one byte, a short
+/// The spaces the program gives `receive` to decompress a message into: none, one byte, a short
 /// one, and a long one.
 pub const decoded_len: usize = 4096;
-pub const decoded_room_short: usize = 16;
-pub const decoded_rooms = [_]usize{ 0, 1, decoded_room_short, decoded_len, decoded_len };
+pub const decoded_space_short: usize = 16;
+pub const decoded_spaces = [_]usize{ 0, 1, decoded_space_short, decoded_len, decoded_len };
 
 /// The bytes the program delivers to the connection at one step, beside none and all: one
 /// byte, or a short piece of this many at most.
@@ -111,10 +111,10 @@ pub const piece_short_max: u64 = 16;
 pub const receive_calls_max: u32 = 16;
 
 /// The calls of `receive` the mirror makes for one frame at most: one for each byte that the
-/// longest message decompresses to in the mirror's room, and a few more.
+/// longest message decompresses to in the mirror's space, and a few more.
 pub const mirror_calls_max: u32 = 1024;
 
-/// The room the mirror decompresses into.
+/// The space the mirror decompresses into.
 pub const mirror_decoded_len: usize = 4096;
 
 /// The bytes of a unit of the peer that are no frame.
@@ -150,9 +150,9 @@ pub const close_codes_refused = [_]u16{
 /// message, so that an encoder that holds a message back does not fill them.
 pub const records_held_max: usize = 80_000;
 
-/// The room the records of the peer's frames have for one unit at least: its longest message,
+/// The space the records of the peer's frames have for one unit at least: its longest message,
 /// and the tags and the control frames between its fragments.
-pub const record_room_min: usize = 71_024;
+pub const record_space_min: usize = 71_024;
 
 /// The bytes of each pattern that messages hold: the longest payload from any place of a cycle.
 pub const pattern_len: usize = 66_512;
@@ -164,10 +164,10 @@ pub const reason_len_past: usize = 124;
 comptime {
     assert(check_seeds_default > 0 and steps > 0 and life_steps_max > after_end_steps);
     assert(honest_one_in > 1 and deaf_one_in > 1 and hostile_one_in > 1);
-    assert(write_rooms[write_rooms.len - 1] == output_len);
+    assert(write_spaces[write_spaces.len - 1] == output_len);
     assert(payload_len_long > std.math.maxInt(u16));
     assert(wire_len > 2 * payload_len_long and expected_len > wire_len);
     assert(output_len > payload_len_long and scratch_len > payload_len_long);
-    assert(records_held_max + payload_len_long < expected_len and record_room_min > scratch_len);
-    assert(record_room_min < expected_len and pattern_len > payload_len_long);
+    assert(records_held_max + payload_len_long < expected_len and record_space_min > scratch_len);
+    assert(record_space_min < expected_len and pattern_len > payload_len_long);
 }

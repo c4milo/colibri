@@ -302,7 +302,7 @@ test "decision 110: a body ended by trailers, by its client's end after the resp
     // Decision 116 as amended: h3 refuses it at its head, before any deadline starts.
     try testing.expectEqual(1, connection.resets_sent);
     try testing.expectEqual(0, connection.bodies.waiting);
-    // A request answered whole whose client then ends it: the caller hears of it no more.
+    // A request answered whole whose client then ends it: the caller learns of it no more.
     const fetch = try post_holding();
     try connection.respond(fetch.id, .{ .status = ok, .end = true });
     try support.pump(support.rounds_default);

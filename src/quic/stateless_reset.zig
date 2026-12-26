@@ -117,7 +117,7 @@ pub const PermittedLen = struct {
 /// Why no Stateless Reset was written.
 pub const Refused = enum {
     /// RFC 9000 §10.3.3: every Stateless Reset "is smaller than the packet that triggered it", so
-    /// a datagram at or under §10.3's 21-byte minimum leaves no room for one. This is what ends
+    /// a datagram at or under §10.3's 21-byte minimum leaves no capacity for one. This is what ends
     /// the loop §10.3.3 describes: "in the event of a loop, this results in packets eventually
     /// being too small to trigger a response".
     triggered_by_too_small,
@@ -260,7 +260,7 @@ test "§10.3.3: a Stateless Reset is smaller than what triggered it" {
     try testing.expectEqual(constants.protocol.stateless_reset_len_min, answering.min);
     try testing.expectEqual(constants.protocol.stateless_reset_len_min + 9, answering.max);
     try testing.expect(answering.max < constants.protocol.stateless_reset_len_min + 10);
-    // A packet at or below the smallest reset leaves no room for one, which is how the loop
+    // A packet at or below the smallest reset leaves no capacity for one, which is how the loop
     // ends rather than continuing with ever smaller datagrams.
     try testing.expectEqual(null, permitted_len(constants.protocol.stateless_reset_len_min));
     try testing.expectEqual(null, permitted_len(0));
@@ -302,7 +302,7 @@ test "§10.3: a Stateless Reset is a short header, unpredictable bits and the to
 
 test "§10.3.3: the answer is bounded by what triggered it, and by what the caller offered" {
     // "An endpoint MUST ensure that every Stateless Reset that it sends is smaller than the
-    // packet that triggered it", so a datagram at the minimum leaves no room for one and the
+    // packet that triggered it", so a datagram at the minimum leaves no capacity for one and the
     // loop ends there.
     try testing.expectEqual(
         Refused.triggered_by_too_small,

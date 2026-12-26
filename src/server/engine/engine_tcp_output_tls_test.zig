@@ -68,7 +68,7 @@ test "design §8 step 80: over TLS a send that took every byte in flight drops i
     try testing.expect(std.mem.startsWith(u8, try support.open_sent(handle.slot), "HTTP/1.1 200"));
 }
 
-test "decision 182: over TLS a send that took every record in flight frees their room, and its poll reports nothing new" {
+test "decision 182: over TLS a send that took every record in flight frees their space, and its poll reports nothing new" {
     const handle = try start_tls();
     const id = support.id_of(handle, support.nth(.request, 0).?.number);
     try engine.respond(id, .{ .status = ok, .end = false });
@@ -78,11 +78,11 @@ test "decision 182: over TLS a send that took every record in flight frees their
     support.collect();
     try testing.expect(support.nth(.done, 0) != null);
     const reported = support.seen_len;
-    const room = engine.state.room[handle.slot];
+    const space = engine.state.space[handle.slot];
     send_whole(handle, to_send);
-    // The records lay in the output, so the send freed their room, as a cleartext send does. A TLS
+    // The records lay in the output, so the send freed their space, as a cleartext send does. A TLS
     // connection reads again with no bytes, so the engine polls it, and the poll finds nothing.
-    try testing.expectEqual(room +% 1, engine.state.room[handle.slot]);
+    try testing.expectEqual(space +% 1, engine.state.space[handle.slot]);
     support.collect();
     try testing.expectEqual(reported, support.seen_len);
     // INV-31: the send emptied the output, and the engine's deadline follows.
@@ -97,7 +97,7 @@ test "decision 182: over TLS output_stream seals a full output whole, where its 
     try testing.expect(taken < long_content.len);
     const connection = &engine.tcp[handle.slot];
     const to_send = engine.output_stream(handle, support.now_ns);
-    // The output's room held only the plaintext whose records fit, so they all went out sealed,
+    // The output's space held only the plaintext whose records fit, so they all went out sealed,
     // at the front of the output.
     try testing.expectEqual(@intFromPtr(&connection.output), @intFromPtr(to_send.ptr));
     try testing.expectEqual(connection.output_len, to_send.len);
@@ -140,12 +140,12 @@ test "decision 101: over TLS a coded response past the output leaves in sends, e
         send_whole(handle, to_send);
         // The send freed the output, so the ring's next bytes bring their `send`.
         support.collect();
-        const told = sends() > sends_before;
+        const has_sent = sends() > sends_before;
         // A program begins a send again only for a `send` that it read. So the engine told it
         // of every byte that the next `output_stream` returns.
         sends_before = sends();
         to_send = engine.output_stream(handle, support.now_ns);
-        try testing.expectEqual(told, to_send.len > 0);
+        try testing.expectEqual(has_sent, to_send.len > 0);
     }
     try testing.expect(begun > 1 and to_send.len == 0);
     support.collect();

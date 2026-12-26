@@ -84,7 +84,7 @@ test "RFC 9113 §6.1: content that ends with no octet left goes out as an empty 
 const long_body_frames: usize = 2;
 const long_body: [long_body_frames * constants.protocol.max_frame_size_initial + 1]u8 = @splat('x');
 
-test "one write_body call takes what the room and the windows allow, cut at the peer's frame size" {
+test "one write_body call takes what the space and the windows allow, cut at the peer's frame size" {
     try start();
     _ = try support.receive_copy(try request_frame(1, "/", true));
     try connection.respond(1, .{ .status = .ok, .end = false });
@@ -233,11 +233,11 @@ test "RFC 9113 §6.9: content past the stream's window waits, and write_body say
     try testing.expectError(error.Blocked, connection.write_body(1, .{ .bytes = large_body[taken..], .end = true }));
 }
 
-test "RFC 9113 §4.1: a response head waits when the output has no room for its frame" {
+test "RFC 9113 §4.1: a response head waits when the output has no space for its frame" {
     try start();
     _ = try support.receive_copy(try request_frame(1, "/", true));
-    const short_room: usize = 4;
-    connection.output_len = support.server_constants.limits.output_len - short_room;
+    const short_space: usize = 4;
+    connection.output_len = support.server_constants.limits.output_len - short_space;
     try testing.expectError(error.NoSpaceLeft, connection.respond(1, .{ .status = .ok, .end = true }));
     connection.output_len = 0;
     try connection.respond(1, .{ .status = .ok, .end = true });

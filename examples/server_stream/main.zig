@@ -27,7 +27,7 @@
 //! The route declares no `next`, the callback that writes what did not fit the response's memory.
 //! A TCP connection copies each reply into its own output when it takes it, so the memory is free
 //! again at once. Here each reply is small, the client's window takes it whole, and so each reply
-//! fits. A route whose replies can wait for room keeps its unwritten replies in its `State`, and
+//! fits. A route whose replies can wait for space keeps its unwritten replies in its `State`, and
 //! writes them in `next`. Over h3, for example, the connection reads a reply in place until the
 //! peer acknowledges it.
 //!

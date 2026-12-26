@@ -2,7 +2,7 @@
 //! caller read become at most one frame, and that frame becomes at most one event (decision 39).
 //!
 //! `receive` checks in this order (invariant 7):
-//!   1. the connection has not already failed, and the replies have room for what a frame may add;
+//!   1. the connection has not already failed, and the replies have space for what a frame may add;
 //!   2. at a server, the 24 bytes of the client connection preface (RFC 9113 §3.4);
 //!   3. a whole frame header, and a Length at or below what colibri advertised, or a connection
 //!      error of FRAME_SIZE_ERROR (§4.2), which is decided before the payload is waited for;

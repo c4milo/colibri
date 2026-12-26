@@ -26,9 +26,9 @@ pub const Input = struct {
     /// Reads at least one byte after those not yet taken, which is what a peer with a record to
     /// send always sends.
     pub fn read_more(input: *Input, socket: std.c.fd_t) !void {
-        const room = input.octets[input.len..];
-        if (room.len == 0) return error.RecordTooLong;
-        const read = std.c.recv(socket, room.ptr, room.len, 0);
+        const space = input.octets[input.len..];
+        if (space.len == 0) return error.RecordTooLong;
+        const read = std.c.recv(socket, space.ptr, space.len, 0);
         if (read <= 0) return error.PeerClosed;
         input.len += @intCast(read);
     }

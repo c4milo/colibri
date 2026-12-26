@@ -24,7 +24,7 @@ const varint = wire.varint;
 /// Most bytes one fuzz input carries: a header and a SETTINGS payload of several pairs.
 const fuzz_input_len_max = 64;
 
-/// Where an accepted payload is written again. Room for a header of two 8-byte varints, and a
+/// Where an accepted payload is written again. Space for a header of two 8-byte varints, and a
 /// SETTINGS payload of three settings at 8 bytes each for its identifier and its value.
 const fuzz_written_len_max = 64;
 var fuzz_written: [fuzz_written_len_max]u8 = @splat(0);

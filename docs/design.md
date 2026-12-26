@@ -686,6 +686,7 @@ library.
 | <a id="step-156"></a>[156](design/steps/step-156.md) | Step 156 — the option `reactor` of a server, a client and a trace exporter (decision 207), 2026-12-26 |
 | <a id="step-157"></a>[157](design/steps/step-157.md) | Step 157 — the stdx that signs a certificate, 2026-12-26 |
 | <a id="step-158"></a>[158](design/steps/step-158.md) | Step 158 — a refused request ends in the next turn, 2026-12-26 |
+| <a id="step-159"></a>[159](design/steps/step-159.md) | Step 159 — the usual words for names, and the lint rule standard-terms, 2026-12-26 |
 
 ## 9. Test-only entry points
 

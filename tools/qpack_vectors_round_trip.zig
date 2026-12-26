@@ -5,7 +5,7 @@
 //! and in the two acknowledgment modes of the "QPACK Offline Interop" format:
 //! - Immediate: after each section the decoder reads the encoder stream and the section, and its
 //!   decoder stream goes back to the encoder, so entries are acknowledged as they arrive.
-//! - None: the encoder hears nothing back, and the sections go into an offline file, all of them
+//! - None: the encoder learns nothing back, and the sections go into an offline file, all of them
 //!   ahead of the one block that holds every encoder stream byte. `qpack_vectors.run_file` then
 //!   decodes that file. It is the latest the encoder stream can arrive, so every section with a
 //!   dynamic reference blocks, and a section on a stream that may not block must have none.
@@ -32,15 +32,15 @@ const round_trip_settings = [vectors.round_trip_settings_count]qpack.Decoder.Set
 const table_capacity: u64 = 4096;
 const blocked_streams: u64 = 100;
 
-/// Room for one encoded section and the encoder stream bytes written with it.
-const encoded_room: usize = 1 << 16;
+/// Space for one encoded section and the encoder stream bytes written with it.
+const encoded_space: usize = 1 << 16;
 
 /// The encoder and its buffers, placed outside any stack frame.
 var encoder: qpack.Encoder align(@alignOf(qpack.Encoder)) = undefined;
 var section: FieldSection align(@alignOf(FieldSection)) = undefined;
-var section_octets: [encoded_room]u8 = undefined;
-var stream_octets: [encoded_room]u8 = undefined;
-var decoder_stream_octets: [encoded_room]u8 = undefined;
+var section_octets: [encoded_space]u8 = undefined;
+var stream_octets: [encoded_space]u8 = undefined;
+var decoder_stream_octets: [encoded_space]u8 = undefined;
 
 const Mode = enum { immediate, none };
 

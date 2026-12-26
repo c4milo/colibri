@@ -160,7 +160,7 @@ pub inline fn write_header(output: []u8, header: Header) core.Writer.Error!usize
     // RFC 6455 §5.5: a control frame holds 125 bytes at most and is one fragment.
     assert(!header.opcode.is_control() or (header.fin and header.payload_len <= protocol.control_payload_len_max));
     const len = header_len(header.payload_len, header.mask_key != null);
-    // One check of the room, so each byte below is written with none (design §8 step 132).
+    // One check of the space, so each byte below is written with none (design §8 step 132).
     if (output.len < len) return error.NoSpaceLeft;
     var first: u8 = @intFromEnum(header.opcode);
     if (header.fin) first |= protocol.fin_bit;
@@ -390,8 +390,8 @@ test "RFC 6455 §5.3: a copy of each length up to three blocks is masked as the 
 }
 
 test "a header that does not fit is not written" {
-    var room: [protocol.frame_header_len_max]u8 = undefined;
+    var space: [protocol.frame_header_len_max]u8 = undefined;
     const header: Header = .{ .opcode = .binary, .payload_len = 65536, .mask_key = .{ 1, 2, 3, 4 } };
-    for (0..protocol.frame_header_len_max) |len| try testing.expectError(error.NoSpaceLeft, write_header(room[0..len], header));
-    try testing.expectEqual(protocol.frame_header_len_max, try write_header(&room, header));
+    for (0..protocol.frame_header_len_max) |len| try testing.expectError(error.NoSpaceLeft, write_header(space[0..len], header));
+    try testing.expectEqual(protocol.frame_header_len_max, try write_header(&space, header));
 }

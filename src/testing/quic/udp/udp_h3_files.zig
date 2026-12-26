@@ -45,7 +45,7 @@ const Answer = struct {
     path_len: usize = 0,
     /// Whether the response went out.
     answered: bool = false,
-    /// The file the response carries when `Mapped` had no room for it, mapped until the request
+    /// The file the response carries when `Mapped` had no space for it, mapped until the request
     /// is over.
     mapping: ?[]const u8 = null,
 };

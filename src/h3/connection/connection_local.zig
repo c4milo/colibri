@@ -29,7 +29,7 @@ const StreamId = quic.StreamId;
 const StreamProvider = quic.StreamProvider;
 const QuicConnection = quic.Connection;
 
-/// The bytes one QPACK insert takes at most (decision 76), which is the room the encoder
+/// The bytes one QPACK insert takes at most (decision 76), which is the space the encoder
 /// stream's buffer is cleared for before a section is encoded.
 const insert_len_max: usize = qpack.constants.limits.dynamic_table_capacity_max / qpack.constants.policy.insert_size_divisor;
 
@@ -146,7 +146,7 @@ fn supply(connection: *Connection, transport: *QuicConnection, id: u64, end: u64
 
 /// Drops the bytes the peer has acknowledged from `buffer` when fewer than `wanted` bytes are
 /// free (decision 78).
-fn make_room(connection: *Connection, transport: *QuicConnection, buffer: anytype, id: u64, wanted: usize) Error!void {
+fn make_space(connection: *Connection, transport: *QuicConnection, buffer: anytype, id: u64, wanted: usize) Error!void {
     if (buffer.free().remaining_len() >= wanted) return;
     // Null means `quic` reads none of the stream again: it was reset, which only a peer's
     // STOP_SENDING does to these three, and §6.2.1 and RFC 9204 §4.2 forbid it.
@@ -161,7 +161,7 @@ pub fn flush_decoder(connection: *Connection, transport: *QuicConnection) Error!
     const id = local.decoder_id orelse return;
     if (!connection.decoder.instructions_due()) return;
     const wanted = (connection.decoder.unsent_instruction_count + 1) * constants.protocol.decoder_instruction_len_max;
-    try make_room(connection, transport, &local.decoder, id, wanted);
+    try make_space(connection, transport, &local.decoder, id, wanted);
     var writer = local.decoder.free();
     connection.decoder.write_decoder_stream(&writer);
     local.decoder.commit(writer.written());
@@ -169,14 +169,14 @@ pub fn flush_decoder(connection: *Connection, transport: *QuicConnection) Error!
     try supply(connection, transport, id, local.decoder.end_offset());
 }
 
-/// The encoder stream's free room, cleared for one insert at its largest and cut to the stream's
+/// The encoder stream's free space, cleared for one insert at its largest and cut to the stream's
 /// flow-control credit (decision 81). What the QPACK encoder writes into it goes to
 /// `commit_encoder`.
-pub fn encoder_room(connection: *Connection, transport: *QuicConnection) Error!Writer {
+pub fn encoder_space(connection: *Connection, transport: *QuicConnection) Error!Writer {
     const local = &connection.local;
     // Before `start`, the encoder uses the static table alone and writes no instruction.
     const id = local.encoder_id orelse return Writer.init(&.{});
-    try make_room(connection, transport, &local.encoder, id, insert_len_max);
+    try make_space(connection, transport, &local.encoder, id, insert_len_max);
     // RFC 9204 §2.1.3: "an encoder SHOULD NOT write an instruction unless sufficient stream and
     // connection flow-control credit is available for the entire instruction". The encoder
     // writes an instruction whole or not at all, so a writer no longer than the credit is enough.
@@ -187,7 +187,7 @@ pub fn encoder_room(connection: *Connection, transport: *QuicConnection) Error!W
     return Writer.init(free.buffer[0..@intCast(@min(free.remaining_len(), credit))]);
 }
 
-/// Counts what the QPACK encoder wrote into `encoder_room`'s writer and tells `quic`.
+/// Counts what the QPACK encoder wrote into `encoder_space`'s writer and tells `quic`.
 pub fn commit_encoder(connection: *Connection, transport: *QuicConnection, written: []const u8) Error!void {
     if (written.len == 0) return;
     const local = &connection.local;
@@ -211,7 +211,7 @@ pub fn write_goaway(connection: *Connection, transport: *QuicConnection) connect
     };
     // §5.2: an identifier "MUST NOT be greater than the identifier in any previous frame".
     const value = if (connection.goaway_sent) |previous| @min(previous, named) else named;
-    try make_room(connection, transport, &local.control, id, constants.protocol.frame_header_len_max);
+    try make_space(connection, transport, &local.control, id, constants.protocol.frame_header_len_max);
     var writer = local.control.free();
     try frame_write.write_single(&writer, constants.protocol.frame_goaway, value);
     local.control.commit(writer.written());

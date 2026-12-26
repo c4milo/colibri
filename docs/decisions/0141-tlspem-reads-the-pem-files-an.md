@@ -6,9 +6,9 @@ Ruled by the owner on 2026-10-31, for https://github.com/c4milo/colibri/issues/9
 the files (its decision 131) and takes Zig slices since
 [chapulin#213](https://github.com/c4milo/chapulin/issues/213), so `tls` shapes nothing but colibri's
 anchor type.
-- `tls.pem.chain(file, der, room)`, `tls.pem.p256_key(cpu, file, leaf, &key)` and
-  `tls.pem.anchors(file, der, room)`, and the type `tls.P256Key`. None reads a file, each
-  fills rooms the program places, and each returns `error.Invalid` for a refused file.
+- `tls.pem.chain(file, der, space)`, `tls.pem.p256_key(cpu, file, leaf, &key)` and
+  `tls.pem.anchors(file, der, space)`, and the type `tls.P256Key`. None reads a file, each
+  fills spaces the program places, and each returns `error.Invalid` for a refused file.
 - `p256_key` lets chapulin decode into the caller's `P256Key`, whose layout a comptime check
   holds equal to chapulin's, so no copy of the scalar is left to wipe.
 - `tls.constants.limits.anchors_max` rises from 12 to 256, chapulin's own default, so a

@@ -9,7 +9,7 @@ const connection_errors = @import("../connection/connection_errors.zig");
 const heads_max = 8;
 const body_len_max = 256;
 
-/// An engine that records each head, the body bytes, the trailers, the words and the cancels. `room` is how
+/// An engine that records each head, the body bytes, the trailers, the words and the cancels. `space` is how
 /// many body bytes it takes before it blocks. Test-only.
 pub const Recorder = struct {
     heads: [heads_max]event.ResponseHeader = undefined,
@@ -27,8 +27,8 @@ pub const Recorder = struct {
     /// The name and the value of the last trailer section's first line.
     trailer_name: []const u8 = "",
     trailer_value: []const u8 = "",
-    room: usize = std.math.maxInt(usize),
-    /// Whether `respond` finds no room for a head, and the error it returns in place of that.
+    space: usize = std.math.maxInt(usize),
+    /// Whether `respond` finds no space for a head, and the error it returns in place of that.
     head_blocked: bool = false,
     head_failure: ?connection_errors.SendError = null,
 
@@ -43,9 +43,9 @@ pub const Recorder = struct {
 
     pub fn write_body(recorder: *Recorder, _: event.RequestId, body: event.ResponseBody) connection_errors.SendError!usize {
         // RFC 9113 §6.9: a closed flow-control window takes no content.
-        if (recorder.room == 0 and body.bytes.len > 0) return error.Blocked;
-        const taken = @min(recorder.room, body.bytes.len);
-        recorder.room -= taken;
+        if (recorder.space == 0 and body.bytes.len > 0) return error.Blocked;
+        const taken = @min(recorder.space, body.bytes.len);
+        recorder.space -= taken;
         @memcpy(recorder.body[recorder.body_len..][0..taken], body.bytes[0..taken]);
         recorder.body_len += taken;
         recorder.ended = body.end and taken == body.bytes.len;

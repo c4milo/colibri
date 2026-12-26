@@ -125,13 +125,13 @@ test "decision 160: over TLS, the close_notify goes out before half_close, and r
     try testing.expect(support.nth(.close, 0) != null);
 }
 
-/// Takes the sealed response into room that holds its one record and no close_notify after it,
+/// Takes the sealed response into space that holds its one record and no close_notify after it,
 /// and requires that the engine has no `half_close` to report yet (RFC 9846 §6.1).
 fn take_response_alone(handle: anytype) !void {
     const slot = handle.slot;
     const record_len = engine.tcp[slot].output_len + record_overhead_len;
-    const room = support.sent[slot][support.sent_len[slot]..][0..record_len];
-    try testing.expectEqual(record_len, engine.send_stream(handle, room, support.instant_ns));
+    const space = support.sent[slot][support.sent_len[slot]..][0..record_len];
+    try testing.expectEqual(record_len, engine.send_stream(handle, space, support.instant_ns));
     support.sent_len[slot] += record_len;
     support.collect();
     try testing.expectEqual(null, support.nth(.half_close, 0));

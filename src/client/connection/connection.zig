@@ -1,6 +1,6 @@
 //! One connection of the client over TCP (decision 100, design §8 step 17c). The caller places a
 //! request and its response, and hands them to `request`, which returns their id. `send` writes the
-//! requests as the protocol, the room and the peer allow, and the bytes the caller read go in
+//! requests as the protocol, the space and the peer allow, and the bytes the caller read go in
 //! through `receive`, which returns at most one event a call. Every exchange ends in one outcome,
 //! reported by its `finished` event, in h11 and h2 alike.
 //!
@@ -215,13 +215,13 @@ pub const Connection = struct {
         assert(connection.output_len == 0 and connection.plain_in_len == 0);
     }
 
-    /// Takes the request `message`, which `send` writes when the protocol, the room and the peer
+    /// Takes the request `message`, which `send` writes when the protocol, the space and the peer
     /// allow, and the `response` it gets, and returns the exchange's id. The caller keeps both in
     /// place until the exchange's `finished` event.
     pub fn request(connection: *Connection, message: *const Request, response: *Response) RequestError!RequestId {
         // RFC 9113 §5.4.1 and RFC 9112 §9.6: a connection that failed or closed carries no request.
         if (connection.phase == .closed or connection.stopped) return error.ConnectionClosed;
-        // RFC 9113 §6.8 and §5.1.1, RFC 9112 §9.6: a connection that heard GOAWAY, spent its
+        // RFC 9113 §6.8 and §5.1.1, RFC 9112 §9.6: a connection that received GOAWAY, spent its
         // identifiers or said it closes opens no new request.
         if (connection.draining) return error.Draining;
         try check_request(message);
@@ -336,7 +336,7 @@ pub const Connection = struct {
 
     /// Whether `send` may write a byte now (decision 125), which a pool's `send` event reports.
     /// It writes nothing, so it can say yes when `send` then writes nothing: when a request waits
-    /// for the peer or for room.
+    /// for the peer or for space.
     pub fn should_send(connection: *const Connection) bool {
         if (connection.records_len > 0 or connection.output_len > 0) return true;
         return switch (connection.phase) {

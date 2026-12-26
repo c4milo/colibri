@@ -104,7 +104,7 @@ fn expect_custom_response(id: u64) !void {
 
 test "RFC 9204 §2.1.3: the encoder inserts nothing the encoder stream's credit cannot carry" {
     try harness.pair(table_client, .{ .role = .server });
-    // The client's MAX_STREAM_DATA leaves no room past the bytes already supplied.
+    // The client's MAX_STREAM_DATA leaves no space past the bytes already supplied.
     const stream = server.transport.streams.lookup(.{ .value = server.h3.local.encoder_id.? }).live;
     stream.send_flow.limit = stream.send_flow.used + stream.outgoing.unframed_len();
     const id = try request_and_respond();
@@ -117,7 +117,7 @@ test "RFC 9204 §2.1.3: the encoder inserts nothing the connection's credit cann
     const id = try harness.request(&harness.get_lines, "");
     try exchange();
     try testing.expect((try next(server)).?.request.end);
-    // The client's MAX_DATA leaves no room, and arrives only after the response is written.
+    // The client's MAX_DATA leaves no space, and arrives only after the response is written.
     const flow = &server.transport.send_flow;
     const limit = flow.limit;
     flow.limit = flow.used;
@@ -133,7 +133,7 @@ test "RFC 9204 §4.2: a peer that stops colibri's encoder stream has closed it" 
     try exchange();
     _ = (try next(server)).?.request;
     // RFC 9204 §4.2: "the receiver MUST NOT request that the sender close either of these
-    // streams". The encoder stream's buffer has room, so only its credit shows the reset.
+    // streams". The encoder stream's buffer has space, so only its credit shows the reset.
     try quic.Connection.stop_sending(&client.transport, .{ .value = server.h3.local.encoder_id.? }, 0);
     try exchange();
     try testing.expectError(error.ConnectionFailed, harness.respond(id, &custom_lines, ""));
@@ -169,11 +169,11 @@ test "a trailer section inserts nothing into the dynamic table" {
     try testing.expectEqual(inserted, client.h3.encoder.table.insert_count());
 }
 
-test "decision 78: h3's encoder stream drops what the peer acknowledged when room runs short" {
+test "decision 78: h3's encoder stream drops what the peer acknowledged when space runs short" {
     try harness.pair(table_client, .{ .role = .server });
     const local = &server.h3.local;
     const id = local.encoder_id.?;
-    // Fill the buffer until less than one insert's room is left, and send it all.
+    // Fill the buffer until less than one insert's space is left, and send it all.
     var filler: [constants.limits.encoder_buffer_len]u8 = @splat(0);
     const fill_len = local.encoder.free().remaining_len() - 1;
     try local.encoder.write(filler[0..fill_len]);
@@ -182,7 +182,7 @@ test "decision 78: h3's encoder stream drops what the peer acknowledged when roo
     const framed = local.encoder.end_offset();
     try testing.expectEqual(0, local.encoder.start_offset);
     // No packet carried the bytes here, so `quic` counts every framed one acknowledged.
-    const room = try connection_local.encoder_room(&server.h3, &server.transport);
+    const space = try connection_local.encoder_space(&server.h3, &server.transport);
     try testing.expectEqual(framed, local.encoder.start_offset);
-    try testing.expectEqual(constants.limits.encoder_buffer_len, room.remaining_len());
+    try testing.expectEqual(constants.limits.encoder_buffer_len, space.remaining_len());
 }

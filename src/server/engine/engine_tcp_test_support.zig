@@ -90,7 +90,7 @@ pub fn start(with: ?tls.Server, versions: protocols_module.Protocols) !void {
     try start_held(with, versions, if (with == null) 0 else tcp_slots);
 }
 
-/// `start` with room for `sessions` TLS sessions alone (decision 167). Test-only.
+/// `start` with space for `sessions` TLS sessions alone (decision 167). Test-only.
 pub fn start_held(with: ?tls.Server, versions: protocols_module.Protocols, sessions: usize) !void {
     config = .{ .cpu_features = .none(), .tls = with, .tls_buffer = tls_buffer[0..engine_module.Config.tls_buffer_len(sessions)], .protocols = versions };
     seen_len = 0;
@@ -147,7 +147,7 @@ pub fn check_deadline() void {
     assert(std.meta.eql(soonest, engine.deadline_ns()));
 }
 
-/// Keeps `reported`, answering a `send` with `send_stream` until a call leaves room, and noting a
+/// Keeps `reported`, answering a `send` with `send_stream` until a call leaves space, and noting a
 /// `close`.
 fn note(reported: Event) void {
     assert(seen_len < seen.len);
@@ -225,7 +225,7 @@ pub fn complete_all(handle: ConnectionHandle) void {
 }
 
 /// Writes the unsent bytes of the connection `handle` names into its slot's buffer, as a program
-/// writes to the socket, until a call leaves room. With `sending` other than `.copy`, it completes
+/// writes to the socket, until a call leaves space. With `sending` other than `.copy`, it completes
 /// the slot's send in flight and begins one of the connection's unsent bytes now.
 pub fn flush(handle: ConnectionHandle) void {
     switch (sending) {
@@ -238,12 +238,12 @@ pub fn flush(handle: ConnectionHandle) void {
         .late => return,
     }
     const slot = handle.slot;
-    // Bounded: each pass fills the room it had, or ends the loop.
+    // Bounded: each pass fills the space it had, or ends the loop.
     for (0..rounds_max) |_| {
-        const room = sent[slot][sent_len[slot]..];
-        const written = engine.send_stream(handle, room, instant_ns);
+        const space = sent[slot][sent_len[slot]..];
+        const written = engine.send_stream(handle, space, instant_ns);
         sent_len[slot] += written;
-        if (written < room.len) return;
+        if (written < space.len) return;
     }
 }
 
@@ -313,11 +313,11 @@ pub fn give_sealed(handle: ConnectionHandle, plaintext: []const u8) !usize {
     for (0..plaintext.len) |_| {
         if (taken == plaintext.len) break;
         // The provider seals the plaintext where it lies, after a record's header (decision 182).
-        const room = records[sealed_len..];
-        const chunk = @min(plaintext.len - taken, provider.writable_len(room.len));
+        const space = records[sealed_len..];
+        const chunk = @min(plaintext.len - taken, provider.writable_len(space.len));
         if (chunk == 0) return error.NoSpaceLeft;
-        @memcpy(room[tls_provider.constants.protocol.record_header_len..][0..chunk], plaintext[taken..][0..chunk]);
-        sealed_len += try provider.encrypt_record(room, chunk);
+        @memcpy(space[tls_provider.constants.protocol.record_header_len..][0..chunk], plaintext[taken..][0..chunk]);
+        sealed_len += try provider.encrypt_record(space, chunk);
         taken += chunk;
     }
     return give(handle, records[0..sealed_len]);

@@ -407,14 +407,14 @@ test "the handshake completes after the scripted flights, and nothing is negotia
     // RFC 7301 §3.1: in TLS 1.3 the selected protocol arrives in EncryptedExtensions, so there is
     // no answer before the handshake finishes.
     try testing.expect(!view.handshake_complete());
-    try testing.expect(!view.speaks_h2());
+    try testing.expect(!view.negotiated_h2());
     try testing.expectEqual(null, view.negotiated_parameters());
     var output: [64]u8 = undefined;
     const written = try view.handshake_write(&output, 0);
     try testing.expect(written > 0);
     try testing.expectEqual(written, try view.handshake_read(output[0..written], 0));
     try testing.expect(view.handshake_complete());
-    try testing.expect(view.speaks_h2());
+    try testing.expect(view.negotiated_h2());
     try testing.expectEqual(
         tls_provider.constants.protocol.version_tls_1_3,
         view.negotiated_parameters().?.version,

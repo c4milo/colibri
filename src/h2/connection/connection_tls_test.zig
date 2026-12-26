@@ -199,7 +199,7 @@ test "a cleartext connection holds no provider, and attach stores one before any
     try testing.expectEqual(null, support.test_connection.provider);
     try attach(&support.test_connection, state.provider());
     try testing.expect(support.test_connection.provider != null);
-    try testing.expect(support.test_connection.provider.?.speaks_h2());
+    try testing.expect(support.test_connection.provider.?.negotiated_h2());
 }
 
 test "§9.2.3: a post-handshake CertificateRequest is a connection error of PROTOCOL_ERROR" {
@@ -395,7 +395,7 @@ test "a record carrying data ends the run, so an interleaved stream never reache
 /// Runs of records carrying no data the interleaving test drives, each a whole bound's worth.
 const interleaved_runs: u32 = 8;
 
-/// Room for what `expect_ended` writes and opens: the fake's alert, and the plaintext of one
+/// Space for what `expect_ended` writes and opens: the fake's alert, and the plaintext of one
 /// record it offers. Test-only.
 const ended_output_len = 64;
 const ended_plaintext_len = 16;

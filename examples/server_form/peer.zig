@@ -308,7 +308,7 @@ fn send_bytes(connection: client.ConnectionHandle, now_ns: u64) !void {
     return error.ExchangeWrong;
 }
 
-/// Closes the socket. The server hears the close at its next turn.
+/// Closes the socket. The server receives the close at its next turn.
 fn close_socket(connection: client.ConnectionHandle) void {
     std.debug.assert(std.meta.eql(socket, connection));
     socket = null;

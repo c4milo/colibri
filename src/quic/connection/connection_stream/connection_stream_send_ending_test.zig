@@ -29,7 +29,7 @@ const test_now_ns: u64 = 1_000_000;
 /// The application's codes, distinct so a frame naming the wrong one shows. Test-only.
 const reset_code: u64 = 7;
 const stop_code: u64 = 9;
-/// Frames one packet carries in these tests, and room for the streams a test completes.
+/// Frames one packet carries in these tests, and capacity for the streams a test completes.
 const frames_max: usize = 16;
 const completed_max: usize = 4;
 
@@ -231,8 +231,8 @@ test "RFC 9000 §2.1, §19.5: each ending is refused on a stream it cannot end" 
     // Below 1-RTT neither is written (RFC 9000 §12.4, Table 3).
     const bidirectional = try stream_send.open(client, .bidirectional);
     try stream_send.reset(client, bidirectional, reset_code);
-    var room: [constants.protocol.datagram_len_min]u8 = undefined;
-    var writer = Writer.init(&room);
+    var capacity: [constants.protocol.datagram_len_min]u8 = undefined;
+    var writer = Writer.init(&capacity);
     try testing.expect(!stream_send.write_endings(client, .handshake, &writer, 0));
     try testing.expectEqual(0, writer.written().len);
 }

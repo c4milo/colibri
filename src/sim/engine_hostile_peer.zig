@@ -187,9 +187,9 @@ pub fn close(world: *World, peer: *Peer) void {
 
 fn garbage(world: *World, peer: *Peer) void {
     const len: usize = @intCast(world.random.between(1, garbage_len_max));
-    const room = peer.free();
-    if (room.len < len) return;
-    for (room[0..len]) |*byte| byte.* = @truncate(world.random.next());
+    const space = peer.free();
+    if (space.len < len) return;
+    for (space[0..len]) |*byte| byte.* = @truncate(world.random.next());
     peer.wire_len += len;
 }
 

@@ -14,7 +14,7 @@ const Kind = space.Kind;
 const Record = recovery_sent.Record;
 const testing = std.testing;
 
-/// The recovery state the tests drive, and room for everything one pass can acknowledge or
+/// The recovery state the tests drive, and capacity for everything one pass can acknowledge or
 /// declare lost.
 var test_recovery: recovery.Recovery align(@alignOf(recovery.Recovery)) = undefined;
 var test_acknowledged: [constants.limits.sent_packets_max]Record align(@alignOf(Record)) = undefined;

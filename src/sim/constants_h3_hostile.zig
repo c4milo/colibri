@@ -114,17 +114,17 @@ pub const ending_one_in: u64 = 32;
 /// endpoint advertises (RFC 9000 §10.1).
 pub const long_step_one_in: u64 = 2048;
 
-/// The bytes the program gives `receive` for content, and the rooms it draws from them.
+/// The bytes the program gives `receive` for content, and the spaces it draws from them.
 pub const body_len: usize = 1024;
 pub const body_short: usize = 16;
-pub const body_rooms = [_]usize{ 1, body_short, body_len };
+pub const body_spaces = [_]usize{ 1, body_short, body_len };
 
-/// The rooms the program gives a call that writes a frame: none, less than a frame header, a
+/// The spaces the program gives a call that writes a frame: none, less than a frame header, a
 /// short frame, and all that is free of the stream's bytes.
-pub const room_under_header: usize = 1;
-pub const room_short: usize = 24;
-pub const write_rooms = [_]usize{ 0, room_under_header, room_short, room_short } ++ [_]usize{stream_len} ** rooms_whole;
-pub const rooms_whole: usize = 12;
+pub const space_under_header: usize = 1;
+pub const space_short: usize = 24;
+pub const write_spaces = [_]usize{ 0, space_under_header, space_short, space_short } ++ [_]usize{stream_len} ** spaces_whole;
+pub const spaces_whole: usize = 12;
 
 /// The DATA payload lengths the peer and the program draw: none, one byte, the five bytes the
 /// driver's field sections declare, and two longer ones.
@@ -183,8 +183,8 @@ comptime {
     assert(stalled_one_in > 0 and peer_deaf_one_in > 0 and hostile_one_in > 0);
     assert(after_goaway_steps < life_steps_max);
     assert(burst_one_in > 0 and burst_short_max > 1 and burst_long_one_in > 0);
-    assert(write_rooms[write_rooms.len - 1] == stream_len);
-    assert(body_rooms[body_rooms.len - 1] == body_len);
+    assert(write_spaces[write_spaces.len - 1] == stream_len);
+    assert(body_spaces[body_spaces.len - 1] == body_len);
     // A long step passes the idle timeout.
     assert(long_step_ns > idle_timeout_ms * millisecond_ns);
     // The longest DATA frame the driver writes, with its header, fits a stream's bytes.

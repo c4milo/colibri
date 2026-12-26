@@ -75,7 +75,7 @@ pub const App = struct {
     /// an end that changed nothing, and ends again in its next call.
     trailers: bool = false,
     end_again: bool = false,
-    /// The calls of `next`, those that found the writer with no room, the writes that
+    /// The calls of `next`, those that found the writer with no space, the writes that
     /// failed, which the route makes again in a later call, the flushes that failed, the bytes
     /// written alone after a write that failed, and the ends that changed nothing.
     calls: usize = 0,
@@ -146,9 +146,9 @@ fn flush_message(app: *App, writer: *std.Io.Writer) !void {
 }
 
 /// An engine that takes every body byte, and holds each run in place until `acknowledge` releases
-/// it when `holds` is set. It has a `writable` to report once a write found no room, or once the
+/// it when `holds` is set. It has a `writable` to report once a write found no space, or once the
 /// response asked for one at a release. A write it takes whole ends that wait, as the engine's
-/// `write_body` does: the engine keeps one wait for a request, and a write that found room waits
+/// `write_body` does: the engine keeps one wait for a request, and a write that found space waits
 /// for none.
 pub const Holder = struct {
     holds: bool,

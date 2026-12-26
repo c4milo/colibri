@@ -53,9 +53,9 @@ pub const Plan = struct {
 };
 
 /// The content of each request and of each response: byte `i` is `i % pattern_modulus`.
-pub const payload: [limits.piece_past_room]u8 = pattern: {
-    @setEvalBranchQuota(limits.piece_past_room * pattern_branches);
-    var bytes: [limits.piece_past_room]u8 = undefined;
+pub const payload: [limits.piece_past_space]u8 = pattern: {
+    @setEvalBranchQuota(limits.piece_past_space * pattern_branches);
+    var bytes: [limits.piece_past_space]u8 = undefined;
     for (&bytes, 0..) |*byte, index| byte.* = @intCast(index % limits.pattern_modulus);
     break :pattern bytes;
 };
@@ -322,7 +322,7 @@ pub const World = struct {
     }
 
     /// The exchange ended: its `finished` event came, or the program cancelled it. The program
-    /// keeps its id for its stale calls and fills its response's rooms, which the pool writes
+    /// keeps its id for its stale calls and fills its response's spaces, which the pool writes
     /// no more (`ConnectionPool.cancel`, `Event.finished`).
     pub fn end_exchange(world: *World, exchange: *Exchange) void {
         assert(exchange.live);

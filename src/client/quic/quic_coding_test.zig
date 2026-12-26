@@ -18,12 +18,12 @@ const text_repeats: usize = 8;
 
 /// Where the test codes content and where the exchange puts its response. Test-only.
 threadlocal var gzip_encoder: gzip.Encoder(.{ .level = 1 }) align(@alignOf(gzip.Encoder(.{ .level = 1 }))) = undefined;
-threadlocal var coded_room: [room_factor * text.len]u8 = undefined;
-threadlocal var body: [room_factor * text.len]u8 = undefined;
+threadlocal var coded_space: [space_factor * text.len]u8 = undefined;
+threadlocal var body: [space_factor * text.len]u8 = undefined;
 /// Where an exchange puts the text the `zstd` and `br` fixtures code. Test-only.
 threadlocal var plain_body: [coding_support.plain.len]u8 = undefined;
-/// Room for the text coded, which stored blocks never double, and for it decoded.
-const room_factor: usize = 2;
+/// Space for the text coded, which stored blocks never double, and for it decoded.
+const space_factor: usize = 2;
 
 /// A client that offers the codings of the TCP tests' pool, every decoder free, and its server.
 fn start_coding() !void {
@@ -68,7 +68,7 @@ test "decision 101 as amended: an h3 response in zstd, and one in br, decode int
 test "decision 101: an h3 request offers gzip first, and the coded response decodes into the body" {
     try start_coding();
     gzip_encoder.init(.none());
-    const coded = coded_room[0..try gzip_encoder.encode_all(text, &coded_room)];
+    const coded = coded_space[0..try gzip_encoder.encode_all(text, &coded_space)];
     support.answer_content = coded;
     support.answer_coding = "gzip";
     var exchange: Exchange = .{ .request = .{ .method = "GET", .path = "/" }, .response = .{ .body = &body } };
@@ -84,7 +84,7 @@ test "decision 101: an h3 request offers gzip first, and the coded response deco
 test "decision 101: an h3 response whose coded stream is cut short ends malformed" {
     try start_coding();
     gzip_encoder.init(.none());
-    const coded = coded_room[0..try gzip_encoder.encode_all(text, &coded_room)];
+    const coded = coded_space[0..try gzip_encoder.encode_all(text, &coded_space)];
     // RFC 1952 §2.3: the member's last byte, of its trailer, never arrives.
     support.answer_content = coded[0 .. coded.len - 1];
     support.answer_coding = "gzip";
@@ -115,9 +115,9 @@ test "decision 169: an h3 response's decoder, each gzip member of it, runs on th
         try connection.init(&support.config, support.client_pool.storage(), .{ .slots = &support.exchange_slots, .streams = &support.exchange_streams }, support.client_start, tcp_support.now_seconds, support.now_ns, null);
         gzip_encoder.init(.none());
         // RFC 1952 §2.2: each member decodes to the text once.
-        const member_len = try gzip_encoder.encode_all(text, &coded_room);
-        @memcpy(coded_room[member_len..][0..member_len], coded_room[0..member_len]);
-        support.answer_content = coded_room[0 .. member_len * members];
+        const member_len = try gzip_encoder.encode_all(text, &coded_space);
+        @memcpy(coded_space[member_len..][0..member_len], coded_space[0..member_len]);
+        support.answer_content = coded_space[0 .. member_len * members];
         support.answer_coding = "gzip";
         var exchange: Exchange = .{ .request = .{ .method = "GET", .path = "/" }, .response = .{ .body = &body } };
         _ = try connection.request(&exchange.request, &exchange.response);

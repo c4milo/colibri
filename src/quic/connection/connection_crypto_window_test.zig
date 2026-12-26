@@ -33,8 +33,8 @@ const peer_id: [id_len]u8 = @splat(peer_octet);
 /// A server's Handshake flight with the ML-DSA-87 identity of `src/testing/testdata/`: two
 /// certificates of about 7,500 bytes and a CertificateVerify of 4,631 (step 33c). Test-only.
 const flight_len: usize = 20_000;
-/// Bytes of one packet's room for its CRYPTO frame, as a datagram of 1,200 leaves. Test-only.
-const frame_room_len: usize = 1_100;
+/// Bytes of one packet's capacity for its CRYPTO frame, as a datagram of 1,200 leaves. Test-only.
+const frame_space_len: usize = 1_100;
 /// A flight longer than two windows, so the window fills twice. Test-only.
 const long_flight_len: usize = flight_len + flight_len;
 /// Fewer bytes than any CRYPTO frame below carries. Test-only.
@@ -45,7 +45,7 @@ const frames_max: usize = long_flight_len / frame_payload_min_len;
 /// the window shows. A prime does not divide the window. Test-only.
 const pattern_period: usize = 251;
 
-var output: [frame_room_len]u8 = undefined;
+var output: [frame_space_len]u8 = undefined;
 
 /// A provider that has `len` bytes to send at the Handshake level and gives them up once, as RFC
 /// 9001 §4.1.3's `write_handshake` does. Test-only.
@@ -67,11 +67,11 @@ const Flight = struct {
     fn provide(context: *anyopaque, level: Level, data: []const u8) tls_provider.quic_provider.ProvideError!void {
         _ = .{ context, level, data };
     }
-    fn write(context: *anyopaque, level: Level, room: []u8) tls_provider.quic_provider.WriteError!usize {
+    fn write(context: *anyopaque, level: Level, capacity: []u8) tls_provider.quic_provider.WriteError!usize {
         const self: *Flight = @ptrCast(@alignCast(context));
         if (level != .handshake) return 0;
-        const len = @min(room.len, self.len - self.written);
-        for (room[0..len], self.written..) |*octet, offset| octet.* = pattern_at(offset);
+        const len = @min(capacity.len, self.len - self.written);
+        for (capacity[0..len], self.written..) |*octet, offset| octet.* = pattern_at(offset);
         self.written += len;
         return len;
     }

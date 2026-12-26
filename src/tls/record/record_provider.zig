@@ -23,7 +23,7 @@ const chapulin = @import("stdx").crypto.tls;
 const c = chapulin.c;
 const provider_module = tls_provider.provider;
 
-/// Room for what a `read` sends: the alert a failed read raises (RFC 9846 §6). chapulin's `seal`
+/// Space for what a `read` sends: the alert a failed read raises (RFC 9846 §6). chapulin's `seal`
 /// writes the answer to a KeyUpdate, so a `read` sends nothing else.
 pub const unsent_alert_len_max = chapulin.alert_record_len;
 
@@ -51,7 +51,7 @@ pub const State = struct {
 comptime {
     // Decision 182: the caller writes the plaintext after a record's header, where chapulin seals it.
     assert(chapulin.plaintext_offset == tls_provider.constants.protocol.record_header_len);
-    // RFC 9846 §4.7.3: the KeyUpdate chapulin writes is the record colibri keeps room for.
+    // RFC 9846 §4.7.3: the KeyUpdate chapulin writes is the record colibri keeps space for.
     assert(chapulin.key_update_record_len == tls_provider.constants.protocol.key_update_record_len);
 }
 
@@ -159,14 +159,14 @@ fn hand_over(state: *State, output: []u8) provider_module.HandshakeWriteError!us
 /// counts that record only for a seal that writes one, from the rule its seal reads (chapulin's
 /// decision 253). A seal asks once, after the reads, and `seal_in_place` takes the answer.
 fn writable(role: anytype, output_len: usize) usize {
-    const room = role.session.seal_room(output_len);
-    // chapulin's `sealRoomInPlace_le_cap`: the answer is at most the room it was given.
-    assert(room <= output_len);
-    return room;
+    const space = role.session.seal_room(output_len);
+    // chapulin's `sealRoomInPlace_le_cap`: the answer is at most the space it was given.
+    assert(space <= output_len);
+    return space;
 }
 
 /// Seals the `pt_len` bytes the caller wrote at `output[plaintext_offset..]`, all or none (RFC 9846
-/// §5.2). `writable` sized them with room for the KeyUpdate the seal writes, if it writes one.
+/// §5.2). `writable` sized them with space for the KeyUpdate the seal writes, if it writes one.
 /// Empty plaintext writes nothing, and the answer stays unsent.
 fn seal(role: anytype, output: []u8, pt_len: usize) provider_module.SealError!usize {
     if (pt_len == 0) return 0;
@@ -194,7 +194,7 @@ fn seal_parts(role: anytype, head: []const u8, data: []const u8, output: []u8) p
 /// returns the bytes written. A KeyUpdate that chapulin's `seal` writes beside the records goes
 /// in front of them: the answer to a peer's request (RFC 9846 §4.7.3), or the change of an
 /// AES-GCM write key at its limit (RFC 9846 §5.5). `writable_len`, which `writable` gave for
-/// `output`, left room for it (chapulin's decision 253).
+/// `output`, left space for it (chapulin's decision 253).
 fn seal_in_place(role: anytype, output: []u8, pt_len: usize, writable_len: usize) provider_module.SealError!usize {
     const key_update_len = chapulin.key_update_record_len;
     assert(pt_len > 0 and pt_len <= writable_len);
@@ -204,7 +204,7 @@ fn seal_in_place(role: anytype, output: []u8, pt_len: usize, writable_len: usize
     assert(sealed.records.ptr == output.ptr and sealed.records.len > pt_len);
     if (sealed.side.len == 0) return sealed.records.len;
     // The KeyUpdate changed the write key, and the records went out under the next one.
-    // `writable` kept room for it, since `seal_room` counted it.
+    // `writable` kept space for it, since `seal_room` counted it.
     assert(sealed.side.len + sealed.records.len <= output.len);
     @memmove(output[sealed.side.len..][0..sealed.records.len], sealed.records);
     @memcpy(output[0..sealed.side.len], sealed.side);

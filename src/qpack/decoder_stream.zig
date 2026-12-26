@@ -60,14 +60,14 @@ const testing = std.testing;
 
 /// The decoder the tests drive, placed outside any stack frame. Test-only.
 threadlocal var test_decoder: Decoder align(@alignOf(Decoder)) = undefined;
-/// A table capacity that holds every entry the tests insert, and room for what they write.
+/// A table capacity that holds every entry the tests insert, and space for what they write.
 /// Test-only.
 const test_capacity: u64 = 220;
-const test_room: usize = 16;
+const test_space: usize = 16;
 
 /// Applies one encoder instruction through the encoder stream. Test-only.
 fn encode(held: instruction.Encoder) !void {
-    var octets: [test_room]u8 = undefined;
+    var octets: [test_space]u8 = undefined;
     var writer = Writer.init(&octets);
     try instruction.write_encoder(&writer, held);
     var reader = core.Reader.init(writer.written());
@@ -85,7 +85,7 @@ fn start() !void {
 }
 
 fn expect_written(expected: []const u8) !void {
-    var octets: [test_room]u8 = undefined;
+    var octets: [test_space]u8 = undefined;
     var writer = Writer.init(&octets);
     write(&test_decoder, &writer);
     try testing.expectEqualSlices(u8, expected, writer.written());
@@ -148,7 +148,7 @@ test "an instruction that does not fit waits whole, and the increment waits behi
     write(&test_decoder, &empty);
     try testing.expectEqual(1, test_decoder.unsent_instruction_count);
     try testing.expectEqual(0, test_decoder.known_received);
-    // One byte is room for the cancellation but not the increment behind it.
+    // One byte is space for the cancellation but not the increment behind it.
     var one = Writer.init(&octets);
     write(&test_decoder, &one);
     try testing.expectEqualSlices(u8, &.{0x48}, one.written());

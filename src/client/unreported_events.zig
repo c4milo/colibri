@@ -17,7 +17,7 @@ const Slots = slots_module.Slots;
 pub const UnreportedEvents = struct {
     /// The connection speaks its version, and has not said so.
     connected: bool = false,
-    /// The server issued a ticket the caller has not heard of.
+    /// The server issued a ticket the caller has not learned of.
     ticket: bool = false,
     /// The connection takes no new request, and has not said so.
     draining: bool = false,

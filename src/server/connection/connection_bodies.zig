@@ -242,7 +242,7 @@ fn cancel_stream(connection: *Connection, id: Number, passed: Timeout) void {
     // RFC 9110 §15.5.9: a server that did not receive a complete request in the time it was
     // prepared to wait answers 408. RFC 9113 §8.1: after a complete response, RST_STREAM with
     // NO_ERROR asks the client to stop sending the request; a response that began, or found no
-    // room, is cut short with CANCEL (RFC 9113 §6.4).
+    // space, is cut short with CANCEL (RFC 9113 §6.4).
     const code = if (write_timeout(connection, stream_id)) h2.constants.protocol.error_no_error else h2.constants.protocol.error_cancel;
     session.reset_stream(stream_id, code) catch |failure| {
         assert(failure == error.StreamNotSendable);
@@ -256,7 +256,7 @@ fn cancel_stream(connection: *Connection, id: Number, passed: Timeout) void {
 /// Writes a 408 that ends the stream, and returns whether it went into the output. h2 refuses one
 /// after the final response.
 fn write_timeout(connection: *Connection, stream_id: u32) bool {
-    const written = connection.session.h2.write_response(internal.room(connection), stream_id, request_timeout, &.{}, true) catch {
+    const written = connection.session.h2.write_response(internal.space(connection), stream_id, request_timeout, &.{}, true) catch {
         return false;
     };
     internal.wrote(connection, written);

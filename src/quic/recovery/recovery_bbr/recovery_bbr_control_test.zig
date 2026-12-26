@@ -111,7 +111,7 @@ test "§5.6.4.6: once the pipe is full the window is held at the cap, and never 
     try testing.expectEqual(bbr.min_pipe_cwnd_datagrams * test_datagram_len, driver.state.window_len);
 }
 
-test "§5.6.4.2: BBR.max_inflight makes room for the octets acknowledged in a burst" {
+test "§5.6.4.2: BBR.max_inflight makes capacity for the octets acknowledged in a burst" {
     var driver: Driver = undefined;
     driver.init();
     driver.state.model.min_rtt_ns = test_round_trip_ns;

@@ -382,8 +382,8 @@ test "extend_last joins octets to the last line's value and counts them, or refu
     try test_section.append("c", test_value[0 .. limits.limits.field_value_len_max - 1]);
     try test_section.extend_last("v");
     try testing.expectEqual(limits.limits.field_value_len_max, test_section.get(0).value.len);
-    const room = limits.limits.field_section_size_max - test_section.size;
-    try test_section.append("d", test_value[0 .. room - 1 - 32 - 1]);
+    const space = limits.limits.field_section_size_max - test_section.size;
+    try test_section.append("d", test_value[0 .. space - 1 - 32 - 1]);
     const before = test_section.size;
     try testing.expectError(error.SectionTooLarge, test_section.extend_last("vv"));
     try testing.expectEqual(before, test_section.size);

@@ -25,7 +25,7 @@ const finish_if_drained = quic_connection_h3.finish_if_drained;
 /// none.
 pub fn settle(connection: *QuicConnection) void {
     if (connection.closed or connection.stopped) return;
-    // A 100 (Continue) that finds no room in this pass sets it again (`quic_continue.zig`).
+    // A 100 (Continue) that finds no space in this pass sets it again (`quic_continue.zig`).
     connection.continue_unsent = false;
     connection.requests.changed = .initEmpty();
     var held = connection.requests.walk();

@@ -11,7 +11,7 @@ gave a field block of 26 bytes a response from colibri and 7 from axum, whose en
 `content-type` and `date` once and then sends each as one byte. The reason was decision 93's:
 a line inserts into the encoder's table as the block is written, and into the peer's only as
 the peer decodes the block. So a block the caller abandons after an insert leaves the two
-tables apart, and `write_in_place` abandons one each time a block does not fit its room.
+tables apart, and `write_in_place` abandons one each time a block does not fit its space.
 
 The rulings:
 1. `write_response` writes `:status` and each field line with incremental indexing (RFC 7541

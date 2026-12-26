@@ -17,7 +17,7 @@ const server = &harness.server;
 const next = harness.next;
 const Line = harness.Line;
 
-/// Room for the HEADERS frame a test writes. Test-only.
+/// Space for the HEADERS frame a test writes. Test-only.
 const frames_len_max: usize = 64;
 
 /// The codes the tests send, as text, which RFC 9110 §15 calls invalid.

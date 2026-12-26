@@ -8,7 +8,7 @@
 //! suite opens in place. Then every live connection fires its deadlines, lets hq-interop read and
 //! answer, and sends colibri's queued datagrams. A sent datagram's bytes belong to Rotor until its
 //! send's event (Rotor's rule 3), so each is built in a slot of its own, and a datagram Rotor has
-//! no room for is one lost on the way, which RFC 9002 recovers.
+//! no space for is one lost on the way, which RFC 9002 recovers.
 //!
 //! A server holds as many connections as its `connections=<n>` option asks, up to
 //! `quic_connections_max`, so a client that opens many at once is served, and one whose close was
@@ -319,7 +319,7 @@ fn start(delivery: udp.Delivery, now_ns: u64, identity: udp_peer.Identity, versi
 }
 
 /// A free entry, or when every entry is taken the one idle longest. A connection whose peer's
-/// close was lost lingers until its idle timeout (RFC 9000 §10.1), and one that has heard nothing
+/// close was lost lingers until its idle timeout (RFC 9000 §10.1), and one that has received nothing
 /// for longest is that one: giving it up is what lets the next client in.
 fn free_connection() ?*Connection {
     var idlest: ?*Connection = null;
@@ -454,7 +454,7 @@ fn report() void {
 }
 
 /// What the server grants (RFC 9000 §18.2), which serves hq-interop and h3 alike because the
-/// parameters go out before ALPN settles which: `hq_requests_max` request streams at once, room
+/// parameters go out before ALPN settles which: `hq_requests_max` request streams at once, space
 /// on each for an h3 request with content, h3's unidirectional streams (RFC 9114 §6.2), and a
 /// connection window as large as its receive pool (decision 61).
 pub fn server_parameters() Parameters {

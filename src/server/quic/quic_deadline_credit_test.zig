@@ -2,7 +2,7 @@
 //! (`quic_deadline.zig`, `quic_body.zig`, decision 110 as amended): a head, the idle connection
 //! and a body, each judged as though the time the credit was held never passed.
 //!
-//! A test holds the credit by leaving the server's congestion window no room, so nothing that
+//! A test holds the credit by leaving the server's congestion window no space, so nothing that
 //! elicits an acknowledgment goes out (RFC 9002 §7). ACK frames still do (RFC 9002 §2), so the
 //! client goes on sending what its windows allow.
 const std = @import("std");
@@ -55,7 +55,7 @@ fn send_content(fetch: *const support.Fetch, fin: bool) !void {
     try quic.Connection.supply(&support.client, .{ .value = fetch.id }, fetch.prefix_len + content.len, fin);
 }
 
-/// Leaves the server's congestion window no room, once every packet it sent is acknowledged, and
+/// Leaves the server's congestion window no space, once every packet it sent is acknowledged, and
 /// returns the window it had.
 fn fill_window() !u64 {
     try support.pump(support.rounds_default);

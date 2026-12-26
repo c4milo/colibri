@@ -38,7 +38,7 @@ const key_text = "GojIhhXUN/u4v54ZQqGSnyhWJwaubCvTmeexv7bR6edbkrSqQpF64cYbcB7wNc
 const signature_text = "qx6wLYqmh+l9oCKTN6qIc+bw6ya+KJ8oMz0YP107epXAyGmt+3SNruPFKG7tZoLBLlUzGGus7ZwmwWep666VCw==";
 const ds_digest_text = "b4c8c1fe2e7477127b27115656ad6256f424625bf5c1e2770ce6d6e37df61d17";
 
-/// Room for the signed data and for the DS digest's input.
+/// Space for the signed data and for the DS digest's input.
 const data_len_max = 256;
 
 pub fn main() !void {

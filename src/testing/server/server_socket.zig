@@ -199,7 +199,7 @@ pub const Socket = struct {
     }
 
     /// Submits what the socket needs next: its close once `close_due` says so, nothing more while
-    /// it ends, otherwise a send of the unsent bytes and a receive while there is room for more.
+    /// it ends, otherwise a send of the unsent bytes and a receive while there is space for more.
     /// `index` is where its worker holds it, which each operation's user data names. `loop` is the
     /// worker's `*rotor.Loop`, or a test's record of what `arm` submits.
     pub fn arm(socket: *Socket, loop: anytype, index: usize) void {
@@ -215,7 +215,7 @@ pub const Socket = struct {
     }
 
     /// Submits one operation. The loop holds one of each kind for every socket, so it always has
-    /// room.
+    /// space.
     fn submit(socket: *Socket, loop: anytype, index: usize, kind: Kind) void {
         const operation = switch (kind) {
             .receive => blk: {

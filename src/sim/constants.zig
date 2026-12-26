@@ -142,7 +142,7 @@ pub const packet_check_datagram_len_max: u32 = 1500;
 /// datagram, whether anything is acknowledged, and which endpoint sends.
 pub const packet_check_one_in: u64 = 2;
 
-/// The largest packet number a seed starts from, which leaves every distance room below 2^62-1.
+/// The largest packet number a seed starts from, which leaves every distance space below 2^62-1.
 pub const packet_check_packet_number_base_max: u64 = 1 << 61;
 
 /// Most key updates a seed performs before it seals, so both values of the Key Phase bit and the

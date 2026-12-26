@@ -108,7 +108,7 @@ test "decision 101: two coded streams go past the connection's window, and on as
         _ = try support.receive_copy(try h2_support.request_frame_with(stream_id, "GET", "/", &accepts_gzip, true));
         try connection.respond(stream_id, .{ .status = ok, .end = false, .codable = true });
         try testing.expectEqual(content.len, try connection.write_body(stream_id, .{ .bytes = content, .end = true }));
-        // One call writes every frame the room takes, so the next head waits for a send.
+        // One call writes every frame the space takes, so the next head waits for a send.
         send_more(&sent_len);
     }
     try testing.expectEqual(0, support.pool.free_count());

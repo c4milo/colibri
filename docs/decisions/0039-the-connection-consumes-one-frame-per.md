@@ -28,7 +28,7 @@ queued, and a transport of 4 KiB or less each way.
 - Each connection module writes the frames h2 has queued before its own. `client.Connection` does
   so in `send`. `server.Connection` does so before each frame its caller asks for: a response's
   head, DATA, a trailer section and a 100 (Continue). The flow-control model shows why: once a
-  reply takes less room than a DATA frame, two endpoints that write their queued frames first
+  reply takes less space than a DATA frame, two endpoints that write their queued frames first
   finish over a channel of 2 to 4 units, where a free order stalls, and one endpoint alone doing
   so still stalls over 2 and 3.
 - The transport holds at least 16 KiB each way, which every socket's buffers exceed.

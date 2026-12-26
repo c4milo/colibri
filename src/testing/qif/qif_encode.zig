@@ -3,7 +3,7 @@
 //!
 //! Each header set is a section on the next request stream, from 1. Its encoder stream bytes go
 //! in a block ahead of its section, so a decoder that reads the file in order never blocks. In the
-//! format's immediate acknowledgment mode the encoder hears, after each section, what a decoder
+//! format's immediate acknowledgment mode the encoder receives, after each section, what a decoder
 //! that received everything would send: the Section Acknowledgment and an Insert Count Increment
 //! for the rest (RFC 9204 §4.4.1, §4.4.3).
 const std = @import("std");
