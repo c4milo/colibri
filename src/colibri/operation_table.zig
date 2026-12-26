@@ -14,6 +14,11 @@ const OperationId = host.OperationId;
 pub const slot_bits = 24;
 const slot_mask: u32 = (1 << slot_bits) - 1;
 
+/// The slot that `operation` names, whether its issue is in flight or not.
+pub fn slot_of(operation: OperationId) u32 {
+    return @intFromEnum(operation) & slot_mask;
+}
+
 pub fn Table(comptime slot_count: u32) type {
     comptime assert(slot_count > 0 and slot_count <= slot_mask);
     return struct {
@@ -40,11 +45,10 @@ pub fn Table(comptime slot_count: u32) type {
         /// The slot of the operation `operation` names, or null when the driver holds no such
         /// operation: its slot is free, or its generation is an earlier one.
         pub fn find(table: *const Self, operation: OperationId) ?u32 {
-            const bits = @intFromEnum(operation);
-            const slot = bits & slot_mask;
+            const slot = slot_of(operation);
             if (slot >= slot_count) return null;
             if (!table.in_flight.isSet(slot)) return null;
-            if (table.generations[slot] != bits >> slot_bits) return null;
+            if (table.generations[slot] != @intFromEnum(operation) >> slot_bits) return null;
             return slot;
         }
 

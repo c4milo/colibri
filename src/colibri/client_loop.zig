@@ -18,6 +18,7 @@ const client = @import("client");
 const host = @import("host.zig");
 const operation_table = @import("operation_table.zig");
 const datagram_socket = @import("datagram_socket.zig");
+const pending_sockets = @import("pending_sockets.zig");
 const socket_module = @import("socket.zig");
 const client_tcp = @import("client_tcp.zig");
 
@@ -124,6 +125,7 @@ pub fn reset(state: anytype) void {
     state.connections = @splat(client_tcp.Connection.empty);
     state.pending = .initEmpty();
     state.touched = .initEmpty();
+    pending_sockets.reset(state);
     state.operations = .empty;
     // Each turn reads the pool's events first, so a request made before the first turn leaves
     // in it.
@@ -156,6 +158,7 @@ pub fn turn(run: anytype, now_ns: u64, operations: []host.Operation) host.Turn {
     pass_shutdown(state);
     const due = if (state.pool.deadline_ns()) |at_ns| at_ns <= now_ns else false;
     if (due) state.pool.on_instant(now_ns);
+    pending_sockets.allow_events(state);
     drain(run, now_ns);
     client_tcp.serve(run, now_ns);
     client_tcp.arm(state, &out, now_ns);
@@ -164,13 +167,24 @@ pub fn turn(run: anytype, now_ns: u64, operations: []host.Operation) host.Turn {
     return .{ .operations = out.len, .wait = wait(state, out.full) };
 }
 
+/// Asks the reactor of `.shared` for a turn. A call from inside one leaves the pool's events to
+/// read, so the turn brings the next one (`wait`).
+pub fn ask_turn(state: anytype) void {
+    if (comptime !pending_sockets.is_bounded(@TypeOf(state.*))) return;
+    if (state.in_turn) state.undrained = true else state.host.ask_turn();
+}
+
 /// When the host calls `turn` next: at once while work is left, at the soonest of the pool's
 /// deadline and each connect's, or when a completion arrives. A turn that called the program's
 /// handler returns `.now` too: the handler may have changed what the program waits for, and the
 /// program reads it before it waits. The end of a `fetch` counts too, for the program that called
-/// it waits for that end (decision 183).
+/// it waits for that end (decision 183). On `.shared` the turn runs inside the program's own tick,
+/// which returns after it, so a handler brings no other turn.
 pub fn wait(state: anytype, full: bool) host.Wait {
-    if (full or state.undrained or state.pending.count() > 0 or state.handler_ran) return .now;
+    if (full or state.undrained or pending_sockets.left(state)) return .now;
+    if (state.handler_ran and !pending_sockets.is_bounded(@TypeOf(state.*))) return .now;
+    // A handler asked for `shutdown` after the start of this turn, which passes it on.
+    if (state.stopping.load(.acquire) and !state.shut_down) return .now;
     const pool_ns = state.pool.deadline_ns();
     const connect_ns = client_tcp.next_deadline(state);
     if (pool_ns == null and connect_ns == null) return .none;
@@ -209,13 +223,14 @@ pub fn pass_shutdown(state: anytype) void {
 
 /// Reads the pool's events until it reports none, and does what each asks. The reads are bounded
 /// by `receive_events_without_input_max` of the pool's counts, and one more read that reports no
-/// event. A handler that calls `request` starts a new count, so a drain that reaches the bound
-/// leaves the rest for the next turn, which then waits for nothing.
+/// event, and on `.shared` by the turn's bound. A handler that calls `request` starts a new count,
+/// so a drain that reaches the bound leaves the rest for the next turn, which waits for nothing.
 pub fn drain(run: anytype, now_ns: u64) void {
     const state = run;
     const Pool = @TypeOf(state.pool);
     const reads_max = Pool.receive_events_without_input_max(state.pool.counts) + 1;
     for (0..reads_max) |_| {
+        if (state.events_left == 0) break;
         const received = state.pool.receive(.none, now_ns);
         assert(received.consumed == 0);
         const reported = received.event orelse {
@@ -230,6 +245,7 @@ pub fn drain(run: anytype, now_ns: u64) void {
 /// Does what one of the pool's events asks.
 pub fn handle(run: anytype, reported: client.Event, now_ns: u64) void {
     const state = run;
+    state.events_left -|= 1;
     switch (reported) {
         .open => |asked| switch (asked.transport) {
             .tcp => client_tcp.open(state, asked),
@@ -316,10 +332,13 @@ const Waiting = struct {
     };
     fetching: ?client.RequestId = null,
     fetched: bool = false,
+    stopping: std.atomic.Value(bool) = .init(false),
+    shut_down: bool = false,
     handler: Handler = .{},
     undrained: bool = false,
     handler_ran: bool = false,
     pending: std.bit_set.IntegerBitSet(1) = .initEmpty(),
+    round: void = {},
     pool: Pool = .{},
     connections: [1]Connection = .{.{}},
 };
@@ -330,6 +349,13 @@ test "decision 159: a socket that a turn left to step makes the host turn again 
     // A step that ran out of its bound leaves the socket pending (`client_tcp.zig`).
     state.pending.set(0);
     try testing.expectEqual(host.Wait.now, wait(&state, false));
+}
+
+test "decision 205: a shutdown from a handler makes the host turn again at once, until a turn passes it on" {
+    var state: Waiting = .{ .stopping = .init(true) };
+    try testing.expectEqual(host.Wait.now, wait(&state, false));
+    state.shut_down = true;
+    try testing.expectEqual(host.Wait.none, wait(&state, false));
 }
 
 test "decision 183: the end of a fetch makes the host turn again at once" {

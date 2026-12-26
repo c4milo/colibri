@@ -1,7 +1,7 @@
-//! colibri's own host for `.private` (decision 159): with `rotor_host_submit.zig`,
-//! `rotor_host_udp.zig`, `rotor_host_end.zig`, `rotor_host_address.zig` and
-//! `rotor_host_entropy.zig`, the files of `colibri` that import Rotor or call the system. It binds, opens and closes the descriptors, runs the loop on the thread that
-//! calls `run`, does each operation that the driver writes, and gives back one completion for each
+//! colibri's own host for `.private` (decision 159): with the other `rotor_host_*.zig` files, the
+//! files of `colibri` that import Rotor or call the system. The host of `.shared`
+//! (`rotor_host_shared.zig`, decision 205) uses its functions too, but not its loop. It binds, opens
+//! and closes the descriptors, runs the loop on the thread that calls `run`, does each operation that the driver writes, and gives back one completion for each
 //! Rotor event. The root exports nothing of it.
 //!
 //! The loop is the host's alone. The low 32 bits of each operation's `user_data` are the driver's
@@ -39,10 +39,15 @@ pub fn user_data(id: host.OperationId, kind: Kind, socket: host.SocketId, outbou
 /// The driver's id, the kind and the socket of an event, from its `user_data`.
 pub const Tagged = struct { id: host.OperationId, kind: Kind, socket: host.SocketId, outbound: u8 };
 
+/// The driver's id in a `user_data`.
+pub fn id_of(data: u64) host.OperationId {
+    return @enumFromInt(@as(u32, @truncate(data)));
+}
+
 pub fn tag_of(event: rotor.Event) Tagged {
     const tag: Tag = @bitCast(@as(u32, @truncate(event.user_data >> tag_shift)));
     return .{
-        .id = @enumFromInt(@as(u32, @truncate(event.user_data))),
+        .id = id_of(event.user_data),
         .kind = @enumFromInt(tag.kind),
         .socket = @enumFromInt(tag.socket),
         .outbound = tag.outbound,
@@ -112,11 +117,13 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime da
         pub const deliver_events = host_deliver_events;
         pub const submit = submit_module.submit;
         pub const refuse = submit_module.refuse;
+        pub const submit_to_loop = host_submit_to_loop;
+        pub const cancel_on_loop = host_cancel_on_loop;
     };
 }
 
 /// Marks every descriptor closed, before `init` opens any.
-fn host_prepare(self: anytype) void {
+pub fn host_prepare(self: anytype) void {
     self.states = @splat(.closed);
     self.cancelable = @splat(@enumFromInt(0));
     self.handles = @splat(rotor.Handle.none);
@@ -125,7 +132,7 @@ fn host_prepare(self: anytype) void {
 
 /// Binds the listener `socket` on `text` and `port`, and keeps the port the system chose for port
 /// 0. SO_REUSEPORT lets a program run more servers on one port (decision 150 ruling 7).
-fn host_listen(self: anytype, socket: host.SocketId, text: []const u8, port: u16) errors.BindError!void {
+pub fn host_listen(self: anytype, socket: host.SocketId, text: []const u8, port: u16) errors.BindError!void {
     const address = try address_of(text, port);
     const listener = try rotor.sync.listen(&address, .{ .backlog = constants.limits.listen_backlog, .reuse_port = true });
     errdefer rotor.sync.close_now(listener);
@@ -136,7 +143,7 @@ fn host_listen(self: anytype, socket: host.SocketId, text: []const u8, port: u16
 }
 
 /// Opens the UDP socket `socket` on `text` and `port`: a server's, on its listener's port.
-fn host_bind_datagram(self: anytype, socket: host.SocketId, text: []const u8, port: u16) errors.BindError!void {
+pub fn host_bind_datagram(self: anytype, socket: host.SocketId, text: []const u8, port: u16) errors.BindError!void {
     const address = try address_of(text, port);
     assert(address.port == port);
     try open_datagram(self, socket, &address, udp.server_socket_options);
@@ -163,7 +170,7 @@ fn open_datagram(
 }
 
 /// Records `taken` as the open descriptor of `socket`.
-fn host_opened(self: anytype, socket: host.SocketId, taken: rotor.Descriptor) void {
+pub fn host_opened(self: anytype, socket: host.SocketId, taken: rotor.Descriptor) void {
     const index = @intFromEnum(socket);
     assert(self.states[index] == .closed);
     self.descriptors[index] = taken;
@@ -171,19 +178,19 @@ fn host_opened(self: anytype, socket: host.SocketId, taken: rotor.Descriptor) vo
 }
 
 /// The descriptor of `socket`, which is open.
-fn host_descriptor_of(self: anytype, socket: host.SocketId) rotor.Descriptor {
+pub fn host_descriptor_of(self: anytype, socket: host.SocketId) rotor.Descriptor {
     assert(self.states[@intFromEnum(socket)] == .open);
     return self.descriptors[@intFromEnum(socket)];
 }
 
 /// Whether `socket` is open.
-fn host_open(self: anytype, socket: host.SocketId) bool {
+pub fn host_open(self: anytype, socket: host.SocketId) bool {
     return self.states[@intFromEnum(socket)] == .open;
 }
 
 /// Closes each descriptor that is open. A descriptor whose close ran is not closed again: the
 /// system can give that number to another file of the program.
-fn host_close_open(self: anytype) void {
+pub fn host_close_open(self: anytype) void {
     for (&self.states, &self.descriptors) |*state, held| {
         if (state.* != .open) continue;
         rotor.sync.close_now(held);
@@ -194,7 +201,7 @@ fn host_close_open(self: anytype) void {
 /// A close that ended canceled or timed out did not run (Rotor's decision 5, rules 2 and 4), so
 /// the descriptor stays open. A close that failed otherwise ran, and the system released the
 /// descriptor.
-fn host_close_ended(self: anytype, socket: host.SocketId, failure: rotor.Error) void {
+pub fn host_close_ended(self: anytype, socket: host.SocketId, failure: rotor.Error) void {
     self.states[@intFromEnum(socket)] = switch (failure) {
         error.Canceled, error.Timeout => .open,
         else => .closed,
@@ -230,14 +237,30 @@ fn host_pass(self: anytype, run_context: anytype, comptime driver: type) errors.
 /// the completion of each one that failed at submit. Returns how long the tick waits. It reads no
 /// clock, so a test passes its own instant, and no clock decides when a deadline passes.
 fn host_submit_turn(self: anytype, run_context: anytype, comptime driver: type, now_ns: u64) u64 {
+    // The wait stays under `stop_wait_ns_max`, so a `shutdown` from another thread takes effect
+    // within it.
+    return take_turn(self, run_context, driver, now_ns).wait.timeout_ns(now_ns, constants.limits.stop_wait_ns_max);
+}
+
+/// Takes the driver's turn at `now_ns`, submits each operation it wrote, and gives the driver the
+/// completion of each one that failed at submit. Returns what the turn returned, with a wait of
+/// `.now` when an operation failed.
+pub fn take_turn(self: anytype, run_context: anytype, comptime driver: type, now_ns: u64) host.Turn {
     const turned = driver.turn(run_context, now_ns, &self.operations);
     self.refused_len = 0;
     for (self.operations[0..turned.operations]) |*operation| self.submit(operation);
     for (self.refused[0..self.refused_len]) |*completion| driver.complete(run_context, completion, now_ns);
     // A completion leaves work for the next turn, which comes before any wait (rule 5).
-    // The wait stays under `stop_wait_ns_max`, so a `shutdown` from another thread takes effect
-    // within it.
-    return if (self.refused_len > 0) 0 else turned.wait.timeout_ns(now_ns, constants.limits.stop_wait_ns_max);
+    return .{ .operations = turned.operations, .wait = if (self.refused_len > 0) .now else turned.wait };
+}
+
+/// Submits one operation to the host's own loop, and returns how many it took.
+fn host_submit_to_loop(self: anytype, operation: rotor.Operation, handles: []rotor.Handle) u32 {
+    return self.loop.submit(&.{operation}, handles);
+}
+
+fn host_cancel_on_loop(self: anytype, handle: rotor.Handle) void {
+    self.loop.cancel(handle);
 }
 
 /// What a pass does with its tick's `events` at `now_ns`: it gives the driver a completion for
@@ -248,7 +271,7 @@ fn host_deliver_events(self: anytype, run_context: anytype, comptime driver: typ
 
 /// Gives the driver the completion of one event. A receive of datagrams gives its buffer back to
 /// the loop once the driver has read it.
-fn deliver(self: anytype, run_context: anytype, comptime driver: type, event: rotor.Event, now_ns: u64) void {
+pub fn deliver(self: anytype, run_context: anytype, comptime driver: type, event: rotor.Event, now_ns: u64) void {
     // No other loop posts to this one.
     assert(!event.flags.message);
     const tagged = tag_of(event);

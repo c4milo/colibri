@@ -5,7 +5,8 @@
 //! completion for each. The host calls the driver again at the instant that `Wait` names.
 //!
 //! The driver never calls the host, so it holds no function pointer of the host. `.private`
-//! runs the driver on colibri's own Rotor adapter (`rotor_host.zig`). With `.hosted` the program
+//! runs the driver on colibri's own Rotor adapter (`rotor_host.zig`), and `.shared` on the adapter
+//! of a reactor that the program ticks (`rotor_host_shared.zig`). With `.hosted` the program
 //! is the host. The root exports the seven types of the contract, from `SocketId` to `Turn`, and
 //! neither `ObjectKind` nor `Features`, which a program writes as literals.
 const std = @import("std");
@@ -16,21 +17,37 @@ const build_options = @import("build_options");
 /// in colibri's own build, and false for a dependent that does not pass `.rotor = true`.
 pub const rotor_present: bool = build_options.rotor;
 
-/// Who runs the loop of a `colibri.Server` or a `colibri.Client`: colibri, on its own Rotor loop,
-/// or the program. It is the second comptime argument of each, with no public name (decision 156
-/// ruling 1 as amended by decision 159).
-pub const ObjectKind = enum { private, hosted };
+/// Who runs the loop of a `colibri.Server` or a `colibri.Client`, and who does its operations:
+/// - `.private`: colibri, on a Rotor loop of its own;
+/// - `.shared`: colibri does the operations, on a Rotor reactor that the program ticks (decision
+///   205);
+/// - `.hosted`: the program does both.
+/// It is the second comptime argument of each, with no public name (decision 156 ruling 1 as
+/// amended by decision 159).
+pub const ObjectKind = enum { private, shared, hosted };
 
-/// Stops the compile with `message` unless `kind` is `wanted`: the call of a function that the
+/// Stops the compile with `message` when `kind` is `refused`: the call of a function that the
 /// kind does not have (decision 156 ruling 4 as amended by decision 159).
-pub fn require(comptime kind: ObjectKind, comptime wanted: ObjectKind, comptime message: []const u8) void {
-    if (kind != wanted) @compileError(message);
+pub fn refuse(comptime kind: ObjectKind, comptime refused: ObjectKind, comptime message: []const u8) void {
+    if (kind == refused) @compileError(message);
 }
 
-/// Stops the compile for a `.private` object in a build with no Rotor (decision 159). The build
+/// Stops the compile of `run`, which only `.private` has.
+pub fn require_run(comptime kind: ObjectKind) void {
+    refuse(kind, .hosted, "colibri: a .hosted object has no run(); its host calls turn() and complete() (decision 159)");
+    refuse(kind, .shared, "colibri: a .shared object has no run(); the program ticks its reactor (decision 205)");
+}
+
+/// Stops the compile of `call`, `turn()` or `complete()`, which only `.hosted` has.
+pub fn require_hosted(comptime kind: ObjectKind, comptime call: []const u8) void {
+    refuse(kind, .private, "colibri: a .private object has no " ++ call ++ "; run() calls it on colibri's own loop (decision 159)");
+    refuse(kind, .shared, "colibri: a .shared object has no " ++ call ++ "; the ticks of the program's reactor run it (decision 205)");
+}
+
+/// Stops the compile for an object on Rotor in a build with no Rotor (decision 159). The build
 /// fetches Rotor, a lazy package, only for a build that asks for it.
 pub fn require_rotor(comptime kind: ObjectKind) void {
-    if (kind == .private and !rotor_present) @compileError("colibri: .private runs on Rotor; pass .rotor = true to b.dependency(\"colibri\", ...)");
+    if (kind != .hosted and !rotor_present) @compileError("colibri: ." ++ @tagName(kind) ++ " runs on Rotor; pass .rotor = true to b.dependency(\"colibri\", ...)");
 }
 
 /// Halts when `call` comes from inside a `turn` or a `complete`, which `in_turn` records. The

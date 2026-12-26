@@ -266,6 +266,7 @@ if (!std.mem.eql(u8, greeting, body[0..got.body_len])) return error.ResponseWron
 | Stream a request body or a response body from a client | [Streamed bodies](docs/usage.md#streamed-bodies) | [`client_stream`](examples/client_stream) |
 | Serve or call a WebSocket | [WebSocket](docs/usage.md#websocket) | [`websocket`](examples/websocket) |
 | Read a form or an uploaded file, or post one | [Forms](docs/usage.md#forms) | [`server_form`](examples/server_form), [`server_signup`](examples/server_signup) |
+| Run servers, clients and work of your own on one Rotor reactor (`.shared`) | [Share one Rotor reactor](docs/usage.md#share-one-rotor-reactor) | [`colibri_shared_rotor`](examples/colibri_shared_rotor) |
 | Run colibri on your own loop (`.hosted`) | [Host colibri on your own loop](docs/usage.md#host-colibri-on-your-own-loop) | [`colibri_hosted`](examples/colibri_hosted) |
 | Drive `server.Engine` or `client.ConnectionPool` yourself | [The server](docs/usage.md#the-server), [The client](docs/usage.md#the-client) | [`server_exchange`](examples/server_exchange), [`client_exchange`](examples/client_exchange) |
 | Use one protocol by itself | [h11](docs/usage.md#h11), [h2](docs/usage.md#h2) | [`h11_exchange`](examples/h11_exchange), [`h2_exchange`](examples/h2_exchange) |
