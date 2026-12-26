@@ -1,4 +1,4 @@
-//! colibri's host for `.shared` (decision 204): it does each operation that a driver writes on a
+//! colibri's host for `.shared` (decision 205): it does each operation that a driver writes on a
 //! Rotor reactor that the program owns and ticks, beside the other parts of the program. It shares
 //! the sockets' table, the submits and the completions with the host of `.private`
 //! (`rotor_host.zig`, `rotor_host_submit.zig`). It ticks nothing and ends no loop.
@@ -173,7 +173,7 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime sl
         /// The reactor took no operation. A datagram that it does not take is lost, as on a path that
         /// drops it, so only the other operations end here (`rotor_host_submit.zig`).
         pub fn loop_full(_: *const Self) noreturn {
-            std.debug.panic("colibri: the program's reactor is full; give its Options.operations {d} more for this object (decision 204)", .{operations_max});
+            std.debug.panic("colibri: the program's reactor is full; give its Options.operations {d} more for this object (decision 205)", .{operations_max});
         }
 
         pub fn loop_of_datagrams(self: *Self) *SharedLoop {
@@ -225,10 +225,10 @@ fn host_leave(self: anytype) void {
 /// Queues the task that takes a turn, unless it is queued.
 fn host_ask_turn(self: anytype) void {
     // The program may free the object's memory after `deinit`, so the reactor gets no task there.
-    if (!self.joined) @panic("colibri: a call on a .shared object after deinit() (decision 204)");
+    if (!self.joined) @panic("colibri: a call on a .shared object after deinit() (decision 205)");
     if (self.has_turn_left()) return;
     // A group takes 65,536 tasks, and each object queues one.
-    self.shared.schedule_in(self.group, &self.turn_task) catch @panic("colibri: the scheduling group of a .shared object holds no more tasks (decision 204)");
+    self.shared.schedule_in(self.group, &self.turn_task) catch @panic("colibri: the scheduling group of a .shared object holds no more tasks (decision 205)");
 }
 
 /// Takes the turn that the task was queued for: the datagrams first, then the driver's turn.
@@ -276,7 +276,7 @@ fn take_event(self: anytype, event: rotor.Event) void {
     self.ask_turn();
 }
 
-test "decision 204: a turn pays for its operations and its datagrams, and the most when it left work" {
+test "decision 205: a turn pays for its operations and its datagrams, and the most when it left work" {
     const testing = std.testing;
     try testing.expectEqual(5, turn_charge(.{ .operations = 3, .wait = .none }, 2));
     try testing.expectEqual(turn_charge_max, turn_charge(.{ .operations = turn_charge_max, .wait = .none }, 1));

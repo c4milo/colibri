@@ -4,7 +4,7 @@
 //! - `hosted_init` must compile and run to its end: a `.hosted` server and client need no Rotor.
 //! - `private_server_turn` and `private_client_turn` name `colibri.Server(_, .private)` and
 //!   `colibri.Client(_, .private)`, and `shared_server_turn` and `shared_client_turn` name the same
-//!   with `.shared` (decision 204). Each must fail to compile with colibri's message, which names
+//!   with `.shared` (decision 205). Each must fail to compile with colibri's message, which names
 //!   the option to pass.
 //!
 //! `zig build test` runs the step, because its name ends in `-check` (build/check_steps.zig).

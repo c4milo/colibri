@@ -1,12 +1,12 @@
-# Decision 204: a `.shared` server or client joins the program's own Rotor reactor
+# Decision 205: a `.shared` server or client joins the program's own Rotor reactor
 
 [All decisions](../decisions.md) · Section: [The h2 connection](../decisions.md#the-h2-connection)
 
 Ruled by the owner on 2026-12-26, who approved a written design of it: a program puts its servers, its
 clients and its own work on one loop of one thread. This decision amends
 [decision 159](0159-colibriclient-and-colibriserver-take-a-host.md), which kept every Rotor type out of
-colibri's public API. Design §8 step 150 adopts it over TCP, and
-step 151 over QUIC.
+colibri's public API. Design §8 step 151 adopts it over TCP, and
+step 152 over QUIC.
 
 Context:
 

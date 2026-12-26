@@ -1,5 +1,5 @@
-//! The cases of `.shared` (decision 204) for `zig build colibri-loop-check`
-//! (build/colibri_loop_check.zig, design §8 step 150). `zig build colibri-hosted-check` compiles two of
+//! The cases of `.shared` (decision 205) for `zig build colibri-loop-check`
+//! (build/colibri_loop_check.zig, design §8 step 151). `zig build colibri-hosted-check` compiles two of
 //! them against `colibri` with no Rotor (build/colibri_hosted_check.zig).
 //! It is a test file, which no library module imports. The build option `case` names one case:
 //! - Each case but the `halt_` ones calls a function that `.shared` does not have. Its compile

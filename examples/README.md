@@ -65,7 +65,7 @@ Each example that runs over a link depends on it by path.
 
 colibri does no I/O, so a program brings its own sockets and its own event loop. Every example
 except `colibri_server` and `colibri_shared_rotor` opens no socket. Those two bind
-loopback ([decision 96](../docs/decisions/0096-examples-holds-programs-a-dependent-writes.md) as amended, and [decision 204](../docs/decisions/0204-a-server-and-a-client-join-the-programs-reactor.md)). The others run over the
+loopback ([decision 96](../docs/decisions/0096-examples-holds-programs-a-dependent-writes.md) as amended, and [decision 205](../docs/decisions/0205-a-server-and-a-client-join-the-programs-reactor.md)). The others run over the
 links:
 
 - the client and the server each run on a Rotor loop of their own, in one process;

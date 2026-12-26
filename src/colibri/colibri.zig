@@ -7,7 +7,7 @@
 //!   on the thread that calls `run` (decision 150 ruling 7). Rotor is a lazy package: a dependent's
 //!   build passes `.rotor = true` to get it, and `.private` and `.shared` do not compile without it;
 //! - `.shared` does its operations on a Rotor reactor that the program owns and ticks
-//!   (`rotor_host_shared.zig`), beside the other parts of the program (decision 204);
+//!   (`rotor_host_shared.zig`), beside the other parts of the program (decision 205);
 //! - `.hosted` runs on the program's loop, which calls `turn` and `complete` with the seven types
 //!   from `SocketId` to `Turn`.
 //!
@@ -143,7 +143,7 @@ test "decision 115: the root exports the names design §8 steps 37, 42, 44 and 7
     const server_names = &.{ "InitError", "operations_max", "sockets_max", "listener", "datagram", "init", "deinit", "port", "run", "turn", "complete", "wake", "set_ticket_key", "shutdown", "stopped" };
     try public_names.expect(Server(.{}, .private), server_names);
     try public_names.expect(Server(.{}, .hosted), server_names);
-    // Step 150 adds the kind `.shared` (decision 204).
+    // Step 151 adds the kind `.shared` (decision 205).
     if (files.rotor_present) try public_names.expect(Server(.{}, .shared), server_names);
     // Step 44f adds the second UDP socket, 44g `set_destination`, and 44h `fetch`, `cancel` and
     // their types.

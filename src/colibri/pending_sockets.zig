@@ -6,7 +6,7 @@
 //!   the thread of `.private`, and a host decides how it uses its own.
 //! - On `.shared`, other parts of the program wait for the turn's end, so a turn steps
 //!   `sockets_per_turn_max` sockets at most, and each half of it handles `events_per_half_turn_max`
-//!   events (decision 204). It goes in rounds: a round holds the sockets that waited when it began,
+//!   events (decision 205). It goes in rounds: a round holds the sockets that waited when it began,
 //!   and one that asks again waits for the next round. So a busy socket at a low index never holds
 //!   back the ones after it.
 const std = @import("std");
@@ -65,7 +65,7 @@ fn Waiting(comptime Round: type) type {
 const sockets = 3;
 const Bits = std.bit_set.IntegerBitSet(sockets);
 
-test "decision 204: a socket that asks again waits until each other one had its step" {
+test "decision 205: a socket that asks again waits until each other one had its step" {
     var state: Waiting(Bits) = .{ .round = .initEmpty() };
     for (0..sockets) |index| state.pending.set(index);
     // Socket 0 always has more work.
@@ -79,7 +79,7 @@ test "decision 204: a socket that asks again waits until each other one had its 
     try testing.expect(!left(&state));
 }
 
-test "decision 204: only an object on a shared reactor bounds its turn" {
+test "decision 205: only an object on a shared reactor bounds its turn" {
     var bounded: Waiting(Bits) = .{ .round = .initEmpty() };
     try testing.expectEqual(constants.limits.sockets_per_turn_max, steps_max(&bounded));
     allow_events(&bounded);

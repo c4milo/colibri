@@ -1,4 +1,4 @@
-//! The UDP part of colibri's own Rotor hosts (decisions 159 and 204): the group of receive
+//! The UDP part of colibri's own Rotor hosts (decisions 159 and 205): the group of receive
 //! buffers that one multishot receive reads into, the `Outbound` record that each send reads
 //! until its event, and the conversions between Rotor's addresses and codepoints and colibri's.
 //! The group of 16 buffers of 66 KiB moved here out of `datagram_socket.zig`, so its size does not

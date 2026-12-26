@@ -7,7 +7,7 @@ pub fn build(b: *std.Build) void {
     // Assertions stay on, as in colibri: Debug, or ReleaseSafe with `-Drelease`.
     const optimize = b.standardOptimizeOption(.{ .preferred_optimize_mode = .ReleaseSafe });
     const release = optimize == .ReleaseSafe;
-    // `.rotor = true` asks colibri for Rotor, which its `.shared` kind joins (decision 204).
+    // `.rotor = true` asks colibri for Rotor, which its `.shared` kind joins (decision 205).
     const colibri = b.dependency("colibri", .{ .target = target, .release = release, .rotor = true });
     // The stdx colibri pins, with the options colibri gives it, so the program links one stdx
     // and one chapulin, and makes the one `stdx.crypto.Context` its TLS values hold.

@@ -37,7 +37,7 @@ pub const LoopError = error{
     Unexpected,
 };
 
-/// A `.shared` object did not join the program's reactor (decision 204).
+/// A `.shared` object did not join the program's reactor (decision 205).
 pub const JoinError = error{
     /// The reactor's clock has no reading yet. The program calls its `tick` once, with a wait of 0,
     /// before the `init` of its first object.

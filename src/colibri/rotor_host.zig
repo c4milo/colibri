@@ -1,6 +1,6 @@
 //! colibri's own host for `.private` (decision 159): with the other `rotor_host_*.zig` files, the
 //! files of `colibri` that import Rotor or call the system. The host of `.shared`
-//! (`rotor_host_shared.zig`, decision 204) uses its functions too, but not its loop. It binds, opens
+//! (`rotor_host_shared.zig`, decision 205) uses its functions too, but not its loop. It binds, opens
 //! and closes the descriptors, runs the loop on the thread that calls `run`, does each operation
 //! that the driver writes, and gives back one completion for each Rotor event. The root exports
 //! nothing of it.

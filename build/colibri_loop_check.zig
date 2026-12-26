@@ -1,6 +1,6 @@
 //! `zig build colibri-loop-check` (design §8 step 44d, decision 159): what the compiler and a run
 //! must refuse in `colibri.Server` and `colibri.Client`, from `src/colibri/loop_check_test.zig`, and
-//! for `.shared` from `src/colibri/rotor_host_shared_loop_check_test.zig` (decision 204). The build
+//! for `.shared` from `src/colibri/rotor_host_shared_loop_check_test.zig` (decision 205). The build
 //! option `case` names one case, and each case is a program of its own:
 //! - `hosted_init` must compile and run to its end: a `.hosted` server and client start, turn
 //!   and stop with no socket.
@@ -24,7 +24,7 @@ const Case = struct {
     file: []const u8 = "src/colibri/loop_check_test.zig",
 };
 
-/// The file of the cases of `.shared` (decision 204).
+/// The file of the cases of `.shared` (decision 205).
 pub const shared_file = "src/colibri/rotor_host_shared_loop_check_test.zig";
 
 const no_run = "colibri: a .hosted object has no run(); its host calls turn() and complete() (decision 159)";
@@ -33,14 +33,14 @@ const no_fetch = "colibri: a .hosted object has no fetch(); call request() and r
 const no_turn = "colibri: a .private object has no turn(); run() calls it on colibri's own loop (decision 159)";
 const no_complete = "colibri: a .private object has no complete(); run() calls it on colibri's own loop (decision 159)";
 
-const shared_no_run = "colibri: a .shared object has no run(); the program ticks its reactor (decision 204)";
-const shared_no_turn = "colibri: a .shared object has no turn(); the ticks of the program's reactor run it (decision 204)";
-const shared_no_complete = "colibri: a .shared object has no complete(); the ticks of the program's reactor run it (decision 204)";
-const shared_no_fetch = "colibri: a .shared object has no fetch(); call request() and read on_finished (decision 204)";
+const shared_no_run = "colibri: a .shared object has no run(); the program ticks its reactor (decision 205)";
+const shared_no_turn = "colibri: a .shared object has no turn(); the ticks of the program's reactor run it (decision 205)";
+const shared_no_complete = "colibri: a .shared object has no complete(); the ticks of the program's reactor run it (decision 205)";
+const shared_no_fetch = "colibri: a .shared object has no fetch(); call request() and read on_finished (decision 205)";
 const shared_deinit = "colibri: deinit of a .shared object before stopped() (decision 159, rule 2)";
 const shared_full = "colibri: the program's reactor is full; give its Options.operations";
-const shared_h3_identity = "colibri: a .shared server for h3 alone needs Config.identity (decision 204)";
-const shared_after_deinit = "colibri: a call on a .shared object after deinit() (decision 204)";
+const shared_h3_identity = "colibri: a .shared server for h3 alone needs Config.identity (decision 205)";
+const shared_after_deinit = "colibri: a call on a .shared object after deinit() (decision 205)";
 
 const turn_inside = "colibri: turn() called inside turn() or complete() (decision 159, rule 4)";
 const complete_inside = "colibri: complete() called inside turn() or complete() (decision 159, rule 4)";

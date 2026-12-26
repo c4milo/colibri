@@ -106,7 +106,7 @@ the build-plan step (design §8) that lands its check.
 - **Check.** Lint rule (`tools/lint/io.zig`, an import denylist over `src/` excluding
   `src/testing/`, which design §9 makes a place a socket may be opened, and 15 exact paths of
   `src/colibri/`). The 15 paths are the seven files of colibri's Rotor adapter of `.private` and
-  `.shared`, which decisions 150 and 204 make the other place, and eight tests of the two kinds on
+  `.shared`, which decisions 150 and 205 make the other place, and eight tests of the two kinds on
   loopback. The rest of
   `src/colibri/` is the driver, which does no I/O (decision 159 as amended on 2026-11-10). Step 0.
 - **Violation.** A convenience helper that takes a socket "just for the test server" and is written

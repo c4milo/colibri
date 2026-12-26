@@ -1,4 +1,4 @@
-//! The tests of `.shared` over QUIC (decision 204, design §8 step 151): a `colibri.Server` that serves
+//! The tests of `.shared` over QUIC (decision 205, design §8 step 152): a `colibri.Server` that serves
 //! h3 alone and a `colibri.Client` run on one Rotor reactor, on the thread of the test. Decision 150
 //! ruling 7 lets these tests bind loopback.
 const std = @import("std");
@@ -173,7 +173,7 @@ const Busy = struct {
     }
 };
 
-test "decision 204: a server for h3 alone answers a client on the same reactor, and a second pair joins it" {
+test "decision 205: a server for h3 alone answers a client on the same reactor, and a second pair joins it" {
     try start_reactor();
     defer reactor.deinit();
     const group = try reactor.reserve_scheduling_group(server_shares);
@@ -196,7 +196,7 @@ test "decision 204: a server for h3 alone answers a client on the same reactor, 
     }
 }
 
-test "decision 204: datagrams wait for a turn, which handles a part of their requests" {
+test "decision 205: datagrams wait for a turn, which handles a part of their requests" {
     try start_reactor();
     defer reactor.deinit();
     const server_group = try reactor.reserve_scheduling_group(server_shares);
@@ -230,7 +230,7 @@ test "decision 204: datagrams wait for a turn, which handles a part of their req
     try stop(&test_server);
 }
 
-test "decision 204: a client's turn reads a part of the responses that its datagrams bring" {
+test "decision 205: a client's turn reads a part of the responses that its datagrams bring" {
     try start_reactor();
     defer reactor.deinit();
     const server_group = try reactor.reserve_scheduling_group(client_shares);
@@ -264,7 +264,7 @@ test "decision 204: a client's turn reads a part of the responses that its datag
     try stop(&test_server);
 }
 
-test "decision 204: a server on one port answers over TCP and over QUIC" {
+test "decision 205: a server on one port answers over TCP and over QUIC" {
     try start_reactor();
     defer reactor.deinit();
     const group = try reactor.reserve_scheduling_group(server_shares);
@@ -279,7 +279,7 @@ test "decision 204: a server on one port answers over TCP and over QUIC" {
     try stop(&both_server);
 }
 
-test "decision 204: a turn takes a part of the datagrams, and asks for a turn that takes the rest" {
+test "decision 205: a turn takes a part of the datagrams, and asks for a turn that takes the rest" {
     // Linux reads the datagrams of one send into one buffer, and other systems read one in each buffer.
     if (builtin.os.tag != .linux) return error.SkipZigTest;
     try start_reactor();
@@ -303,7 +303,7 @@ test "decision 204: a turn takes a part of the datagrams, and asks for a turn th
     try stop(&test_server);
 }
 
-test "decision 204: a full reactor loses the datagrams of a send, and QUIC sends them again" {
+test "decision 205: a full reactor loses the datagrams of a send, and QUIC sends them again" {
     try start_reactor();
     defer reactor.deinit();
     const group = try reactor.reserve_scheduling_group(server_shares);
@@ -328,7 +328,7 @@ test "decision 204: a full reactor loses the datagrams of a send, and QUIC sends
     try stop(&test_server);
 }
 
-test "decision 204: init on a reactor with no buffer group left keeps no socket and no poller" {
+test "decision 205: init on a reactor with no buffer group left keeps no socket and no poller" {
     try start_reactor();
     defer reactor.deinit();
     const group = try reactor.reserve_scheduling_group(server_shares);

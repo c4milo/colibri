@@ -351,7 +351,7 @@ test "decision 159: a socket that a turn left to step makes the host turn again 
     try testing.expectEqual(host.Wait.now, wait(&state, false));
 }
 
-test "decision 204: a shutdown from a handler makes the host turn again at once, until a turn passes it on" {
+test "decision 205: a shutdown from a handler makes the host turn again at once, until a turn passes it on" {
     var state: Waiting = .{ .stopping = .init(true) };
     try testing.expectEqual(host.Wait.now, wait(&state, false));
     state.shut_down = true;

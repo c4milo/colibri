@@ -1,6 +1,6 @@
 //! Example: a program runs a `colibri.Server`, a `colibri.Client` and work of its own on one Rotor
 //! reactor, on one thread. The program owns the reactor and ticks it. Each object is `.shared`
-//! (decision 204): it joins the reactor at `init`, and the program writes no adapter.
+//! (decision 205): it joins the reactor at `init`, and the program writes no adapter.
 //!
 //! A reactor shares its thread between scheduling groups. This program makes two:
 //! - `serving` has 800 shares, for the server and the client.

@@ -3,7 +3,7 @@
 //! owns the TCP sockets, the UDP socket, and the pool. Its driver (`client_loop.zig`) does no I/O
 //! (decision 159). With `.private`, colibri's own Rotor host (`rotor_host.zig`) opens the sockets
 //! and runs the loop and its clock. With `.shared`, colibri opens the sockets, and works on a Rotor
-//! reactor that the program ticks (decision 204). With `.hosted`, the program's host opened the UDP
+//! reactor that the program ticks (decision 205). With `.hosted`, the program's host opened the UDP
 //! sockets before `init`, and calls `turn` and `complete`. The client keeps its place while it runs.
 const std = @import("std");
 const assert = std.debug.assert;
@@ -178,7 +178,7 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// `set_destination` and `shutdown`.
         /// - `.private` opens the UDP socket.
         /// - `.shared` works in the ticks of the reactor that the configuration names, which the
-        ///   program ticked once before (decision 204).
+        ///   program ticked once before (decision 205).
         /// - `.hosted` does no I/O. Its host opened the UDP sockets.
         /// colibri keeps no pointer to `config` after `init` (decision 158 ruling 2).
         pub fn init(self: *Self, config: *const Kinded.Config, handler: anytype) InitError!void {
@@ -248,7 +248,7 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// - When the loop fails, the exchange ends with no result, and the program calls
         ///   `deinit`.
         pub fn fetch(self: *Self, options: *const FetchOptions) FetchError!FetchResult {
-            comptime host.refuse(kind, .shared, "colibri: a .shared object has no fetch(); call request() and read on_finished (decision 204)");
+            comptime host.refuse(kind, .shared, "colibri: a .shared object has no fetch(); call request() and read on_finished (decision 205)");
             comptime host.refuse(kind, .hosted, "colibri: a .hosted object has no fetch(); call request() and read on_finished (decision 159)");
             host.refuse_inside(self.in_turn, "fetch()");
             return client_fetch.fetch(self, options);
