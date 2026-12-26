@@ -46,7 +46,7 @@ var router: Router align(@alignOf(Router)) = undefined;
 const connections = 4;
 const Server = colibri.Server(.{ .tcp_connections = connections, .quic_connections = connections, .reactor = .private });
 var http_server: Server align(@alignOf(Server)) = undefined;
-/// Room for the TLS session of each TCP connection over TLS the server holds at once (decision
+/// Space for the TLS session of each TCP connection over TLS the server holds at once (decision
 /// 167). A server that serves no TLS over TCP passes no buffer.
 var tls_buffer: [server.Config.tls_buffer_len(connections)]u8 = undefined;
 ```
@@ -1083,7 +1083,7 @@ for (0..sends_per_event_max) |_| {
 return error.SendUnfinished;
 ```
 
-- A call that fills the buffer leaves more unsent; a call that leaves room ends the `send`.
+- A call that fills the buffer leaves more unsent; a call that leaves space ends the `send`.
 - A program whose socket is full stops, and calls again when the socket takes more.
 - A program may call `send_stream` for an open connection with no `send`, such as after it writes
   a response.
@@ -2160,7 +2160,7 @@ fn drain(slot: u32, now_ns: u64) !void {
 }
 ```
 
-An h11 pool opens another connection when an exchange waits and no open connection has room. An
+An h11 pool opens another connection when an exchange waits and no open connection has space. An
 h2 pool opens no second connection (RFC 9113 §9.1). Give a later DNS answer with `set_destination`:
 
 ```zig

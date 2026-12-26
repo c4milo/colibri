@@ -150,7 +150,7 @@ To choose `response_buffer_bytes`:
 const connections = 4;
 const Server = colibri.Server(.{ .tcp_connections = connections, .quic_connections = connections, .reactor = .private });
 var http_server: Server align(@alignOf(Server)) = undefined;
-/// Room for the TLS session of each TCP connection over TLS the server holds at once (decision
+/// Space for the TLS session of each TCP connection over TLS the server holds at once (decision
 /// 167). A server that serves no TLS over TCP passes no buffer.
 var tls_buffer: [server.Config.tls_buffer_len(connections)]u8 = undefined;
 ```
