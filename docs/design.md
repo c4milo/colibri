@@ -682,6 +682,7 @@ library.
 | <a id="step-152"></a>[152](design/steps/step-152.md) | Step 152 — `.shared` serves and speaks HTTP/3, and a `.shared` server may serve HTTP/3 alone (decision 205), 2026-12-26 |
 | <a id="step-153"></a>[153](design/steps/step-153.md) | Step 153 — a limit on the silence of the server of a client's TCP connection (decision 206), 2026-12-26 |
 | <a id="step-154"></a>[154](design/steps/step-154.md) | Step 154 — traces from the program's reactor, and a listener that closes at `shutdown` (decision 205), 2026-12-26 |
+| <a id="step-155"></a>[155](design/steps/step-155.md) | Step 155 — the Rotor that splits a long UDP send, and the stdx with COSE, 2026-12-26 |
 
 ## 9. Test-only entry points
 

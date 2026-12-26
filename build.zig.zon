@@ -18,8 +18,8 @@
         // `colibri` with `.hosted`, never fetches it. A project that uses `.private` passes
         // `.rotor = true` to `b.dependency("colibri", ...)`.
         .rotor = .{
-            .url = "git+https://github.com/c4milo/rotor#6433b3889dae586cf27d6c0a4c9dee36dd5b0800",
-            .hash = "rotor-0.12.0-YZkxRJ9JKgCATNkFeDFLLsPS3rC6H5Yvn8SdWiNURhjv",
+            .url = "git+https://github.com/c4milo/rotor#3fc6a58e273c370c10dff06bcc538f994ab4b53b",
+            .hash = "rotor-0.12.0-YZkxROxXKgBnFxrAxICWP-iTRrD68LHZg_2yIn7ArcaB",
             .lazy = true,
         },
         // The QPACK vectors of qpackers/qifs, which tools/qpack_vectors.zig decodes (decisions 25
@@ -46,8 +46,8 @@
         // is not lazy: a project that depends on colibri fetches it, and stdx fetches chapulin for
         // it.
         .stdx = .{
-            .url = "git+https://github.com/c4milo/stdx#656486d181921231099f928fa3fc5ff1365faab9",
-            .hash = "stdx-0.14.0-BD60tuhucgBzJmelVTFOHks85IYHhFDlTkp-ES5HQAPp",
+            .url = "git+https://github.com/c4milo/stdx#4af769c02c59ddad99a5db3c1ffbe7bfe0456a87",
+            .hash = "stdx-0.14.0-BD60ts0DcwCHn4nSshWlxvFMLtTJNID6D0MsHOGEhJ9a",
         },
     },
     .paths = .{
