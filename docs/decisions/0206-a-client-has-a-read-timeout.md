@@ -1,4 +1,4 @@
-# Decision 206: A client can bound the silence of its server
+# Decision 206: A client has a read timeout, off by default
 
 [All decisions](../decisions.md) · Section: [The h2 connection](../decisions.md#the-h2-connection)
 
@@ -9,7 +9,7 @@ A server can take a request and never answer. Over TCP, nothing told the client.
 colibri on its own loop wrote a limit of its own, and no two were the same.
 
 The choices:
-1. `client.Timeouts.silence_ns` is the limit, and null is the default. A stream of events can be silent for
+1. `client.Timeouts.read_ns` is the limit, and null is the default. A stream of events can be silent for
    an hour, and a request can take a long time to answer. Only the program knows its longest pause.
 2. The pool applies the limit to each TCP connection, as it does for the handshake
    ([decision 204](0204-a-client-bounds-the-tls-handshake.md)). So each kind of `colibri.Client` has it.
@@ -21,7 +21,7 @@ The choices:
 4. A new byte from the server starts the time again, and so do the bytes of a request's content. A byte that
    the program gives again, because the connection left it, does not. The bytes of a request's head do
    not. The system takes them for a dead server too, so a program that sends one request after another
-   would never see the silence.
+   would never reach the limit.
 5. A request that did not go out ends `refused`, and one that went out ends `closed`. The client closed the
    connection, so a body that runs until the server's close (RFC 9112 §6.3) is cut short, and ends
    `closed` too. The pool sends an idempotent request once more on a new connection (RFC 9110 §9.2.2)
@@ -40,6 +40,9 @@ acknowledges packets and never answers is not silent over QUIC. Over TCP it is, 
 TCP's acknowledgments.
 
 Alternatives that lost:
+- The names `silence_ns` and `idle_ns`. The owner ruled on 2026-12-26 that the first is odd. The second is the
+  server's limit for a connection with no request. This limit runs only while a request is open. nginx calls it
+  `proxy_read_timeout`: the longest wait between two reads, and not the time of the whole response.
 - A limit on each whole request. It ends a large download that works, and a program can apply it with
   `cancel`.
 - A limit that is on by default. It would close healthy streams of events in programs that exist.

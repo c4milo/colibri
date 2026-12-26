@@ -193,7 +193,7 @@ fn started_ns(config: anytype) u64 {
 
 /// A collector that reads nothing holds the last bytes of a request that the exporter gave up. The
 /// client then closes the connection, so the next request gets a new one (decision 206).
-const timeouts: client.Timeouts = .{ .silence_ns = constants.limits.trace_timeout_ns };
+const timeouts: client.Timeouts = .{ .read_ns = constants.limits.trace_timeout_ns };
 
 /// Starts the client of `exporter`, a pointer to a `TraceExporter`.
 fn start_client(exporter: anytype, config: anytype) @TypeOf(exporter.*).Client.InitError!void {

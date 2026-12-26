@@ -233,11 +233,11 @@ pub const World = struct {
                 .drop_ns = world.pick(?u64, &drops),
                 .connect_ns = world.pick(?u64, &connects),
                 .handshake_ns = world.pick(?u64, &handshakes),
-                .silence_ns = world.pick(?u64, &silences),
+                .read_ns = world.pick(?u64, &silences),
             },
             .idle_ms = world.pick(u64, &idles),
         };
-        if (world.honest()) return .{ .timeouts = .{ .drop_ns = null, .connect_ns = null, .handshake_ns = null, .silence_ns = null }, .idle_ms = secure.idle_timeout_ms };
+        if (world.honest()) return .{ .timeouts = .{ .drop_ns = null, .connect_ns = null, .handshake_ns = null, .read_ns = null }, .idle_ms = secure.idle_timeout_ms };
         return drawn;
     }
 

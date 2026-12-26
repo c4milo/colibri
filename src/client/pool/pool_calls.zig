@@ -222,7 +222,7 @@ pub fn deadline_ns(pool: anytype) ?u64 {
     var deadline: ?u64 = null;
     if (pool.capacity.quic and pool.quic_link.state == .running) deadline = pool.quic.deadline_ns();
     // Decisions 146, 204 and 206: the end of each h11 drop, of each TLS handshake's time and of each
-    // server's silence.
+    // read timeout.
     for (pool.tcp, pool.tcp_links) |*connection, link| {
         if (link.state != .running) continue;
         const until_ns = connection.deadline_ns() orelse continue;

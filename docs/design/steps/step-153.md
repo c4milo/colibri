@@ -1,18 +1,18 @@
-# Design §8 step 153: a limit on a server's silence, 2026-12-26
+# Design §8 step 153: a read timeout for a client, 2026-12-26
 
 [Design §8, the build plan](../../design.md#8-build-plan)
 
-This step adopts [decision 206](../../decisions/0206-a-client-can-bound-a-servers-silence.md). Two programs that
+This step adopts [decision 206](../../decisions/0206-a-client-has-a-read-timeout.md). Two programs that
 run colibri on a loop of their own each wrote such a limit. With it in the pool, both can use `.attached`.
 
 ## The change
 
 | Name | What it does |
 | --- | --- |
-| `client.Timeouts.silence_ns` | how long the server of a TCP connection may stay silent, null by default |
+| `client.Timeouts.read_ns` | the read timeout: the longest wait for the next byte of a TCP connection while a request is open; null by default |
 
 `src/client/connection/connection_deadlines.zig` holds the instants that a TCP connection waits for: the end of
-the handshake's time, of h11's drop and of the silence.
+the handshake's time, of h11's drop and of the read timeout.
 
 `src/colibri/client_tcp.zig` closes the socket of a connection that is over when its peer takes none of the last
 bytes for the limit. A turn of a client now reads what arrived before it applies a deadline.

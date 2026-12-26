@@ -308,10 +308,10 @@ pub fn cancel_late(state: anytype, out: *operation_table.Outbox, now_ns: u64) vo
 }
 
 /// Closes each socket that the pool is done with and whose peer took none of the last bytes for the
-/// time of `silence_ns` (decision 206). Without it, a peer that reads nothing would hold the socket,
+/// time of `read_ns` (decision 206). Without it, a peer that reads nothing would hold the socket,
 /// and with it the slot and a shutdown.
 pub fn close_stuck(state: anytype, now_ns: u64) void {
-    if (state.pool_config.timeouts.silence_ns == null) return;
+    if (state.pool_config.timeouts.read_ns == null) return;
     for (0..state.sockets.len) |slot| {
         const at_ns = stuck_at(state, slot) orelse continue;
         if (at_ns > now_ns) continue;
@@ -326,7 +326,7 @@ fn stuck_at(state: anytype, slot: usize) ?u64 {
     const socket = &state.sockets[slot];
     if (!socket.live or !socket.closing or socket.stopped()) return null;
     const from_ns = state.connections[slot].send_from_ns orelse return null;
-    return connect_deadline(from_ns, state.pool_config.timeouts.silence_ns);
+    return connect_deadline(from_ns, state.pool_config.timeouts.read_ns);
 }
 
 /// The soonest instant a connect in flight ends at, or a closing socket does, or null for none.

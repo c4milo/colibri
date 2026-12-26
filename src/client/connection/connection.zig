@@ -83,8 +83,8 @@ pub const Config = struct {
     drop_ns: ?u64 = constants.policy.drop_timeout_ns,
     /// How long the TLS handshake may take, or null for no limit (decision 204).
     handshake_ns: ?u64 = constants.policy.handshake_timeout_ns,
-    /// How long the server may stay silent, or null for no limit (decision 206).
-    silence_ns: ?u64 = null,
+    /// The read timeout: how long the server may send nothing, or null for no limit (decision 206).
+    read_ns: ?u64 = null,
 };
 
 /// What one connection starts with beside the configuration it shares with the others.
@@ -131,8 +131,8 @@ pub const Connection = struct {
     tls_client: tls.record.Client,
     /// When the TLS handshake runs out (decision 204). Null until its first call, and for no limit.
     handshake_until_ns: ?u64,
-    /// When the server's silence began (decision 206), or null while the server has no next step.
-    silent_from_ns: ?u64,
+    /// When the wait for the server's next byte began (decision 206), or null while the server has no next step.
+    read_from_ns: ?u64,
     /// The bytes the last `receive` left with the caller, which gives them again.
     input_left: usize,
     /// The protocol's bytes opened from records and not yet read.
@@ -188,7 +188,7 @@ pub const Connection = struct {
         connection.config = config;
         connection.session = .none;
         connection.handshake_until_ns = null;
-        connection.silent_from_ns = null;
+        connection.read_from_ns = null;
         connection.input_left = 0;
         connection.plain_in_len = 0;
         connection.unread_len = 0;

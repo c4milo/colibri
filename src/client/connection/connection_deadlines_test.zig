@@ -1,4 +1,4 @@
-//! The tests of the limit on a silent server (decision 206, design §8 step 153): when its time
+//! The tests of the read timeout (decision 206, design §8 step 153): when its time
 //! starts, which bytes start it again, and how the connection ends.
 const std = @import("std");
 const support = @import("connection_test_support.zig");
@@ -16,12 +16,12 @@ const empty_length: []const support.Header = &.{.{ .name = "Content-Length", .va
 const body_len: usize = 64;
 var body: [body_len]u8 = undefined;
 
-fn start(protocol: Protocol, silence_ns: ?u64) !void {
+fn start(protocol: Protocol, read_ns: ?u64) !void {
     try support.start_configured(.{
         .cpu_features = .none(),
         .authority = support.authority,
         .protocols = support.only(protocol),
-        .silence_ns = silence_ns,
+        .read_ns = read_ns,
     });
 }
 
@@ -119,7 +119,7 @@ test "decision 206: a byte of the server starts the time again, and a call with 
     try testing.expectEqual(later_ns + limit_ns, connection.deadline_ns());
 }
 
-test "decision 206: a new request does not hide the silence, and content that goes out does" {
+test "decision 206: a new request does not hide a silent server, and content that goes out does" {
     try start(.h2, limit_ns);
     var first = get();
     _ = try connection.request(&first.request, &first.response);

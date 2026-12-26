@@ -150,7 +150,7 @@ pub const World = struct {
         const drops = [_]?u64{ client.constants.policy.drop_timeout_ns, 0, limits.drop_short_ns, null };
         const drop_ns = world.pick(?u64, &drops);
         const silences = [_]?u64{ null, 0, limits.drop_short_ns };
-        const silence_ns = world.pick(?u64, &silences);
+        const read_ns = world.pick(?u64, &silences);
         world.config = .{
             .cpu_features = .none(),
             .authority = "pool.test",
@@ -160,7 +160,7 @@ pub const World = struct {
             .requests = world.pick(u16, &limits.request_counts),
             .connection_requests = world.pick(u16, &limits.request_counts),
             // An honest seed ends no drop and no connection for its time.
-            .timeouts = if (world.honest()) .{ .drop_ns = null } else .{ .drop_ns = drop_ns, .silence_ns = silence_ns },
+            .timeouts = if (world.honest()) .{ .drop_ns = null } else .{ .drop_ns = drop_ns, .read_ns = read_ns },
         };
         const counts: Pool.Counts = .{ .tcp_connections = world.config.tcp_connections, .requests = world.config.requests, .connection_requests = world.config.connection_requests };
         const memory = world.pool_memory[0..Pool.memory_bytes(counts)];
