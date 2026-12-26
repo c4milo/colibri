@@ -7,6 +7,9 @@ the same day, with the answers at its end. This decision amends decisions 150 (r
 156 and 158 (ruling 6). The owner cut v0.15.0 from main without step 44 on the same day, so this
 decision ships in v0.16.0.
 
+[Decision 204](0204-a-server-and-a-client-join-the-programs-reactor.md) amends this one on 2026-12-26: a
+build with Rotor has a third kind, `.shared`, whose configuration names Rotor's types.
+
 Context:
 - Decision 156 put `*rotor.SharedLoop`, `rotor.BufferGroup` and `rotor.NamedSchedulingGroup`
   in the configuration of `.shared`. Its handler runs from a `rotor.Task`, and its work runs

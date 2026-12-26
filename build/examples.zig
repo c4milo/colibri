@@ -18,13 +18,12 @@ pub const Project = struct { name: []const u8, description: []const u8 };
 /// The package the examples run over, which `zig build examples` tests and which has no `run`.
 pub const harness = "harness";
 
-/// Each example, in the order examples/README.md lists them. Two bind a loopback port:
-/// `colibri_server` through `colibri`, and `colibri_shared_rotor` in its own adapter of `.hosted`
-/// objects (decision 159). Every other one runs over the harness's in-memory links.
+/// Each example, in the order examples/README.md lists them. Two bind a loopback port
+/// through `colibri`: `colibri_server` and `colibri_shared_rotor` (decisions 159 and 204). Every other one runs over the harness's in-memory links.
 pub const projects = [_]Project{
     .{ .name = "colibri_server", .description = "Run colibri.Server and colibri.Client on colibri's own Rotor loop" },
     .{ .name = "colibri_hosted", .description = "Run a hosted server and client in memory" },
-    .{ .name = "colibri_shared_rotor", .description = "Run hosted objects in a program's own Rotor adapter" },
+    .{ .name = "colibri_shared_rotor", .description = "Run a server, a client and a long job on the program's own Rotor reactor" },
     .{ .name = "server_exchange", .description = "Run server.Engine over TCP and QUIC with a server.Router" },
     .{ .name = "server_stream", .description = "Run a stream route that answers as the body arrives" },
     .{ .name = "server_form", .description = "Read two forms by hand and by field name" },

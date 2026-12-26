@@ -18,6 +18,7 @@ const client = @import("client");
 const host = @import("host.zig");
 const operation_table = @import("operation_table.zig");
 const datagram_socket = @import("datagram_socket.zig");
+const pending_sockets = @import("pending_sockets.zig");
 const socket_module = @import("socket.zig");
 const client_tcp = @import("client_tcp.zig");
 
@@ -124,6 +125,7 @@ pub fn reset(state: anytype) void {
     state.connections = @splat(client_tcp.Connection.empty);
     state.pending = .initEmpty();
     state.touched = .initEmpty();
+    pending_sockets.reset(state);
     state.operations = .empty;
     // Each turn reads the pool's events first, so a request made before the first turn leaves
     // in it.
@@ -170,7 +172,7 @@ pub fn turn(run: anytype, now_ns: u64, operations: []host.Operation) host.Turn {
 /// program reads it before it waits. The end of a `fetch` counts too, for the program that called
 /// it waits for that end (decision 183).
 pub fn wait(state: anytype, full: bool) host.Wait {
-    if (full or state.undrained or state.pending.count() > 0 or state.handler_ran) return .now;
+    if (full or state.undrained or pending_sockets.left(state) or state.handler_ran) return .now;
     const pool_ns = state.pool.deadline_ns();
     const connect_ns = client_tcp.next_deadline(state);
     if (pool_ns == null and connect_ns == null) return .none;
@@ -320,6 +322,7 @@ const Waiting = struct {
     undrained: bool = false,
     handler_ran: bool = false,
     pending: std.bit_set.IntegerBitSet(1) = .initEmpty(),
+    round: void = {},
     pool: Pool = .{},
     connections: [1]Connection = .{.{}},
 };

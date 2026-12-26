@@ -1,5 +1,6 @@
 //! What each kind of `colibri.Server` does at `init` and at `deinit` (decision 159). `private`
-//! binds through colibri's own Rotor host. `hosted` takes the sockets that the program's host
+//! binds through colibri's own Rotor host. `shared` binds the same way, and joins the program's
+//! reactor (decision 204). `hosted` takes the sockets that the program's host
 //! opened, and starts the engine. `server.zig` picks one by the kind's name, so the type function
 //! holds no branch for the kind.
 const std = @import("std");
@@ -14,6 +15,8 @@ const server_udp = @import("server_udp.zig");
 const server_bind = @import("server_bind.zig");
 const host = @import("host.zig");
 const rotor_host = @import("rotor_host.zig");
+const rotor_host_shared = @import("rotor_host_shared.zig");
+const errors = @import("errors.zig");
 const entropy = @import("rotor_host_entropy.zig");
 
 const Identity = identity_module.Identity;
@@ -27,6 +30,11 @@ pub const private = struct {
     /// Reads the identity, binds the listener, and opens the UDP socket on the listener's port
     /// when the server serves h3.
     pub fn init(state: anytype, config: *const Config, quic_slots: bool) InitError!void {
+        return load_and_bind(state, config, quic_slots);
+    }
+
+    /// The same, for `config`, a pointer to the `Config` of `private` or of `shared`.
+    fn load_and_bind(state: anytype, config: anytype, quic_slots: bool) InitError!void {
         const listener = @TypeOf(state.*).listener;
         state.host.prepare();
         // Decision 150 ruling 9: a program that passes no context gets one of its engine's
@@ -51,6 +59,61 @@ pub const private = struct {
     /// Closes the listener and the UDP socket when `run` did not close them.
     pub fn deinit(state: anytype) void {
         state.host.close_open();
+    }
+};
+
+/// A server on a Rotor reactor that the program owns and ticks (decision 204).
+pub const shared = struct {
+    /// What a `.shared` server binds, how it answers, and where it runs: `ServerConfig`, with the
+    /// reactor and the group. A program writes it as a literal, so it has no public name (decision
+    /// 156 ruling 2).
+    pub const Config = struct {
+        /// The program's reactor, from its `shared()`. The program ticked it once before `init`,
+        /// with a wait of 0, so its clock has a reading. It holds `operations_max` operations for
+        /// this server, beside those of the program's other parts.
+        loop: *rotor_host_shared.SharedLoop,
+        /// The scheduling group that the server's turns run in. Its shares decide how often they run
+        /// while other groups of the reactor have work.
+        group: rotor_host_shared.SchedulingGroup,
+        host: []const u8 = "127.0.0.1",
+        port: u16 = 0,
+        identity: ?Identity = null,
+        /// The seconds since 1970 at `init`, when the server starts (decision 161).
+        unix_seconds: u64,
+        crypto: ?stdx.crypto.Context = null,
+        ticket_key: ?[tls.constants.protocol.server_key_len]u8 = null,
+        ticket_key_previous: ?[tls.constants.protocol.server_key_len]u8 = null,
+        engine: server.Config,
+    };
+
+    /// What `.private` returns at `init` and at the start of `run`, and a refusal of the reactor.
+    pub const InitError = server_module.InitError || server.StartError || errors.JoinError;
+
+    pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime datagrams: bool) type {
+        if (datagrams) @compileError("colibri: a .shared Server holds no QUIC connection yet; set .quic_connections = 0 (decision 204)");
+        // The table of sockets holds the connections' sockets, and those of a server with none.
+        const tcp_connections = sockets_max - server_loop.sockets_max(0);
+        return rotor_host_shared.Host(sockets_max, operations_max, server_loop.slot_count(tcp_connections));
+    }
+
+    /// Binds as `.private` does, starts the engine at the reactor's instant, and joins the reactor.
+    pub fn init(state: anytype, config: *const Config, quic_slots: bool) InitError!void {
+        const now_ns = config.loop.now_ns();
+        if (now_ns == 0) return error.LoopNotTicked;
+        try private.load_and_bind(state, config, quic_slots);
+        errdefer {
+            state.host.close_open();
+            server_module.wipe_keys(state);
+        }
+        try server_loop.start(state, .{ .unix_seconds = config.unix_seconds, .monotonic_ns = now_ns });
+        try state.host.join(config.loop, config.group, state, server_loop);
+    }
+
+    /// Leaves the reactor and closes the listener. Before `stopped()` holds, an operation may still
+    /// name the server's memory, so the server halts (decision 159, rule 2).
+    pub fn deinit(state: anytype) void {
+        if (!state.stopped()) std.debug.panic("colibri: deinit of a .shared object before stopped() (decision 159, rule 2)", .{});
+        state.host.leave();
     }
 };
 

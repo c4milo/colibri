@@ -1,7 +1,8 @@
 //! A server that runs `server.Engine` (decision 150): h11 and h2 over TCP, and h3 over QUIC on a
 //! UDP socket. A program places one, as it places an engine, and keeps it in place while it runs.
 //! Its driver (`server_loop.zig`) does no I/O (decision 159). With `.private`, colibri's own Rotor
-//! host (`rotor_host.zig`) binds one port for TCP and UDP and runs the loop. With `.hosted`, the
+//! host (`rotor_host.zig`) binds one port for TCP and UDP and runs the loop. With `.shared`, colibri
+//! binds the port, and serves on a Rotor reactor that the program ticks (decision 204). With `.hosted`, the
 //! program's host opened the sockets before `init`, and calls `turn` and `complete`.
 const std = @import("std");
 const assert = std.debug.assert;
@@ -64,10 +65,11 @@ pub const InitError = identity_module.LoadError || errors.BindError;
 
 pub const RunError = errors.RunError;
 
-/// A server whose engine holds `capacity`'s connections, on colibri's own loop (`.private`) or on
-/// the program's (`.hosted`). Each kind has the same calls. A call that the kind does not have is
-/// a compile error with colibri's message (decision 156 ruling 4 as amended). `.private` runs on
-/// Rotor, so a build with no Rotor refuses it the same way (decision 159).
+/// A server whose engine holds `capacity`'s connections, on colibri's own loop (`.private`), on
+/// the program's Rotor reactor (`.shared`), or on any loop of the program's (`.hosted`). Each kind
+/// has the same calls. A call that the kind does not have is a compile error with colibri's
+/// message (decision 156 ruling 4 as amended). `.private` and `.shared` run on Rotor, so a build
+/// with no Rotor refuses them the same way (decision 159).
 pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind) type {
     comptime host.require_rotor(kind);
     return struct {
@@ -125,6 +127,9 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         /// The entries a completion named since their last step, and the sockets a turn changed.
         pending: Bits,
         touched: Bits,
+        /// On `.shared`, the entries left of the round that the turns step now
+        /// (`pending_sockets.zig`).
+        round: if (kind == .shared) Bits else void,
         /// Whether a read of the engine's events stopped at its bound.
         undrained: bool,
         /// Where each `receive` of the engine writes what it took and the event it reports
@@ -141,14 +146,18 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         over: bool,
         /// A `turn` or a `complete` runs, and the router with it (decision 159, rule 4).
         in_turn: bool,
-        /// colibri's own Rotor host of `.private`: the loop and the descriptors
-        /// (`rotor_host.zig`).
+        /// colibri's own Rotor host: the loop and the descriptors of `.private`
+        /// (`rotor_host.zig`), or what `.shared` keeps on the program's reactor
+        /// (`rotor_host_shared.zig`).
         host: Host,
 
         /// Keeps the router, a pointer to the program's `server.Router`, and `context`, which
         /// each route's function takes, and reads the identity.
         /// - `.private` binds the listener and the UDP socket, so `port()` holds the port bound
         ///   once `init` returns. The server runs on Rotor's own loop (decision 150 ruling 10).
+        /// - `.shared` binds as `.private` does, and starts the engine. It serves in the ticks of
+        ///   the reactor that the configuration names, which the program ticked once before
+        ///   (decision 204).
         /// - `.hosted` starts the engine, and does no I/O. Its host opened the sockets.
         /// colibri keeps no pointer to `config` after `init` (decision 158 ruling 2).
         pub fn init(self: *Self, config: *const Kinded.Config, router: anytype, context: anytype) Kinded.InitError!void {
@@ -170,8 +179,8 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         /// Closes the listener and the UDP socket of `.private`, and wipes the private key, the
         /// cookie key and both ticket keys. The program calls it after `init` returns, and after `run` returns when it
         /// calls `run`. It does not close a socket that `run` closed: the system can give that
-        /// number to another file of the program. A hosted server's host calls it once
-        /// `stopped()` holds (decision 159, rule 2).
+        /// number to another file of the program. The program calls it on a `.shared` or a hosted
+        /// server once `stopped()` holds (decision 159, rule 2).
         pub fn deinit(self: *Self) void {
             Kinded.deinit(self);
             wipe_keys(self);
@@ -179,7 +188,7 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
 
         /// The port the server bound: the configured one, or the one the system chose for 0.
         pub fn port(self: *const Self) u16 {
-            comptime host.require(kind, .private, "colibri: a .hosted Server has no port(); its host bound the sockets (decision 159)");
+            comptime host.refuse(kind, .hosted, "colibri: a .hosted Server has no port(); its host bound the sockets (decision 159)");
             assert(self.host.bound_port != 0);
             return self.host.bound_port;
         }
@@ -188,7 +197,8 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         /// that `init` took (decision 150). The loop runs here because a Rotor loop belongs to the
         /// thread that starts it.
         pub fn run(self: *Self) RunError!void {
-            comptime host.require(kind, .private, "colibri: a .hosted object has no run(); its host calls turn() and complete() (decision 159)");
+            comptime host.refuse(kind, .hosted, "colibri: a .hosted object has no run(); its host calls turn() and complete() (decision 159)");
+            comptime host.refuse(kind, .shared, "colibri: a .shared object has no run(); the program ticks its reactor (decision 204)");
             host.refuse_inside(self.in_turn, "run()");
             assert(self.host.open(listener));
             defer self.host.close_open();
@@ -205,7 +215,8 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         /// which the host does (decision 159). The host calls it again at the instant that the
         /// returned `Wait` names, after a completion, and after a program's call.
         pub fn turn(self: *Self, now_ns: u64, operations: []host.Operation) host.Turn {
-            comptime host.require(kind, .hosted, "colibri: a .private object has no turn(); run() calls it on colibri's own loop (decision 159)");
+            comptime host.refuse(kind, .shared, "colibri: a .shared object has no turn(); the ticks of the program's reactor run it (decision 204)");
+            comptime host.refuse(kind, .private, "colibri: a .private object has no turn(); run() calls it on colibri's own loop (decision 159)");
             return server_loop.turn(self, now_ns, operations);
         }
 
@@ -213,7 +224,8 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         /// the host lends the bytes for the call alone. A completion of an operation that the
         /// server does not hold is a halt (decision 159, rule 6).
         pub fn complete(self: *Self, completion: *const host.Completion, now_ns: u64) void {
-            comptime host.require(kind, .hosted, "colibri: a .private object has no complete(); run() calls it on colibri's own loop (decision 159)");
+            comptime host.refuse(kind, .shared, "colibri: a .shared object has no complete(); the ticks of the program's reactor run it (decision 204)");
+            comptime host.refuse(kind, .private, "colibri: a .private object has no complete(); run() calls it on colibri's own loop (decision 159)");
             server_loop.complete(self, completion, now_ns);
         }
 
@@ -223,7 +235,9 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         /// that the route waits for. A hosted server's host calls `turn` after a call that a
         /// route did not make.
         pub fn wake(self: *Self, handle: server.RequestHandle) bool {
-            return pump.wake(self, handle);
+            const is_open = pump.wake(self, handle);
+            self.ask_turn();
+            return is_open;
         }
 
         /// Seals the server's next session tickets under `key`, which it copies. The current key
@@ -239,15 +253,23 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         }
 
         /// Asks the server to stop: it takes no new connection, ends each one it holds, and
-        /// `stopped()` then holds, and `run` returns. On `.private` any thread may call it. A
-        /// hosted server's host calls `turn` after it.
+        /// `stopped()` then holds, and `run` returns. On `.private` any thread may call it, and
+        /// on `.shared` the reactor's thread alone. A hosted server's host calls `turn` after it.
         pub fn shutdown(self: *Self) void {
             self.stopping.store(true, .release);
+            self.ask_turn();
+        }
+
+        /// Asks the reactor of `.shared` for a turn, after a program's call that left work. A call
+        /// from a route needs none, since its turn goes on.
+        fn ask_turn(self: *Self) void {
+            if (kind == .shared and !self.in_turn) self.host.ask_turn();
         }
 
         /// Whether the server stopped: the engine ended each connection after `shutdown`, each
         /// socket is free, and each operation had its final completion (decision 159, rule 1).
         pub fn stopped(self: *const Self) bool {
+            if (kind == .shared and self.host.has_turn_left()) return false;
             return server_loop.finished(self);
         }
     };
@@ -434,6 +456,7 @@ test "decision 150: an init that fails after it reads the key wipes the key and 
 test {
     _ = @import("server_tcp_test.zig");
     _ = @import("rotor_host_server_test.zig");
+    _ = @import("rotor_host_shared_test.zig");
     _ = @import("server_udp_test.zig");
     _ = @import("server_stream_test.zig");
     _ = @import("fake_host_test.zig");

@@ -135,8 +135,8 @@ const colibri = b.dependency("colibri", .{ .target = target, .release = true });
 
 - `colibri` is the one module the package exports ([decision
   170](decisions/0170-the-package-exports-one-module-colibri.md)).
-- `.rotor = true` fetches [Rotor](https://github.com/c4milo/rotor), the loop of `.private`. Without
-  it, a `.private` object does not compile, and the compiler names the line to add
+- `.rotor = true` fetches [Rotor](https://github.com/c4milo/rotor), the loop of `.private` and
+  `.shared`. Without it, an object of either kind does not compile, and the compiler names the line to add
   ([decision 159](decisions/0159-colibriclient-and-colibriserver-take-a-host.md)).
 - `.release = true` builds ReleaseSafe. colibri offers Debug and ReleaseSafe only, because its
   assertions stay on in production.
@@ -243,7 +243,8 @@ var bound_server: BoundServer align(@alignOf(BoundServer)) = undefined;
 From [`tools/consumer/main.zig`](../tools/consumer/main.zig): `colibri.Server(capacity, kind)` binds
 one port and runs `server.Engine` ([decision
 150](decisions/0150-colibri-binds-reads-its-files-and.md)). `kind` is `.private`, on colibri's own
-Rotor loop, or `.hosted`, on [your loop](#host-colibri-on-your-own-loop). The [quick
+Rotor loop, `.shared`, on [your Rotor reactor](#share-one-rotor-reactor), or `.hosted`, on [your
+loop](#host-colibri-on-your-own-loop). The [quick
 start](#quick-start-serve-a-route-and-fetch-it) shows `init` and `run`.
 
 - Place the server once, outside any stack frame, and do not move it.
@@ -285,8 +286,8 @@ std.crypto.secureZero(u8, &next_ticket_key);
 ```
 
 - The current key becomes the previous one, so a client keeps its ticket across one change.
-- Call `set_ticket_key` on the server's thread: between two calls on `.hosted`, or from a route or
-  a middleware on `.private`.
+- Call `set_ticket_key` on the server's thread: between two calls on `.hosted`, between two ticks on
+  `.shared`, or from a route or a middleware.
 - For more cores, start more servers on one port. Each binds with SO_REUSEPORT
   ([decision 173](decisions/0173-a-servers-udp-socket-shares-its.md)).
 - An h3 client whose address changes can then reach another server, and opens a new connection.
@@ -388,8 +389,8 @@ http_client.cancel(id);
 
 - An h11 connection then reads and drops the rest of the response for `timeouts.drop_ns`
   ([decision 146](decisions/0146-an-h11-client-bounds-the-drop.md) ruling 3).
-- On `.private`, `cancel(id)` takes the instant of the last turn of colibri's loop. A hosted
-  client's call is `cancel(id, now_ns)`, with your loop's instant.
+- On `.private`, `cancel(id)` takes the instant of the last turn of colibri's loop. On `.shared`, it takes
+  the reactor's instant. A hosted client's call is `cancel(id, now_ns)`, with your loop's instant.
 
 `colibri.ClientConfig` holds three fields, each with no default:
 
@@ -458,6 +459,59 @@ The `server` and `client` modules name each concept once, the same for h11, h2 a
 | bytes | octets | octets | octets | octets |
 | an exchange | a request/response exchange | | | |
 
+## Share one Rotor reactor
+
+```zig
+try shared_server.init(&.{
+    .loop = reactor.shared(),
+    .group = serving,
+    .unix_seconds = unix_seconds,
+    .engine = .{ .cpu_features = cpu_features },
+}, &router, &router_context);
+```
+
+From [`examples/colibri_shared_rotor/main.zig`](../examples/colibri_shared_rotor/main.zig): a `.shared`
+object runs on a `rotor.Reactor(rotor.Loop)` that your program owns ([decision
+204](decisions/0204-a-server-and-a-client-join-the-programs-reactor.md)). Several servers, clients and
+parts of your program then run on one thread, with no lock and no adapter of yours.
+
+- Pass `.rotor = true` to the package, and depend on the Rotor that colibri pins.
+- Give the reactor room. `Options.loop.operations` holds `operations_max` of each object and your own
+  operations. A reactor that is full halts the program with a message that names the option.
+- Tick the reactor once with a wait of 0 before `init`, or `init` returns `error.LoopNotTicked`.
+- Each object takes one of the reactor's places for a poller. With none left, `init` returns
+  `error.PollersFull`.
+- An object holds TCP connections alone for now. Set `.quic_connections = 0` on a server and
+  `.quic = false` on a client.
+
+A *scheduling group* is a set of tasks with a share of the thread. Its shares count only while other
+groups have work too:
+
+```zig
+const serving = try reactor.reserve_scheduling_group(serving_shares);
+const background = try reactor.reserve_scheduling_group(background_shares);
+```
+
+- An object takes its turns in the group that you name, and pays a unit for each operation that a turn
+  starts. One turn does the work of 32 sockets at most, and the next turn goes on where it stopped.
+- Rotor stops no task while it runs. Cut long work of your own into short slices, as the example's `Job`
+  does.
+- One reactor is one thread. For work that must not slow down the others at all, make a second reactor
+  on a thread of its own.
+
+Then tick the reactor. The turns and the events of each object happen inside the tick, and only the
+events of your own operations come back:
+
+```zig
+const count = try reactor.tick(&events, tick_wait_ns_max);
+```
+
+- The tick ends at the deadline of an object, also when you ask for a longer wait.
+- Call `request`, `cancel`, `wake`, `set_ticket_key`, `set_destination` and `shutdown` on the
+  reactor's thread, from a handler, from a route or between two ticks. The next tick acts on them.
+- `run`, `fetch`, `turn` and `complete` do not compile on a `.shared` object.
+- To stop, call `shutdown`, tick until `stopped()` holds, and then call `deinit`.
+
 ## Host colibri on your own loop
 
 ```zig
@@ -481,8 +535,7 @@ operations it needs, and your loop gives back one completion for each ([decision
 and needs no Rotor.
 
 - It has the calls of `.private` except `run`, `fetch`, `port` and the bind.
-- [`examples/colibri_shared_rotor/main.zig`](../examples/colibri_shared_rotor/main.zig) hosts a server and a
-  client on one Rotor loop beside a timer.
+- On a Rotor loop of your own, use [`.shared`](#share-one-rotor-reactor), which needs no adapter.
 - Only `.private` has published numbers ([decision
   32](decisions/0032-real-numbers-come-from-linux-and.md)).
 
@@ -517,13 +570,6 @@ and needs no Rotor.
 7. To stop, call `shutdown`, then `turn` and `complete` until `stopped()` holds, then `deinit`.
    Then close your sockets.
 
-```zig
-for (waits) |wait| wait_ns = @min(wait_ns, wait.timeout_ns(loop.now_ns(), tick_wait_ns_max));
-```
-
-From [`examples/colibri_shared_rotor/main.zig`](../examples/colibri_shared_rotor/main.zig): the
-tick waits as the turns of a server and a client asked, and at most 100 ms.
-
 The operations are `connect`, `accept`, `receive`, `send`, `receive_datagram`, `send_datagram`,
 `shutdown_send`, `close` and `cancel`:
 
@@ -552,29 +598,6 @@ colibri halts with its message when a host breaks one of these rules:
    before your loop waits.
 6. `now_ns` never goes back: in `turn`, in `complete`, in a hosted client's `cancel`, and from the
    `now` of `init`. A completion with an id that colibri does not hold halts.
-
-### A shared Rotor loop
-
-colibri exports no Rotor adapter, so your program writes one of about 140 lines. From
-[`examples/colibri_shared_rotor/main.zig`](../examples/colibri_shared_rotor/main.zig), the adapter puts its
-own tag in the high 32 bits of each `user_data`, and colibri's `OperationId` in the low 32 bits:
-
-```zig
-fn user_data(owner: Owner, kind: Kind, socket: u16, id: colibri.OperationId) u64 {
-    const tag: Tag = .{ .socket = socket, .kind = @intFromEnum(kind), .owner = owner };
-    return @as(u64, @as(u32, @bitCast(tag))) << 32 | @intFromEnum(id);
-}
-```
-
-Each event of a tick goes to its owner by that tag:
-
-```zig
-switch (tag.owner) {
-    .server => server_adapter.complete(tag, id, event),
-    .client => client_adapter.complete(tag, id, event),
-    .timer => on_timer(),
-}
-```
 
 ### Other loops
 
@@ -1469,7 +1492,7 @@ the owner has not ruled yet). From
 greeted = ctx.client_address();
 ```
 
-- A `.private` server asks the system for the address of each socket that it accepts. A `.hosted`
+- A `.private` or `.shared` server asks the system for the address of each socket that it accepts. A `.hosted`
   server gets it from its host. A program on `server.Engine` gives it to `accept`, and
   `engine.client_address(connection)` gives it back.
 - Treat null as a client that you do not know. A limit by address refuses such a request, or

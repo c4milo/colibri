@@ -2,7 +2,8 @@
 //! and h2 over TCP, and h3 over QUIC on a UDP socket. It is the counterpart of `colibri.Server`. It
 //! owns the TCP sockets, the UDP socket, and the pool. Its driver (`client_loop.zig`) does no I/O
 //! (decision 159). With `.private`, colibri's own Rotor host (`rotor_host.zig`) opens the sockets
-//! and runs the loop and its clock. With `.hosted`, the program's host opened the UDP sockets
+//! and runs the loop and its clock. With `.shared`, colibri opens the sockets, and works on a Rotor
+//! reactor that the program ticks (decision 204). With `.hosted`, the program's host opened the UDP sockets
 //! before `init`, and calls `turn` and `complete`. A program places one, hands it requests, and
 //! keeps it in place while it runs.
 const std = @import("std");
@@ -57,10 +58,10 @@ pub const ClientCapacity = struct {
 };
 
 /// A client whose pool holds `capacity`'s connections and requests, on colibri's own loop
-/// (`.private`) or on the program's (`.hosted`). Each kind has the same calls. A call that the
-/// kind does not have is a compile error with colibri's message (decision 156 ruling 4 as
-/// amended). `.private` runs on Rotor, so a build with no Rotor refuses it the same way (decision
-/// 159).
+/// (`.private`), on the program's Rotor reactor (`.shared`), or on any loop of the program's
+/// (`.hosted`). Each kind has the same calls. A call that the kind does not have is a compile
+/// error with colibri's message (decision 156 ruling 4 as amended). `.private` and `.shared` run
+/// on Rotor, so a build with no Rotor refuses them the same way (decision 159).
 pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind) type {
     comptime host.require_rotor(kind);
     return struct {
@@ -129,6 +130,8 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// The sockets a completion named since their last step, and the sockets a turn changed.
         pending: Bits,
         touched: Bits,
+        /// On `.shared`, the sockets left of the round (`pending_sockets.zig`).
+        round: if (kind == .shared) Bits else void,
         /// Whether a read of the pool's events stopped at its bound, or a call left events to
         /// read.
         undrained: bool,
@@ -162,8 +165,8 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         latest_ns: u64,
         /// A `turn` or a `complete` runs, and the handler with it (decision 159, rule 4).
         in_turn: bool,
-        /// colibri's own Rotor host of `.private`: the loop and the descriptors
-        /// (`rotor_host.zig`).
+        /// colibri's own Rotor host: `.private`'s (`rotor_host.zig`), with the loop and the
+        /// descriptors, or `.shared`'s (`rotor_host_shared.zig`).
         host: Host,
 
         /// Keeps the handler, prepares the pool for the destination, and takes the UDP socket of
@@ -174,6 +177,8 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// Each runs inside a turn, on the object's thread, and may call `request`, `cancel`,
         /// `set_destination` and `shutdown`.
         /// - `.private` opens the UDP socket.
+        /// - `.shared` works in the ticks of the reactor that the configuration names, which the
+        ///   program ticked once before (decision 204).
         /// - `.hosted` does no I/O. Its host opened the UDP sockets.
         /// colibri keeps no pointer to `config` after `init` (decision 158 ruling 2).
         pub fn init(self: *Self, config: *const Kinded.Config, handler: anytype) InitError!void {
@@ -202,7 +207,8 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// - `.private` stops the loop that a `fetch` made and no `run` ended: it calls
         ///   `shutdown`, and runs the loop until each exchange has finished and each connection
         ///   has closed (decision 156 ruling 10). Then it closes each UDP socket that is open.
-        /// - `.hosted`: the host calls it once `stopped()` holds (decision 159, rule 2).
+        /// - `.shared` and `.hosted`: the program calls it once `stopped()` holds (decision 159,
+        ///   rule 2).
         /// It wipes each session ticket the client kept (decision 161).
         pub fn deinit(self: *Self) void {
             Kinded.deinit(self);
@@ -212,7 +218,7 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// Hands the pool a request and the response it fills, and returns the exchange's id. The
         /// program keeps both in place, and each slice they name, until the exchange's `finished`
         /// event (decision 124). It calls `request` on the object's thread: before `run` or from a
-        /// handler on `.private`, and between turns or from a handler on `.hosted`. After
+        /// handler on `.private`, and between turns or from a handler on the other kinds. After
         /// `shutdown` it returns `ShutDown`. The request and its response have whole bodies:
         /// `message.streamed` asks for nothing.
         pub fn request(self: *Self, message: *const client.Request, response: *client.Response) (client.RequestError || error{ShutDown})!client.RequestId {
@@ -225,6 +231,7 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
             const id = try self.pool.request(message, response);
             // The pool reports the open or the send the request needs at the next read.
             self.undrained = true;
+            self.ask_turn();
             return id;
         }
 
@@ -241,7 +248,8 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// - When the loop fails, the exchange ends with no result, and the program calls
         ///   `deinit`.
         pub fn fetch(self: *Self, options: *const FetchOptions) FetchError!FetchResult {
-            comptime host.require(kind, .private, "colibri: a .hosted object has no fetch(); call request() and read on_finished (decision 159)");
+            comptime host.refuse(kind, .shared, "colibri: a .shared object has no fetch(); call request() and read on_finished (decision 204)");
+            comptime host.refuse(kind, .hosted, "colibri: a .hosted object has no fetch(); call request() and read on_finished (decision 159)");
             host.refuse_inside(self.in_turn, "fetch()");
             return client_fetch.fetch(self, options);
         }
@@ -253,17 +261,27 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// `request`. The pool counts an h11 drop's time from the instant of the cancel (decision
         /// 146 ruling 3).
         /// - `.private`: `cancel(id)`, at the instant of the last turn of colibri's loop.
+        /// - `.shared`: `cancel(id)`, at the reactor's instant.
         /// - `.hosted`: `cancel(id, now_ns)`, at the host's instant, which never goes back
         ///   (non-negotiable 3, decision 159 as amended on 2026-11-10). The host calls `turn`
         ///   after it: a connection may have bytes to send for the end, such as h2's
         ///   RST_STREAM (RFC 9113 §8.1).
-        pub const cancel = if (kind == .hosted) cancel_at else cancel_at_latest;
+        pub const cancel = switch (kind) {
+            .private => cancel_at_latest,
+            .shared => cancel_now,
+            .hosted => cancel_at,
+        };
+
+        fn cancel_now(self: *Self, id: client.RequestId) void {
+            self.cancel_at(id, self.host.now_ns());
+            self.ask_turn();
+        }
 
         fn cancel_at(self: *Self, id: client.RequestId, now_ns: u64) void {
             // Decision 159, rule 6: the host's instant never goes back, so a later call may not
             // go before this one.
             host.record_instant(&self.latest_ns, now_ns);
-            // A hosted client has no `fetch`.
+            // Only a `.private` client has a `fetch`.
             assert(self.fetching == null);
             // Each turn reads the pool's events first, so `undrained` stays as it is.
             self.pool.cancel(id, now_ns);
@@ -286,9 +304,9 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// pool copies `destination`, which is over 16 bytes, so the call takes a pointer
         /// (TigerStyle, decision 159 as amended on 2026-11-10).
         pub fn set_destination(self: *Self, destination: *const client.Destination) void {
-            // The pool reports no event for the call, and each turn reads the pool's events
-            // first, so `undrained` stays as it is.
+            // Each turn reads the pool's events first, so `undrained` stays as it is.
             self.pool.set_destination(destination);
+            self.ask_turn();
         }
 
         /// Runs the pool on the thread that calls it until `shutdown`, and returns once each
@@ -296,7 +314,8 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// runs on this thread. The loop runs here because a Rotor loop belongs to the thread
         /// that starts it (decision 150 ruling 7). A program calls `run` once for each `init`.
         pub fn run(self: *Self) RunError!void {
-            comptime host.require(kind, .private, "colibri: a .hosted object has no run(); its host calls turn() and complete() (decision 159)");
+            comptime host.refuse(kind, .hosted, "colibri: a .hosted object has no run(); its host calls turn() and complete() (decision 159)");
+            comptime host.refuse(kind, .shared, "colibri: a .shared object has no run(); the program ticks its reactor (decision 204)");
             host.refuse_inside(self.in_turn, "run()");
             return client_loop.run_loop(self);
         }
@@ -306,7 +325,8 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// at the instant that the returned `Wait` names, after a completion, and after a
         /// program's call.
         pub fn turn(self: *Self, now_ns: u64, operations: []host.Operation) host.Turn {
-            comptime host.require(kind, .hosted, "colibri: a .private object has no turn(); run() calls it on colibri's own loop (decision 159)");
+            comptime host.refuse(kind, .shared, "colibri: a .shared object has no turn(); the ticks of the program's reactor run it (decision 204)");
+            comptime host.refuse(kind, .private, "colibri: a .private object has no turn(); run() calls it on colibri's own loop (decision 159)");
             return client_loop.turn(self, now_ns, operations);
         }
 
@@ -314,26 +334,35 @@ pub fn Client(comptime capacity: ClientCapacity, comptime kind: host.ObjectKind)
         /// the host lends the bytes for the call alone. A completion of an operation that the
         /// client does not hold is a halt (decision 159, rule 6).
         pub fn complete(self: *Self, completion: *const host.Completion, now_ns: u64) void {
-            comptime host.require(kind, .hosted, "colibri: a .private object has no complete(); run() calls it on colibri's own loop (decision 159)");
+            comptime host.refuse(kind, .shared, "colibri: a .shared object has no complete(); the ticks of the program's reactor run it (decision 204)");
+            comptime host.refuse(kind, .private, "colibri: a .private object has no complete(); run() calls it on colibri's own loop (decision 159)");
             client_loop.complete(self, completion, now_ns);
         }
 
         /// Asks the client to stop: `request` returns `ShutDown` from now on, and `stopped()` holds
         /// and `run` returns once each exchange has finished and each connection has closed. On
-        /// `.private` any thread may call it. A hosted client's host calls `turn` after it.
+        /// `.private` any thread may call it, and on `.shared` the reactor's thread alone. A hosted
+        /// client's host calls `turn` after it.
         pub fn shutdown(self: *Self) void {
             self.stopping.store(true, .release);
+            self.ask_turn();
+        }
+
+        /// Asks the reactor of `.shared` for a turn, unless the call comes from inside one.
+        fn ask_turn(self: *Self) void {
+            if (kind == .shared and !self.in_turn) self.host.ask_turn();
         }
 
         /// Whether the client stopped: the pool closed after `shutdown`, each TCP socket is free,
         /// and each operation had its final completion (decision 159, rule 1).
         pub fn stopped(self: *const Self) bool {
+            if (kind == .shared and self.host.has_turn_left()) return false;
             return client_loop.finished(self);
         }
     };
 }
 
-/// The type of the receive pool a client holds: the default one with QUIC, and none without.
+/// The receive pool a client holds: the default one with QUIC, and none without.
 fn receive_pool_type(quic: bool) type {
     return if (quic) client.ReceivePool(.{}) else void;
 }

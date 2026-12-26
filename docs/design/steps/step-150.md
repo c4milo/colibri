@@ -1,0 +1,69 @@
+# Design §8 step 150: a server and a client join the program's own Rotor reactor, 2026-12-26
+
+[Design §8, the build plan](../../design.md#8-build-plan)
+
+A program that runs a server beside a client, or beside work of its own, on one thread had to write an
+adapter from `.hosted` to Rotor. This step adds the kind `.shared` over TCP and adopts
+[decision 204](../../decisions/0204-a-server-and-a-client-join-the-programs-reactor.md).
+
+## The change
+
+| Name | What it does |
+| --- | --- |
+| `colibri.Server(capacity, .shared)` | A server on the reactor of the program. Its configuration is `ServerConfig` with `loop` and `group`. |
+| `colibri.Client(capacity, .shared)` | A client on it. Its configuration is `ClientConfig` with `loop` and `group`. |
+| `error.LoopNotTicked`, `error.PollersFull` | Why `init` refuses a reactor. |
+
+No name of `.private` or `.hosted` changed.
+
+- `src/colibri/rotor_host_shared.zig` joins an object to the reactor. It holds one Rotor completion for
+  each place of the operation table, the task and the poller.
+- `src/colibri/pending_sockets.zig` picks the sockets of a turn. On `.shared` it stops at
+  `sockets_per_turn_max` and goes on from there in the next turn. On the other kinds it takes them all.
+- `src/colibri/rotor_host.zig` keeps what both kinds do: open, bind, submit, and turn an event into a
+  completion.
+- `examples/colibri_shared_rotor/` runs a server, a client, a timer and a long job on one reactor. It has
+  no adapter now.
+
+## Tests
+
+`src/colibri/rotor_host_shared_test.zig` runs both objects on one reactor over loopback:
+
+- 40 connections, more than a turn steps, each answered twice.
+- A route of the server that makes a request of the client.
+- h2 over TLS, and the private key wiped after `deinit`.
+- A deadline of the server that ends the wait of a tick.
+- Other work that never ends: the objects go on, and a turn that did much gives the whole next tick to
+  that work.
+- `wake` and `cancel` between two ticks.
+- `deinit` that closes the listener, and a second pair that joins the same reactor.
+- Each refusal of `init`, which keeps no socket and no key.
+
+`zig build colibri-loop-check` compiles each call that `.shared` refuses, and runs each halt.
+
+## Mutations
+
+Each one changed the code in a copy of the tree, and ran `zig build test-colibri`:
+
+| Mutation | Result |
+| --- | --- |
+| No turn follows an event | CAUGHT |
+| The poller forgets the wait of the turn | CAUGHT |
+| The poller bounds no tick | CAUGHT |
+| The poller stays on the reactor after `deinit` | CAUGHT |
+| The listener stays open after `deinit` | CAUGHT |
+| A server or a client says `stopped()` with a turn queued | CAUGHT |
+| `request`, `cancel`, `wake`, or either `shutdown` asks for no turn | CAUGHT |
+| `cancel` takes the instant of the last turn | CAUGHT |
+| `init` does not check the clock, or keeps the socket when it fails | CAUGHT |
+| A turn steps every socket, starts at the first one again, or forgets what is left | CAUGHT |
+| A turn pays nothing, or more than one run may | CAUGHT |
+
+## Checks met
+
+- `zig build test`, `zig build example-colibri_shared_rotor` and `bash tools/doc_snippets.sh` pass on
+  x86-64 Linux.
+- `.private` pays nothing for the new kind. A `.private` client on 8 connections sent 2,000 and 10,000
+  h11 requests to a `.private` server under callgrind, on x86-64 Linux. The two trees differ by less than
+  0.1% in each of 3 runs, about 35,500 instructions a request for both sides together. Rotor ran on epoll
+  there, since callgrind 3.22 does not follow io_uring. The numbers are not published (decision 32).

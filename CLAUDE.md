@@ -31,7 +31,8 @@ The architecture depends on every rule in this section.
    Every function that would block instead returns a value naming the I/O it needs. Do not
    make a syscall in this repository. Decision 150 makes one exception: the `.private` kind of the
    `colibri` module binds and runs the loop on Rotor's own calls, in `src/colibri/rotor_host*.zig`
-   alone (decision 159). Every other module stays as this rule says.
+   alone (decision 159). The `.shared` kind does its I/O there too, on the reactor that the program
+   owns and ticks (decision 204). Every other module stays as this rule says.
 2. **chapulin is colibri's crypto, and colibri holds no key.** The library links chapulin as its
    TLS stack and its packet protection (decision 94, which amends decisions 8, 9, 10 and 48;
    design §8 step 16 carries the move). colibri reads it as `stdx.crypto`, from the stdx commit
@@ -275,17 +276,16 @@ is added to the root and to the list in its test, which prints the name that dif
   openssl commands that made it. Each example over TLS has an identity of its own (decision 181).
 - `src/testing/` holds the test-only entry points of design §9. It is excluded from the packaged
   library and is one of two places permitted to open a socket. The other is the Rotor adapter
-  of `.private`, `src/colibri/rotor_host*.zig`, with the tests of `.private` on loopback
-  (decisions 150 and 159). Every endpoint there does its I/O
+  of `.private` and `.shared`, `src/colibri/rotor_host*.zig`, with the tests of the two kinds on
+  loopback (decisions 150, 159 and 204). Every endpoint there does its I/O
   without blocking: Rotor's one system call per tick, and no other call that waits (decisions 46,
   58 and 83).
 - `examples/` holds a Zig project for each example, which a project that depends on colibri could
   be (decision 181). Each `build.zig.zon` fetches colibri by URL and hash, as `zig fetch --save`
   writes it, and each program imports `colibri` alone, as a dependent does (decision 170). They
   run on Rotor's loop over the in-memory links of `examples/harness/`, a package each depends on
-  by path, and every one opens no socket except two. `examples/colibri_server/` binds loopback
-  through `colibri`, and `examples/colibri_shared_rotor/` binds it in the program's own adapter of
-  `.hosted` objects (decision 159). Each example over TLS has an identity of its own in its `tls/`
+  by path, and every one opens no socket except two. `examples/colibri_server/` and
+  `examples/colibri_shared_rotor/` bind loopback through `colibri` (decisions 159 and 204). Each example over TLS has an identity of its own in its `tls/`
   folder, which `tools/h2_interop/tls_identity.go` minted. A project keeps its files at its
   folder's root, beside its `build.zig`, since the lint reads a `src/` folder as the library's.
 - `src/golden/` holds the byte-exact corpus with a manifest naming each file's length, checksum
@@ -345,9 +345,9 @@ tree. Design §11 holds the method and the numbers.
   (decision 97 as amended).
   It has no allocator at all (decision 35). `server` imports stdx's `json` module too (decision
   151), `colibri` imports stdx for the `crypto.Context` its server's configuration takes
-  (decision 175), and `colibri` imports Rotor for the loop of its `.private` kind, in
-  `src/colibri/rotor_host*.zig` alone. Rotor is lazy: a dependent fetches it only when it passes
-  `.rotor = true` (decisions 150 and 159). Six more are ruled for the
+  (decision 175), and `colibri` imports Rotor for the loop of its `.private` and
+  `.shared` kinds, in `src/colibri/rotor_host*.zig` alone. Rotor is lazy: a dependent fetches it only when it passes
+  `.rotor = true` (decisions 150, 159 and 204). Six more are ruled for the
   tooling and the tests, and the library imports none of them except as above: pepegrillo, the
   tooling `tools/` builds on (decision 36); Rotor, the loop `src/testing/`'s endpoints and
   `examples/` run on (decisions 58, 83 and 96); TLC, the TLA+ model checker `zig build tla` runs through pepegrillo (decision 67);
@@ -389,7 +389,7 @@ Everything below exists. Change this section when a step adds or renames a comma
   links stdx exports stdx's vector `memset` from its root file, and a new program that links no
   stdx joins the rule's `excluded_programs`; decision 198) and dependency-pins (each project of the
   tree pins the version of a package that the root `build.zig.zon` pins). The io rule exempts `src/testing/` and,
-  of `src/colibri/`, the Rotor adapter and the tests of `.private` on loopback. Every rule
+  of `src/colibri/`, the Rotor adapter and the tests of `.private` and `.shared` on loopback. Every rule
   `tools/lint/main.zig` registers runs, and a canary tree in `build/lint.zig` proves it. A third
   run over the files rotor-import allows must exit 0. The
   rules read `bench/`, `build/`, `examples/`, `spec/sapo/`, `src/`, `tools/` and `docs/`, and
@@ -428,11 +428,14 @@ Everything below exists. Change this section when a step adds or renames a comma
   `complete` on `.private`, must fail to compile with colibri's message. Nine programs must halt
   with SIGABRT and colibri's message: a stray completion, `deinit` of a `.hosted` object before
   `stopped()`, a handler or a route that calls `turn`, `complete` or `run` inside a turn, and a
-  handler that calls `fetch` (decision 159, rules 6, 2 and 4). `zig build test` runs it.
+  handler that calls `fetch` (decision 159, rules 6, 2 and 4). It builds
+  `src/colibri/rotor_host_shared_loop_check_test.zig` for the cases of `.shared` the same way (decision
+  204): the calls that it refuses, a QUIC connection, `deinit` before `stopped()`, and a reactor with
+  no place for an operation. `zig build test` runs it.
   `zig build colibri-hosted-check` builds three of its cases against `colibri` with no Rotor, as
   a dependent that passes no `.rotor = true` gets it (`build/colibri_hosted_check.zig`, design §8
-  step 44k). `hosted_init` must compile and run. A `.private` server and client must fail to
-  compile with colibri's message. `zig build test` runs it.
+  step 44k). `hosted_init` must compile and run. A `.private` and a `.shared` server
+  and client must fail to compile with colibri's message. `zig build test` runs it.
 - Route cross-check: `zig build router-hidden-check` runs two test binaries apart from `zig build
   test-server` (`build/router_check.zig`, the owner's rulings of 2026-10-14). `router-hidden`, from
   `src/server/router_hidden_check.zig`, runs `src/server/router/router_hidden_test.zig`, which
@@ -1070,7 +1073,7 @@ Everything below exists. Change this section when a step adds or renames a comma
   git+https://github.com/c4milo/stdx#<commit>`, to a commit whose CI passed.
   Rotor is lazy (decision 159). The build option `rotor` gives the `colibri` module its import of
   Rotor. Its default is true in colibri's own build and false for a dependent, which passes
-  `.rotor = true` to use `.private`. colibri's own build always fetches Rotor, for `src/testing/`
+  `.rotor = true` to use `.private` or `.shared`. colibri's own build always fetches Rotor, for `src/testing/`
   and `examples/`.
   A Rotor bump is `zig fetch --save=rotor git+https://github.com/c4milo/rotor#<commit>`, and
   `.lazy = true` must survive it too (decision 159). After a pepegrillo bump with `zig

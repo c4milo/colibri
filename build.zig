@@ -24,8 +24,8 @@
 //! deflate decoders (decision 90). Adding another needs the owner (CLAUDE.md, Ask before). The
 //! tools take lazy packages, pepegrillo first, which only the root build requests, so a project
 //! depending on colibri never fetches them (decision 36). Rotor is lazy too: a dependent fetches it
-//! only when it passes `.rotor = true`, for the `.private` kind of the `colibri` module (decision
-//! 159). The module graph is build/modules.zig.
+//! only when it passes `.rotor = true`, for the `.private` and `.shared` kinds of the `colibri` module
+//! (decisions 159 and 204). The module graph is build/modules.zig.
 const std = @import("std");
 const assert = std.debug.assert;
 const modules = @import("build/modules.zig");
@@ -208,8 +208,8 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(add_graph_check_step(b));
     test_step.dependOn(router_check.add(b, graph, target, optimize));
     test_step.dependOn(router_check.add_hidden(b, graph.server));
-    test_step.dependOn(colibri_loop_check.add(b, graph, target, optimize));
-    test_step.dependOn(colibri_hosted_check.add(b, graph, target, optimize));
+    test_step.dependOn(colibri_loop_check.add(b, graph, rotor, target, optimize));
+    test_step.dependOn(colibri_hosted_check.add(b, graph, rotor, target, optimize));
     test_step.dependOn(add_hook_check_step(b, pepegrillo_dependency));
     add_sim_step(b, graph.sim_run);
     // Design §8 step 13: the benchmarks, whose memory table `zig build test` checks.

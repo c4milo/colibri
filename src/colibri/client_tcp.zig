@@ -14,6 +14,7 @@ const client = @import("client");
 const constants = @import("constants.zig");
 const host = @import("host.zig");
 const operation_table = @import("operation_table.zig");
+const pending_sockets = @import("pending_sockets.zig");
 const socket_module = @import("socket.zig");
 const client_loop = @import("client_loop.zig");
 
@@ -172,11 +173,12 @@ fn on_connected(state: anytype, slot: usize, result: host.Completion.Result, now
     connection.started = true;
 }
 
-/// Steps every socket a completion named, until none is named.
+/// Steps every socket a completion named, until none is named, or on `.shared` until the turn's
+/// bound (`pending_sockets.zig`).
 pub fn serve(run: anytype, now_ns: u64) void {
     const state = run;
-    for (0..state.sockets.len * constants.limits.events_per_step_max) |_| {
-        const slot = state.pending.toggleFirstSet() orelse return;
+    for (0..pending_sockets.steps_max(state)) |_| {
+        const slot = pending_sockets.next(state) orelse return;
         serve_slot(run, slot, now_ns);
     }
 }
