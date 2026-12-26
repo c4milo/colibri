@@ -191,10 +191,14 @@ fn started_ns(config: anytype) u64 {
     return if (@TypeOf(config) == *const TraceExporterConfig) config.now_ns else config.loop.now_ns();
 }
 
+/// A collector that reads nothing holds the last bytes of a request that the exporter gave up. The
+/// client then closes the connection, so the next request gets a new one (decision 206).
+const timeouts: client.Timeouts = .{ .silence_ns = constants.limits.trace_timeout_ns };
+
 /// Starts the client of `exporter`, a pointer to a `TraceExporter`.
 fn start_client(exporter: anytype, config: anytype, now_ns: u64) @TypeOf(exporter.*).Client.InitError!void {
     const destination: client.Destination = .{ .addresses = (&exporter.address)[0..1], .port = config.collector.port };
-    const pool: client.Config = .{ .authority = config.collector.authority, .protocols = .{ .h2 = false, .h3 = false }, .cpu_features = config.cpu_features };
+    const pool: client.Config = .{ .authority = config.collector.authority, .protocols = .{ .h2 = false, .h3 = false }, .cpu_features = config.cpu_features, .timeouts = timeouts };
     // In cleartext no certificate has dates to judge, so each client starts at second 0.
     if (@TypeOf(exporter.*).is_shared) {
         return exporter.http.init(&.{ .loop = config.loop, .group = config.group, .destination = destination, .pool = pool, .unix_seconds = 0 }, exporter);
