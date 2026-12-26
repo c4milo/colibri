@@ -155,7 +155,7 @@ const Checked = struct {
     }
 };
 
-/// Decodes all of `encoded` into `sink`, a `Room` or a `Checked`.
+/// Decodes all of `encoded` into `sink`, an `Output` or a `Checked`.
 inline fn read(comptime Sink: type, sink: *Sink, encoded: []const u8) DecodeError!void {
     var input: Input = .{ .encoded = encoded };
     input.refill();
