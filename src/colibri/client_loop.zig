@@ -261,6 +261,8 @@ fn finish(state: anytype, ended: client.Finished) void {
     }
     state.fetching = null;
     state.fetched = true;
+    // The program that called `fetch` waits for this end, so no tick waits after this turn (decision 183).
+    state.handler_ran = true;
 }
 
 /// Starts the QUIC connection that `asked` opens, from the UDP socket of its address's family.
@@ -319,6 +321,29 @@ test "decision 159: a socket that a turn left to step makes the host turn again 
     // A step that ran out of its bound leaves the socket pending (`client_tcp.zig`).
     state.pending.set(0);
     try testing.expectEqual(host.Wait.now, wait(&state, false));
+}
+
+/// The fields `finish` reads, with nothing else of a client. Test-only.
+const Fetching = struct {
+    const Handler = struct {
+        fn on_finished(_: *Handler, _: *Fetching, _: client.Finished) bool {
+            return false;
+        }
+    };
+    fetching: ?client.RequestId,
+    fetched: bool = false,
+    handler_ran: bool = false,
+    handler: Handler = .{},
+};
+
+test "decision 183: the end of a fetch makes the host turn again at once" {
+    const request: client.Request = .{ .method = "GET", .path = "/" };
+    var response: client.Response = .{ .body = &.{} };
+    const ended: client.Finished = .{ .id = @enumFromInt(1), .request = &request, .response = &response };
+    // The pass that ends a fetch would otherwise wait for its whole tick, for each fetch.
+    var state: Fetching = .{ .fetching = ended.id };
+    finish(&state, ended);
+    try testing.expect(state.fetched and state.handler_ran);
 }
 
 test "design §8 step 42: a chain is judged at the program's instant plus the run's time since" {
