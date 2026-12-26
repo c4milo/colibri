@@ -464,7 +464,7 @@ The `server` and `client` modules name each concept once, the same for h11, h2 a
 A *reactor* is Rotor's event loop with a queue of tasks. Your program calls its `tick` again and again:
 each call waits for events, and then runs the tasks that are ready. A `.shared` server or client joins a
 `rotor.Reactor(rotor.Loop)` that your program owns ([decision
-204](decisions/0204-a-server-and-a-client-join-the-programs-reactor.md)). Several servers, clients and
+205](decisions/0205-a-server-and-a-client-join-the-programs-reactor.md)). Several servers, clients and
 parts of your program then run on one thread, with no lock and no adapter of yours.
 
 Pass `.rotor = true` to the package. Depend on the Rotor that colibri pins, with the same URL and hash,

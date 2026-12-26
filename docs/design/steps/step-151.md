@@ -1,10 +1,10 @@
-# Design §8 step 150: a server and a client join the program's own Rotor reactor, 2026-12-26
+# Design §8 step 151: a server and a client join the program's own Rotor reactor, 2026-12-26
 
 [Design §8, the build plan](../../design.md#8-build-plan)
 
 A program that runs a server beside a client, or beside work of its own, on one thread had to write an
 adapter from `.hosted` to Rotor. This step adds the kind `.shared` over TCP and adopts
-[decision 204](../../decisions/0204-a-server-and-a-client-join-the-programs-reactor.md).
+[decision 205](../../decisions/0205-a-server-and-a-client-join-the-programs-reactor.md).
 
 ## The change
 

@@ -1,4 +1,4 @@
-//! colibri's host for `.shared` (decision 204): it does each operation that a driver writes on a
+//! colibri's host for `.shared` (decision 205): it does each operation that a driver writes on a
 //! Rotor reactor that the program owns and ticks, beside the other parts of the program. It shares
 //! the sockets' table, the submits and the completions with the host of `.private`
 //! (`rotor_host.zig`, `rotor_host_submit.zig`). It ticks nothing and ends no loop.
@@ -69,7 +69,7 @@ const Object = struct {
 };
 
 /// The host of an object with `sockets_max` sockets, `operations_max` operations in flight, and
-/// `slots` slots in its operation table. It opens no UDP socket yet (decision 204).
+/// `slots` slots in its operation table. It opens no UDP socket yet (decision 205).
 pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime slots: u32) type {
     return struct {
         const Self = @This();
@@ -163,10 +163,10 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime sl
         /// Queues the task that takes a turn, unless it is queued.
         pub fn ask_turn(self: *Self) void {
             // The program may free the object's memory after `deinit`, so the reactor gets no task there.
-            if (!self.joined) @panic("colibri: a call on a .shared object after deinit() (decision 204)");
+            if (!self.joined) @panic("colibri: a call on a .shared object after deinit() (decision 205)");
             if (self.has_turn_left()) return;
             // A group takes 65,536 tasks, and each object queues one.
-            self.shared.schedule_in(self.group, &self.turn_task) catch @panic("colibri: the scheduling group of a .shared object holds no more tasks (decision 204)");
+            self.shared.schedule_in(self.group, &self.turn_task) catch @panic("colibri: the scheduling group of a .shared object holds no more tasks (decision 205)");
         }
 
         fn on_turn(self: *Self) void {
@@ -193,7 +193,7 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime sl
             const record = &self.records[operation_table.slot_of(rotor_host.id_of(operation.user_data))];
             record.user_data = operation.user_data;
             const taken = self.shared.submit(&.{rotor.Completion.mark(&record.completion, operation)}, handles);
-            if (taken == 0) std.debug.panic("colibri: the program's reactor is full; give its Options.operations {d} more for this object (decision 204)", .{operations_max});
+            if (taken == 0) std.debug.panic("colibri: the program's reactor is full; give its Options.operations {d} more for this object (decision 205)", .{operations_max});
             return taken;
         }
 

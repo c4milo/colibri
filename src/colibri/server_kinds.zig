@@ -1,6 +1,6 @@
 //! What each kind of `colibri.Server` does at `init` and at `deinit` (decision 159). `private`
 //! binds through colibri's own Rotor host. `shared` binds the same way, and joins the program's
-//! reactor (decision 204). `hosted` takes the sockets that the program's host
+//! reactor (decision 205). `hosted` takes the sockets that the program's host
 //! opened, and starts the engine. `server.zig` picks one by the kind's name, so the type function
 //! holds no branch for the kind.
 const std = @import("std");
@@ -60,7 +60,7 @@ pub const private = struct {
     }
 };
 
-/// A server on a Rotor reactor that the program owns and ticks (decision 204).
+/// A server on a Rotor reactor that the program owns and ticks (decision 205).
 pub const shared = struct {
     /// What a `.shared` server binds, how it answers, and where it runs: `ServerConfig`, with the
     /// reactor and the group. A program writes it as a literal, so it has no public name (decision
@@ -88,7 +88,7 @@ pub const shared = struct {
     pub const InitError = server_module.InitError || server.StartError || errors.JoinError;
 
     pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime slots: u32, comptime datagrams: bool) type {
-        if (datagrams) @compileError("colibri: a .shared Server holds no QUIC connection yet; set .quic_connections = 0 (decision 204)");
+        if (datagrams) @compileError("colibri: a .shared Server holds no QUIC connection yet; set .quic_connections = 0 (decision 205)");
         return rotor_host_shared.Host(sockets_max, operations_max, slots);
     }
 

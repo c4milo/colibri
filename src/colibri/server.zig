@@ -2,7 +2,7 @@
 //! UDP socket. A program places one, as it places an engine, and keeps it in place while it runs.
 //! Its driver (`server_loop.zig`) does no I/O (decision 159). With `.private`, colibri's own Rotor
 //! host (`rotor_host.zig`) binds one port for TCP and UDP and runs the loop. With `.shared`, colibri
-//! binds the port, and serves on a Rotor reactor that the program ticks (decision 204). With `.hosted`, the
+//! binds the port, and serves on a Rotor reactor that the program ticks (decision 205). With `.hosted`, the
 //! program's host opened the sockets before `init`, and calls `turn` and `complete`.
 const std = @import("std");
 const assert = std.debug.assert;
@@ -160,7 +160,7 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         ///   once `init` returns. The server runs on Rotor's own loop (decision 150 ruling 10).
         /// - `.shared` binds as `.private` does, and starts the engine. It serves in the ticks of
         ///   the reactor that the configuration names, which the program ticked once before
-        ///   (decision 204).
+        ///   (decision 205).
         /// - `.hosted` starts the engine, and does no I/O. Its host opened the sockets.
         /// colibri keeps no pointer to `config` after `init` (decision 158 ruling 2).
         pub fn init(self: *Self, config: *const Kinded.Config, router: anytype, context: anytype) Kinded.InitError!void {

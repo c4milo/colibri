@@ -334,7 +334,7 @@ test "an entry that a new socket takes has no unsent bytes of its last connectio
     try testing.expectEqual(0, run.engine.begun);
 }
 
-test "decision 204: a step past the turn's last event leaves its entry and the engine's events to the next turn" {
+test "decision 205: a step past the turn's last event leaves its entry and the engine's events to the next turn" {
     const sends: [3]server.Event = @splat(send_event[0]);
     var run: Run = .{ .events_left = sends.len - 1 };
     run.engine.queued = &sends;

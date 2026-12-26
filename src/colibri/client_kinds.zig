@@ -1,6 +1,6 @@
 //! What each kind of `colibri.Client` does at `init` and at `deinit` (decision 159). `private`
 //! opens a UDP socket of each family through colibri's own Rotor host. `shared` joins the
-//! program's reactor (decision 204). `hosted` takes each UDP
+//! program's reactor (decision 205). `hosted` takes each UDP
 //! socket that the program's host opened. `client.zig` picks one by the kind's name,
 //! so the type function holds no branch for the kind.
 const std = @import("std");
@@ -63,7 +63,7 @@ pub const private = struct {
     }
 };
 
-/// A client on a Rotor reactor that the program owns and ticks (decision 204).
+/// A client on a Rotor reactor that the program owns and ticks (decision 205).
 pub const shared = struct {
     /// What a `.shared` client connects to, and where it runs: `ClientConfig`, with the reactor and
     /// the group. A program writes it as a literal, so it has no public name (decision 156 ruling
@@ -89,7 +89,7 @@ pub const shared = struct {
     pub const FetchError = error{};
 
     pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime slots: u32, comptime datagrams: bool) type {
-        if (datagrams) @compileError("colibri: a .shared Client holds no QUIC connection yet; set .quic = false (decision 204)");
+        if (datagrams) @compileError("colibri: a .shared Client holds no QUIC connection yet; set .quic = false (decision 205)");
         return rotor_host_shared.Host(sockets_max, operations_max, slots);
     }
 

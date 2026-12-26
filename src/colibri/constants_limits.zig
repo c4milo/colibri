@@ -44,11 +44,11 @@ pub const udp_datagram_len_max: usize = 1500;
 /// Events one pass of a step reads at most, and passes one step makes. A step that reaches the
 /// bound leaves its entry pending, so the loop comes back to it with no wait.
 pub const events_per_step_max: usize = 1024;
-/// The sockets that one turn of a `.shared` object steps at most (decision 204). The other parts of
+/// The sockets that one turn of a `.shared` object steps at most (decision 205). The other parts of
 /// the program wait for the turn's end, so the turn leaves the rest to the next one.
 pub const sockets_per_turn_max: usize = 32;
 /// The events of its engine or its pool that each half of a turn of a `.shared` object handles at most:
-/// the read before the sockets' steps, and the steps (decision 204). An event may run a route or a
+/// the read before the sockets' steps, and the steps (decision 205). An event may run a route or a
 /// handler of the program, and one answer of a database can wake every request that waits. A step of
 /// a small request takes two or three events, so 32 sockets with one each fit.
 pub const events_per_half_turn_max: usize = 96;

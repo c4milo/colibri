@@ -20,7 +20,7 @@ pub const rotor_present: bool = build_options.rotor;
 /// Who runs the loop of a `colibri.Server` or a `colibri.Client`, and who does its operations:
 /// - `.private`: colibri, on a Rotor loop of its own;
 /// - `.shared`: colibri does the operations, on a Rotor reactor that the program ticks (decision
-///   204);
+///   205);
 /// - `.hosted`: the program does both.
 /// It is the second comptime argument of each, with no public name (decision 156 ruling 1 as
 /// amended by decision 159).
@@ -35,13 +35,13 @@ pub fn refuse(comptime kind: ObjectKind, comptime refused: ObjectKind, comptime 
 /// Stops the compile of `run`, which only `.private` has.
 pub fn require_run(comptime kind: ObjectKind) void {
     refuse(kind, .hosted, "colibri: a .hosted object has no run(); its host calls turn() and complete() (decision 159)");
-    refuse(kind, .shared, "colibri: a .shared object has no run(); the program ticks its reactor (decision 204)");
+    refuse(kind, .shared, "colibri: a .shared object has no run(); the program ticks its reactor (decision 205)");
 }
 
 /// Stops the compile of `call`, `turn()` or `complete()`, which only `.hosted` has.
 pub fn require_hosted(comptime kind: ObjectKind, comptime call: []const u8) void {
     refuse(kind, .private, "colibri: a .private object has no " ++ call ++ "; run() calls it on colibri's own loop (decision 159)");
-    refuse(kind, .shared, "colibri: a .shared object has no " ++ call ++ "; the ticks of the program's reactor run it (decision 204)");
+    refuse(kind, .shared, "colibri: a .shared object has no " ++ call ++ "; the ticks of the program's reactor run it (decision 205)");
 }
 
 /// Stops the compile for an object on Rotor in a build with no Rotor (decision 159). The build

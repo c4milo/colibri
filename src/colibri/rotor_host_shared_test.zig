@@ -1,4 +1,4 @@
-//! The tests of `.shared` on real sockets (decision 204, design §8 step 150): a `colibri.Server` and
+//! The tests of `.shared` on real sockets (decision 205, design §8 step 151): a `colibri.Server` and
 //! a `colibri.Client` run on one Rotor reactor beside other work of the program, on the thread of
 //! the test. Decision 150 ruling 7 lets these tests bind loopback.
 const std = @import("std");
@@ -202,7 +202,7 @@ fn stopped_of(comptime Pointer: type) fn (Pointer) bool {
     }.stopped;
 }
 
-test "decision 204: a server and a client serve more connections than a turn steps, on one reactor" {
+test "decision 205: a server and a client serve more connections than a turn steps, on one reactor" {
     const group = try start_reactor();
     defer reactor.deinit();
     try start_server(group, plain_engine);
@@ -229,7 +229,7 @@ test "decision 204: a server and a client serve more connections than a turn ste
     try stop(&test_client);
 }
 
-test "decision 204: a route of one object makes a request of another on the same reactor" {
+test "decision 205: a route of one object makes a request of another on the same reactor" {
     const group = try start_reactor();
     defer reactor.deinit();
     try start_server(group, plain_engine);
@@ -242,7 +242,7 @@ test "decision 204: a route of one object makes a request of another on the same
     try stop(&test_server);
 }
 
-test "decision 204: a shared server and client speak h2 over TLS" {
+test "decision 205: a shared server and client speak h2 over TLS" {
     const group = try start_reactor();
     defer reactor.deinit();
     try test_server.init(&.{
@@ -264,7 +264,7 @@ test "decision 204: a shared server and client speak h2 over TLS" {
     try testing.expect(std.mem.allEqual(u8, &test_server.identity.key.private_key, 0));
 }
 
-test "decision 204: a deadline of the object ends the wait of a tick" {
+test "decision 205: a deadline of the object ends the wait of a tick" {
     const group = try start_reactor();
     defer reactor.deinit();
     var engine = plain_engine;
@@ -290,7 +290,7 @@ test "decision 204: a deadline of the object ends the wait of a tick" {
     try stop(&test_server);
 }
 
-test "decision 204: deinit closes the listener" {
+test "decision 205: deinit closes the listener" {
     const group = try start_reactor();
     defer reactor.deinit();
     try start_server(group, plain_engine);
@@ -315,7 +315,7 @@ const Busy = struct {
     }
 };
 
-test "decision 204: the objects go on while other work of the reactor never ends" {
+test "decision 205: the objects go on while other work of the reactor never ends" {
     const group = try start_reactor();
     defer reactor.deinit();
     Busy.runs = 0;
@@ -356,7 +356,7 @@ test "decision 204: the objects go on while other work of the reactor never ends
     try stop(&test_server);
 }
 
-test "decision 204: a wake between two ticks answers a request that waits" {
+test "decision 205: a wake between two ticks answers a request that waits" {
     const group = try start_reactor();
     defer reactor.deinit();
     try start_server(group, plain_engine);
@@ -375,7 +375,7 @@ test "decision 204: a wake between two ticks answers a request that waits" {
     try stop(&test_server);
 }
 
-test "decision 204: objects with nothing to do let the program's tick wait" {
+test "decision 205: objects with nothing to do let the program's tick wait" {
     const group = try start_reactor();
     defer reactor.deinit();
     try start_server(group, plain_engine);
@@ -393,7 +393,7 @@ test "decision 204: objects with nothing to do let the program's tick wait" {
     try stop(&test_server);
 }
 
-test "decision 204: a read of the pool's events past the turn's last one waits for the next turn" {
+test "decision 205: a read of the pool's events past the turn's last one waits for the next turn" {
     const group = try start_reactor();
     defer reactor.deinit();
     try start_server(group, plain_engine);
@@ -419,7 +419,7 @@ test "decision 204: a read of the pool's events past the turn's last one waits f
     try stop(&test_server);
 }
 
-test "decision 204: a cancel between two ticks counts from the reactor's instant" {
+test "decision 205: a cancel between two ticks counts from the reactor's instant" {
     const group = try start_reactor();
     defer reactor.deinit();
     try start_server(group, plain_engine);
@@ -443,7 +443,7 @@ test "decision 204: a cancel between two ticks counts from the reactor's instant
     try stop(&test_server);
 }
 
-test "decision 204: a new destination between two ticks brings a turn, which can open to it" {
+test "decision 205: a new destination between two ticks brings a turn, which can open to it" {
     const group = try start_reactor();
     defer reactor.deinit();
     try start_client(group, plain_pool, client_support.https_port);
@@ -455,7 +455,7 @@ test "decision 204: a new destination between two ticks brings a turn, which can
     try stop(&test_client);
 }
 
-test "decision 204: init refuses a reactor whose clock has no reading" {
+test "decision 205: init refuses a reactor whose clock has no reading" {
     try reactor.init(&memory, &reactor_options);
     defer reactor.deinit();
     const group = try reactor.reserve_scheduling_group(object_shares);
@@ -472,7 +472,7 @@ const Idle = struct {
     }
 };
 
-test "decision 204: init on a reactor with no place for a poller keeps no socket and no key" {
+test "decision 205: init on a reactor with no place for a poller keeps no socket and no key" {
     const group = try start_reactor();
     defer reactor.deinit();
     var idle: [rotor.constants.pollers_max]Idle = @splat(.{});
