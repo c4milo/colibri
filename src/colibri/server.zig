@@ -437,6 +437,7 @@ test {
     _ = @import("server_udp_test.zig");
     _ = @import("server_stream_test.zig");
     _ = @import("fake_host_test.zig");
+    _ = @import("client_handshake_deadline_test.zig");
     _ = @import("server_half_close_test.zig");
     _ = @import("fake_host_pair_test.zig");
     _ = @import("fake_host_wait_test.zig");

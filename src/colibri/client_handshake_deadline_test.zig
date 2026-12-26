@@ -1,0 +1,151 @@
+//! The tests of the limit on the TLS handshake of a hosted client's TCP connection (decision 204,
+//! design §8 step 150). The test is the host, as in `fake_host_test.zig`: it completes the connect and
+//! the sends, and its peer never answers.
+const std = @import("std");
+const client = @import("client");
+const host = @import("host.zig");
+const client_module = @import("client.zig");
+const fixture = @import("client_test_support.zig");
+
+const testing = std.testing;
+
+const operations_len = 16;
+const turns_max = 64;
+const TestClient = client_module.Client(.{ .tcp_connections = 1, .requests = 1, .quic = false }, .hosted);
+var test_client: TestClient align(@alignOf(TestClient)) = undefined;
+
+const Handler = struct {
+    request: client.Request = .{ .method = "GET", .path = "/" },
+    response: client.Response = .{},
+    id: client.RequestId = undefined,
+    finished: usize = 0,
+
+    pub fn on_finished(handler: *Handler, _: *TestClient, _: client.Finished) void {
+        handler.finished += 1;
+    }
+};
+
+/// A host whose peer takes each connection and each byte, and never sends one.
+const SilentHost = struct {
+    now_ns: u64 = 0,
+    /// What a turn of the host found.
+    connects: usize = 0,
+    closes: usize = 0,
+    receive: ?host.OperationId = null,
+    wait: host.Wait = .now,
+
+    fn turn(silent: *SilentHost) void {
+        var operations: [operations_len]host.Operation = undefined;
+        const turned = test_client.turn(silent.now_ns, &operations);
+        silent.wait = turned.wait;
+        for (operations[0..turned.operations]) |operation| {
+            const result: host.Completion.Result = switch (operation.kind) {
+                .connect => .connected,
+                .send => |send| .{ .sent = @intCast(send.bytes.len) },
+                .close => .closed,
+                .receive => {
+                    silent.receive = operation.id;
+                    continue;
+                },
+                else => unreachable, // The client opens no other socket, and no connect waits.
+            };
+            if (operation.kind == .connect) silent.connects += 1;
+            if (operation.kind == .close) {
+                silent.closes += 1;
+                // The close of a socket ends what is in flight on it (decision 159, rule 2).
+                if (silent.receive) |id| test_client.complete(&.{ .id = id, .result = .canceled }, silent.now_ns);
+                silent.receive = null;
+            }
+            test_client.complete(&.{ .id = operation.id, .result = result }, silent.now_ns);
+        }
+    }
+
+    /// Turns the client until it waits for something.
+    fn settle(silent: *SilentHost) !void {
+        for (0..turns_max) |_| {
+            silent.turn();
+            if (silent.wait != .now and test_client.pending.count() == 0) return;
+        }
+        return error.NotSettled;
+    }
+
+    /// Stops the client. A shutdown waits for each request and for a handshake with no limit, so the
+    /// request of `handler` ends first, and then the peer closes.
+    fn end(silent: *SilentHost, handler: *const Handler) !void {
+        test_client.cancel(handler.id, silent.now_ns);
+        test_client.shutdown();
+        if (silent.receive) |id| test_client.complete(&.{ .id = id, .result = .{ .received = 0 } }, silent.now_ns);
+        silent.receive = null;
+        for (0..turns_max) |_| {
+            if (test_client.stopped()) return test_client.deinit();
+            silent.turn();
+        }
+        return error.NotStopped;
+    }
+};
+
+fn start(handler: *Handler, over_tls: bool, handshake_ns: ?u64) !void {
+    var pool = fixture.pool_config(.{ .h2 = false, .h3 = false }, over_tls);
+    pool.timeouts.handshake_ns = handshake_ns;
+    try test_client.init(&.{ .destination = fixture.loopback(1), .pool = pool, .now = .{ .unix_seconds = fixture.now_seconds, .monotonic_ns = 0 } }, handler);
+    handler.id = try test_client.request(&handler.request, &handler.response);
+}
+
+test "decision 204: a peer that takes the connect and stays silent loses the connection at the limit" {
+    const limit_ns = 3_000_000_000;
+    var handler: Handler = .{};
+    var silent: SilentHost = .{};
+    try start(&handler, true, limit_ns);
+    try silent.settle();
+    try testing.expectEqual(1, silent.connects);
+    try testing.expectEqual(host.Wait{ .at_ns = limit_ns }, silent.wait);
+
+    silent.now_ns = limit_ns - 1;
+    try silent.settle();
+    try testing.expectEqual(0, handler.finished);
+    try testing.expectEqual(0, silent.closes);
+
+    silent.now_ns = limit_ns;
+    try silent.settle();
+    // No byte of the request left, so the pool says that the program may send it again.
+    try testing.expectEqual(1, handler.finished);
+    try testing.expectEqual(client.Result.refused, handler.response.result);
+    try testing.expectEqual(1, silent.closes);
+    try testing.expectEqual(host.Wait.none, silent.wait);
+
+    // The slot is free, so the next request opens a new connection, with a limit of its own.
+    handler.response = .{};
+    handler.id = try test_client.request(&handler.request, &handler.response);
+    try silent.settle();
+    try testing.expectEqual(2, silent.connects);
+    try testing.expectEqual(host.Wait{ .at_ns = 2 * limit_ns }, silent.wait);
+    try silent.end(&handler);
+}
+
+test "decision 204: a request that the program cancelled leaves no silent connection behind" {
+    var handler: Handler = .{};
+    var silent: SilentHost = .{};
+    try start(&handler, true, client.constants.policy.handshake_timeout_ns);
+    try silent.settle();
+    test_client.cancel(handler.id, 0);
+    silent.now_ns = client.constants.policy.handshake_timeout_ns;
+    try silent.settle();
+    try testing.expectEqual(0, handler.finished);
+    try testing.expectEqual(1, silent.closes);
+    try silent.end(&handler);
+}
+
+test "decision 204: null sets no limit, and a connection without TLS has no handshake to limit" {
+    for ([_]struct { bool, ?u64 }{ .{ true, null }, .{ false, 0 } }) |case| {
+        var handler: Handler = .{};
+        var silent: SilentHost = .{};
+        try start(&handler, case[0], case[1]);
+        try silent.settle();
+        try testing.expectEqual(host.Wait.none, silent.wait);
+        silent.now_ns = std.math.maxInt(u32);
+        try silent.settle();
+        try testing.expectEqual(0, handler.finished);
+        try testing.expectEqual(0, silent.closes);
+        try silent.end(&handler);
+    }
+}

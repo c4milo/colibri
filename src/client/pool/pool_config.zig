@@ -89,6 +89,9 @@ pub const Timeouts = struct {
     /// (decision 153 ruling 9). The pool opens no socket, so the program's loop bounds the
     /// connect: `colibri.Client` passes it to Rotor. 0 ends the connect at once.
     connect_ns: ?u64 = constants.policy.connect_timeout_ns,
+    /// How long the TLS handshake of a TCP connection may take before the pool closes the
+    /// connection, or null for no limit (decision 204). QUIC's idle timeout bounds its handshake.
+    handshake_ns: ?u64 = constants.policy.handshake_timeout_ns,
 };
 
 /// Why `ConnectionPool.init`, `start_tcp` or `start_quic` refused. `init` returns every member but
@@ -182,6 +185,7 @@ pub fn build_tcp(config: *const Config, tcp_tls: *tls.record.ClientConfig, tcp: 
         .br_decoders = config.br_decoders,
         .cpu_features = config.cpu_features,
         .drop_ns = config.timeouts.drop_ns,
+        .handshake_ns = config.timeouts.handshake_ns,
     };
     var values = config.tls orelse return;
     const versions = config.protocols;

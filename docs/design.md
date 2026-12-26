@@ -677,6 +677,7 @@ library.
 | <a id="step-147"></a>[147](design/steps/step-147.md) | Step 147 — a client presents a certificate over TCP, and a server admits it by the pin of its key, 2026-12-24 |
 | <a id="step-148"></a>[148](design/steps/step-148.md) | Step 148 — colibri records the HTTP requests of a server and of a client as OpenTelemetry spans, and sends them to a collector on the same host (decision 203), 2026-12-24 |
 | <a id="step-149"></a>[149](design/steps/step-149.md) | Step 149 — colibri takes the stdx that encrypts stored data: `dnssec` and `tls.quic.Retry` take the program's `stdx.crypto.Context`, and a client's sessions share one array of trust anchors, 2026-12-26 |
+| <a id="step-150"></a>[150](design/steps/step-150.md) | Step 150 — a limit on the TLS handshake of a client's TCP connection, 2026-12-26 |
 
 ## 9. Test-only entry points
 

@@ -216,18 +216,24 @@ pub const World = struct {
             .quic_unadvertised = unadvertised,
             .fallback_delay_ns = world.pick(u64, &secure.fallback_delays_ns),
             .idle_timeout_ms = timeouts.idle_ms,
-            .timeouts = .{ .drop_ns = timeouts.drop_ns, .connect_ns = timeouts.connect_ns },
+            .timeouts = .{ .drop_ns = timeouts.drop_ns, .connect_ns = timeouts.connect_ns, .handshake_ns = timeouts.handshake_ns },
         };
     }
 
-    const Timeouts = struct { drop_ns: ?u64, connect_ns: ?u64, idle_ms: u64 };
+    const Timeouts = struct { drop_ns: ?u64, connect_ns: ?u64, handshake_ns: ?u64, idle_ms: u64 };
 
     fn draw_timeouts(world: *World) Timeouts {
         const drops = [_]?u64{ client.constants.policy.drop_timeout_ns, 0, limits.drop_short_ns, null };
         const connects = [_]?u64{ client.constants.policy.connect_timeout_ns, secure.connect_short_ns, null };
+        const handshakes = [_]?u64{ client.constants.policy.handshake_timeout_ns, 0, secure.connect_short_ns, null };
         const idles = [_]u64{ secure.idle_timeout_ms, secure.idle_timeout_ms, secure.idle_short_ms };
-        const drawn: Timeouts = .{ .drop_ns = world.pick(?u64, &drops), .connect_ns = world.pick(?u64, &connects), .idle_ms = world.pick(u64, &idles) };
-        if (world.honest()) return .{ .drop_ns = null, .connect_ns = null, .idle_ms = secure.idle_timeout_ms };
+        const drawn: Timeouts = .{
+            .drop_ns = world.pick(?u64, &drops),
+            .connect_ns = world.pick(?u64, &connects),
+            .handshake_ns = world.pick(?u64, &handshakes),
+            .idle_ms = world.pick(u64, &idles),
+        };
+        if (world.honest()) return .{ .drop_ns = null, .connect_ns = null, .handshake_ns = null, .idle_ms = secure.idle_timeout_ms };
         return drawn;
     }
 

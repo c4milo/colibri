@@ -33,6 +33,8 @@ const record_header_len = tls_provider.constants.protocol.record_header_len;
 /// records.
 pub fn handshake(connection: *Connection, input: []u8, now_ns: u64) usize {
     assert(connection.phase == .handshake);
+    // The start takes no instant, so the time runs from the first call that has one (decision 204).
+    if (connection.handshake_until_ns == null) connection.handshake_until_ns = deadline_after(now_ns, connection.config.handshake_ns);
     // chapulin writes all that a call has to send, a ClientHello or the alert of a refused flight,
     // and the output holds every flight the handshake writes before a send
     // (`constants.limits.flights_max`).
@@ -51,6 +53,11 @@ pub fn handshake(connection: *Connection, input: []u8, now_ns: u64) usize {
     if (!progress.complete) return progress.consumed;
     if (!attach(connection)) return progress.consumed;
     return progress.consumed + read(connection, input[progress.consumed..], now_ns);
+}
+
+/// `limit_ns` after `now_ns`, and null for no limit. The largest limit saturates, so it never ends.
+fn deadline_after(now_ns: u64, limit_ns: ?u64) ?u64 {
+    return now_ns +| (limit_ns orelse return null);
 }
 
 /// Opens the protocol ALPN selected over the finished handshake, after that protocol's checks.
