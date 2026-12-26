@@ -555,13 +555,13 @@ With chapulin's host objects:
 | `server.Config.tls_buffer_len(1)` | 72127 | the bytes of `Config.tls_buffer` that hold the TLS session of one TCP connection over TLS (decision 167) |
 | `std.meta.Elem(@FieldType(server.Engine(.{}), "quic"))` | 1438688 | the connection each QUIC slot of an engine holds, without its receive pool |
 | `server.EncoderPool(.{})` | 1461296 | the encoders a program gives a server's connections, at the default options |
-| `std.meta.Elem(@FieldType(client.ConnectionPool(.{}), "tcp"))` | 212080 | each TCP connection of a pool: h11 or h2, in cleartext or over TLS |
+| `std.meta.Elem(@FieldType(client.ConnectionPool(.{}), "tcp"))` | 212096 | each TCP connection of a pool: h11 or h2, in cleartext or over TLS |
 | `std.meta.Elem(@FieldType(client.ConnectionPool(.{}), "tcp_links"))` | 56 | what a pool tracks of each TCP slot's connection |
 | `std.meta.Elem(@FieldType(client.ConnectionPool(.{}), "entries"))` | 72 | each exchange a pool holds at once |
 | `@FieldType(client.ConnectionPool(.{}), "quic")` | 549528 | a pool's QUIC connection, without its receive pool |
-| `client.ConnectionPool(.{})` | 581264 | a pool's fixed part: its QUIC connection and link, and its TLS configurations |
-| `client.ConnectionPool(.{ .quic = false })` | 16352 | the fixed part of a pool with no QUIC state |
-| `client.ConnectionPool(.{}).memory_bytes(.{})` | 484264 | the memory a pool takes at the default counts: one TCP connection, its link, 16 requests, each connection's 16 slots and the QUIC connection's 16 request streams |
+| `client.ConnectionPool(.{})` | 581296 | a pool's fixed part: its QUIC connection and link, and its TLS configurations |
+| `client.ConnectionPool(.{ .quic = false })` | 16384 | the fixed part of a pool with no QUIC state |
+| `client.ConnectionPool(.{}).memory_bytes(.{})` | 484280 | the memory a pool takes at the default counts: one TCP connection, its link, 16 requests, each connection's 16 slots and the QUIC connection's 16 request streams |
 | `client.ReceivePool(.{})` | 1507848 | the receive pool a program passes to a pool, at its default capacity |
 | `h11.Connection` | 35096 | the h11 state inside a TCP connection |
 | `h2.Connection` | 84072 | the h2 state inside a TCP connection |

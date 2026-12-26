@@ -221,11 +221,11 @@ pub fn send_stream(pool: anytype, connection: ConnectionHandle, output: []u8, no
 pub fn deadline_ns(pool: anytype) ?u64 {
     var deadline: ?u64 = null;
     if (pool.capacity.quic and pool.quic_link.state == .running) deadline = pool.quic.deadline_ns();
-    // Decision 146: the end of each h11 drop.
+    // Decisions 146 and 204: the end of each h11 drop and of each TLS handshake's time.
     for (pool.tcp, pool.tcp_links) |*connection, link| {
         if (link.state != .running) continue;
-        const drop_until = connection.deadline_ns() orelse continue;
-        deadline = @min(deadline orelse drop_until, drop_until);
+        const until_ns = connection.deadline_ns() orelse continue;
+        deadline = @min(deadline orelse until_ns, until_ns);
     }
     if (pool.offered.tcp and !pool.fallback and quic_phase(pool) == .handshake) {
         const fallback_at = pool.fallback_at_ns orelse return deadline;

@@ -48,6 +48,10 @@ pub const drop_timeout_ns: u64 = 50 * quic.constants.nanoseconds_per_millisecond
 /// on macOS and 127 s on Linux.
 pub const connect_timeout_ns: u64 = 10 * constants.nanoseconds_per_second;
 
+/// How long the TLS handshake of a TCP connection may take, unless the caller names another limit, in
+/// nanoseconds: 10 s (decision 204), Go's `TLSHandshakeTimeout`. No RFC in docs/rfcs gives a value.
+pub const handshake_timeout_ns: u64 = 10 * constants.nanoseconds_per_second;
+
 comptime {
     // A margin shorter than the idle timeout the client advertises leaves the connection time to
     // work in.
@@ -60,4 +64,5 @@ comptime {
     assert(drop_timeout_ns > 0);
     // A connect limit of zero would end every connect at once.
     assert(connect_timeout_ns > 0);
+    assert(handshake_timeout_ns > 0);
 }
