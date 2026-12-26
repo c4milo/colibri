@@ -112,7 +112,7 @@ pub const datagram_fate_one_in: u64 = 12;
 /// The fallback delays a life draws from (decision 117 as amended).
 pub const fallback_long_ns: u64 = 250_000_000;
 pub const fallback_delays_ns = [_]u64{ 0, pool_hostile.millisecond_ns, fallback_long_ns };
-/// The short one of the connect and the handshake timeouts a life draws from.
+/// The short one of the connect, the handshake and the silence timeouts a life draws from.
 pub const connect_short_ns: u64 = 5_000_000;
 /// The step times of an honest seed. A QUIC endpoint acknowledges within 25 ms (RFC 9000
 /// §18.2), so an honest program lets some pass.

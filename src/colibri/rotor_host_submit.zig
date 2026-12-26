@@ -55,8 +55,8 @@ const Cancelable = struct { socket: host.SocketId, id: host.OperationId };
 /// Submits one operation, and keeps its handle when a cancel can name it.
 fn submit_one(self: anytype, operation: rotor.Operation, cancelable: ?Cancelable) void {
     var handles: [1]rotor.Handle = undefined;
-    const taken = self.loop.submit(&.{operation}, &handles);
-    assert(taken == 1);
+    const taken = self.submit_to_loop(operation, &handles);
+    if (taken != 1) self.loop_full();
     const named = cancelable orelse return;
     self.cancelable[@intFromEnum(named.socket)] = named.id;
     self.handles[@intFromEnum(named.socket)] = handles[0];
@@ -101,7 +101,7 @@ fn submit_send_datagram(self: anytype, id: host.OperationId, send: anytype) void
     const index = self.udp.take_outbound(send) orelse return self.refuse(id, .{ .failed = .other });
     const data = user_data(id, .send_datagram, send.socket, index);
     const operation = self.udp.send(data, self.descriptor_of(send.socket), send.bytes, index);
-    if (self.loop.submit(&.{operation}, &.{}) == 1) return;
+    if (self.submit_to_loop(operation, &.{}) == 1) return;
     self.udp.release(index);
     self.refuse(id, .{ .failed = .other });
 }
@@ -110,6 +110,6 @@ fn submit_send_datagram(self: anytype, id: host.OperationId, send: anytype) void
 /// legal (Rotor's decision 5, rule 2).
 fn cancel(self: anytype, target: host.OperationId) void {
     for (self.cancelable, self.handles) |id, handle| {
-        if (!handle.is_none() and id == target) return self.loop.cancel(handle);
+        if (!handle.is_none() and id == target) return self.cancel_on_loop(handle);
     }
 }
