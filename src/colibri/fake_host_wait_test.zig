@@ -3,6 +3,7 @@
 //! server's turn in which a route asked for `shutdown`, return `.now`: the program then reads what
 //! changed before it waits.
 const std = @import("std");
+const client = @import("client");
 const host = @import("host.zig");
 const pair_support = @import("fake_host_pair_test_support.zig");
 
@@ -51,6 +52,37 @@ test "decision 183: a client's turn that called on_finished returns .now, and a 
     // A turn that calls no handler asks for its deadline, so the host does not spin.
     try testing.expect(try quiet_client_wait() != .now);
     try stop();
+}
+
+/// Runs rounds until the refused request ends. This host calls a turn in each round, and a program's
+/// host calls one when the wait asks for it, so each round before the end must ask for the next.
+fn refused_round() !void {
+    for (0..quiet_rounds_max) |_| {
+        try pair.round();
+        if (pair_support.each_exchange_ended()) return;
+        try testing.expectEqual(host.Wait.now, wait_of(.client));
+    }
+    return error.RoundsExhausted;
+}
+
+/// Requests a path that HTTP does not allow on an open connection of `protocols`. The connection
+/// refuses the request when it writes it, with no byte sent, so no completion brings the next turn.
+fn expect_refused_ends(protocols: client.Protocols, expected: client.Protocol) !void {
+    try start(protocols);
+    _ = try handler.request("GET", "/greeting", "");
+    try pair.run_until(one_exchange_ended);
+    try testing.expectEqual(expected, handler.connected.?);
+    try pair.settle();
+    _ = try handler.request("GET", "/line\r\nbreak", "");
+    try refused_round();
+    try testing.expectEqual(.invalid, handler.exchanges[1].response.result);
+    try stop();
+}
+
+test "a request that its connection refuses ends in the next turn, over h11, h2 and h3" {
+    try expect_refused_ends(.{ .h2 = false, .h3 = false }, .h11);
+    try expect_refused_ends(.{ .h11 = false, .h3 = false }, .h2);
+    try expect_refused_ends(.{ .h11 = false, .h2 = false }, .h3);
 }
 
 test "decision 183: a client's turn that called on_connected returns .now" {

@@ -218,6 +218,18 @@ pub fn send_stream(pool: anytype, connection: ConnectionHandle, output: []u8, no
     return written;
 }
 
+pub fn has_unreported_end(pool: anytype) bool {
+    // A send that ends an exchange drops the record first, so a quiet pool has none.
+    if (pool.quiet != null) return false;
+    if (pool.capacity.quic and pool.quic_link.state == .running) {
+        if (pool.quic.slots.oldest_reportable() != null) return true;
+    }
+    for (pool.tcp, pool.tcp_links) |*connection, link| {
+        if (link.state == .running and connection.slots.oldest_reportable() != null) return true;
+    }
+    return false;
+}
+
 pub fn deadline_ns(pool: anytype) ?u64 {
     var deadline: ?u64 = null;
     if (pool.capacity.quic and pool.quic_link.state == .running) deadline = pool.quic.deadline_ns();

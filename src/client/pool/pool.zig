@@ -396,6 +396,12 @@ pub fn ConnectionPool(comptime capacity: Capacity) type {
             return pool_calls.send_stream(pool, connection, output, now_ns);
         }
 
+        /// Whether an exchange ended and `receive` has not reported it. A send that wrote nothing can
+        /// end one, such as a request with a header that HTTP does not allow.
+        pub fn has_unreported_end(pool: *Self) bool {
+            return pool_calls.has_unreported_end(pool);
+        }
+
         /// The instant the pool next wants `on_instant` at: QUIC's next deadline, the end of a TLS
         /// handshake's time over TCP (decision 204), of an h11 drop (decision 146) or of the
         /// read timeout (decision 206), or the end of the fallback delay while the pool offers TCP. Null for none.
@@ -478,10 +484,10 @@ test "design §8 step 17f: the pool's public names are the calls a program makes
             "receive_events_without_input_max", "init",             "set_destination",
             "request",                          "write_body",       "release_body",
             "cancel",                           "shutdown",         "receive",
-            "send_datagram",                    "send_stream",      "deadline_ns",
-            "on_instant",                       "start_quic",       "start_tcp",
-            "transport_closed",                 "take_ticket",      "alternative",
-            "phase",
+            "send_datagram",                    "send_stream",      "has_unreported_end",
+            "deadline_ns",                      "on_instant",       "start_quic",
+            "start_tcp",                        "transport_closed", "take_ticket",
+            "alternative",                      "phase",
         });
     }
     try public_names.expect(Event, &.{"Piece"});

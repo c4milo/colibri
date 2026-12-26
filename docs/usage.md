@@ -1954,6 +1954,10 @@ fn report(event: client.Event, now_ns: u64) !void {
 | `close` | Close the socket, and drop the bytes it read that you still hold. |
 | `finished` | Read the response; its memory and the request's are yours again. |
 | `closed` | Nothing: after `shutdown`, every exchange ended and every transport closed. |
+
+A send can end a request with no byte written, such as one with a header that HTTP does not allow.
+After its last send, a program asks `has_unreported_end`, and calls `receive` again before it waits
+when the answer is true. `colibri.Client` does this itself.
 | `headers`, `body`, `body_taken` | Only a [streamed exchange](#streamed-bodies) reports them. |
 
 - Each connection event names a `client.ConnectionHandle`, which its `open` named first.
