@@ -999,7 +999,7 @@ h11 and h2, and over h3 once the client acknowledges them (RFC 9000 §3.1). So
 [Design §8 step 46](design/steps/step-46.md) holds the run and slot rules in full.
 
 `place` and `placed` write body bytes with no copy by the engine
-([decision 195](decisions/0195-a-response-gives-space-in-its-connections-output.md)). `body`
+([decision 195](decisions/0195-a-response-gives-room-in-its-connections-output.md)). `body`
 copies each byte into the response's memory, and over HTTP/1.1 the connection copies it again
 into its output. `place(len_min)` gives the free part of that output, `len_min` bytes or more. The
 program writes at its start, and `placed(len)` counts what it wrote.
