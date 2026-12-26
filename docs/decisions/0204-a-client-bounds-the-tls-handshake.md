@@ -14,11 +14,13 @@ The choices:
 2. The default is 10 s, `client.constants.policy.handshake_timeout_ns`. It is the default of Go's
    `http.DefaultTransport` too.
 3. The pool applies the limit, through `deadline_ns` and `on_instant`. So `colibri.Client` has it, and so has
-   each program that runs a pool on its own loop, with no change to that loop.
-4. `start_tcp` takes no instant, so the time runs from the pool's first read of the connection. That is in the
-   turn of the connect in `colibri.Client`.
-5. A handshake past its limit ends as one whose transport closed, and the pool reports `close`. A request that
-   waits for it ends `refused`, because no byte of it left, and the program may send it again.
+   each program that runs a pool on its own loop, when that loop calls `on_instant`.
+4. `start_tcp` takes no instant, so the time runs from the first `receive` or `send_stream` after it.
+   In `colibri.Client` that is in the turn of the connect.
+5. A handshake past its limit ends as one whose transport closed, and the pool reports `close`. The pool then
+   tries what it has left, another TCP connection or QUIC, as after a failed connect. A request that waits
+   ends `refused` once nothing is left, because no byte of it went out on the late connection. So the limit
+   is for each connection, and not for a request.
 
 QUIC needs no such limit: its idle timeout bounds the handshake (RFC 9000 §10.1).
 

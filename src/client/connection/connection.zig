@@ -128,7 +128,7 @@ pub const Connection = struct {
     /// handshake completes.
     session: Session,
     tls_client: tls.record.Client,
-    /// When the TLS handshake runs out (decision 204). Null until its first `receive`, and for no limit.
+    /// When the TLS handshake runs out (decision 204). Null until its first call, and for no limit.
     handshake_until_ns: ?u64,
     /// The protocol's bytes opened from records and not yet read.
     plain_in: [constants.limits.plaintext_in_len]u8,
