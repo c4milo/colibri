@@ -481,8 +481,13 @@ const Reactor = rotor.Reactor(rotor.Loop);
 const reactor_options: Reactor.Options = .{ .loop = .{ .operations = Server.operations_max + Client.operations_max + 1 } };
 ```
 
-- An object holds TCP connections alone for now, so set `.quic_connections = 0` on a server and
-  `.quic = false` on a client.
+- These two speak no HTTP/3. With `.quic_connections` above 0 a server serves it too, and a client needs
+  no `.quic = false`.
+- An object with HTTP/3 reads its datagrams into receive buffers of its own, under one of the 16 *buffer
+  groups* of the reactor. `init` returns `error.BufferGroupsFull` when none is left. The reactor takes no
+  group back, so do not make and end such objects again and again on one reactor.
+- If your program gives the reactor datagram buffers of its own, give them Rotor's default `GroupOptions`,
+  since all such groups of one reactor share one layout.
 - `Options.loop.operations` is the sum of `operations_max` of each object and your own operations. A
   reactor that is full halts the program with a message that names the option.
 
@@ -510,16 +515,20 @@ try shared_server.init(&.{
 ```
 
 - `init` returns `error.LoopNotTicked` before the first tick. It returns `error.PollersFull` when the
-  reactor holds eight objects or other pollers, which is Rotor's most.
-- An object works in *turns*. One turn serves at most 32 sockets and calls your routes or handlers for a
-  bounded count of events. The next turn goes on with the rest.
-- A run of a task costs its group one *unit*. A turn costs one more for each operation that it starts, up
-  to 64 in all, and a turn that left work costs 64. A group that spent more than its share waits while
-  the others run.
+  reactor holds 32 objects or other pollers, which is Rotor's most.
+- An object works in *turns*. One turn takes at most 32 datagrams, serves at most 32 sockets and calls
+  your routes or handlers for a bounded count of events. The next turn goes on with the rest.
+- A run of a task costs its group one *unit*. A turn costs one more for each operation that it starts and
+  for each datagram that it takes, up to 64 in all. A turn that left work costs 64. A group that spent more
+  than its share waits while the others run.
 - Rotor stops no task while it runs. Cut long work of your own into short slices, as the example's `Job`
   does.
 - One reactor is one thread, and an object stays on the reactor that it joined. For work that must not
   slow down the others at all, make a second reactor on a thread of its own, and give it its own objects.
+- To give HTTP/3 a reactor of its own, make two servers. The one for HTTP/3 has `.tcp_connections = 0`, an
+  identity, and the reactor of its thread as `.loop`. It opens a UDP socket and no listener. The other one
+  has `.quic_connections = 0`, and names the first one's port in `.engine.h3_alternative`, so that browsers
+  find HTTP/3 (RFC 7838 §3). The two can use the same port number.
 
 Then tick the reactor. The turns and the events of each object happen inside the tick, and only the
 events of your own operations come back:

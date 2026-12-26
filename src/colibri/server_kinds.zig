@@ -41,7 +41,8 @@ pub const private = struct {
         // Decision 68: the server's own host reads each datagram's codepoint and sets the one the
         // engine names, so the engine reads ECN whatever the program set.
         state.engine_config.ecn = true;
-        state.listening = true;
+        // A `.shared` server with no TCP connection serves h3 alone (decision 204).
+        state.listening = state.sockets.len > 0;
         state.datagram_segments = true;
         // Decision 161: `run` starts the engine at these Unix seconds, which its tickets carry.
         state.unix_seconds = config.unix_seconds;
@@ -49,7 +50,12 @@ pub const private = struct {
         errdefer server_module.wipe_keys(state);
         try load(state, config.identity, .{ .current = config.ticket_key, .previous = config.ticket_key_previous });
         const h3 = server_udp.served(quic_slots, config.identity != null);
-        try server_bind.bind(&state.host, listener, @TypeOf(state.*).datagram, config.host, config.port, h3);
+        const datagram = @TypeOf(state.*).datagram;
+        if (state.listening) {
+            try server_bind.bind(&state.host, listener, datagram, config.host, config.port, h3);
+        } else {
+            try state.host.bind_datagram(datagram, config.host, config.port);
+        }
         errdefer state.host.close_open();
         if (h3) server_udp.opened(state, state.host.bound_port);
     }
@@ -88,21 +94,22 @@ pub const shared = struct {
     pub const InitError = server_module.InitError || server.StartError || errors.JoinError;
 
     pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime slots: u32, comptime datagrams: bool) type {
-        if (datagrams) @compileError("colibri: a .shared Server holds no QUIC connection yet; set .quic_connections = 0 (decision 204)");
-        return rotor_host_shared.Host(sockets_max, operations_max, slots);
+        return rotor_host_shared.Host(sockets_max, operations_max, slots, datagrams);
     }
 
     /// Binds as `.private` does, starts the engine at the reactor's instant, and joins the reactor.
     pub fn init(state: anytype, config: *const Config, quic_slots: bool) InitError!void {
         const now_ns = config.loop.now_ns();
         if (now_ns == 0) return error.LoopNotTicked;
+        // RFC 9114 §3.1: h3 runs over QUIC, which needs TLS, so a server for h3 alone needs an identity.
+        if (state.sockets.len == 0 and config.identity == null) @panic("colibri: a .shared server for h3 alone needs Config.identity (decision 204)");
         try private.init(state, config, quic_slots);
         errdefer {
             state.host.close_open();
             server_module.wipe_keys(state);
         }
         try server_loop.start(state, .{ .unix_seconds = config.unix_seconds, .monotonic_ns = now_ns });
-        try state.host.join(config.loop, config.group, state, server_loop);
+        try state.host.join(config.loop, config.group, state, server_loop, state.udp.served);
     }
 
     /// Leaves the reactor and closes the listener. Before `stopped()` holds, an operation may still

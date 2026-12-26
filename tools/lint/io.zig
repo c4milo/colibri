@@ -48,9 +48,9 @@ const memory_interfaces = [_]forbidden_references.Exception{
     .{ .prefix = "std.Io.Limit", .last_segment_prefixes = &.{""} },
 };
 
-/// The files of `src/colibri/` that do I/O (decisions 159 and 204). The first seven are colibri's
+/// The files of `src/colibri/` that do I/O (decisions 159 and 204). The first eight are colibri's
 /// Rotor adapter of `.private` and `.shared`, which binds the sockets and runs or joins the loop. The
-/// other eight are tests of the two kinds on loopback: each opens a socket to the object. The rest of
+/// other nine are tests of the two kinds on loopback: each opens a socket to the object. The rest of
 /// `src/colibri/` is the driver, which does no I/O. pepegrillo's `Scope` names whole paths, so a new
 /// file of the adapter joins this list.
 const colibri_io_paths = [_][]const u8{
@@ -59,10 +59,12 @@ const colibri_io_paths = [_][]const u8{
     "src/colibri/rotor_host_end.zig",
     "src/colibri/rotor_host_entropy.zig",
     "src/colibri/rotor_host_shared.zig",
+    "src/colibri/rotor_host_shared_datagrams.zig",
     "src/colibri/rotor_host_submit.zig",
     "src/colibri/rotor_host_udp.zig",
     "src/colibri/rotor_host_shared_loop_check_test.zig",
     "src/colibri/rotor_host_shared_test.zig",
+    "src/colibri/rotor_host_shared_quic_test.zig",
     "src/colibri/rotor_host_client_test.zig",
     "src/colibri/rotor_host_server_test.zig",
     "src/colibri/client_tcp_test.zig",

@@ -1,8 +1,9 @@
 //! colibri's own host for `.private` (decision 159): with the other `rotor_host_*.zig` files, the
 //! files of `colibri` that import Rotor or call the system. The host of `.shared`
 //! (`rotor_host_shared.zig`, decision 204) uses its functions too, but not its loop. It binds, opens
-//! and closes the descriptors, runs the loop on the thread that calls `run`, does each operation that the driver writes, and gives back one completion for each
-//! Rotor event. The root exports nothing of it.
+//! and closes the descriptors, runs the loop on the thread that calls `run`, does each operation
+//! that the driver writes, and gives back one completion for each Rotor event. The root exports
+//! nothing of it.
 //!
 //! The loop is the host's alone. The low 32 bits of each operation's `user_data` are the driver's
 //! `OperationId`, and the high 32 bits are the host's own tag: the kind of the operation, its
@@ -119,6 +120,8 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime da
         pub const refuse = submit_module.refuse;
         pub const submit_to_loop = host_submit_to_loop;
         pub const cancel_on_loop = host_cancel_on_loop;
+        pub const loop_of_datagrams = host_loop;
+        pub const loop_full = host_loop_full;
     };
 }
 
@@ -142,16 +145,30 @@ pub fn host_listen(self: anytype, socket: host.SocketId, text: []const u8, port:
     self.opened(socket, listener);
 }
 
-/// Opens the UDP socket `socket` on `text` and `port`: a server's, on its listener's port.
+/// Opens the UDP socket `socket` on `text` and `port`: a server's, on its listener's port. A server
+/// with no listener may pass 0, and the host keeps the port that it gets.
 pub fn host_bind_datagram(self: anytype, socket: host.SocketId, text: []const u8, port: u16) errors.BindError!void {
-    const address = try address_of(text, port);
+    var address = try address_of(text, port);
     assert(address.port == port);
+    if (port == 0) address.port = try free_datagram_port(&address);
     try open_datagram(self, socket, &address, udp.server_socket_options);
+    self.bound_port = address.port;
+}
+
+/// A UDP port of `address` that no socket holds. With SO_REUSEPORT, Linux may choose a port that
+/// another server of the same user holds, and each would then get a part of the other's datagrams.
+/// So a socket without the option asks for the port, and closes.
+fn free_datagram_port(address: *const rotor.Address) errors.BindError!u16 {
+    const probe = try rotor.sync.open_datagram(address.family, address, .{});
+    defer rotor.sync.close_now(probe);
+    const local = try rotor.sync.local_address(probe);
+    assert(local.port != 0);
+    return local.port;
 }
 
 /// Opens the UDP socket `socket` on every interface of `family`, on a port the system chooses:
 /// a client's.
-fn host_bind_datagram_any(self: anytype, socket: host.SocketId, family: Family) errors.DatagramBindError!void {
+pub fn host_bind_datagram_any(self: anytype, socket: host.SocketId, family: Family) errors.DatagramBindError!void {
     const address = switch (family) {
         .ipv4 => rotor.Address.ipv4(@splat(0), 0),
         .ipv6 => rotor.Address.ipv6(@splat(0), 0, 0),
@@ -214,7 +231,8 @@ fn host_begin(self: anytype) errors.LoopError!u64 {
     const Self = @TypeOf(self.*);
     try self.loop.init(&self.loop_memory, &Self.loop_options);
     errdefer self.end();
-    if (Self.has_datagrams) try self.udp.start(&self.loop);
+    // The loop is new and the host reserves `buffer_groups` on it, so an id is free.
+    if (Self.has_datagrams) try self.udp.start(&self.loop, self.loop.reserve_buffer_group() catch unreachable);
     assert(try self.loop.tick(&self.events, 0) == 0);
     return self.loop.now_ns();
 }
@@ -259,6 +277,16 @@ fn host_submit_to_loop(self: anytype, operation: rotor.Operation, handles: []rot
     return self.loop.submit(&.{operation}, handles);
 }
 
+/// The loop that holds the receive buffers of the host's datagrams.
+fn host_loop(self: anytype) *rotor.Loop {
+    return &self.loop;
+}
+
+/// The host's own loop holds every operation that the driver can have in flight.
+fn host_loop_full(_: anytype) noreturn {
+    unreachable;
+}
+
 fn host_cancel_on_loop(self: anytype, handle: rotor.Handle) void {
     self.loop.cancel(handle);
 }
@@ -277,8 +305,8 @@ pub fn deliver(self: anytype, run_context: anytype, comptime driver: type, event
     const tagged = tag_of(event);
     if (tagged.kind == .receive_datagram) {
         if (!@TypeOf(self.*).has_datagrams) unreachable;
-        if (self.udp.completion(&self.loop, event, tagged.id)) |completion| driver.complete(run_context, &completion, now_ns);
-        return self.udp.give_back(&self.loop, event);
+        if (self.udp.completion(self.loop_of_datagrams(), event, tagged.id)) |completion| driver.complete(run_context, &completion, now_ns);
+        return self.udp.give_back(self.loop_of_datagrams(), event);
     }
     const completion: host.Completion = .{ .id = tagged.id, .result = result_of(self, tagged, event) };
     driver.complete(run_context, &completion, now_ns);

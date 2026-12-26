@@ -400,6 +400,7 @@ test "decision 204: a read of the pool's events past the turn's last one waits f
     try start_client(group, plain_pool, test_server.port());
     for (0..connections) |_| try handler.request("/");
     // The first event asks for a connection, and the turn has no other one left.
+    test_client.undrained = false;
     test_client.events_left = 1;
     client_loop.drain(&test_client, reactor.now_ns());
     try testing.expect(test_client.sockets[0].live);

@@ -41,8 +41,13 @@ pub const private = struct {
         state.pool_config.ecn = true;
         state.datagram_segments = true;
         try start_pool(state, config.destination);
-        if (!state.pool.offered.quic) return;
-        const family = client_loop.family_of(config.destination.addresses[0]);
+        if (state.pool.offered.quic) try bind_families(state, &config.destination.addresses[0]);
+    }
+
+    /// Opens a UDP socket of the family of `first`, and one of the other family where the system
+    /// allows it.
+    fn bind_families(state: anytype, first: *const client.Address) errors.DatagramBindError!void {
+        const family = client_loop.family_of(first.*);
         try bind(state, family);
         const other: Family = if (family == .ipv4) .ipv6 else .ipv4;
         bind(state, other) catch {};
@@ -82,15 +87,14 @@ pub const shared = struct {
         unix_seconds: u64,
     };
 
-    /// The pool's refusals, and a refusal of the reactor.
-    pub const InitError = client.StartError || errors.JoinError;
+    /// The pool's refusals, a UDP socket that did not open, and a refusal of the reactor.
+    pub const InitError = errors.ClientInitError || errors.JoinError;
     /// A shared client has no run and no fetch, so each set is empty.
     pub const RunError = error{};
     pub const FetchError = error{};
 
     pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime slots: u32, comptime datagrams: bool) type {
-        if (datagrams) @compileError("colibri: a .shared Client holds no QUIC connection yet; set .quic = false (decision 204)");
-        return rotor_host_shared.Host(sockets_max, operations_max, slots);
+        return rotor_host_shared.Host(sockets_max, operations_max, slots, datagrams);
     }
 
     /// Starts the pool at the reactor's instant, and joins the reactor. The pool opens no
@@ -98,14 +102,11 @@ pub const shared = struct {
     pub fn init(state: anytype, config: *const Config) InitError!void {
         const now_ns = config.loop.now_ns();
         if (now_ns == 0) return error.LoopNotTicked;
-        state.host.prepare();
-        state.unix_seconds = config.unix_seconds;
         state.latest_ns = now_ns;
-        state.pool_config.protocols.h3 = false;
-        state.datagram_segments = false;
-        try start_pool(state, config.destination);
+        errdefer state.host.close_open();
+        try private.init(state, &.{ .destination = config.destination, .pool = config.pool, .unix_seconds = config.unix_seconds });
         client_loop.start(state, now_ns);
-        try state.host.join(config.loop, config.group, state, client_loop);
+        try state.host.join(config.loop, config.group, state, client_loop, state.udp.served);
     }
 
     /// Leaves the reactor. Before `stopped()` holds, an operation may still name the client's

@@ -6,7 +6,7 @@
 //!   and stop with no socket.
 //! - Each case with a compile `message` must fail to compile with it: `run`, `fetch` and `port`
 //!   on `.hosted`, and `turn` and `complete` on `.private` (decision 156 ruling 4 as amended).
-//!   `.shared` has none of them but `port`, and holds no QUIC connection yet.
+//!   `.shared` has none of them but `port`.
 //! - Each case with a halt `message` must compile, and its run must halt with SIGABRT and write
 //!   the message: decision 159's rules 2, 4 and 6, and decision 163 ruling 3 for a route's
 //!   `server.RequestContext`, which a test binary does not live through.
@@ -37,10 +37,9 @@ const shared_no_run = "colibri: a .shared object has no run(); the program ticks
 const shared_no_turn = "colibri: a .shared object has no turn(); the ticks of the program's reactor run it (decision 204)";
 const shared_no_complete = "colibri: a .shared object has no complete(); the ticks of the program's reactor run it (decision 204)";
 const shared_no_fetch = "colibri: a .shared object has no fetch(); call request() and read on_finished (decision 204)";
-const shared_server_quic = "colibri: a .shared Server holds no QUIC connection yet; set .quic_connections = 0 (decision 204)";
-const shared_client_quic = "colibri: a .shared Client holds no QUIC connection yet; set .quic = false (decision 204)";
 const shared_deinit = "colibri: deinit of a .shared object before stopped() (decision 159, rule 2)";
 const shared_full = "colibri: the program's reactor is full; give its Options.operations";
+const shared_h3_identity = "colibri: a .shared server for h3 alone needs Config.identity (decision 204)";
 const shared_after_deinit = "colibri: a call on a .shared object after deinit() (decision 204)";
 
 const turn_inside = "colibri: turn() called inside turn() or complete() (decision 159, rule 4)";
@@ -98,11 +97,10 @@ const cases = [_]Case{
     .{ .name = "shared_client_fetch", .ending = .compile_error, .message = shared_no_fetch, .file = shared_file },
     .{ .name = "shared_client_turn", .ending = .compile_error, .message = shared_no_turn, .file = shared_file },
     .{ .name = "shared_client_complete", .ending = .compile_error, .message = shared_no_complete, .file = shared_file },
-    .{ .name = "shared_server_quic", .ending = .compile_error, .message = shared_server_quic, .file = shared_file },
-    .{ .name = "shared_client_quic", .ending = .compile_error, .message = shared_client_quic, .file = shared_file },
     .{ .name = "halt_shared_deinit_early", .ending = .halt, .message = shared_deinit, .file = shared_file },
     .{ .name = "halt_shared_reactor_full", .ending = .halt, .message = shared_full, .file = shared_file },
     .{ .name = "halt_shared_after_deinit", .ending = .halt, .message = shared_after_deinit, .file = shared_file },
+    .{ .name = "halt_shared_h3_without_identity", .ending = .halt, .message = shared_h3_identity, .file = shared_file },
 };
 
 /// Adds `zig build colibri-loop-check` and returns its step, which `zig build test` depends on.

@@ -431,8 +431,8 @@ Everything below exists. Change this section when a step adds or renames a comma
   `stopped()`, a handler or a route that calls `turn`, `complete` or `run` inside a turn, and a
   handler that calls `fetch` (decision 159, rules 6, 2 and 4). It builds
   `src/colibri/rotor_host_shared_loop_check_test.zig` for the cases of `.shared` the same way
-  (decision 204): the calls that it refuses, a QUIC connection, `deinit` before `stopped()`, a call
-  after `deinit`, and a reactor with no place for an operation. `zig build test` runs it.
+  (decision 204): the calls that it refuses, `deinit` before `stopped()`, a call
+  after `deinit`, a reactor with no place for an operation, and a server for h3 alone with no identity. `zig build test` runs it.
   `zig build colibri-hosted-check` builds five cases of the two files against `colibri` with no Rotor, as
   a dependent that passes no `.rotor = true` gets it (`build/colibri_hosted_check.zig`, design §8
   step 44k). `hosted_init` must compile and run. A `.private` and a `.shared` server

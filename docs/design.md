@@ -678,6 +678,7 @@ library.
 | <a id="step-148"></a>[148](design/steps/step-148.md) | Step 148 — colibri records the HTTP requests of a server and of a client as OpenTelemetry spans, and sends them to a collector on the same host (decision 203), 2026-12-24 |
 | <a id="step-149"></a>[149](design/steps/step-149.md) | Step 149 — colibri takes the stdx that encrypts stored data: `dnssec` and `tls.quic.Retry` take the program's `stdx.crypto.Context`, and a client's sessions share one array of trust anchors, 2026-12-26 |
 | <a id="step-150"></a>[150](design/steps/step-150.md) | Step 150 — a server and a client join the program's own Rotor reactor over TCP: the kind `.shared` of `colibri.Server` and `colibri.Client` (decision 204), 2026-12-26 |
+| <a id="step-151"></a>[151](design/steps/step-151.md) | Step 151 — `.shared` serves and speaks HTTP/3, and a `.shared` server may serve HTTP/3 alone (decision 204), 2026-12-26 |
 
 ## 9. Test-only entry points
 

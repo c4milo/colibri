@@ -5,7 +5,8 @@
 Ruled by the owner on 2026-12-26, who approved a written design of it: a program puts its servers, its
 clients and its own work on one loop of one thread. This decision amends
 [decision 159](0159-colibriclient-and-colibriserver-take-a-host.md), which kept every Rotor type out of
-colibri's public API. Design §8 step 150 adopts it.
+colibri's public API. Design §8 step 150 adopts it over TCP, and
+step 151 over QUIC.
 
 Context:
 
@@ -35,9 +36,10 @@ Context:
    socket never keeps another one from its step. A turn that leaves work asks for another one at once,
    behind the tasks that already wait. The bounds apply to `.shared` alone, since the other kinds have
    nothing to give way to.
-5. **A turn pays for its work.** It charges its group one unit for each operation that it wrote. A turn
-   that left work reached a bound, so it pays the most that Rotor takes for one run. A group that owes units waits while the other groups run, so the shares hold for
-   the work and not for the count of turns.
+5. **A turn pays for its work.** It charges its group one unit for each operation that it wrote, and one
+   for each datagram that it took. A turn that left work reached a bound, so it pays the most that Rotor
+   takes for one run. A group that owes units waits while the other groups run, so the shares hold for the
+   work and not for the count of turns.
 6. **A call between two ticks asks for a turn.** `request`, `cancel`, `wake`, `set_destination` and
    `shutdown` queue the task, so the next tick does not wait. `cancel(id)` takes the reactor's instant.
 7. **`stopped()` is false while a turn is queued,** because the reactor still names the object's memory.
@@ -48,8 +50,21 @@ Context:
    of a peer (decision 187).
 9. **`init` refuses a reactor that is not ready:** `error.LoopNotTicked` before its first tick, when its
    clock has no reading, and `error.PollersFull` when it has no place for the object's poller.
-10. **TCP comes first.** `.shared` refuses QUIC when it compiles, with a message that names the field to
-    set. A later step adds it, and with it a server for HTTP/3 alone.
+10. **Datagrams wait for a turn.** A datagram can bring a request, and a request runs a route. So the tick
+    only queues the event of each datagram, and a turn takes at most `datagrams_per_turn_max` of them
+    before its sockets. The datagrams of a turn handle at most `events_per_half_turn_max` events too. The
+    bytes stay in the receive buffer that the kernel wrote, so nothing is copied. While every buffer is in
+    use, the kernel keeps what arrives, and drops what its queue cannot hold.
+11. **A full reactor loses a datagram, and does not halt.** Choice 8 holds for each other operation. A
+    lost datagram is what a network does too, and QUIC sends its content again (RFC 9002 §6).
+12. **An object that opens a UDP socket holds one buffer group of the reactor.** Rotor has 16 of them and
+    takes none back, so `init` returns `error.BufferGroupsFull` for one more. A program that makes such
+    objects again and again on one reactor uses them up. An `init` that fails after it took a group
+    keeps that group too.
+13. **A `.shared` server may serve HTTP/3 alone,** with `.tcp_connections = 0`. It opens a UDP socket and no
+    listener. So a program can give HTTP/3 a reactor and a thread of its own. `.private` still needs a TCP
+    connection, since no program asked for more. With port 0, a socket without SO_REUSEPORT finds the
+    port. With the option, Linux may choose a port that another server of the user holds.
 
 ## The limits
 
@@ -57,6 +72,7 @@ Context:
 | --- | --- | --- |
 | `sockets_per_turn_max` | 32 | Half of the 64 tasks that Rotor starts in a tick. With more connections than that, a turn over all of them would hold the thread for as long as they all need. |
 | `events_per_half_turn_max` | 96 | One answer of a database can wake every request that waits. A step of a small request takes two or three events, so 32 sockets with one each fit. |
+| `datagrams_per_turn_max` | 32 | To open a datagram costs about as much as a small step of a TCP socket, so the two bounds are the same. |
 
 ## What it beat
 

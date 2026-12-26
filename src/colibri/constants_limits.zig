@@ -52,6 +52,9 @@ pub const sockets_per_turn_max: usize = 32;
 /// handler of the program, and one answer of a database can wake every request that waits. A step of
 /// a small request takes two or three events, so 32 sockets with one each fit.
 pub const events_per_half_turn_max: usize = 96;
+/// The datagrams that one turn of a `.shared` object takes at most (decision 204). colibri opens each
+/// one, which costs about as much as a small step of a TCP socket.
+pub const datagrams_per_turn_max: usize = 32;
 /// The binds a server on port 0 tries at most. The system chooses a free TCP port, and another
 /// program may hold UDP on that number, so the server asks for another port (decision 150).
 pub const bind_tries_max: u32 = 16;
@@ -80,7 +83,7 @@ comptime {
     assert(listen_backlog > 0 and events_per_step_max > 0 and stop_wait_ns_max > 0);
     assert(chain_der_len_max > 0 and chain_der_len_max < chain_pem_len_max);
     assert(chain_certificates_max > 0);
-    assert(sockets_per_turn_max > 0 and events_per_half_turn_max > 0);
+    assert(sockets_per_turn_max > 0 and events_per_half_turn_max > 0 and datagrams_per_turn_max > 0);
     assert(bind_tries_max > 1);
     assert(trace_attempts_max > 1 and trace_interval_ns > 0 and trace_timeout_ns > trace_interval_ns);
 }
@@ -93,6 +96,7 @@ test "decision 137: the limits of colibri" {
     try std.testing.expectEqual(1024, events_per_step_max);
     try std.testing.expectEqual(32, sockets_per_turn_max);
     try std.testing.expectEqual(96, events_per_half_turn_max);
+    try std.testing.expectEqual(32, datagrams_per_turn_max);
     try std.testing.expectEqual(50_000_000, stop_wait_ns_max);
     try std.testing.expectEqual(16, udp_receive_buffers);
     try std.testing.expectEqual(65_507, udp_segmented_bytes_max);

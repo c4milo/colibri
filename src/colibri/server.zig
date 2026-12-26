@@ -65,6 +65,12 @@ pub const InitError = identity_module.LoadError || errors.BindError;
 
 pub const RunError = errors.RunError;
 
+/// Whether a server of `kind` may hold `capacity`'s connections. Each one holds a TCP connection, but a
+/// `.shared` one may serve h3 alone (decision 204).
+fn may_hold(comptime capacity: server.Capacity, comptime kind: host.ObjectKind) bool {
+    return capacity.tcp_connections > 0 or (kind == .shared and capacity.quic_connections > 0);
+}
+
 /// A server whose engine holds `capacity`'s connections, on colibri's own loop (`.private`), on
 /// the program's Rotor reactor (`.shared`), or on any loop of the program's (`.hosted`). Each kind
 /// has the same calls. A call that the kind does not have is a compile error with colibri's
@@ -82,7 +88,7 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         const Kinded = @field(kinds, @tagName(kind));
         const Host = Kinded.Host(sockets_max, operations_max, server_loop.slot_count(tcp_connections), capacity.quic_connections > 0);
         comptime {
-            assert(tcp_connections > 0);
+            assert(may_hold(capacity, kind));
         }
 
         /// What `init` returns: on `.private` the identity's PEM text refused or the bind
@@ -457,6 +463,7 @@ test {
     _ = @import("server_tcp_test.zig");
     _ = @import("rotor_host_server_test.zig");
     _ = @import("rotor_host_shared_test.zig");
+    _ = @import("rotor_host_shared_quic_test.zig");
     _ = @import("server_udp_test.zig");
     _ = @import("server_stream_test.zig");
     _ = @import("fake_host_test.zig");

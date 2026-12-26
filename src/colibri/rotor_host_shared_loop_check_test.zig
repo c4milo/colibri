@@ -2,11 +2,12 @@
 //! (build/colibri_loop_check.zig, design §8 step 150). `zig build colibri-hosted-check` compiles two of
 //! them against `colibri` with no Rotor (build/colibri_hosted_check.zig).
 //! It is a test file, which no library module imports. The build option `case` names one case:
-//! - Each case but the `halt_` ones calls a function that `.shared` does not have, or asks for a QUIC
-//!   connection. Its compile must fail with colibri's message.
+//! - Each case but the `halt_` ones calls a function that `.shared` does not have. Its compile
+//!   must fail with colibri's message.
 //! - `halt_shared_deinit_early`: `deinit` before `stopped()` (decision 159, rule 2).
 //! - `halt_shared_reactor_full`: a reactor whose one operation the program itself took.
 //! - `halt_shared_after_deinit`: a call on an object that left the reactor.
+//! - `halt_shared_h3_without_identity`: a server for h3 alone whose configuration names no identity.
 const std = @import("std");
 const colibri = @import("colibri");
 const rotor = @import("rotor");
@@ -23,8 +24,10 @@ comptime {
 }
 
 const Server = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0 }, .shared);
+const H3Server = colibri.Server(.{ .tcp_connections = 0, .quic_connections = 1 }, .shared);
 const Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = 1 }, .shared);
 var shared_server: Server align(@alignOf(Server)) = undefined;
+var h3_server: H3Server align(@alignOf(H3Server)) = undefined;
 var shared_client: Client align(@alignOf(Client)) = undefined;
 
 const Reactor = rotor.Reactor(rotor.Loop);
@@ -58,12 +61,17 @@ fn on_error(_: *void, _: *server.RequestContext, _: *const server.Request, _: an
     response.status = .internal_server_error;
 }
 
-/// Starts the server on the small reactor. The next tick takes its first turn, which accepts.
-fn serve() !void {
+/// Makes the small reactor, whose clock has a reading, and starts `object` on it.
+fn serve_on_small(object: anytype) !void {
     try reactor.init(&memory, &small);
     const group = try reactor.reserve_scheduling_group(shares);
     _ = try reactor.tick(&events, 0);
-    try shared_server.init(&.{ .loop = reactor.shared(), .group = group, .unix_seconds = 0, .engine = .{ .cpu_features = .none() } }, &router, &context);
+    try object.init(&.{ .loop = reactor.shared(), .group = group, .unix_seconds = 0, .engine = .{ .cpu_features = .none() } }, &router, &context);
+}
+
+/// Starts the server. The next tick takes its first turn, which accepts.
+fn serve() !void {
+    try serve_on_small(&shared_server);
 }
 
 const cases = struct {
@@ -95,14 +103,6 @@ const cases = struct {
         shared_client.complete(&.{ .id = @enumFromInt(0), .result = .closed }, 0);
     }
 
-    pub fn shared_server_quic() !void {
-        _ = @sizeOf(colibri.Server(.{ .tcp_connections = 1, .quic_connections = 1 }, .shared));
-    }
-
-    pub fn shared_client_quic() !void {
-        _ = @sizeOf(colibri.Client(.{ .tcp_connections = 1, .requests = 1 }, .shared));
-    }
-
     pub fn halt_shared_deinit_early() !void {
         try serve();
         shared_server.deinit();
@@ -123,6 +123,10 @@ const cases = struct {
         }
         shared_server.deinit();
         shared_server.shutdown();
+    }
+
+    pub fn halt_shared_h3_without_identity() !void {
+        try serve_on_small(&h3_server);
     }
 };
 
