@@ -81,6 +81,8 @@ pub const Config = struct {
     /// h11: how long the connection reads and drops a response the caller no longer reads, or null
     /// for no limit (decision 146).
     drop_ns: ?u64 = constants.policy.drop_timeout_ns,
+    /// How long the TLS handshake may take, or null for no limit (decision 204).
+    handshake_ns: ?u64 = constants.policy.handshake_timeout_ns,
 };
 
 /// What one connection starts with beside the configuration it shares with the others.
@@ -126,6 +128,8 @@ pub const Connection = struct {
     /// handshake completes.
     session: Session,
     tls_client: tls.record.Client,
+    /// When the TLS handshake runs out (decision 204). Null until its first call, and for no limit.
+    handshake_until_ns: ?u64,
     /// The protocol's bytes opened from records and not yet read.
     plain_in: [constants.limits.plaintext_in_len]u8,
     plain_in_len: usize,
@@ -179,6 +183,7 @@ pub const Connection = struct {
         const cleartext = protocols_module.cleartext(config.protocols) orelse return error.NoVersion;
         connection.config = config;
         connection.session = .none;
+        connection.handshake_until_ns = null;
         connection.plain_in_len = 0;
         connection.unread_len = 0;
         connection.tail = .{};
@@ -355,16 +360,20 @@ pub const Connection = struct {
         };
     }
 
-    /// The instant the connection next wants `on_instant` at: the end of h11's drop (decision
-    /// 146). Null for none.
+    /// The instant the connection next wants `on_instant` at: the end of the TLS handshake's time
+    /// (decision 204), or of h11's drop (decision 146). Null for none.
     pub fn deadline_ns(connection: *Connection) ?u64 {
+        if (connection.phase == .handshake) return connection.handshake_until_ns;
         if (connection.phase != .open or connection.stopped or connection.session != .h11) return null;
         return connection_h11.deadline_ns(connection);
     }
 
-    /// Fails the connection when h11's drop ran out at `now_ns` (decision 146).
+    /// Fails the connection when its TLS handshake (decision 204) or h11's drop (decision 146) ran
+    /// out at `now_ns`. A late handshake ends as if its transport had closed.
     pub fn on_instant(connection: *Connection, now_ns: u64) void {
-        if (connection.deadline_ns() == null) return;
+        const until_ns = connection.deadline_ns() orelse return;
+        if (now_ns < until_ns) return;
+        if (connection.phase == .handshake) return connection.transport_closed();
         connection_h11.on_instant(connection, now_ns);
     }
 

@@ -195,6 +195,7 @@ pub fn turn() !void {
 
 fn tcp_turn() !void {
     const now_ns = stream_link.now_ns(.client);
+    tcp_peer.pool.on_instant(now_ns);
     try drain_stream(now_ns);
     try stream_link.send(.client, stream_output[0..tcp_peer.pool.send_stream(tcp_peer.connection, &stream_output, now_ns)]);
     try drain_stream(now_ns);
