@@ -156,11 +156,18 @@ pub fn turn(run: anytype, now_ns: u64, operations: []host.Operation) host.Turn {
     var out: operation_table.Outbox = .{ .operations = operations };
     state.handler_ran = false;
     pass_shutdown(state);
-    const due = if (state.pool.deadline_ns()) |at_ns| at_ns <= now_ns else false;
-    if (due) state.pool.on_instant(now_ns);
     pending_sockets.allow_events(state);
     drain(run, now_ns);
     client_tcp.serve(run, now_ns);
+    // The turn first reads what arrived, so a turn that comes late does not end a connection whose
+    // answer waits in its socket (decision 206). The next turn takes the events of the deadline.
+    if (state.pool.deadline_ns()) |at_ns| {
+        if (at_ns <= now_ns) {
+            state.pool.on_instant(now_ns);
+            state.undrained = true;
+        }
+    }
+    client_tcp.close_stuck(state, now_ns);
     client_tcp.arm(state, &out, now_ns);
     client_tcp.cancel_late(state, &out, now_ns);
     if (state.udp.served) state.udp.write(&out, &state.operations, !state.closed, &state.pool, now_ns);
@@ -311,8 +318,8 @@ const Clock = struct {
     started_ns: u64,
 };
 
-/// The fields `wait` and `finish` read, with nothing else of a client: a pool and a connect with no
-/// deadline, and a handler that does nothing. Test-only.
+/// The fields `wait` and `finish` read, with nothing else of a client: a pool, a connect and a socket
+/// with no deadline, and a handler that does nothing. Test-only.
 const Waiting = struct {
     const Pool = struct {
         fn deadline_ns(_: *const Pool) ?u64 {
@@ -324,7 +331,16 @@ const Waiting = struct {
         connect_pending: bool = false,
         connect_canceled: bool = false,
         connect_deadline_ns: ?u64 = null,
+        send_from_ns: ?u64 = null,
     };
+    const Socket = struct {
+        live: bool = false,
+        closing: bool = false,
+        pub fn stopped(_: *const Socket) bool {
+            return false;
+        }
+    };
+    const Config = struct { timeouts: client.Timeouts = .{} };
     const Handler = struct {
         fn on_finished(_: *Handler, _: *Waiting, _: client.Finished) bool {
             return false;
@@ -341,6 +357,8 @@ const Waiting = struct {
     round: void = {},
     pool: Pool = .{},
     connections: [1]Connection = .{.{}},
+    sockets: [1]Socket = .{.{}},
+    pool_config: Config = .{},
 };
 
 test "decision 159: a socket that a turn left to step makes the host turn again at once" {

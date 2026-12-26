@@ -32,6 +32,8 @@ pub const Connection = struct {
     /// The instant the connect ends at, and whether its cancel was written. Null for no limit.
     connect_deadline_ns: ?u64,
     connect_canceled: bool,
+    /// When the send in flight started, or null for none.
+    send_from_ns: ?u64,
     /// The pool's connection runs on the socket: `start_tcp` took it. The flag stays set after the
     /// pool's `close` and after a failure, and the pool changes nothing more for the connection.
     /// After `close` its handle names none, and a second `transport_closed` changes nothing.
@@ -46,6 +48,7 @@ pub const Connection = struct {
         .connect_pending = false,
         .connect_deadline_ns = null,
         .connect_canceled = false,
+        .send_from_ns = null,
         .started = false,
         .waiting = null,
     };
@@ -76,6 +79,7 @@ fn take(state: anytype, slot: usize, asked: client.Open) void {
         .connect_pending = true,
         .connect_deadline_ns = null,
         .connect_canceled = false,
+        .send_from_ns = null,
         .started = false,
         .waiting = null,
     };
@@ -133,7 +137,10 @@ pub fn complete(run: anytype, slot: usize, kind: socket_module.Kind, result: hos
     switch (kind) {
         .connect => on_connected(state, slot, result, now_ns),
         .receive => socket.on_received(result),
-        .send => state.outputs[slot].took(socket.on_sent(result)),
+        .send => {
+            state.outputs[slot].took(socket.on_sent(result));
+            state.connections[slot].send_from_ns = null;
+        },
         .close => socket.closed = true,
         // A client never closes its write side alone (`socket_module.client_operations_per_socket`).
         .shutdown => unreachable,
@@ -255,8 +262,15 @@ pub fn arm(state: anytype, out: *operation_table.Outbox, now_ns: u64) void {
         if (connection.connecting and !socket.closing) continue;
         give_unsent(state, slot);
         if (!socket.arm(out, &state.operations, slot)) left.set(slot);
+        note_send(state, slot, now_ns);
     }
     state.touched.setUnion(left);
+}
+
+/// Keeps `now_ns` as the start of the send that `arm` just wrote for `slot`, if it wrote one.
+fn note_send(state: anytype, slot: usize, now_ns: u64) void {
+    const connection = &state.connections[slot];
+    if (state.sockets[slot].sending and connection.send_from_ns == null) connection.send_from_ns = now_ns;
 }
 
 /// Gives the socket of `slot` every byte its output holds that no send took, which its next
@@ -293,10 +307,33 @@ pub fn cancel_late(state: anytype, out: *operation_table.Outbox, now_ns: u64) vo
     }
 }
 
-/// The soonest instant a connect in flight ends at, or null for none.
+/// Closes each socket that the pool is done with and whose peer took none of the last bytes for the
+/// time of `silence_ns` (decision 206). Without it, a peer that reads nothing would hold the socket,
+/// and with it the slot and a shutdown.
+pub fn close_stuck(state: anytype, now_ns: u64) void {
+    if (state.pool_config.timeouts.silence_ns == null) return;
+    for (0..state.sockets.len) |slot| {
+        const at_ns = stuck_at(state, slot) orelse continue;
+        if (at_ns > now_ns) continue;
+        // The bytes left are dropped, and `arm` writes the close.
+        state.sockets[slot].failed = true;
+        state.touched.set(slot);
+    }
+}
+
+/// The instant at which the last bytes of a closing socket have waited too long, or null.
+fn stuck_at(state: anytype, slot: usize) ?u64 {
+    const socket = &state.sockets[slot];
+    if (!socket.live or !socket.closing or socket.stopped()) return null;
+    const from_ns = state.connections[slot].send_from_ns orelse return null;
+    return connect_deadline(from_ns, state.pool_config.timeouts.silence_ns);
+}
+
+/// The soonest instant a connect in flight ends at, or a closing socket does, or null for none.
 pub fn next_deadline(state: anytype) ?u64 {
     var soonest: ?u64 = null;
-    for (&state.connections) |*connection| {
+    for (&state.connections, 0..) |*connection, slot| {
+        if (stuck_at(state, slot)) |at_ns| soonest = @min(soonest orelse at_ns, at_ns);
         if (!connection.connecting or connection.connect_pending or connection.connect_canceled) continue;
         const at_ns = connection.connect_deadline_ns orelse continue;
         soonest = @min(soonest orelse at_ns, at_ns);

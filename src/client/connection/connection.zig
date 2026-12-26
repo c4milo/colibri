@@ -38,6 +38,7 @@ const connection_h11_streamed = @import("connection_h11_streamed.zig");
 const connection_h2_streamed = @import("connection_h2_streamed.zig");
 const connection_tls = @import("connection_tls.zig");
 const connection_body = @import("connection_body.zig");
+const connection_deadlines = @import("connection_deadlines.zig");
 const connection_request = @import("connection_request.zig");
 const internal = @import("connection_internal.zig");
 const alt_svc = @import("../alt_svc.zig");
@@ -52,8 +53,7 @@ pub const Response = event.Response;
 pub const Header = event.Header;
 const Slot = slots_module.Slot;
 
-/// What every connection to one origin borrows. The caller keeps it alive while any connection
-/// holds it.
+/// What the connections to one origin borrow. The caller keeps it alive while one holds it.
 pub const Config = struct {
     /// The TLS configuration, or null for cleartext. Its ALPN list names what the client offers,
     /// most preferred first (RFC 7301 §3.1). A pool builds it from its one TLS value, and its
@@ -70,8 +70,8 @@ pub const Config = struct {
     /// The content codings the client offers in each request's Accept-Encoding, in its order of
     /// preference, and the pools of decoders it removes them with, which connections may share
     /// (decision 101 as amended): `decoders` for `gzip` and `deflate`, `zstd_decoders` and
-    /// `br_decoders`. Each coding is named once at most and has its pool, and each pool given serves
-    /// a coding named.
+    /// `br_decoders`. Each coding is named once at most and has its pool, and each pool given
+    /// serves a coding named.
     codings: []const http.content_coding.Coding = &.{},
     decoders: ?h11.coding.Storage = null,
     zstd_decoders: ?coding_pool.ZstdDecoders = null,
@@ -83,6 +83,8 @@ pub const Config = struct {
     drop_ns: ?u64 = constants.policy.drop_timeout_ns,
     /// How long the TLS handshake may take, or null for no limit (decision 204).
     handshake_ns: ?u64 = constants.policy.handshake_timeout_ns,
+    /// How long the server may stay silent, or null for no limit (decision 206).
+    silence_ns: ?u64 = null,
 };
 
 /// What one connection starts with beside the configuration it shares with the others.
@@ -124,12 +126,15 @@ pub const Session = union(enum) {
 pub const Connection = struct {
     config: *const Config,
     phase: Phase,
-    /// The protocol serving the connection, from the start in cleartext and over TLS once the
-    /// handshake completes.
+    /// The protocol: from the start in cleartext, and over TLS once the handshake completes.
     session: Session,
     tls_client: tls.record.Client,
     /// When the TLS handshake runs out (decision 204). Null until its first call, and for no limit.
     handshake_until_ns: ?u64,
+    /// When the server's silence began (decision 206), or null while the server has no next step.
+    silent_from_ns: ?u64,
+    /// The bytes the last `receive` left with the caller, which gives them again.
+    input_left: usize,
     /// The protocol's bytes opened from records and not yet read.
     plain_in: [constants.limits.plaintext_in_len]u8,
     plain_in_len: usize,
@@ -150,8 +155,7 @@ pub const Connection = struct {
     peer_closed: bool,
     /// This side's `close_notify` is sealed.
     close_sent: bool,
-    /// The connection failed or finished, so it reads nothing and writes nothing but what it has to
-    /// send.
+    /// The connection failed or finished: it reads nothing, and writes only what it has to send.
     stopped: bool,
     /// The connection takes no new request.
     draining: bool,
@@ -184,6 +188,8 @@ pub const Connection = struct {
         connection.config = config;
         connection.session = .none;
         connection.handshake_until_ns = null;
+        connection.silent_from_ns = null;
+        connection.input_left = 0;
         connection.plain_in_len = 0;
         connection.unread_len = 0;
         connection.tail = .{};
@@ -255,6 +261,7 @@ pub const Connection = struct {
     /// `now_ns` starts the time of h11's drop (decision 146).
     pub fn cancel(connection: *Connection, id: RequestId, now_ns: u64) void {
         const slot = connection.slots.of_id(id) orelse return;
+        defer connection_deadlines.note(connection, 0, now_ns);
         switch (slot.stage) {
             .queued, .ended => connection.slots.release(slot),
             .dropping => slot.report_after_drop = false,
@@ -281,6 +288,7 @@ pub const Connection = struct {
             else
                 connection_tls.read(connection, input, now_ns),
         };
+        connection_deadlines.note_input(connection, input.len, consumed, now_ns);
         return .{ .consumed = consumed, .event = connection.next_unreported_event() };
     }
 
@@ -290,6 +298,8 @@ pub const Connection = struct {
     /// output (https://github.com/c4milo/colibri/issues/105).
     pub fn send(connection: *Connection, output: []u8, now_ns: u64) usize {
         var written: usize = 0;
+        var content_len: usize = 0;
+        defer connection_deadlines.note(connection, content_len, now_ns);
         // Bounded: each pass after the first follows a pass that wrote some content, and each
         // exchange's content ends once.
         for (0..connection.slots.slots.len + 1) |_| {
@@ -298,6 +308,7 @@ pub const Connection = struct {
             if (connection.output_len > 0) return written;
             const content = connection.send_content(output[written..], now_ns);
             if (content == 0) return written;
+            content_len += content;
             written += content;
         }
         return written;
@@ -360,22 +371,8 @@ pub const Connection = struct {
         };
     }
 
-    /// The instant the connection next wants `on_instant` at: the end of the TLS handshake's time
-    /// (decision 204), or of h11's drop (decision 146). Null for none.
-    pub fn deadline_ns(connection: *Connection) ?u64 {
-        if (connection.phase == .handshake) return connection.handshake_until_ns;
-        if (connection.phase != .open or connection.stopped or connection.session != .h11) return null;
-        return connection_h11.deadline_ns(connection);
-    }
-
-    /// Fails the connection when its TLS handshake (decision 204) or h11's drop (decision 146) ran
-    /// out at `now_ns`. A late handshake ends as if its transport had closed.
-    pub fn on_instant(connection: *Connection, now_ns: u64) void {
-        const until_ns = connection.deadline_ns() orelse return;
-        if (now_ns < until_ns) return;
-        if (connection.phase == .handshake) return connection.transport_closed();
-        connection_h11.on_instant(connection, now_ns);
-    }
+    pub const deadline_ns = connection_deadlines.next;
+    pub const on_instant = connection_deadlines.on_instant;
 
     /// The transport closed: the peer closed it, the caller closed it once `should_close` said so,
     /// or it failed. Every exchange still held ends, nothing more is read or written, and over TLS
@@ -488,6 +485,7 @@ test {
     _ = @import("connection_h2_flow_test.zig");
     _ = @import("connection_h11_test.zig");
     _ = @import("connection_h11_drop_test.zig");
+    _ = @import("connection_deadlines_test.zig");
     _ = @import("connection_status_test.zig");
     _ = @import("connection_tls_test.zig");
     _ = @import("connection_records_test.zig");

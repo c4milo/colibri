@@ -92,6 +92,11 @@ pub const Timeouts = struct {
     /// How long the TLS handshake of a TCP connection may take before the pool closes the
     /// connection, or null for no limit (decision 204). QUIC's idle timeout bounds its handshake.
     handshake_ns: ?u64 = constants.policy.handshake_timeout_ns,
+    /// How long the server of a TCP connection may send no byte, and the connection hand over no
+    /// content, while it waits for the server. Null for no limit (decision 206). The pool then
+    /// closes the connection. A server that sends events when it has some, or answers late, needs
+    /// null or a limit above its longest pause. QUIC's idle timeout bounds its server's silence.
+    silence_ns: ?u64 = null,
 };
 
 /// Why `ConnectionPool.init`, `start_tcp` or `start_quic` refused. `init` returns every member but
@@ -186,6 +191,7 @@ pub fn build_tcp(config: *const Config, tcp_tls: *tls.record.ClientConfig, tcp: 
         .cpu_features = config.cpu_features,
         .drop_ns = config.timeouts.drop_ns,
         .handshake_ns = config.timeouts.handshake_ns,
+        .silence_ns = config.timeouts.silence_ns,
     };
     var values = config.tls orelse return;
     const versions = config.protocols;

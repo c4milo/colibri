@@ -163,8 +163,10 @@ fn send_into(world: *World, handle: client.ConnectionHandle, room: usize) Violat
 /// after it. No instant is earlier than the one before.
 fn timer(world: *World) Violation!bool {
     const deadline = world.pool.deadline_ns();
-    // The pool holds TCP alone, so its one deadline is the end of an h11 drop (decision 146).
-    if (deadline != null and world.protocol != .h11) return error.ResultWrong;
+    // The pool holds TCP alone, so a deadline is the end of an h11 drop (decision 146) or of the time
+    // of a silent server (decision 206).
+    const silence_ends = world.config.timeouts.silence_ns != null;
+    if (deadline != null and world.protocol != .h11 and !silence_ends) return error.ResultWrong;
     world.fold(tag_deadline, deadline orelse 0);
     const jumps = world.one_in(limits.deadline_one_in) and !world.honest();
     const late = world.coin();
