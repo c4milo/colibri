@@ -461,6 +461,45 @@ The `server` and `client` modules name each concept once, the same for h11, h2 a
 
 ## Share one Rotor reactor
 
+A *reactor* is Rotor's event loop with a queue of tasks. Your program calls its `tick` again and again:
+each call waits for events, and then runs the tasks that are ready. A `.shared` server or client joins a
+`rotor.Reactor(rotor.Loop)` that your program owns ([decision
+204](decisions/0204-a-server-and-a-client-join-the-programs-reactor.md)). Several servers, clients and
+parts of your program then run on one thread, with no lock and no adapter of yours.
+
+Pass `.rotor = true` to the package. Depend on the Rotor that colibri pins, with the same URL and hash,
+as [the example's `build.zig.zon`](../examples/colibri_shared_rotor/build.zig.zon) does. Then name the
+kind and size the reactor:
+
+```zig
+const Server = colibri.Server(.{ .tcp_connections = 2, .quic_connections = 0 }, .shared);
+const Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = requests_max }, .shared);
+```
+
+```zig
+const Reactor = rotor.Reactor(rotor.Loop);
+const reactor_options: Reactor.Options = .{ .loop = .{ .operations = Server.operations_max + Client.operations_max + 1 } };
+```
+
+- An object holds TCP connections alone for now, so set `.quic_connections = 0` on a server and
+  `.quic = false` on a client.
+- `Options.loop.operations` is the sum of `operations_max` of each object and your own operations. A
+  reactor that is full halts the program with a message that names the option.
+
+Make the reactor, give it groups, and tick it once with a wait of 0:
+
+```zig
+try reactor.init(&reactor_memory, &reactor_options);
+defer reactor.deinit();
+const serving = try reactor.reserve_scheduling_group(serving_shares);
+const background = try reactor.reserve_scheduling_group(background_shares);
+// The clock of a reactor has no reading before its first tick, and each `init` needs one.
+_ = try reactor.tick(&events, 0);
+```
+
+A *scheduling group* is a set of tasks with a share of the thread. Its shares count only while other
+groups have work too. Each object names the group that its work runs in:
+
 ```zig
 try shared_server.init(&.{
     .loop = reactor.shared(),
@@ -470,34 +509,17 @@ try shared_server.init(&.{
 }, &router, &router_context);
 ```
 
-From [`examples/colibri_shared_rotor/main.zig`](../examples/colibri_shared_rotor/main.zig): a `.shared`
-object runs on a `rotor.Reactor(rotor.Loop)` that your program owns ([decision
-204](decisions/0204-a-server-and-a-client-join-the-programs-reactor.md)). Several servers, clients and
-parts of your program then run on one thread, with no lock and no adapter of yours.
-
-- Pass `.rotor = true` to the package, and depend on the Rotor that colibri pins.
-- Give the reactor room. `Options.loop.operations` holds `operations_max` of each object and your own
-  operations. A reactor that is full halts the program with a message that names the option.
-- Tick the reactor once with a wait of 0 before `init`, or `init` returns `error.LoopNotTicked`.
-- Each object takes one of the reactor's places for a poller. With none left, `init` returns
-  `error.PollersFull`.
-- An object holds TCP connections alone for now. Set `.quic_connections = 0` on a server and
-  `.quic = false` on a client.
-
-A *scheduling group* is a set of tasks with a share of the thread. Its shares count only while other
-groups have work too:
-
-```zig
-const serving = try reactor.reserve_scheduling_group(serving_shares);
-const background = try reactor.reserve_scheduling_group(background_shares);
-```
-
-- An object takes its turns in the group that you name, and pays a unit for each operation that a turn
-  starts. One turn does the work of 32 sockets at most, and the next turn goes on where it stopped.
+- `init` returns `error.LoopNotTicked` before the first tick. It returns `error.PollersFull` when the
+  reactor holds eight objects or other pollers, which is Rotor's most.
+- An object works in *turns*. One turn serves at most 32 sockets and calls your routes or handlers for a
+  bounded count of events. The next turn goes on with the rest.
+- A run of a task costs its group one *unit*. A turn costs one more for each operation that it starts, up
+  to 64 in all, and a turn that left work costs 64. A group that spent more than its share waits while
+  the others run.
 - Rotor stops no task while it runs. Cut long work of your own into short slices, as the example's `Job`
   does.
-- One reactor is one thread. For work that must not slow down the others at all, make a second reactor
-  on a thread of its own.
+- One reactor is one thread, and an object stays on the reactor that it joined. For work that must not
+  slow down the others at all, make a second reactor on a thread of its own, and give it its own objects.
 
 Then tick the reactor. The turns and the events of each object happen inside the tick, and only the
 events of your own operations come back:
@@ -506,11 +528,14 @@ events of your own operations come back:
 const count = try reactor.tick(&events, tick_wait_ns_max);
 ```
 
-- The tick ends at the deadline of an object, also when you ask for a longer wait.
+- A tick never waits past the next deadline of an object, also when you ask for a longer wait.
 - Call `request`, `cancel`, `wake`, `set_ticket_key`, `set_destination` and `shutdown` on the
-  reactor's thread, from a handler, from a route or between two ticks. The next tick acts on them.
+  reactor's thread, from a handler, from a route or between two ticks. The next tick does not wait. The
+  object acts on the call in its next turn, which comes in that tick or in a later one, as the shares
+  allow.
 - `run`, `fetch`, `turn` and `complete` do not compile on a `.shared` object.
-- To stop, call `shutdown`, tick until `stopped()` holds, and then call `deinit`.
+- To stop, call `shutdown`, tick until `stopped()` holds, and then call `deinit`. A call on the object
+  after `deinit` halts the program.
 
 ## Host colibri on your own loop
 

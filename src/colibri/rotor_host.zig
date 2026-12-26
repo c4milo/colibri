@@ -1,7 +1,7 @@
-//! colibri's own host for `.private` (decision 159): with `rotor_host_submit.zig`,
-//! `rotor_host_udp.zig`, `rotor_host_end.zig`, `rotor_host_address.zig` and
-//! `rotor_host_entropy.zig`, the files of `colibri` that import Rotor or call the system. It binds, opens and closes the descriptors, runs the loop on the thread that
-//! calls `run`, does each operation that the driver writes, and gives back one completion for each
+//! colibri's own host for `.private` (decision 159): with the other `rotor_host_*.zig` files, the
+//! files of `colibri` that import Rotor or call the system. The host of `.shared`
+//! (`rotor_host_shared.zig`, decision 204) uses its functions too, but not its loop. It binds, opens
+//! and closes the descriptors, runs the loop on the thread that calls `run`, does each operation that the driver writes, and gives back one completion for each
 //! Rotor event. The root exports nothing of it.
 //!
 //! The loop is the host's alone. The low 32 bits of each operation's `user_data` are the driver's

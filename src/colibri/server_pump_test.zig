@@ -32,6 +32,8 @@ const Engine = struct {
     /// Whether the engine reports a `send` after each send begins, as it does while it holds
     /// bytes that `output_stream` had no room for.
     queued_after_begin: bool = false,
+    /// The bytes that one read takes at most.
+    read_len_max: usize = unread_len,
     /// A letter for each call, in order: `r` a read of bytes, `e` a read of events, `b` a send
     /// begun.
     noted: [calls_max]u8 = undefined,
@@ -59,7 +61,7 @@ const Engine = struct {
             .stream => |read| {
                 engine.note('r');
                 engine.stream_reads += 1;
-                result.consumed = read.bytes.len;
+                result.consumed = @min(read.bytes.len, engine.read_len_max);
             },
         }
         result.event = null;
@@ -124,6 +126,7 @@ const Run = struct {
     pending: std.bit_set.IntegerBitSet(1) = .initEmpty(),
     received: server.ReceiveResult = .{ .consumed = 0, .event = null },
     undrained: bool = false,
+    events_left: usize = std.math.maxInt(usize),
     over: bool = false,
     now_ns: u64 = 0,
 };
@@ -329,4 +332,32 @@ test "an entry that a new socket takes has no unsent bytes of its last connectio
     try testing.expect(!run.entries[0].has_unsent and run.entries[0].tls);
     pump.begin_send(&run, 0);
     try testing.expectEqual(0, run.engine.begun);
+}
+
+test "decision 204: a step past the turn's last event leaves its entry and the engine's events to the next turn" {
+    const sends: [3]server.Event = @splat(send_event[0]);
+    var run: Run = .{ .events_left = sends.len - 1 };
+    run.engine.queued = &sends;
+    run.sockets[0].unread_len = 0;
+    pump.step(&run, 0, &run.sockets[0], now_ns);
+    // The step handled two events. The third one waits in the engine.
+    try testing.expectEqual(1, run.engine.queued.len);
+    try testing.expect(run.undrained);
+    try testing.expect(run.pending.isSet(0));
+    // A step with no event left reads no byte of its socket.
+    run.sockets[0].unread_len = unread_len;
+    pump.step(&run, 0, &run.sockets[0], now_ns);
+    try testing.expectEqual(unread_len, run.sockets[0].unread_len);
+    try testing.expect(run.pending.isSet(0));
+    // Each read takes one byte and reports an event, so a step with one event left takes one byte.
+    run.engine.read_len_max = 1;
+    run.engine.queued = &sends;
+    run.events_left = 1;
+    pump.step(&run, 0, &run.sockets[0], now_ns);
+    try testing.expectEqual(unread_len - 1, run.sockets[0].unread_len);
+    run.events_left = std.math.maxInt(usize);
+    pump.step(&run, 0, &run.sockets[0], now_ns);
+    try testing.expectEqual(0, run.engine.queued.len);
+    try testing.expectEqual(0, run.sockets[0].unread_len);
+    try testing.expect(!run.undrained and !run.pending.isSet(0));
 }

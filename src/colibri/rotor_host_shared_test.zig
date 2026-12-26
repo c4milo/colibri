@@ -7,6 +7,8 @@ const client = @import("client");
 const server = @import("server");
 const testdata = @import("testdata");
 const constants = @import("constants.zig");
+const client_loop = @import("client_loop.zig");
+const client_tcp = @import("client_tcp.zig");
 const server_module = @import("server.zig");
 const client_module = @import("client.zig");
 const support = @import("test_support.zig");
@@ -30,6 +32,9 @@ const other_shares = 800;
 /// The wait of each tick, long after any answer on loopback, and the time that a test takes at most
 /// for its exchanges, or to stop an object, before it fails.
 const wait_ns_max = rotor.constants.ns_per_s;
+/// A short time beside `wait_ns_max`: how long an idle tick waits, and how soon a silent peer ends.
+const short_ns = short_ms * rotor.constants.ns_per_ms;
+const short_ms = 50;
 const test_waits_max = 4;
 /// More ticks than an object takes to end the work of its last event.
 const settle_ticks = 16;
@@ -68,7 +73,7 @@ fn forward(_: *void, _: *server.RequestContext, _: *const server.Request, respon
     try response.end();
 }
 
-/// Holds its response until the program sets `ready` and wakes it.
+/// Holds its response until the program wakes it.
 const Wait = struct {
     pub const State = struct {};
     var waiting: server.RequestHandle align(@alignOf(server.RequestHandle)) = .none;
@@ -84,6 +89,15 @@ const Wait = struct {
 
     pub fn next(_: *void, _: *server.RequestContext, _: *State, response: *server.Response) !void {
         if (ready) try response.end();
+    }
+
+    fn holds(_: void) bool {
+        return waiting != server.RequestHandle.none;
+    }
+
+    fn wake() !void {
+        ready = true;
+        try testing.expect(test_server.wake(waiting));
     }
 };
 
@@ -141,15 +155,18 @@ fn start_client(group: rotor.SchedulingGroup, pool: client.Config, port: u16) !v
     try test_client.init(&.{ .loop = reactor.shared(), .group = group, .destination = client_support.loopback(port), .pool = pool, .unix_seconds = testdata.now_seconds }, &handler);
 }
 
-/// Ticks the reactor until each exchange of the handler ended. No event of an object comes back to
-/// the program.
-fn tick_until_ended() !void {
+/// Ticks the reactor until `done(context)` holds. No event of an object comes back to the program.
+fn tick_until(done_context: anytype, comptime done: fn (@TypeOf(done_context)) bool) !void {
     const start_ns = reactor.now_ns();
     while (reactor.now_ns() - start_ns < test_ns_max) {
-        if (handler.ended()) return;
+        if (done(done_context)) return;
         try testing.expectEqual(0, try reactor.tick(&events, wait_ns_max));
     }
     return error.Stuck;
+}
+
+fn tick_until_ended() !void {
+    try tick_until(@as(*const Handler, &handler), Handler.ended);
 }
 
 /// Ticks until neither side asks for a turn at once, so only a call or an event brings the next one.
@@ -159,30 +176,30 @@ fn settle() !void {
 
 /// Ticks until the route `/wait` holds a request.
 fn tick_until_it_waits() !void {
-    const start_ns = reactor.now_ns();
-    while (reactor.now_ns() - start_ns < test_ns_max) {
-        if (Wait.waiting != server.RequestHandle.none) return settle();
-        try testing.expectEqual(0, try reactor.tick(&events, wait_ns_max));
-    }
-    return error.Stuck;
+    try tick_until({}, Wait.holds);
+    try settle();
 }
 
-/// Stops `object` and ends it, after which the reactor holds nothing of it.
+/// Stops `object`, a pointer to a server or a client, and ends it, after which the reactor holds
+/// nothing of it.
 fn stop(object: anytype) !void {
     try settle();
     object.shutdown();
-    const start_ns = reactor.now_ns();
-    while (reactor.now_ns() - start_ns < test_ns_max) {
-        if (object.stopped()) break;
-        try testing.expectEqual(0, try reactor.tick(&events, wait_ns_max));
-    }
+    try tick_until(object, stopped_of(@TypeOf(object)));
     // A call on a stopped object queues a turn, which names its memory.
-    if (!object.stopped()) return error.Stuck;
     object.shutdown();
     try testing.expect(!object.stopped());
     try testing.expectEqual(0, try reactor.tick(&events, 0));
     try testing.expect(object.stopped());
     object.deinit();
+}
+
+fn stopped_of(comptime Pointer: type) fn (Pointer) bool {
+    return struct {
+        fn stopped(object: Pointer) bool {
+            return object.stopped();
+        }
+    }.stopped;
 }
 
 test "decision 204: a server and a client serve more connections than a turn steps, on one reactor" {
@@ -250,9 +267,8 @@ test "decision 204: a shared server and client speak h2 over TLS" {
 test "decision 204: a deadline of the object ends the wait of a tick" {
     const group = try start_reactor();
     defer reactor.deinit();
-    const first_request_ns = 50 * rotor.constants.ns_per_ms;
     var engine = plain_engine;
-    engine.timeouts.first_request_ns = first_request_ns;
+    engine.timeouts.first_request_ns = short_ns;
     try start_server(group, engine);
     // A peer that connects and sends nothing, so no event of a socket comes before the deadline.
     const address = rotor.Address.ipv4(.{ 127, 0, 0, 1 }, test_server.port());
@@ -267,7 +283,7 @@ test "decision 204: a deadline of the object ends the wait of a tick" {
         const count = try reactor.tick(&events, wait_ns_max);
         for (events[0..count]) |event| try testing.expectEqual(connect_data, event.user_data);
         connected += count;
-        if (connected == 1 and !test_server.sockets[0].live and reactor.now_ns() - start_ns >= first_request_ns) break;
+        if (connected == 1 and !test_server.sockets[0].live and reactor.now_ns() - start_ns >= short_ns) break;
     } else return error.Stuck;
     // The tick's own wait is a second, and the deadline is far under it.
     try testing.expect(reactor.now_ns() - start_ns < wait_ns_max / 2);
@@ -325,6 +341,16 @@ test "decision 204: the objects go on while other work of the reactor never ends
     try testing.expect(test_server.host.has_turn_left());
     try tick_until_ended();
     try testing.expectEqual(2 * connections, handler.answered);
+    // A turn that steps sockets with nothing to do starts no operation. It leaves the sockets past its
+    // bound, so it pays the most all the same, and the whole next tick goes to the other work.
+    try settle();
+    test_client.pending = .initFull();
+    test_client.host.ask_turn();
+    try testing.expectEqual(0, try reactor.tick(&events, 0));
+    const runs_after_turn = Busy.runs;
+    try testing.expectEqual(0, try reactor.tick(&events, 0));
+    try testing.expect(test_client.host.has_turn_left());
+    try testing.expectEqual(busy.len, Busy.runs - runs_after_turn);
     Busy.ended = true;
     try stop(&test_client);
     try stop(&test_server);
@@ -338,10 +364,57 @@ test "decision 204: a wake between two ticks answers a request that waits" {
     try handler.request("/wait");
     try tick_until_it_waits();
     try testing.expect(!handler.ended());
-    Wait.ready = true;
-    try testing.expect(test_server.wake(Wait.waiting));
+    try Wait.wake();
     try tick_until_ended();
     try testing.expectEqual(1, handler.answered);
+    // The handle names no open request now, so the call leaves nothing for a turn.
+    try settle();
+    try testing.expect(!test_server.wake(Wait.waiting));
+    try testing.expect(!test_server.host.has_turn_left());
+    try stop(&test_client);
+    try stop(&test_server);
+}
+
+test "decision 204: objects with nothing to do let the program's tick wait" {
+    const group = try start_reactor();
+    defer reactor.deinit();
+    try start_server(group, plain_engine);
+    try start_client(group, plain_pool, test_server.port());
+    // The connection of the first request stays open, so each side has a deadline far away.
+    try handler.request("/");
+    try tick_until_ended();
+    // The turn that called the handler ran inside the program's tick, so it asks for no other one.
+    try testing.expect(test_client.host.wait != .now);
+    try settle();
+    const start_ns = reactor.now_ns();
+    try testing.expectEqual(0, try reactor.tick(&events, short_ns));
+    try testing.expect(reactor.now_ns() - start_ns >= short_ns);
+    try stop(&test_client);
+    try stop(&test_server);
+}
+
+test "decision 204: a read of the pool's events past the turn's last one waits for the next turn" {
+    const group = try start_reactor();
+    defer reactor.deinit();
+    try start_server(group, plain_engine);
+    try start_client(group, plain_pool, test_server.port());
+    for (0..connections) |_| try handler.request("/");
+    // The first event asks for a connection, and the turn has no other one left.
+    test_client.events_left = 1;
+    client_loop.drain(&test_client, reactor.now_ns());
+    try testing.expect(test_client.sockets[0].live);
+    try testing.expect(test_client.undrained);
+    // The next turn starts with a full count of events, whatever the last one left.
+    test_client.events_left = 0;
+    try testing.expectEqual(0, try reactor.tick(&events, 0));
+    try testing.expect(!test_client.undrained);
+    try tick_until_ended();
+    try testing.expectEqual(connections, handler.answered);
+    // A step with no event left leaves its socket to the next turn.
+    try settle();
+    test_client.events_left = 0;
+    client_tcp.step(&test_client, 0, reactor.now_ns());
+    try testing.expect(test_client.pending.isSet(0));
     try stop(&test_client);
     try stop(&test_server);
 }

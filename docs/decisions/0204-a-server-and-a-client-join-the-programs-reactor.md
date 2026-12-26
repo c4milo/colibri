@@ -28,16 +28,21 @@ Context:
 3. **The program ticks the reactor.** An object registers one task, which takes a turn, and one poller,
    which bounds the wait of the tick at the object's next deadline. The events of the object end inside the
    tick, and never come back to the program.
-4. **A turn has a bound.** It steps `sockets_per_turn_max` sockets, and the next turn starts at the
-   socket after the last one. A turn that leaves work asks for another one at once, behind the tasks that
-   already wait. The bound applies to `.shared` alone, since the other kinds have nothing to give way to.
-5. **A turn pays for its work.** It charges its group one unit for each operation that it wrote, at most
-   `turn_charge_max`. A group that owes units waits while the other groups run, so the shares hold for
+4. **A turn has two bounds.** It steps at most `sockets_per_turn_max` sockets. Each half of it, the read
+   of the engine's or the pool's events and then the steps, handles at most `events_per_half_turn_max`
+   events, since an event can run a route or a handler of the program. The sockets go in rounds: a round
+   holds the ones that waited when it began, and the next turn goes on with the rest of it. So a busy
+   socket never keeps another one from its step. A turn that leaves work asks for another one at once,
+   behind the tasks that already wait. The bounds apply to `.shared` alone, since the other kinds have
+   nothing to give way to.
+5. **A turn pays for its work.** It charges its group one unit for each operation that it wrote. A turn
+   that left work reached a bound, so it pays the most that Rotor takes for one run. A group that owes units waits while the other groups run, so the shares hold for
    the work and not for the count of turns.
 6. **A call between two ticks asks for a turn.** `request`, `cancel`, `wake`, `set_destination` and
    `shutdown` queue the task, so the next tick does not wait. `cancel(id)` takes the reactor's instant.
 7. **`stopped()` is false while a turn is queued,** because the reactor still names the object's memory.
-   `deinit` before `stopped()` halts, as on `.hosted` (decision 159, rule 2).
+   `deinit` before `stopped()` halts, as on `.hosted` (decision 159, rule 2), and so does a call that
+   asks for a turn after `deinit`.
 8. **A full reactor halts the program,** with a message that names `Options.operations`. The program
    sizes the reactor from each object's `operations_max`, so a full one is an error of the program, and not
    of a peer (decision 187).
@@ -51,7 +56,7 @@ Context:
 | Limit | Value | Why |
 | --- | --- | --- |
 | `sockets_per_turn_max` | 32 | Half of the 64 tasks that Rotor starts in a tick. With more connections than that, a turn over all of them would hold the thread for as long as they all need. |
-| `turn_charge_max` | 63 | Rotor's most for one run is 64 units, and the task costs one itself. |
+| `events_per_half_turn_max` | 96 | One answer of a database can wake every request that waits. A step of a small request takes two or three events, so 32 sockets with one each fit. |
 
 ## What it beat
 

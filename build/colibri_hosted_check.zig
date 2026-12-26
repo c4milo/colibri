@@ -43,24 +43,7 @@ pub fn add(
     const step = b.step("colibri-hosted-check", "Require .hosted to build with no Rotor, and .private and .shared to fail with colibri's message");
     const colibri = modules_colibri.add_without_rotor(b, modules_colibri.imports_of(graph), target, optimize);
     for (cases) |case| {
-        const options = b.addOptions();
-        options.addOption([]const u8, "case", case.name);
-        const loop_case = b.createModule(.{
-            .root_source_file = b.path(case.file),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-        });
-        loop_case.addImport("colibri", colibri);
-        loop_case.addImport("server", graph.server);
-        loop_case.addImport("client", graph.client);
-        loop_case.addImport("tls", graph.tls);
-        // Decision 175: each server's configuration holds a `stdx.crypto.Context`.
-        loop_case.addImport("stdx", graph.stdx.module("stdx"));
-        // The file names Rotor's reactor, and `colibri` still has none.
-        if (std.mem.eql(u8, case.file, colibri_loop_check.shared_file)) loop_case.addImport("rotor", rotor);
-        loop_case.addOptions("loop_case", options);
-        const program = b.addExecutable(.{ .name = b.fmt("colibri_hosted_{s}", .{case.name}), .root_module = loop_case });
+        const program = colibri_loop_check.add_program(b, graph, colibri, rotor, b.fmt("colibri_hosted_{s}", .{case.name}), case.name, case.file, target, optimize);
         if (case.message) |message| {
             // Zig fails the step when the compile succeeds, or when no error line holds the
             // message.

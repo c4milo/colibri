@@ -79,6 +79,7 @@ pub fn reset(state: anytype, now_ns: u64) void {
     pending_sockets.reset(state);
     state.operations = .empty;
     state.accepting = false;
+    state.sockets_full = false;
     state.accept_canceled = false;
     state.undrained = false;
     state.shut_down = false;
@@ -99,6 +100,7 @@ pub fn turn(run: anytype, now_ns: u64, operations: []host.Operation) host.Turn {
     if (state.stopping.load(.acquire) and !state.shut_down) shut_down(state, now_ns);
     const due = if (state.engine.deadline_ns()) |at_ns| at_ns <= now_ns else false;
     // With no deadline due the engine has nothing to fire, so the call is skipped.
+    pending_sockets.allow_events(state);
     if (due or state.undrained) {
         state.engine.on_instant(now_ns);
         pump.drain(run);
@@ -217,11 +219,14 @@ fn on_accept(run: anytype, result: host.Completion.Result, now_ns: u64) void {
     state.pending.set(index);
 }
 
-/// The index of an entry that can hold a socket.
+/// The index of an entry that can hold a socket. A full server reads each socket once, and then none
+/// until one frees.
 fn free_socket(state: anytype) ?usize {
+    if (state.sockets_full) return null;
     for (&state.sockets, 0..) |*socket, index| {
         if (!socket.live) return index;
     }
+    state.sockets_full = true;
     return null;
 }
 
@@ -229,7 +234,9 @@ fn free_socket(state: anytype) ?usize {
 /// turn's bound (`pending_sockets.zig`).
 fn serve(run: anytype, now_ns: u64) void {
     const state = run;
+    pending_sockets.allow_events(state);
     for (0..pending_sockets.steps_max(state)) |_| {
+        if (state.events_left == 0) return;
         const index = pending_sockets.next(state) orelse return;
         serve_entry(run, index, now_ns);
     }
@@ -243,6 +250,7 @@ fn serve_entry(run: anytype, index: usize, now_ns: u64) void {
     if (!socket.live) return;
     if (socket.finished() and !state.entries[index].attached) {
         socket.live = false;
+        state.sockets_full = false;
         return;
     }
     state.touched.set(index);

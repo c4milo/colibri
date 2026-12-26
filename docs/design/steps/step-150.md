@@ -18,8 +18,9 @@ No name of `.private` or `.hosted` changed.
 
 - `src/colibri/rotor_host_shared.zig` joins an object to the reactor. It holds one Rotor completion for
   each place of the operation table, the task and the poller.
-- `src/colibri/pending_sockets.zig` picks the sockets of a turn. On `.shared` it stops at
-  `sockets_per_turn_max` and goes on from there in the next turn. On the other kinds it takes them all.
+- `src/colibri/pending_sockets.zig` picks the sockets of a turn and counts its events. On `.shared` it stops
+  at `sockets_per_turn_max` and at `events_per_half_turn_max`, and the next turn goes on with the rest. On
+  the other kinds it takes them all.
 - `src/colibri/rotor_host.zig` keeps what both kinds do: open, bind, submit, and turn an event into a
   completion.
 - `examples/colibri_shared_rotor/` runs a server, a client, a timer and a long job on one reactor. It has
@@ -36,8 +37,12 @@ No name of `.private` or `.hosted` changed.
 - Other work that never ends: the objects go on, and a turn that did much gives the whole next tick to
   that work.
 - `wake` and `cancel` between two ticks.
+- Objects with nothing to do, which let the tick wait as long as the program asked.
 - `deinit` that closes the listener, and a second pair that joins the same reactor.
 - Each refusal of `init`, which keeps no socket and no key.
+
+Unit tests of `server_pump.zig` and `pending_sockets.zig`, and one with a real client, hold the bound on
+the events of a turn.
 
 `zig build colibri-loop-check` compiles each call that `.shared` refuses, and runs each halt.
 
@@ -58,6 +63,13 @@ Each one changed the code in a copy of the tree, and ran `zig build test-colibri
 | `init` does not check the clock, or keeps the socket when it fails | CAUGHT |
 | A turn steps every socket, starts at the first one again, or forgets what is left | CAUGHT |
 | A turn pays nothing, or more than one run may | CAUGHT |
+| A turn that left work pays for its operations alone | CAUGHT |
+| A read or a step goes on past the last event of its turn, on a server or a client | CAUGHT |
+| The events of a turn have no bound, or are not counted | CAUGHT |
+| An object with nothing to do, or a handler that ran, asks for a turn at each tick | CAUGHT |
+| A `shutdown` that a handler called waits for the next event | CAUGHT |
+| A full server takes no connection after a socket frees | CAUGHT |
+| A `wake` with a stale handle asks for a turn | CAUGHT |
 
 ## Checks met
 

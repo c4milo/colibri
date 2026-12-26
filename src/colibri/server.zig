@@ -80,7 +80,7 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         const Engine = server.Engine(capacity);
         /// What each kind does: `server_kinds.zig`.
         const Kinded = @field(kinds, @tagName(kind));
-        const Host = Kinded.Host(sockets_max, operations_max, capacity.quic_connections > 0);
+        const Host = Kinded.Host(sockets_max, operations_max, server_loop.slot_count(tcp_connections), capacity.quic_connections > 0);
         comptime {
             assert(tcp_connections > 0);
         }
@@ -122,13 +122,16 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         /// The one accept: whether it is in flight, whether its cancel was written, and the
         /// socket it takes.
         accepting: bool,
+        /// Whether the last look for a free socket found none, and none freed since.
+        sockets_full: bool,
         accept_canceled: bool,
         accept_into: u32,
         /// The entries a completion named since their last step, and the sockets a turn changed.
         pending: Bits,
         touched: Bits,
-        /// On `.shared`, the entries left of the round that the turns step now
+        /// The events left of this half of the turn, and the sockets left of the round
         /// (`pending_sockets.zig`).
+        events_left: usize,
         round: if (kind == .shared) Bits else void,
         /// Whether a read of the engine's events stopped at its bound.
         undrained: bool,
@@ -197,8 +200,7 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         /// that `init` took (decision 150). The loop runs here because a Rotor loop belongs to the
         /// thread that starts it.
         pub fn run(self: *Self) RunError!void {
-            comptime host.refuse(kind, .hosted, "colibri: a .hosted object has no run(); its host calls turn() and complete() (decision 159)");
-            comptime host.refuse(kind, .shared, "colibri: a .shared object has no run(); the program ticks its reactor (decision 204)");
+            comptime host.require_run(kind);
             host.refuse_inside(self.in_turn, "run()");
             assert(self.host.open(listener));
             defer self.host.close_open();
@@ -215,8 +217,7 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         /// which the host does (decision 159). The host calls it again at the instant that the
         /// returned `Wait` names, after a completion, and after a program's call.
         pub fn turn(self: *Self, now_ns: u64, operations: []host.Operation) host.Turn {
-            comptime host.refuse(kind, .shared, "colibri: a .shared object has no turn(); the ticks of the program's reactor run it (decision 204)");
-            comptime host.refuse(kind, .private, "colibri: a .private object has no turn(); run() calls it on colibri's own loop (decision 159)");
+            comptime host.require_hosted(kind, "turn()");
             return server_loop.turn(self, now_ns, operations);
         }
 
@@ -224,8 +225,7 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         /// the host lends the bytes for the call alone. A completion of an operation that the
         /// server does not hold is a halt (decision 159, rule 6).
         pub fn complete(self: *Self, completion: *const host.Completion, now_ns: u64) void {
-            comptime host.refuse(kind, .shared, "colibri: a .shared object has no complete(); the ticks of the program's reactor run it (decision 204)");
-            comptime host.refuse(kind, .private, "colibri: a .private object has no complete(); run() calls it on colibri's own loop (decision 159)");
+            comptime host.require_hosted(kind, "complete()");
             server_loop.complete(self, completion, now_ns);
         }
 
@@ -236,7 +236,7 @@ pub fn Server(comptime capacity: server.Capacity, comptime kind: host.ObjectKind
         /// route did not make.
         pub fn wake(self: *Self, handle: server.RequestHandle) bool {
             const is_open = pump.wake(self, handle);
-            self.ask_turn();
+            if (is_open) self.ask_turn();
             return is_open;
         }
 

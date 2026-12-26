@@ -177,7 +177,9 @@ fn on_connected(state: anytype, slot: usize, result: host.Completion.Result, now
 /// bound (`pending_sockets.zig`).
 pub fn serve(run: anytype, now_ns: u64) void {
     const state = run;
+    pending_sockets.allow_events(state);
     for (0..pending_sockets.steps_max(state)) |_| {
+        if (state.events_left == 0) return;
         const slot = pending_sockets.next(state) orelse return;
         serve_slot(run, slot, now_ns);
     }
@@ -204,12 +206,14 @@ fn serve_slot(run: anytype, slot: usize, now_ns: u64) void {
 
 /// Passes the socket's unread bytes to the pool and writes what its connection has to send into
 /// the socket's room, until neither moves.
-fn step(run: anytype, slot: usize, now_ns: u64) void {
+pub fn step(run: anytype, slot: usize, now_ns: u64) void {
     const state = run;
     const socket = &state.sockets[slot];
     const connection = &state.connections[slot];
     // Bounded: a pass in which nothing moves ends the loop.
     for (0..constants.limits.events_per_step_max) |_| {
+        // The turn handled its last event, so the socket goes on in the next one.
+        if (state.events_left == 0) return state.pending.set(slot);
         const unread = socket.unread();
         const input: client.Input = if (unread.len == 0) .none else .{ .stream = .{ .connection = connection.handle, .bytes = unread } };
         const received = state.pool.receive(input, now_ns);

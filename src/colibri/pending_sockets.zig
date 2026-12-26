@@ -5,15 +5,17 @@
 //! - On `.private` and `.hosted`, a turn steps each socket until none waits. Nothing else runs on
 //!   the thread of `.private`, and a host decides how it uses its own.
 //! - On `.shared`, other parts of the program wait for the turn's end, so a turn steps
-//!   `sockets_per_turn_max` sockets at most (decision 204). It goes in rounds: a round holds the
-//!   sockets that waited when it began, and one that asks again waits for the next round. So a busy
-//!   socket at a low index never holds back the ones after it.
+//!   `sockets_per_turn_max` sockets at most, and each half of it handles `events_per_half_turn_max`
+//!   events (decision 204). It goes in rounds: a round holds the sockets that waited when it began,
+//!   and one that asks again waits for the next round. So a busy socket at a low index never holds
+//!   back the ones after it.
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("constants.zig");
 
-/// Whether a turn of an object of the type `State` has a bound. An object with none holds no round.
-fn is_bounded(comptime State: type) bool {
+/// Whether a turn of an object of the type `State` has a bound, as on `.shared`. An object with none
+/// holds no round.
+pub fn is_bounded(comptime State: type) bool {
     return @FieldType(State, "round") != void;
 }
 
@@ -26,6 +28,12 @@ pub fn reset(state: anytype) void {
 pub fn steps_max(state: anytype) usize {
     if (comptime is_bounded(@TypeOf(state.*))) return constants.limits.sockets_per_turn_max;
     return state.sockets.len * constants.limits.events_per_step_max;
+}
+
+/// Starts a half of a turn, which handles `events_per_half_turn_max` events at most where the turn has
+/// a bound. The driver counts each event that it handles in `events_left`.
+pub fn allow_events(state: anytype) void {
+    state.events_left = if (comptime is_bounded(@TypeOf(state.*))) constants.limits.events_per_half_turn_max else std.math.maxInt(usize);
 }
 
 /// Takes the next socket to step, or null when none waits.
@@ -51,6 +59,7 @@ fn Waiting(comptime Round: type) type {
         sockets: [sockets]void = @splat({}),
         pending: Bits = .initEmpty(),
         round: Round,
+        events_left: usize = 0,
     };
 }
 const sockets = 3;
@@ -73,6 +82,8 @@ test "decision 204: a socket that asks again waits until each other one had its 
 test "decision 204: only an object on a shared reactor bounds its turn" {
     var bounded: Waiting(Bits) = .{ .round = .initEmpty() };
     try testing.expectEqual(constants.limits.sockets_per_turn_max, steps_max(&bounded));
+    allow_events(&bounded);
+    try testing.expectEqual(constants.limits.events_per_half_turn_max, bounded.events_left);
     // A round that a turn left is work, so the next turn comes at once.
     bounded.round.set(1);
     try testing.expect(left(&bounded));
@@ -80,6 +91,8 @@ test "decision 204: only an object on a shared reactor bounds its turn" {
     try testing.expect(!left(&bounded));
     var other: Waiting(void) = .{ .round = {} };
     try testing.expectEqual(sockets * constants.limits.events_per_step_max, steps_max(&other));
+    allow_events(&other);
+    try testing.expectEqual(std.math.maxInt(usize), other.events_left);
     other.pending.set(2);
     try testing.expectEqual(2, next(&other).?);
     try testing.expect(!left(&other));

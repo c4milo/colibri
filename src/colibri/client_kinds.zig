@@ -23,7 +23,10 @@ pub const private = struct {
     pub const InitError = errors.ClientInitError;
     pub const RunError = errors.LoopError;
     pub const FetchError = errors.LoopError || client.RequestError || error{ShutDown};
-    pub const Host = rotor_host.Host;
+
+    pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime _: u32, comptime datagrams: bool) type {
+        return rotor_host.Host(sockets_max, operations_max, datagrams);
+    }
 
     /// Starts the pool, and opens a UDP socket of each family when the pool offers QUIC
     /// (decision 156 ruling 13). The bind of the first address's family must succeed. A family
@@ -85,11 +88,9 @@ pub const shared = struct {
     pub const RunError = error{};
     pub const FetchError = error{};
 
-    pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime datagrams: bool) type {
+    pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime slots: u32, comptime datagrams: bool) type {
         if (datagrams) @compileError("colibri: a .shared Client holds no QUIC connection yet; set .quic = false (decision 204)");
-        // The table of sockets holds the connections' sockets, and those of a client with none.
-        const tcp_connections = sockets_max - client_loop.sockets_max(0);
-        return rotor_host_shared.Host(sockets_max, operations_max, client_loop.slot_count(tcp_connections, false));
+        return rotor_host_shared.Host(sockets_max, operations_max, slots);
     }
 
     /// Starts the pool at the reactor's instant, and joins the reactor. The pool opens no
@@ -143,7 +144,7 @@ pub const hosted = struct {
     pub const FetchError = error{};
 
     /// A hosted client has no host of colibri's.
-    pub fn Host(comptime _: u16, comptime _: u32, comptime _: bool) type {
+    pub fn Host(comptime _: u16, comptime _: u32, comptime _: u32, comptime _: bool) type {
         return void;
     }
 

@@ -5,7 +5,8 @@
 //! - Each case but the `halt_` ones calls a function that `.shared` does not have, or asks for a QUIC
 //!   connection. Its compile must fail with colibri's message.
 //! - `halt_shared_deinit_early`: `deinit` before `stopped()` (decision 159, rule 2).
-//! - `halt_shared_reactor_full`: a reactor with too few operations for the server and its peer.
+//! - `halt_shared_reactor_full`: a reactor whose one operation the program itself took.
+//! - `halt_shared_after_deinit`: a call on an object that left the reactor.
 const std = @import("std");
 const colibri = @import("colibri");
 const rotor = @import("rotor");
@@ -27,13 +28,14 @@ var shared_server: Server align(@alignOf(Server)) = undefined;
 var shared_client: Client align(@alignOf(Client)) = undefined;
 
 const Reactor = rotor.Reactor(rotor.Loop);
-/// One operation: the server's accept takes it, so its next one finds the reactor full.
+/// One operation, which is fewer than the server's `operations_max`.
 const small: Reactor.Options = .{ .loop = .{ .operations = 1 } };
 var memory: [Reactor.memory_bytes(&small)]u8 align(rotor.memory_alignment) = undefined;
 var reactor: Reactor align(@alignOf(Reactor)) = undefined;
 var events: [small.loop.operations]rotor.Event align(@alignOf(rotor.Event)) = undefined;
 const shares = 100;
-const ticks_max = 100;
+/// More ticks than an idle server takes to stop.
+const ticks_max = 16;
 
 const routes = .{
     .error_handler = on_error,
@@ -56,17 +58,12 @@ fn on_error(_: *void, _: *server.RequestContext, _: *const server.Request, _: an
     response.status = .internal_server_error;
 }
 
-/// 127.0.0.1 (RFC 791 §3.2).
-const loopback_word: u32 = 0x7f00_0001;
-const loopback: [@sizeOf(u32)]u8 = @bitCast(std.mem.nativeToBig(u32, loopback_word));
-
-/// Starts the server on the small reactor, and ticks until its accept is in flight.
+/// Starts the server on the small reactor. The next tick takes its first turn, which accepts.
 fn serve() !void {
     try reactor.init(&memory, &small);
     const group = try reactor.reserve_scheduling_group(shares);
     _ = try reactor.tick(&events, 0);
     try shared_server.init(&.{ .loop = reactor.shared(), .group = group, .unix_seconds = 0, .engine = .{ .cpu_features = .none() } }, &router, &context);
-    _ = try reactor.tick(&events, 0);
 }
 
 const cases = struct {
@@ -111,25 +108,21 @@ const cases = struct {
         shared_server.deinit();
     }
 
-    /// A peer connects, so the server's receive and its next accept need two operations.
     pub fn halt_shared_reactor_full() !void {
         try serve();
-        const address = rotor.Address.ipv4(loopback, shared_server.port());
-        const peer = try std.Thread.spawn(.{}, connect, .{address});
-        peer.detach();
-        for (0..ticks_max) |_| _ = try reactor.tick(&events, rotor.constants.ns_per_s);
+        _ = reactor.submit(&.{rotor.Operation.timer(0, rotor.constants.ns_per_s, 0)}, &.{});
+        _ = try reactor.tick(&events, 0);
     }
 
-    /// Connects to `address` on a loop of its own, and keeps the socket open.
-    fn connect(address: rotor.Address) void {
-        const options: rotor.Loop.Options = .{ .operations = 1 };
-        var loop_memory: [rotor.Loop.memory_bytes(&options)]u8 align(rotor.memory_alignment) = undefined;
-        var loop: rotor.Loop = undefined;
-        loop.init(&loop_memory, &options) catch return;
-        const socket = rotor.sync.open_socket(.ipv4) catch return;
-        _ = loop.submit(&.{rotor.Operation.connect(0, socket, &address)}, &.{});
-        var taken: [1]rotor.Event = undefined;
-        for (0..ticks_max) |_| _ = loop.tick(&taken, rotor.constants.ns_per_s) catch return;
+    pub fn halt_shared_after_deinit() !void {
+        try serve();
+        shared_server.shutdown();
+        for (0..ticks_max) |_| {
+            if (shared_server.stopped()) break;
+            _ = try reactor.tick(&events, rotor.constants.ns_per_s);
+        }
+        shared_server.deinit();
+        shared_server.shutdown();
     }
 };
 

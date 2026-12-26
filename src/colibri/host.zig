@@ -32,6 +32,18 @@ pub fn refuse(comptime kind: ObjectKind, comptime refused: ObjectKind, comptime 
     if (kind == refused) @compileError(message);
 }
 
+/// Stops the compile of `run`, which only `.private` has.
+pub fn require_run(comptime kind: ObjectKind) void {
+    refuse(kind, .hosted, "colibri: a .hosted object has no run(); its host calls turn() and complete() (decision 159)");
+    refuse(kind, .shared, "colibri: a .shared object has no run(); the program ticks its reactor (decision 204)");
+}
+
+/// Stops the compile of `call`, `turn()` or `complete()`, which only `.hosted` has.
+pub fn require_hosted(comptime kind: ObjectKind, comptime call: []const u8) void {
+    refuse(kind, .private, "colibri: a .private object has no " ++ call ++ "; run() calls it on colibri's own loop (decision 159)");
+    refuse(kind, .shared, "colibri: a .shared object has no " ++ call ++ "; the ticks of the program's reactor run it (decision 204)");
+}
+
 /// Stops the compile for an object on Rotor in a build with no Rotor (decision 159). The build
 /// fetches Rotor, a lazy package, only for a build that asks for it.
 pub fn require_rotor(comptime kind: ObjectKind) void {

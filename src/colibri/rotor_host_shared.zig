@@ -16,7 +16,6 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const rotor = @import("rotor");
-const constants = @import("constants.zig");
 const errors = @import("errors.zig");
 const host = @import("host.zig");
 const operation_table = @import("operation_table.zig");
@@ -26,7 +25,19 @@ const submit_module = @import("rotor_host_submit.zig");
 pub const SharedLoop = rotor.SharedLoop;
 pub const SchedulingGroup = rotor.SchedulingGroup;
 
-/// The object that a host runs, and the calls of its driver.
+/// The units that a turn adds to the cost of its task at most: the most of one run, less the one
+/// that the task itself costs (Rotor's decision 30).
+const turn_charge_max = rotor.constants.task_charge_max - 1;
+
+/// The units that `turned` adds. Each operation is about as much work as the task's own unit. A turn
+/// that left work reached a bound, whatever it wrote, so it pays the most.
+fn turn_charge(turned: host.Turn) u16 {
+    if (turned.wait == .now) return turn_charge_max;
+    return @intCast(@min(turned.operations, turn_charge_max));
+}
+
+/// The object that a host runs. It is also the driver that `rotor_host.zig` calls, with itself as
+/// the context.
 const Object = struct {
     pointer: *anyopaque,
     turn_fn: *const fn (pointer: *anyopaque, now_ns: u64, operations: []host.Operation) host.Turn,
@@ -47,10 +58,7 @@ const Object = struct {
         };
         return .{ .pointer = object, .turn_fn = Calls.turn, .complete_fn = Calls.complete };
     }
-};
 
-/// The driver that `rotor_host.zig` calls, with an `Object` as its context.
-const Driver = struct {
     pub fn turn(object: Object, now_ns: u64, operations: []host.Operation) host.Turn {
         return object.turn_fn(object.pointer, now_ns, operations);
     }
@@ -72,6 +80,8 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime sl
 
         shared: *SharedLoop,
         group: SchedulingGroup,
+        /// Whether the object is on the reactor: from `join` to `leave`.
+        joined: bool,
         object: Object,
         /// When the last turn asked for the next one.
         wait: host.Wait,
@@ -88,7 +98,6 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime sl
         handles: [sockets_max]rotor.Handle,
         refused: [written_max]host.Completion,
         refused_len: u32,
-        udp: void,
         bound_port: u16,
 
         pub const prepare = rotor_host.host_prepare;
@@ -113,7 +122,7 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime sl
                 const self = record.host;
                 var tagged = event;
                 tagged.user_data = record.user_data;
-                rotor_host.deliver(self, self.object, Driver, tagged, self.now_ns());
+                rotor_host.deliver(self, self.object, Object, tagged, self.now_ns());
                 self.ask_turn();
             }
         };
@@ -124,13 +133,13 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime sl
             self.group = group;
             self.object = .init(object, driver);
             self.wait = .now;
-            self.refused_len = 0;
             self.turn_task = .init(Self, "turn_task", on_turn);
             for (&self.records) |*record| {
                 record.* = .{ .completion = .init(Record, "completion", Record.on_event), .host = self, .user_data = 0 };
             }
             self.poller = .init(Self, "poller", on_poll);
             try shared.add_poller(&self.poller);
+            self.joined = true;
         }
 
         /// Takes the object off the reactor, once it holds no operation and no turn is queued, and
@@ -138,6 +147,7 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime sl
         pub fn leave(self: *Self) void {
             assert(!self.has_turn_left());
             self.shared.remove_poller(&self.poller);
+            self.joined = false;
             self.close_open();
         }
 
@@ -152,16 +162,17 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime sl
 
         /// Queues the task that takes a turn, unless it is queued.
         pub fn ask_turn(self: *Self) void {
+            // The program may free the object's memory after `deinit`, so the reactor gets no task there.
+            if (!self.joined) @panic("colibri: a call on a .shared object after deinit() (decision 204)");
             if (self.has_turn_left()) return;
             // A group takes 65,536 tasks, and each object queues one.
             self.shared.schedule_in(self.group, &self.turn_task) catch @panic("colibri: the scheduling group of a .shared object holds no more tasks (decision 204)");
         }
 
         fn on_turn(self: *Self) void {
-            const turned = rotor_host.take_turn(self, self.object, Driver, self.now_ns());
+            const turned = rotor_host.take_turn(self, self.object, Object, self.now_ns());
             self.wait = turned.wait;
-            // A task costs one unit, and each operation is about as much work again.
-            self.shared.charge_task(@intCast(@min(turned.operations, constants.limits.turn_charge_max)));
+            self.shared.charge_task(turn_charge(turned));
         }
 
         /// Asks for the turn that is due, or bounds the tick's wait at its instant. A tick with a
@@ -177,8 +188,7 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime sl
         }
 
         /// Submits one operation under the record of its slot. The reactor holds the operations of
-        /// the whole program, so the program sizes it with each object's `operations_max`. Only a
-        /// send of datagrams may find it full.
+        /// the whole program, so the program sizes it with each object's `operations_max`.
         pub fn submit_to_loop(self: *Self, operation: rotor.Operation, handles: []rotor.Handle) u32 {
             const record = &self.records[operation_table.slot_of(rotor_host.id_of(operation.user_data))];
             record.user_data = operation.user_data;

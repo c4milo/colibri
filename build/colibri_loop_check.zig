@@ -41,6 +41,7 @@ const shared_server_quic = "colibri: a .shared Server holds no QUIC connection y
 const shared_client_quic = "colibri: a .shared Client holds no QUIC connection yet; set .quic = false (decision 204)";
 const shared_deinit = "colibri: deinit of a .shared object before stopped() (decision 159, rule 2)";
 const shared_full = "colibri: the program's reactor is full; give its Options.operations";
+const shared_after_deinit = "colibri: a call on a .shared object after deinit() (decision 204)";
 
 const turn_inside = "colibri: turn() called inside turn() or complete() (decision 159, rule 4)";
 const complete_inside = "colibri: complete() called inside turn() or complete() (decision 159, rule 4)";
@@ -101,6 +102,7 @@ const cases = [_]Case{
     .{ .name = "shared_client_quic", .ending = .compile_error, .message = shared_client_quic, .file = shared_file },
     .{ .name = "halt_shared_deinit_early", .ending = .halt, .message = shared_deinit, .file = shared_file },
     .{ .name = "halt_shared_reactor_full", .ending = .halt, .message = shared_full, .file = shared_file },
+    .{ .name = "halt_shared_after_deinit", .ending = .halt, .message = shared_after_deinit, .file = shared_file },
 };
 
 /// Adds `zig build colibri-loop-check` and returns its step, which `zig build test` depends on.
@@ -113,24 +115,7 @@ pub fn add(
 ) *std.Build.Step {
     const step = b.step("colibri-loop-check", "Require the calls each kind of colibri object lacks to fail, and its halts to halt");
     for (cases) |case| {
-        const options = b.addOptions();
-        options.addOption([]const u8, "case", case.name);
-        const loop_case = b.createModule(.{
-            .root_source_file = b.path(case.file),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-        });
-        loop_case.addImport("colibri", graph.colibri);
-        loop_case.addImport("server", graph.server);
-        loop_case.addImport("client", graph.client);
-        loop_case.addImport("tls", graph.tls);
-        // Decision 175: each server's configuration holds a `stdx.crypto.Context`.
-        loop_case.addImport("stdx", graph.stdx.module("stdx"));
-        // The program of `.shared` makes its own reactor, on the Rotor that `colibri` has.
-        if (std.mem.eql(u8, case.file, shared_file)) loop_case.addImport("rotor", rotor);
-        loop_case.addOptions("loop_case", options);
-        const program = b.addExecutable(.{ .name = b.fmt("colibri_loop_{s}", .{case.name}), .root_module = loop_case });
+        const program = add_program(b, graph, graph.colibri, rotor, b.fmt("colibri_loop_{s}", .{case.name}), case.name, case.file, target, optimize);
         switch (case.ending) {
             // Zig fails the step when the compile succeeds, or when no error line ends with the
             // message.
@@ -148,4 +133,37 @@ pub fn add(
         }
     }
     return step;
+}
+
+/// A program over `colibri` that runs the case `case_name` of `file`. `colibri_hosted_check.zig` gives
+/// it the `colibri` that has no Rotor.
+pub fn add_program(
+    b: *std.Build,
+    graph: modules.Modules,
+    colibri: *std.Build.Module,
+    rotor: *std.Build.Module,
+    name: []const u8,
+    case_name: []const u8,
+    file: []const u8,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+) *std.Build.Step.Compile {
+    const options = b.addOptions();
+    options.addOption([]const u8, "case", case_name);
+    const loop_case = b.createModule(.{
+        .root_source_file = b.path(file),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    loop_case.addImport("colibri", colibri);
+    loop_case.addImport("server", graph.server);
+    loop_case.addImport("client", graph.client);
+    loop_case.addImport("tls", graph.tls);
+    // Decision 175: each server's configuration holds a `stdx.crypto.Context`.
+    loop_case.addImport("stdx", graph.stdx.module("stdx"));
+    // A program of `.shared` makes its own reactor, whether `colibri` has Rotor or not.
+    if (std.mem.eql(u8, file, shared_file)) loop_case.addImport("rotor", rotor);
+    loop_case.addOptions("loop_case", options);
+    return b.addExecutable(.{ .name = name, .root_module = loop_case });
 }

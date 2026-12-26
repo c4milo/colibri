@@ -25,16 +25,14 @@ const Identity = identity_module.Identity;
 pub const private = struct {
     pub const Config = server_module.ServerConfig;
     pub const InitError = server_module.InitError;
-    pub const Host = rotor_host.Host;
 
-    /// Reads the identity, binds the listener, and opens the UDP socket on the listener's port
-    /// when the server serves h3.
-    pub fn init(state: anytype, config: *const Config, quic_slots: bool) InitError!void {
-        return load_and_bind(state, config, quic_slots);
+    pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime _: u32, comptime datagrams: bool) type {
+        return rotor_host.Host(sockets_max, operations_max, datagrams);
     }
 
-    /// The same, for `config`, a pointer to the `Config` of `private` or of `shared`.
-    fn load_and_bind(state: anytype, config: anytype, quic_slots: bool) InitError!void {
+    /// Reads the identity, binds the listener, and opens the UDP socket on the listener's port
+    /// when the server serves h3. `config` points to the `Config` of `private` or of `shared`.
+    pub fn init(state: anytype, config: anytype, quic_slots: bool) InitError!void {
         const listener = @TypeOf(state.*).listener;
         state.host.prepare();
         // Decision 150 ruling 9: a program that passes no context gets one of its engine's
@@ -89,18 +87,16 @@ pub const shared = struct {
     /// What `.private` returns at `init` and at the start of `run`, and a refusal of the reactor.
     pub const InitError = server_module.InitError || server.StartError || errors.JoinError;
 
-    pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime datagrams: bool) type {
+    pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime slots: u32, comptime datagrams: bool) type {
         if (datagrams) @compileError("colibri: a .shared Server holds no QUIC connection yet; set .quic_connections = 0 (decision 204)");
-        // The table of sockets holds the connections' sockets, and those of a server with none.
-        const tcp_connections = sockets_max - server_loop.sockets_max(0);
-        return rotor_host_shared.Host(sockets_max, operations_max, server_loop.slot_count(tcp_connections));
+        return rotor_host_shared.Host(sockets_max, operations_max, slots);
     }
 
     /// Binds as `.private` does, starts the engine at the reactor's instant, and joins the reactor.
     pub fn init(state: anytype, config: *const Config, quic_slots: bool) InitError!void {
         const now_ns = config.loop.now_ns();
         if (now_ns == 0) return error.LoopNotTicked;
-        try private.load_and_bind(state, config, quic_slots);
+        try private.init(state, config, quic_slots);
         errdefer {
             state.host.close_open();
             server_module.wipe_keys(state);
@@ -157,7 +153,7 @@ pub const hosted = struct {
     pub const InitError = identity_module.LoadError || server.StartError;
 
     /// A hosted server has no host of colibri's.
-    pub fn Host(comptime _: u16, comptime _: u32, comptime _: bool) type {
+    pub fn Host(comptime _: u16, comptime _: u32, comptime _: u32, comptime _: bool) type {
         return void;
     }
 
