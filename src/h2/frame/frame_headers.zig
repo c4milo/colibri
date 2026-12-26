@@ -353,7 +353,7 @@ test "write_push_promise and write_continuation write what their parsers read ba
     try testing.expect(continuation.end_headers);
 }
 
-test "a writer with too little room commits nothing" {
+test "a writer with too little space commits nothing" {
     var buffer: [10]u8 = @splat(0xee);
     var writer = Writer.init(&buffer);
     try testing.expectError(error.NoSpaceLeft, write_headers(&writer, 1, "ab", false, true, 0, null));

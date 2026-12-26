@@ -35,17 +35,17 @@ pub const Ring = struct {
 
     /// How many ranges fit before the head would pass `tail`, the position of the oldest record
     /// the sent table holds, or the head itself when it holds none.
-    pub fn room(ring: *const Ring, tail: u32) usize {
+    pub fn capacity(ring: *const Ring, tail: u32) usize {
         const used = ring.head -% tail;
         // INV-33: no record the table holds is older than the oldest one.
         assert(used <= constants.limits.stream_ranges_max);
         return constants.limits.stream_ranges_max - used;
     }
 
-    /// Writes `extra` at the head. The caller asked `room` first.
+    /// Writes `extra` at the head. The caller asked `capacity` first.
     pub fn push(ring: *Ring, tail: u32, extra: Extra) void {
         // INV-33: the head never passes a range a live record names.
-        assert(ring.room(tail) > 0);
+        assert(ring.capacity(tail) > 0);
         assert(extra.len > 0 or extra.fin);
         ring.entries[ring.head % constants.limits.stream_ranges_max] = extra;
         ring.head +%= 1;
@@ -78,11 +78,11 @@ test "decision 131: a record reads back the ranges written after its position" {
     const from = ring.head;
     ring.push(from, extra_of(0, 10));
     ring.push(from, extra_of(10, 20));
-    try testing.expectEqual(constants.limits.stream_ranges_max - 2, ring.room(from));
+    try testing.expectEqual(constants.limits.stream_ranges_max - 2, ring.capacity(from));
     try testing.expectEqual(10, ring.at(from, 2, 1).offset);
     try testing.expectEqual(20, ring.at(from, 2, 1).len);
     // With no record held, the tail is the head, and the whole ring is free.
-    try testing.expectEqual(constants.limits.stream_ranges_max, ring.room(ring.head));
+    try testing.expectEqual(constants.limits.stream_ranges_max, ring.capacity(ring.head));
 }
 
 test "INV-33: the ring fills up to the oldest record, and frees as the tail moves" {
@@ -90,10 +90,10 @@ test "INV-33: the ring fills up to the oldest record, and frees as the tail move
     ring.init();
     const oldest = ring.head;
     for (0..constants.limits.stream_ranges_max) |index| ring.push(oldest, extra_of(index, 1));
-    try testing.expectEqual(0, ring.room(oldest));
+    try testing.expectEqual(0, ring.capacity(oldest));
     // The oldest record left: the next one's position is the tail, and its ranges stay readable.
     const next = oldest +% 1;
-    try testing.expectEqual(1, ring.room(next));
+    try testing.expectEqual(1, ring.capacity(next));
     ring.push(next, extra_of(constants.limits.stream_ranges_max, 1));
     try testing.expectEqual(1, ring.at(next, 1, 0).offset);
     const last = next +% @as(u32, constants.limits.stream_ranges_max - 1);
@@ -109,5 +109,5 @@ test "INV-33: positions wrap past 32 bits and still name their ranges" {
     ring.push(from, extra_of(8, 1));
     try testing.expectEqual(0, ring.head -% 1);
     try testing.expectEqual(8, ring.at(from, 2, 1).offset);
-    try testing.expectEqual(constants.limits.stream_ranges_max - 2, ring.room(from));
+    try testing.expectEqual(constants.limits.stream_ranges_max - 2, ring.capacity(from));
 }

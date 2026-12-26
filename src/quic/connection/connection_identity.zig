@@ -35,7 +35,7 @@ pub const Options = struct {
     /// `original_destination_connection_id`.
     original_destination: []const u8,
     /// The Source Connection ID the peer put in its first Initial, when one has arrived. A server
-    /// has it at once (Figure 7's C1) and a client does not hear the server's S3 until later.
+    /// has it at once (Figure 7's C1) and a client does not receive the server's S3 until later.
     peer_initial_source: ?[]const u8 = null,
     /// A server's own Retry Source Connection ID (Figure 8's S2), when this connection answers an
     /// Initial that returned a Retry token. Decision 55 has the token carry it, because the server
@@ -93,7 +93,7 @@ pub const Identity = struct {
     /// client addresses it instead of the value it chose, and §7.3 then requires the server to
     /// send it as `retry_source_connection_id`.
     /// The two roles reach it at different points and only the client's order is constrained:
-    /// a client has heard nothing from the server yet, while a server read the peer's C1 off the
+    /// a client has received nothing from the server yet, while a server read the peer's C1 off the
     /// Initial that made it send the Retry. So nothing here asserts about `peer_initial_source`,
     /// and `destination` answers C1 for the server whether or not a Retry happened.
     pub fn on_retry(identity: *Identity, scid: []const u8) void {

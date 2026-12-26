@@ -1,6 +1,6 @@
 //! The tests of the bytes a TCP slot has for its socket and how it ends (`engine_state_tcp.zig`,
 //! decision 119): one `send` each time its connection has unsent bytes, again only after a
-//! `send_stream` that left room; a `close` once the connection has finished; and every request's
+//! `send_stream` that left space; a `close` once the connection has finished; and every request's
 //! one ending before the connection's `ended`, whoever closed the socket (INV-30).
 const std = @import("std");
 const h2 = @import("h2");
@@ -36,7 +36,7 @@ fn sends() usize {
     return count;
 }
 
-test "decision 119: a send comes once for unsent bytes, and again only after a send_stream leaves room" {
+test "decision 119: a send comes once for unsent bytes, and again only after a send_stream leaves space" {
     const handle = try start_h2(true);
     support.flushing = false;
     const id = support.id_of(handle, 1);
@@ -53,7 +53,7 @@ test "decision 119: a send comes once for unsent bytes, and again only after a s
     try testing.expectEqual(small.len, engine.send_stream(handle, &small, support.now_ns));
     support.collect();
     try testing.expectEqual(before + 1, sends());
-    // One that leaves room wrote all, and the next unsent bytes bring a new send.
+    // One that leaves space wrote all, and the next unsent bytes bring a new send.
     support.flush(handle);
     support.collect();
     try testing.expectEqual(before + 1, sends());

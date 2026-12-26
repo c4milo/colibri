@@ -31,10 +31,10 @@ const RecordError = h2.Connection.RecordError || h11.Connection.RecordError;
 /// takes the session, and the rest of `input` is read as its records.
 pub fn handshake(connection: *Connection, input: []u8, now_ns: u64) Error!ConnectionResult {
     assert(connection.phase == .handshake);
-    // chapulin writes a flight whole or fails the handshake, so it runs only with room for one.
-    if (internal.room(connection).len < constants.limits.flight_len_max) return .{ .consumed = 0, .event = null };
+    // chapulin writes a flight whole or fails the handshake, so it runs only with space for one.
+    if (internal.space(connection).len < constants.limits.flight_len_max) return .{ .consumed = 0, .event = null };
     const session = connection.tls_session.?;
-    const progress = session.server.handshake(input, internal.room(connection)) catch {
+    const progress = session.server.handshake(input, internal.space(connection)) catch {
         // RFC 9846 §6.2: what the refused handshake wrote ends with the alert that says why, and
         // the connection closes once `send` has written it.
         connection.output_len += session.server.failure_written();
@@ -101,8 +101,8 @@ fn open_records(connection: *Connection, input: []u8, now_ns: u64) Error!usize {
         // the bytes of a connection that reads no input, which can cut a record, so the bytes
         // of a later call can start inside a record and are not opened.
         if (connection_queries.reads_no_input(connection)) return consumed;
-        const room = connection.tls_session.?.plain_in[connection.plain_in_len..];
-        const record = decrypt(connection, input[consumed..], room, now_ns) catch |failure| switch (failure) {
+        const space = connection.tls_session.?.plain_in[connection.plain_in_len..];
+        const record = decrypt(connection, input[consumed..], space, now_ns) catch |failure| switch (failure) {
             // The protocol has not read enough of what earlier records held.
             error.NoSpaceLeft => return consumed,
             // An h2 connection error with its GOAWAY queued.
@@ -153,7 +153,7 @@ fn seal_run(connection: *Connection, now_ns: u64) void {
         const plaintext_len = internal.run_len(connection);
         const written = encrypt(connection, connection.output[start..], plaintext_len, now_ns) catch |failure| switch (failure) {
             error.NoSpaceLeft => {
-                // `room` kept the room of the run's records, so only the provider's unsent alert
+                // `space` kept the space of the run's records, so only the provider's unsent alert
                 // after a failure waits for the next call.
                 assert(plaintext_len == 0);
                 return;

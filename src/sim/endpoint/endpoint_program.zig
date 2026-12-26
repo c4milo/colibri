@@ -36,13 +36,13 @@ pub const Violation = ledger_module.Violation || error{
     SendMissed,
     /// P6: `receive(.none)` reported an event once a pass moved nothing.
     EventMissed,
-    /// P6: a response waiting for room took a write, with no `writable` first.
+    /// P6: a response waiting for space took a write, with no `writable` first.
     WritableMissed,
     /// P6: `send_datagram` wrote a datagram once a pass moved nothing.
     DatagramMissed,
     /// P7: the first `send_stream` after a `send` wrote nothing.
     SendEmpty,
-    /// A write by the id of an open request was refused for another reason than room or a
+    /// A write by the id of an open request was refused for another reason than space or a
     /// connection that closes.
     WriteRefused,
     /// P8: once nothing moved, `deadline_ns()` named an instant that has come.
@@ -225,7 +225,7 @@ pub const Program = struct {
 
     /// P6, once a pass moved nothing, then P8. P6: a TCP connection with no `send` outstanding has
     /// nothing to send to its socket, the endpoint has no event to report, a response that waits
-    /// for room takes no write, and the endpoint has no datagram to send.
+    /// for space takes no write, and the endpoint has no datagram to send.
     pub fn quiescence(program: *Program, now_ns: u64) Violation!void {
         // P8: after `on_instant(now)`, the drains and the datagrams it brought, the endpoint wants
         // no instant that has come. It goes first: the probes below fire each TCP connection's
@@ -255,7 +255,7 @@ pub const Program = struct {
         const ledger = program.ledger;
         for (ledger.connections[0..ledger.connections_len]) |*connection| {
             if (connection.kind != .tcp or connection.ended or connection.socket != .open) continue;
-            // The run answers every `send` at once, until a call leaves room, which ends it.
+            // The run answers every `send` at once, until a call leaves space, which ends it.
             if (program.endpoint.send_outstanding[connection.handle.slot]) return program.fail(error.SendMissed, "send_outstanding", connection.handle, 0);
             const written = try program.send_stream(connection.handle, &program.probe, now_ns);
             if (written > 0) return program.fail(error.SendMissed, "send_stream", connection.handle, written);

@@ -56,8 +56,8 @@ const False = enum {
     /// A stream that ends inside its DATA frame, and one that never ends.
     cut,
     open,
-    /// A content longer than each room the program gives.
-    past_room,
+    /// A content longer than each space the program gives.
+    past_space,
 };
 
 const Shape = struct {
@@ -81,7 +81,7 @@ fn draw(world: *World) Shape {
     const drawn = world.pick(False, std.enums.values(False));
     if (world.hostile()) shape.false_value = drawn;
     if (shape.status == status_no_content) shape.len = 0;
-    if (shape.false_value == .past_room) shape.len = limits.piece_past_room;
+    if (shape.false_value == .past_space) shape.len = limits.piece_past_space;
     return shape;
 }
 

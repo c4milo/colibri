@@ -1,4 +1,4 @@
-//! The tests of the router's answers with no entry that wait for room in the engine (design §8
+//! The tests of the router's answers with no entry that wait for space in the engine (design §8
 //! step 53), against the engine of `router_handle_test_support.zig`, which refuses a head when a
 //! test tells it to. A slot names its request by its id, so each event of the tests carries the
 //! word 0.
@@ -73,17 +73,17 @@ const Fixture = struct {
     }
 };
 
-test "design §8 step 53: a 404 that the engine has no room for waits for its writable" {
+test "design §8 step 53: a 404 that the engine has no space for waits for its writable" {
     var fixture: Fixture = .{};
     fixture.recorder.head_blocked = true;
     const missing = fixture.request("GET", "/missing");
-    // The head found no room: the request is not cancelled, and a slot names it by its id. Its
+    // The head found no space: the request is not cancelled, and a slot names it by its id. Its
     // word stays 0, as that of each request with no entry.
     try testing.expectEqual(0, fixture.recorder.cancelled);
     try testing.expectEqual(0, fixture.recorder.head_count);
     try testing.expectEqual(0, missing.user_data);
     try testing.expectEqual(1, fixture.waiting());
-    // A `writable` with no room yet writes nothing and cancels nothing.
+    // A `writable` with no space yet writes nothing and cancels nothing.
     fixture.writable(missing);
     try testing.expectEqual(0, fixture.recorder.head_count);
     try testing.expectEqual(0, fixture.recorder.cancelled);
@@ -113,10 +113,10 @@ test "RFC 9110 §15.5.6: a 405 that waits keeps its Allow value, and a 501 that 
     try testing.expectEqualStrings("GET, HEAD, POST", fixture.recorder.allow[1]);
 }
 
-test "RFC 9110 §15.6.4: a 503 that the engine has no room for waits too" {
+test "RFC 9110 §15.6.4: a 503 that the engine has no space for waits too" {
     var fixture: Fixture = .{};
     // No body byte goes, so both entries stay in use.
-    fixture.recorder.room = 0;
+    fixture.recorder.space = 0;
     _ = fixture.request("GET", "/held");
     _ = fixture.request("GET", "/held");
     fixture.recorder.head_blocked = true;
@@ -144,7 +144,7 @@ test "design §8 step 53: with an answer in each slot, one more request is cance
     try testing.expectEqual(requests, fixture.waiting());
 }
 
-test "design §8 step 53: an error of the engine other than no room cancels the request" {
+test "design §8 step 53: an error of the engine other than no space cancels the request" {
     var fixture: Fixture = .{};
     fixture.recorder.head_failure = error.SectionTooLarge;
     _ = fixture.request("GET", "/missing");
@@ -174,7 +174,7 @@ test "design §8 step 53: an event of another request with no entry touches no a
     fixture.recorder.head_blocked = true;
     const waits = fixture.request("GET", "/missing");
     fixture.recorder.head_blocked = false;
-    // This 404 finds room, so it goes at once and takes no slot.
+    // This 404 finds space, so it goes at once and takes no slot.
     const answered = fixture.request("GET", "/gone");
     try testing.expectEqual(1, fixture.recorder.head_count);
     fixture.writable(answered);

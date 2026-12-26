@@ -4,12 +4,12 @@
 //! not take in a memory of `memory_len` bytes for each tunnel (`tunnel_flood_world.zig`).
 //!
 //! A step is a peer's write, a delivery of a socket's bytes, a send of a connection's output into
-//! a room the seed draws, or a poll. After `steps`, the peers write no more, and the drain sends
+//! a space the seed draws, or a poll. After `steps`, the peers write no more, and the drain sends
 //! everything until each tunnel is quiet.
 //!
 //! The check requires that the engine reports each byte of a tunnel once and in its order, and
 //! sends each echo once and in its order. It requires that no request and no connection ends,
-//! and that the program's memory never fills: while a response waits for room, the engine reads
+//! and that the program's memory never fills: while a response waits for space, the engine reads
 //! no byte of its tunnel. Without that hold, a client that keeps writing fills any memory, and
 //! the test server's router cancelled such a tunnel (design §8 step 135). Each seed runs twice
 //! and must do the same. The census counts what the seeds reached, and its test pins it.
@@ -101,7 +101,7 @@ fn step(world: *World) Violation!Kind {
     switch (kind) {
         .write => write(world, peer, world.pick(usize, &limits.write_lens)),
         .deliver => try deliver(world, peer, world.one_in(limits.deliver_part_one_in)),
-        .send => try send(world, peer, world.pick(usize, &limits.send_rooms)),
+        .send => try send(world, peer, world.pick(usize, &limits.send_spaces)),
         .poll => try world.poll(),
     }
     return kind;
@@ -109,9 +109,9 @@ fn step(world: *World) Violation!Kind {
 
 /// The peer writes the next `len` bytes of its tunnel, when they fit its socket.
 fn write(world: *World, peer: *Peer, len: usize) void {
-    const room = peer.free();
-    if (room.len < len) return;
-    @memcpy(room[0..len], tunnel_flood_world.pattern_at(peer.written, len));
+    const space = peer.free();
+    if (space.len < len) return;
+    @memcpy(space[0..len], tunnel_flood_world.pattern_at(peer.written, len));
     peer.wire_len += len;
     peer.written += len;
     world.counts.bytes_written += len;
@@ -133,21 +133,21 @@ fn deliver(world: *World, peer: *Peer, part: bool) Violation!void {
     peer.offered_len = len - consumed;
 }
 
-/// Sends what the connection has to send: a copy into a room of `room_len` bytes, or at most that
+/// Sends what the connection has to send: a copy into a space of `space_len` bytes, or at most that
 /// many bytes where the engine holds them (decision 176). Each byte must be the echo of the byte at
 /// its place.
-fn send(world: *World, peer: *Peer, room_len: usize) Violation!void {
-    assert(room_len <= limits.send_room_max);
+fn send(world: *World, peer: *Peer, space_len: usize) Violation!void {
+    assert(space_len <= limits.send_space_max);
     var held_len: usize = 0;
     const bytes: []const u8 = if (peer.in_place) bytes: {
         const output = world.engine.output_stream(peer.handle, world.now_ns);
         held_len = output.len;
-        break :bytes output[0..@min(output.len, room_len)];
+        break :bytes output[0..@min(output.len, space_len)];
     } else bytes: {
-        const written = world.engine.send_stream(peer.handle, world.output[0..room_len], world.now_ns);
-        if (written > room_len) return error.WrittenPastRoom;
-        for (world.output[room_len..][0..limits.guard_len]) |byte| {
-            if (byte != tunnel_flood_world.guard_byte) return error.WrittenPastRoom;
+        const written = world.engine.send_stream(peer.handle, world.output[0..space_len], world.now_ns);
+        if (written > space_len) return error.WrittenPastBuffer;
+        for (world.output[space_len..][0..limits.guard_len]) |byte| {
+            if (byte != tunnel_flood_world.guard_byte) return error.WrittenPastBuffer;
         }
         break :bytes world.output[0..written];
     };
@@ -166,7 +166,7 @@ fn send(world: *World, peer: *Peer, room_len: usize) Violation!void {
 fn drain(world: *World) Violation!void {
     for (0..limits.drain_steps_max) |_| {
         world.now_ns += limits.step_ns;
-        for (&world.peers) |*peer| try send(world, peer, limits.send_room_max);
+        for (&world.peers) |*peer| try send(world, peer, limits.send_space_max);
         try world.poll();
         for (&world.peers) |*peer| try deliver(world, peer, false);
         try world.poll();
@@ -226,7 +226,7 @@ test "decision 196: tunnels that a client floods stay open, echo each byte in it
     const counts = &census.counts;
     // Every kind of step occurs.
     for (census.steps) |steps| try testing.expect(steps > 0);
-    // Responses waited for room, deliveries were held while they did, and writables came.
+    // Responses waited for space, deliveries were held while they did, and writables came.
     try testing.expect(counts.waits > 0 and counts.held_deliveries > 0 and counts.writables > 0);
     // Each byte written came back, and the program held more than one frame of echoes at once.
     try testing.expectEqual(counts.bytes_written, counts.bytes_echoed);

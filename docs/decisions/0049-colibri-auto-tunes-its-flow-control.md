@@ -5,13 +5,13 @@
 Ruled by the owner on 2026-09-19, after the first flow control landed with a fixed window and the
 cost was put to him. A fixed window caps one stream at `window / round trip` whatever the path can
 carry — a megabyte at a hundred milliseconds is about ten megabytes a second, on any link — because
-a sender that fills the window waits a round trip to hear of more credit. Growing the window is how
+a sender that fills the window waits a round trip to learn of more credit. Growing the window is how
 every implementation that competes on throughput avoids that: Chromium's QUIC, quiche and msquic all
 do it, and TCP has done it for two decades as receive buffer auto-tuning.
 
 The rule is the one those implementations share. When a receiver advertises credit, it asks
 how long since it last did. Less than a few round trips means the application drained the
-window faster than the peer could learn of new room, so the window and not the path is what
+window faster than the peer could learn of new space, so the window and not the path is what
 is limiting the transfer, and the window doubles, up to a cap. Longer means something else
 is the limit and the window stays. The round trip is a parameter, because RFC 9002 computes
 it in design §8 step 10 and colibri reads no clock; so is the instant.

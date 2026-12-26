@@ -438,7 +438,7 @@ pub const World = struct {
     }
 
     /// The exchange ended: its `finished` event came, or the program cancelled it. The program
-    /// keeps its id for its stale calls and fills its response's rooms, which the pool writes
+    /// keeps its id for its stale calls and fills its response's spaces, which the pool writes
     /// no more (`ConnectionPool.cancel`, `Event.finished`).
     pub fn end_exchange(world: *World, exchange: *Exchange) void {
         assert(exchange.live);

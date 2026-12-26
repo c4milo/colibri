@@ -53,7 +53,7 @@ const sides = std.enums.values(Side).len;
 const Server = colibri.Server(.{ .tcp_connections = 1, .quic_connections = 0, .reactor = .hosted });
 const Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = requests_max, .reactor = .hosted });
 var hosted_server: Server align(@alignOf(Server)) = undefined;
-/// Room for the TLS session of the server's one TCP connection (decision 167).
+/// Space for the TLS session of the server's one TCP connection (decision 167).
 var tls_buffer: [server.Config.tls_buffer_len(1)]u8 = undefined;
 var hosted_client: Client align(@alignOf(Client)) = undefined;
 
@@ -115,7 +115,7 @@ const requests_max = 3;
 /// The longest `/report` waits for its row, in nanoseconds: 5 s.
 const report_wait_ns: u64 = 5_000_000_000;
 
-/// The turns of the run, at most, and the room of each turn.
+/// The turns of the run, at most, and the space of each turn.
 const rounds_max = 4096;
 /// The longest the program waits on the loop, in nanoseconds: 100 ms. In memory each byte arrives
 /// within a round, so a turn that names a later instant waits for a deadline and for no byte, and
@@ -310,13 +310,13 @@ const Host = struct {
     }
 
     /// Puts the bytes of the send of `side` on the link, as many as the peer's queue takes. A
-    /// send that finds no room waits for the next round.
+    /// send that finds no space waits for the next round.
     fn send(self: *Host, side: Side) !void {
         const socket = &self.sockets[@intFromEnum(side)];
         const operation = socket.send orelse return;
         const bytes = operation.kind.send.bytes;
-        const room = link_module.queue_len_max - link.queue_lens[@intFromEnum(side.other())];
-        const count = @min(bytes.len, room);
+        const space = link_module.queue_len_max - link.queue_lens[@intFromEnum(side.other())];
+        const count = @min(bytes.len, space);
         if (count == 0) return;
         try link.send(side, bytes[0..count]);
         socket.send = null;
@@ -330,7 +330,7 @@ const Host = struct {
         self.complete(side, .{ .id = id, .result = .shut_down });
     }
 
-    /// Closes the socket of `side`: its receive, and a send that waits for room on the link, end
+    /// Closes the socket of `side`: its receive, and a send that waits for space on the link, end
     /// first (decision 159, rule 1). Its peer then reads the end of the bytes.
     fn close(self: *Host, side: Side, id: colibri.OperationId) void {
         const socket = &self.sockets[@intFromEnum(side)];

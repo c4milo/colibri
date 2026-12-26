@@ -8,7 +8,7 @@
 //!
 //! The program calls `release_stream`, not a frame the connection reads, so the reply queue can be
 //! full. The credit then stays in the stream's `released` count, and `write_replies` queues the
-//! WINDOW_UPDATE once the queue has room again.
+//! WINDOW_UPDATE once the queue has space again.
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("../constants.zig");
@@ -40,7 +40,7 @@ pub fn release_stream(target: *Connection, stream_id: u32, len: u32) void {
         _ = record.receive.release(len, timing);
         return;
     }
-    if (!has_stream_room(target)) {
+    if (!has_stream_space(target)) {
         record.receive.release_later(len);
         target.stream_credit_waiting = true;
         return;
@@ -49,8 +49,8 @@ pub fn release_stream(target: *Connection, stream_id: u32, len: u32) void {
     push_update(target, record, increment);
 }
 
-/// Queues the WINDOW_UPDATE frames that `release_stream` kept back for want of room, as many as
-/// the queue holds now. `write_replies` calls it once its first write has made room.
+/// Queues the WINDOW_UPDATE frames that `release_stream` kept back for want of space, as many as
+/// the queue holds now. `write_replies` calls it once its first write has made space.
 pub fn queue_waiting(target: *Connection) void {
     assert(target.stream_credit_waiting);
     // RFC 9113 §6.8: a connection that failed sends its GOAWAY last, so it sends no more credit.
@@ -63,7 +63,7 @@ pub fn queue_waiting(target: *Connection) void {
     while (records.next()) |record| {
         if (!record.hold_credit or !receives_data(record)) continue;
         if (!record.receive.credit_due()) continue;
-        if (!has_stream_room(target)) return;
+        if (!has_stream_space(target)) return;
         // The credit is due, so a release of no more bytes gives all of it back.
         const timing = target.round_trip.timing(target.round_trip.received_at_ns);
         push_update(target, record, record.receive.release(0, timing).?);
@@ -83,7 +83,7 @@ pub fn widen_stream(target: *Connection, stream_id: u32, len: u64) void {
         .idle, .reset_and_dropped, .forgotten => return,
     };
     // RFC 9113 §5.1: once the peer ended its side, no WINDOW_UPDATE may follow.
-    if (!receives_data(record) or !has_stream_room(target)) return;
+    if (!receives_data(record) or !has_stream_space(target)) return;
     // RFC 9113 §8.1.1: a message carries as many bytes of DATA as its content-length states, so a
     // window wider than that is never used.
     const wanted = if (record.content_length) |stated| @min(len, stated) else len;
@@ -97,7 +97,7 @@ fn receives_data(record: *const Stream) bool {
     return record.state == .open or record.state == .half_closed_local;
 }
 
-fn has_stream_room(target: *const Connection) bool {
+fn has_stream_space(target: *const Connection) bool {
     return target.replies.stream_reply_count < constants.limits.stream_replies_max;
 }
 

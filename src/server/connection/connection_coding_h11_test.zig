@@ -173,7 +173,7 @@ test "decision 101: content past the ring waits, `send` moves the coded octets o
 }
 
 /// Calls that fill the output and then the ring: one copies what the ring holds out, and the
-/// next codes into the room that left.
+/// next codes into the space that left.
 const writes_until_full_max: usize = 4;
 
 /// With the content of request `id`'s coded response ended and its last coded bytes still in

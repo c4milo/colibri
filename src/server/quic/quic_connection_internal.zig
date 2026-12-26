@@ -317,7 +317,7 @@ pub fn fail(connection: *QuicConnection) void {
     }
 }
 
-/// What the server grants the client (RFC 9000 §18.2): its request streams, each with room for a
+/// What the server grants the client (RFC 9000 §18.2): its request streams, each with space for a
 /// request's content, and h3's unidirectional streams (RFC 9114 §6.2).
 fn parameters(config: *const Config, capacity: u64) Parameters {
     var held = Parameters.initial();

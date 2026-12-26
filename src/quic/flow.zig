@@ -10,13 +10,13 @@
 //! The receiving side is the other half of each pair and is a different question, because a peer
 //! that passes a limit is an error rather than a wait: §4.1 makes it FLOW_CONTROL_ERROR and §4.6
 //! makes it STREAM_LIMIT_ERROR. `Receiver` answers that, and says when it is worth telling the
-//! peer about more room.
+//! peer about more capacity.
 //!
 //! A receiver's window grows ([decision 49](../../docs/decisions.md)). A window that never
 //! grows caps one stream at `window / round trip` whatever the path can carry, because a sender
-//! that fills it waits a round trip to hear of more credit. So when credit goes out, the
+//! that fills it waits a round trip to learn of more credit. So when credit goes out, the
 //! receiver asks how long since it last sent some: less than a few round trips means the
-//! application drained the window faster than the peer could learn of new room, and the window
+//! application drained the window faster than the peer could learn of new capacity, and the window
 //! doubles, up to a cap.
 //!
 //! Nothing here reads a clock or holds a byte. The instant and the round trip are parameters,
@@ -342,7 +342,7 @@ test "decision 49 as amended: credit left below the floor is worth a frame once 
 test "§4.1, §4.2: credit follows what the application took, not what arrived" {
     var receiver = Receiver.init(test_window, test_window_max);
     try receiver.use(test_window, error.FlowControlExceeded);
-    // Everything arrived but nothing was read, so there is no more room to offer.
+    // Everything arrived but nothing was read, so there is no more capacity to offer.
     try testing.expectEqual(null, receiver.credit_frame_limit(0, 0));
     // Reading less than the fraction is not yet worth a frame.
     receiver.consume(half_window - 1);

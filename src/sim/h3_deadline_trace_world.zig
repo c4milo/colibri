@@ -108,7 +108,7 @@ pub const World = struct {
     /// The units of each request the client sent, and the bytes of its HEADERS frame.
     sent_units: [limits.requests_max]u32,
     headers_len: [limits.requests_max]usize,
-    /// The application: the requests it heard of, those whose content it heard end, those the
+    /// The application: the requests it learned of, those whose content it received end, those the
     /// server cancelled, and the units of its answer to each that it wrote.
     processed: [limits.requests_max]bool,
     content_ended: [limits.requests_max]bool,

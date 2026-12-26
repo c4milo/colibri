@@ -91,7 +91,7 @@ test "design §8 step 79: a socket that fails with octets it never sent frees fo
     const written = try serve_request(&counter, get_kept);
     const send = find(written, .send) orelse return error.OperationMissing;
     const receive = find(written, .receive) orelse return error.OperationMissing;
-    // The send takes part of the response. The next turn has no room, so the socket holds the
+    // The send takes part of the response. The next turn has no space, so the socket holds the
     // rest of the bytes in flight, with no send written.
     in_flight.complete(send.id, .{ .sent = partial_len });
     _ = turn(0);
@@ -105,11 +105,11 @@ test "design §8 step 79: a socket that fails with octets it never sent frees fo
     return error.TestUnexpectedResult;
 }
 
-test "design §8 step 79: the part of a stream that a send's room lets the route write leaves in that turn" {
+test "design §8 step 79: the part of a stream that a send's space lets the route write leaves in that turn" {
     var counter: support.Counter = .{};
     const written = try serve_request(&counter, "GET /stream HTTP/1.1\r\nHost: h\r\n\r\n");
     const first = find(written, .send) orelse return error.OperationMissing;
-    // The first part fills the connection's output. Its send frees the room, the route writes the
+    // The first part fills the connection's output. Its send frees the space, the route writes the
     // next part as it reads its `writable`, and the same turn sends it.
     in_flight.complete(first.id, .{ .sent = @intCast(first.kind.send.bytes.len) });
     const next = find(turn(operations_len), .send) orelse return error.OperationMissing;

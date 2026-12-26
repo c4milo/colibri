@@ -8,7 +8,7 @@ const Incoming = stream_incoming.Incoming;
 const block_len = stream_incoming.block_len;
 const testing = std.testing;
 
-/// A pool of four blocks' capacity, which the two per stream beyond it make larger, and room to
+/// A pool of four blocks' capacity, which the two per stream beyond it make larger, and capacity to
 /// read three blocks at once. Test-only.
 const capacity_blocks: usize = 4;
 const TestPool = stream_incoming.Pool(.{ .capacity = capacity_blocks * block_len });

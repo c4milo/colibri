@@ -151,10 +151,10 @@ const sample =
     ":method\tGET\n:path\t/b\nx-a\tvalue\n\n" ++
     ":method\tPOST\nx-a\tvalue\ncookie\tc=1\n\n";
 
-/// Room for the tests' files. Test-only.
-const test_room: usize = 4096;
-var test_encoded: [test_room]u8 = undefined;
-var test_decoded: [test_room]u8 = undefined;
+/// Space for the tests' files. Test-only.
+const test_space: usize = 4096;
+var test_encoded: [test_space]u8 = undefined;
+var test_decoded: [test_space]u8 = undefined;
 var test_expected: qpack.http.FieldSection align(@alignOf(qpack.http.FieldSection)) = undefined;
 var test_got: qpack.http.FieldSection align(@alignOf(qpack.http.FieldSection)) = undefined;
 
@@ -190,8 +190,8 @@ test "what encode writes, decode reads back, in both acknowledgment modes" {
 }
 
 test "immediate acknowledgment lets a stream that may not block reference what it inserted" {
-    // With no blocked streams, an encoder that hears nothing never references its inserts, and
-    // one that hears the acknowledgments does, so its file is shorter.
+    // With no blocked streams, an encoder that learns nothing never references its inserts, and
+    // one that receives the acknowledgments does, so its file is shorter.
     var lengths: [2]usize = undefined;
     for ([_]bool{ false, true }, &lengths) |immediate, *len| {
         var encoded = Writer.init(&test_encoded);
@@ -203,7 +203,7 @@ test "immediate acknowledgment lets a stream that may not block reference what i
 
 test "the offline format's table starts at its maximum capacity, with no instruction setting it" {
     // An insert of `a: b` and a section referencing it, and no Set Dynamic Table Capacity.
-    var file_octets: [test_room]u8 = undefined;
+    var file_octets: [test_space]u8 = undefined;
     var file = Writer.init(&file_octets);
     try qif_block.write(&file, constants.encoder_stream_id, &.{ 0x41, 'a', 0x01, 'b' });
     try qif_block.write(&file, constants.first_request_stream_id, &.{ 0x02, 0x00, 0x80 });
@@ -220,7 +220,7 @@ test "a section ahead of the encoder stream it needs blocks, and decodes once it
     var reader = core.Reader.init(encoded.written());
     const instructions = try qif_block.read(&reader);
     const section = try qif_block.read(&reader);
-    var swapped_octets: [test_room]u8 = undefined;
+    var swapped_octets: [test_space]u8 = undefined;
     var swapped = Writer.init(&swapped_octets);
     try qif_block.write(&swapped, section.stream_id, section.octets);
     try qif_block.write(&swapped, instructions.stream_id, instructions.octets);

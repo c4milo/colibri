@@ -461,8 +461,8 @@ fn write_export(label: []const u8, context_value: []const u8, output: []u8) void
         crc.update(label);
         crc.update(context_value);
         const word = std.mem.nativeToBig(u32, crc.final());
-        const room = @min(@sizeOf(u32), output.len - offset);
-        @memcpy(output[offset..][0..room], std.mem.asBytes(&word)[0..room]);
+        const space = @min(@sizeOf(u32), output.len - offset);
+        @memcpy(output[offset..][0..space], std.mem.asBytes(&word)[0..space]);
     }
 }
 

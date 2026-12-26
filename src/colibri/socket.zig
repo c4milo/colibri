@@ -37,7 +37,7 @@ pub const slots_per_socket: u32 = @typeInfo(Kind).@"enum".fields.len;
 
 /// The operations a server's socket holds in flight at once: a receive, a send, a close and the
 /// shutdown of its write side. A connect is in flight before the socket receives or sends, alone
-/// or with the close that cancels it, so it takes no more room.
+/// or with the close that cancels it, so it takes no more space.
 pub const operations_per_socket: u32 = slots_per_socket - 1;
 
 /// The operations a client's socket holds in flight at once. A client never closes its write
@@ -218,8 +218,8 @@ pub const Socket = struct {
 
     /// Writes what the socket needs next: its close once it is failed or closing and drained, and
     /// no shutdown is in flight, otherwise a send of the unsent bytes, the shutdown of its write
-    /// side once a staged close has sent everything, and a receive while there is room for more.
-    /// `index` is where its driver holds it, which is its `SocketId`. False when `out` had no room
+    /// side once a staged close has sent everything, and a receive while there is space for more.
+    /// `index` is where its driver holds it, which is its `SocketId`. False when `out` had no space
     /// for an operation the socket needs, so the next turn writes it.
     pub fn arm(socket: *Socket, out: *operation_table.Outbox, table: anytype, index: usize) bool {
         if (socket.close_submitted) return true;
@@ -244,7 +244,7 @@ pub const Socket = struct {
 
     /// Writes one operation, and records it in flight. False when `out` is full.
     fn write(socket: *Socket, out: *operation_table.Outbox, table: anytype, index: usize, kind: Kind) bool {
-        if (!out.room()) return false;
+        if (!out.space()) return false;
         const id = table.issue(slot_of(index, kind));
         const socket_id: host.SocketId = @enumFromInt(index);
         const kind_written: host.Operation.Kind = switch (kind) {

@@ -53,7 +53,7 @@ fn open_with_flight(role: connection_module.Role) !void {
     keys.on_keys_installed(&endpoint, .initial, .write);
     const stream = connection_module.crypto_at(&endpoint, .initial);
     try stream.receive(0, &client_hello);
-    _ = stream.send_room();
+    _ = stream.send_space();
     stream.produced(flight_len);
     stream.framed(flight_len);
     try record_sent(.crypto);
@@ -183,7 +183,7 @@ test "decision 70: a PTO probes every other space with ack-eliciting packets in 
     keys.on_keys_installed(&endpoint, .handshake, .read);
     keys.on_keys_installed(&endpoint, .handshake, .write);
     const handshake = connection_module.crypto_at(&endpoint, .handshake);
-    _ = handshake.send_room();
+    _ = handshake.send_space();
     handshake.produced(flight_len);
     handshake.framed(flight_len);
     // Sent after the Initial packet, so the Initial space's timer expires first.

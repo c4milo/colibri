@@ -106,7 +106,7 @@ pub fn Engine(comptime capacity: Capacity) type {
         live: [slots_max]bool,
         free: [slots_max]u32,
         failed: [slots_max]bool,
-        room: [slots_max]u32,
+        space: [slots_max]u32,
         ready_numbers: [slots_max]u32,
         ready_queued: [slots_max]bool,
         send_numbers: [slots_max]u32,
@@ -163,7 +163,7 @@ pub fn Engine(comptime capacity: Capacity) type {
                 .live = &engine.live,
                 .free = &engine.free,
                 .failed = &engine.failed,
-                .room = &engine.room,
+                .space = &engine.space,
                 .ready_numbers = &engine.ready_numbers,
                 .ready_queued = &engine.ready_queued,
                 .send_numbers = &engine.send_numbers,
@@ -215,7 +215,7 @@ pub fn Engine(comptime capacity: Capacity) type {
 
         /// Writes the head of the response to request `id`: an interim one (1xx) or the final
         /// one. With `end`, the final response carries no content. `error.NoSpaceLeft` says the
-        /// response has no room for it: its `writable` comes once it has. Over h11,
+        /// response has no space for it: its `writable` comes once it has. Over h11,
         /// `error.ContentLengthMismatch` says the head went out with a Content-Length above 0
         /// and the end was refused: `send` still takes that content.
         pub fn respond(engine: *Self, id: RequestId, response: event.ResponseHeader) SendError!void {
@@ -225,14 +225,14 @@ pub fn Engine(comptime capacity: Capacity) type {
         /// Takes content of the response to request `id`, and returns the bytes taken. Nothing is
         /// copied over QUIC: the bytes stay the caller's until the request is `done` or
         /// `cancelled` (decision 103). A take of less than `content`, or `error.Blocked`, says the
-        /// response has no room for more: its `writable` comes once it has.
+        /// response has no space for more: its `writable` comes once it has.
         pub fn write_body(engine: *Self, id: RequestId, content: event.ResponseBody) SendError!usize {
             return engine.state.write_body(id, content);
         }
 
         /// Ends the response to request `id` with a trailer section (RFC 9110 §6.5).
         /// `error.NoSpaceLeft`, or `error.Blocked` while a coded response's last bytes wait, says
-        /// the response has no room for it: its `writable` comes once it has.
+        /// the response has no space for it: its `writable` comes once it has.
         pub fn write_trailers(engine: *Self, id: RequestId, fields: []const http.Field) SendError!void {
             return engine.state.write_trailers(id, fields);
         }
@@ -283,9 +283,9 @@ pub fn Engine(comptime capacity: Capacity) type {
         /// connection has bytes no call has taken. A program may also call this for an open
         /// connection at any time, such as straight after it writes a response, which sends before
         /// the connection is read again. A call that fills `output` leaves more unsent, and the
-        /// caller calls again. One that leaves room ends the `send`: the engine reports another
+        /// caller calls again. One that leaves space ends the `send`: the engine reports another
         /// once the connection has more to send, at once when a record's overhead did not fit the
-        /// room left.
+        /// space left.
         pub fn send_stream(engine: *Self, connection: ConnectionHandle, output: []u8, now_ns: u64) usize {
             return engine.state.send_stream(connection, output, now_ns);
         }
@@ -300,7 +300,7 @@ pub fn Engine(comptime capacity: Capacity) type {
         /// engine reports a `send` for bytes no call returned yet.
         ///
         /// A program calls this once for each send. After a call the engine may report a `send`
-        /// at once, for bytes that the call had no room for, such as a coded response's bytes
+        /// at once, for bytes that the call had no space for, such as a coded response's bytes
         /// that the output did not hold. A second call before the send ended would return no more
         /// of them, and the engine would report the `send` again.
         ///

@@ -728,7 +728,7 @@ program may change or free it after `init` returns ([decision
 | --- | --- | --- |
 | `cpu_features` | none: the program names it | The features of `CpuFeatures.detect()`, which the codecs run on ([decision 169](decisions/0169-a-configuration-holds-the-programs-cpu.md)) |
 | `tls` | null | The identity, once for both transports; it names no ALPN protocol |
-| `tls_buffer` | empty: TCP serves cleartext alone | Room for TLS sessions: `server.Config.tls_buffer_len(n)` bytes hold `n` ([decision 167](decisions/0167-a-tcp-connection-over-tls-takes.md)) |
+| `tls_buffer` | empty: TCP serves cleartext alone | Space for TLS sessions: `server.Config.tls_buffer_len(n)` bytes hold `n` ([decision 167](decisions/0167-a-tcp-connection-over-tls-takes.md)) |
 | `protocols` | h11, h2 and h3 | The versions the engine serves and offers in ALPN ([decision 117](decisions/0117-a-program-names-no-http-version.md)) |
 | `limits` | see the next table | Per-connection bounds |
 | `timeouts` | see [Deadlines](#deadlines) | How long a peer may hold a connection ([decision 110](decisions/0110-the-servers-defences-against-denial-of.md)) |
@@ -884,7 +884,7 @@ rest.
 | `request` | A head arrived; `end` says no body follows | Answer it, or pass it to the router |
 | `body` | Body bytes arrived; `end` marks the last, and may come with no bytes | Read `end` here and in `request` |
 | `trailers` | The request's trailer section arrived, in `headers` | Read it |
-| `writable` | A response whose last write found no room can take more | Write again |
+| `writable` | A response whose last write found no space can take more | Write again |
 | `timer` | The timer that the program set for the request passed, once | Act on the request, and set the timer again if it needs one |
 | `finished` | The request is over, once; `result` is `sent` or `cancelled` with a reason | Free the request's state |
 | `send` | A TCP connection has bytes for its socket | Call `output_stream` or `send_stream` |
@@ -969,8 +969,8 @@ a code from 100 to 599. `end` sends a head with the Content-Length of the whole 
 | `body()` | Returns the `std.Io.Writer` of the body |
 | `body().flush()` | Sends what the writer holds as one run |
 | `write_kept(bytes)` | Sends bytes the program keeps valid until `finished`, with no copy |
-| `place(len_min)` | Gives the room where the connection's next bytes go, or null |
-| `placed(len)` | Counts the bytes that the program wrote in that room as bytes of the body |
+| `place(len_min)` | Gives the space where the connection's next bytes go, or null |
+| `placed(len)` | Counts the bytes that the program wrote in that space as bytes of the body |
 | `end()` | Ends the response |
 | `trailers(section)` | Ends the response with a trailer section |
 
@@ -985,7 +985,7 @@ h11 and h2, and over h3 once the client acknowledges them (RFC 9000 §3.1). So
 | `body().print(...)`, or a write through a middleware's wrapper | `error.WriteFailed`, after part of the message | Does not write the message again |
 | `body().flush()` | `error.WriteFailed`, only when each run slot and the memory are full | Does not write its bytes again |
 | `end()`, `trailers(...)`, `write_kept(...)` | `error.Full`: each of `server.constants.limits.response_pieces_max` slots holds a run | Calls again; the response is unchanged |
-| `trailers(...)` | `error.NoSpaceLeft`: the memory has no room for the section | Calls again; the response is unchanged |
+| `trailers(...)` | `error.NoSpaceLeft`: the memory has no space for the section | Calls again; the response is unchanged |
 | `write_kept(...)` through a wrapper | `error.NoSpaceLeft`: the wrapper's write failed | Does not write the bytes again ([#129](https://github.com/c4milo/colibri/issues/129)) |
 
 - A stream route returns from `next` with no error, and calls again in its next `next`.
@@ -999,25 +999,25 @@ h11 and h2, and over h3 once the client acknowledges them (RFC 9000 §3.1). So
 [Design §8 step 46](design/steps/step-46.md) holds the run and slot rules in full.
 
 `place` and `placed` write body bytes with no copy by the engine
-([decision 195](decisions/0195-a-response-gives-room-in-its-connections-output.md)). `body`
+([decision 195](decisions/0195-a-response-gives-space-in-its-connections-output.md)). `body`
 copies each byte into the response's memory, and over HTTP/1.1 the connection copies it again
 into its output. `place(len_min)` gives the free part of that output, `len_min` bytes or more. The
 program writes at its start, and `placed(len)` counts what it wrote.
 
-- Call `placed` once for each room, before any other call of the response. `placed(0)` gives the
-  room back.
-- Null is no failure: write through `body`. The response gives room once its head went out,
+- Call `placed` once for each space, before any other call of the response. `placed(0)` gives the
+  space back.
+- Null is no failure: write through `body`. The response gives space once its head went out,
   while no byte waits in the writer or for the engine, and no middleware wraps the body.
-- The room is there for an uncoded response over HTTP/1.1 whose content is not chunked: a
+- The space is there for an uncoded response over HTTP/1.1 whose content is not chunked: a
   tunnel, a body with a Content-Length, and one that the close ends. h2 and h3 give none.
-- The room holds `server.constants.limits.output_len` bytes at most, less the bytes that wait
+- The space holds `server.constants.limits.output_len` bytes at most, less the bytes that wait
   for the socket.
 - `placed` returns `error.ContentLengthMismatch` for bytes past the Content-Length that the head
   declared (RFC 9112 §6.2), and counts none of them.
 
 A program that answers requests itself calls the engine by the request's id:
 
-| Call | Writes | When it finds no room |
+| Call | Writes | When it finds no space |
 | --- | --- | --- |
 | `respond` | The head; `end` for a response with no content | `error.NoSpaceLeft` |
 | `write_body` | The content | Takes fewer bytes, or `error.Blocked` |
@@ -1025,7 +1025,7 @@ A program that answers requests itself calls the engine by the request's id:
 | `cancel` | Nothing; the `finished` follows with the reason `program` | Never |
 | `expect_body` | Over h2, a WINDOW_UPDATE that opens the stream's window to the body | Never |
 
-- After no room, the engine reports `writable` for the request once, and the program writes again.
+- After no space, the engine reports `writable` for the request once, and the program writes again.
 - `respond` names its h11 body case in `server.ResponseHeader.request_body`: `.keep_reading` or
   `.discard`, the default.
 - `shutdown` ends every connection once its requests are answered, and `closed` follows.
@@ -1059,7 +1059,7 @@ follows four rules:
 
 - Call `output_stream` once for each send, when the socket has sent everything that the call
   before returned. After a call the engine may report `send` again at once, for bytes that had
-  no room, such as a coded response's bytes that the output did not hold. Call again once the
+  no space, such as a coded response's bytes that the output did not hold. Call again once the
   send ended and `sent_stream` is made.
 - In cleartext, call it straight after the writes, before the next `receive`. The engine then
   reports no `send` for those bytes.
@@ -1180,7 +1180,7 @@ const routes = .{
     },
 };
 
-/// The router's pool: an entry for each request at once. Each entry holds room for its response,
+/// The router's pool: an entry for each request at once. Each entry holds space for its response,
 /// for the POST's content and for the copy of the POST's header. The program places it once and
 /// does not move it.
 const Router = server.Router(App, routes, .{ .requests = requests_max, .response_buffer_bytes = 256, .request_body_bytes = note.len, .request_header_bytes = request_header_bytes });
@@ -1323,7 +1323,7 @@ ruling 6). Each callback takes the program's context, the request context and a 
 | --- | --- | --- |
 | `on_request` | The request and the response | At the head, before the body |
 | `on_data` | A `*server.RequestBodyStream` and the response | At each body event, and once more for an end with no bytes |
-| `next` | The response | While the response is open and has room, the body open or not |
+| `next` | The response | While the response is open and has space, the body open or not |
 | `on_finished` | The request's `server.Result` | At the request's `finished` |
 
 `server.RequestBodyStream` has three calls:
@@ -1428,7 +1428,7 @@ if (!hosted_server.wake(report.waiting)) return error.RequestEnded;
 | A body passes `request_body_bytes` | 413 (RFC 9110 §15.5.14) |
 | A Content-Length or a body passes the route's `.request_body_max` | 413 (RFC 9110 §15.5.14), at the head when the Content-Length says so |
 
-None of these calls a route. A head with no room waits for `writable`, and the router cancels one
+None of these calls a route. A head with no space waits for `writable`, and the router cancels one
 past `requests`.
 
 #### `match`
@@ -1948,7 +1948,7 @@ fn report(event: client.Event, now_ns: u64) !void {
 | Event | What the program does |
 | --- | --- |
 | `open` | Open a UDP flow or connect a TCP socket to `open.to`, then call `start_quic` or `start_tcp` with `open.connection`. |
-| `send` | Call `send_stream` for the connection until a call leaves room in its output. |
+| `send` | Call `send_stream` for the connection until a call leaves space in its output. |
 | `connected` | Nothing: it names the connection that takes the exchanges and its version. |
 | `ticket` | Call `take_ticket`, and offer the ticket in the last argument of a later start. |
 | `close` | Close the socket, and drop the bytes it read that you still hold. |
@@ -2246,7 +2246,7 @@ fn hand_next() !void {
 
 ```zig
 fn on_piece(held: client.Event.Piece) !void {
-    if (held.id != call_id or !heard_headers) return error.ExchangeWrong;
+    if (held.id != call_id or !received_headers) return error.ExchangeWrong;
     if (received_len + held.len > received.len) return error.ExchangeWrong;
     @memcpy(received[received_len..][0..held.len], response.body[0..held.len]);
     received_len += held.len;
@@ -2476,8 +2476,8 @@ writes with the four. [`examples/websocket`](../examples/websocket) keeps `recei
 
 That route also writes each echo that a run of bytes holds whole where the connection's next
 bytes go, with `Response.place` and `Response.placed`
-([The response](#the-response)). `echo_room` and `count_direct` of
-`src/testing/server/server_websocket_tunnel.zig` ask for the room once for a run, and count its
+([The response](#the-response)). `echo_space` and `count_direct` of
+`src/testing/server/server_websocket_tunnel.zig` ask for the space once for a run, and count its
 echoes once.
 
 ### Ping from the request's timer
@@ -3530,7 +3530,7 @@ From [`examples/server_exchange/main.zig`](../examples/server_exchange/main.zig)
 chain and key:
 
 ```zig
-const chain = try tls.pem.chain(identity.chain_pem, &chain_der, &chain_room);
+const chain = try tls.pem.chain(identity.chain_pem, &chain_der, &chain_space);
 try tls.pem.key(crypto, identity.key_pem, chain[0], &key);
 identities[0] = .{ .chain = chain, .key = &key };
 ```
@@ -3539,14 +3539,14 @@ From [`examples/client_exchange/main.zig`](../examples/client_exchange/main.zig)
 bundle:
 
 ```zig
-const anchors = try tls.pem.anchors(identity.bundle_pem, &anchor_der, &anchor_room);
+const anchors = try tls.pem.anchors(identity.bundle_pem, &anchor_der, &anchor_space);
 ```
 
 | Call | Returns | At most |
 | --- | --- | --- |
-| `tls.pem.chain(file, der, room)` | `tls.Identity.chain`, the end-entity first | `tls.constants.limits.certificate_chain_len_max` |
+| `tls.pem.chain(file, der, space)` | `tls.Identity.chain`, the end-entity first | `tls.constants.limits.certificate_chain_len_max` |
 | `tls.pem.key(crypto, file, leaf, &key)` | fills a `tls.Key` and sets `key.scheme` | one key block |
-| `tls.pem.anchors(file, der, room)` | `Trust.web_pki.anchors` | `tls.constants.limits.anchors_max` |
+| `tls.pem.anchors(file, der, space)` | `Trust.web_pki.anchors` | `tls.constants.limits.anchors_max` |
 
 | Key block | `key.scheme` |
 | --- | --- |
@@ -3556,11 +3556,11 @@ const anchors = try tls.pem.anchors(identity.bundle_pem, &anchor_der, &anchor_ro
 
 - Each call reads from memory the program filled, and does no I/O
   ([decision 141](decisions/0141-tlspem-reads-the-pem-files-an.md)).
-- Keep the DER room and the slice room in place while a session uses them.
-- A DER room of three quarters of the file's length holds its DER.
+- Keep the DER space and the slice space in place while a session uses them.
+- A DER space of three quarters of the file's length holds its DER.
 - Each call skips text lines around its blocks (RFC 7468 §2 and §5.2).
 - A call returns `error.Invalid` for a block of another label, an encrypted key, or more than the
-  rooms hold.
+  spaces hold.
 - `pem.key` returns `error.Invalid` for a key that is neither P-256, RSA nor ML-DSA-87, or that the
   leaf does not carry.
 - Decoding authenticates nothing: the operator placed the files.
@@ -3571,7 +3571,7 @@ const anchors = try tls.pem.anchors(identity.bundle_pem, &anchor_der, &anchor_ro
 - `tls.Server.identities` holds at most one identity per scheme
   ([decision 147](decisions/0147-a-servers-identities-are-one-shape.md)).
 - The server signs with ML-DSA-87 when the client offers it, then ECDSA P-256, then RSA-PSS.
-- A `tls.Key` holds 7,488 bytes of key room, the size of an ML-DSA-87 key pair.
+- A `tls.Key` holds 7,488 bytes of key space, the size of an ML-DSA-87 key pair.
 - `init` returns `error.IdentityRepeated` for two identities of one scheme.
 - `init` returns `error.IdentityUnfilled` for a key with no scheme.
 - `init` returns `error.IdentityUnavailable` for ML-DSA-87 on a target other than arm64 or x86-64.
@@ -3611,7 +3611,7 @@ const host = server.client_pin_index() orelse return error.ClientUnknown;
 - The client's `handshake` completes before the server judges the certificate. A client that the
   server refuses reads an alert from its first `decrypt_record`. So the client must not take a
   completed handshake for an admission.
-- A client that presents needs room for its whole chain in the output of `handshake`. Without it,
+- A client that presents needs space for its whole chain in the output of `handshake`. Without it,
   the handshake fails with `error.OutputTooSmall`.
 - A server that asks issues no ticket and accepts none. Each connection proves the key again.
 - `server.Engine`, `client.ConnectionPool` and QUIC have no such call.

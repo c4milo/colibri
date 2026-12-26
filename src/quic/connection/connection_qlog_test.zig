@@ -23,7 +23,7 @@ const Connection = connection_module.Connection;
 const Parameters = transport_parameters.Parameters;
 const testing = std.testing;
 
-/// Room for every record one test writes. Test-only.
+/// Capacity for every record one test writes. Test-only.
 const log_len: usize = 16_384;
 
 var client: Connection align(@alignOf(Connection)) = undefined;

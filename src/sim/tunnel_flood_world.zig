@@ -25,8 +25,8 @@ pub const Violation = error{
     TunnelNotOpened,
     /// `receive` consumed more bytes than it was given.
     ConsumedPastInput,
-    /// `send_stream` returned more bytes than its room, or wrote past it.
-    WrittenPastRoom,
+    /// `send_stream` returned more bytes than its space, or wrote past it.
+    WrittenPastBuffer,
     /// `write_body` took more bytes than it was given.
     TakenPastContent,
     /// `respond` or `write_body` refused a tunnel that the engine holds open.
@@ -35,7 +35,7 @@ pub const Violation = error{
     /// sent is not the echo of the byte at its place.
     EchoWrong,
     /// The program held more echoes of one tunnel than its memory: the engine read a tunnel
-    /// whose response waited for room (decision 196).
+    /// whose response waited for space (decision 196).
     MemoryFull,
     /// An event other than a tunnel's `body`, its `writable`, or a `send`: the engine ended a
     /// request or a connection that no one ended.
@@ -58,7 +58,7 @@ pub const Counts = struct {
     /// Deliveries that consumed no byte while the connection's response waited (decision 196).
     held_deliveries: u64 = 0,
     bodies: u64 = 0,
-    /// Takes of less than the echo given, after which the response waits for room.
+    /// Takes of less than the echo given, after which the response waits for space.
     waits: u64 = 0,
     writables: u64 = 0,
     sends: u64 = 0,
@@ -105,7 +105,7 @@ pub const Peer = struct {
 
 /// The bytes of the pattern from each place in the cycle, as long as the longest run the driver
 /// checks or writes.
-const pattern_len = limits.pattern_cycle + @max(limits.memory_len, limits.send_room_max);
+const pattern_len = limits.pattern_cycle + @max(limits.memory_len, limits.send_space_max);
 const pattern: [pattern_len]u8 = pattern: {
     @setEvalBranchQuota(pattern_len * branches_per_byte);
     var bytes: [pattern_len]u8 = undefined;
@@ -128,7 +128,7 @@ pub const World = struct {
     now_ns: u64,
     peers: [limits.slots]Peer,
     result: server.ReceiveResult,
-    output: [limits.send_room_max + limits.guard_len]u8,
+    output: [limits.send_space_max + limits.guard_len]u8,
     /// The most echo bytes the program held for one tunnel.
     held_max: usize,
     crc32: std.hash.Crc32,
@@ -201,7 +201,7 @@ pub const World = struct {
         const head: server.ResponseHeader = .{ .status = .switching_protocols, .headers = &accept, .end = false, .request_body = .keep_reading };
         world.engine.respond(peer.id, head) catch return error.WriteRefused;
         for (0..limits.poll_calls_max) |_| {
-            if (world.engine.send_stream(peer.handle, world.output[0..limits.send_room_max], world.now_ns) == 0) break;
+            if (world.engine.send_stream(peer.handle, world.output[0..limits.send_space_max], world.now_ns) == 0) break;
         } else return error.TunnelNotOpened;
         @memset(&world.output, guard_byte);
     }
@@ -296,7 +296,7 @@ const accept = [_]server.Header{.{ .name = "sec-websocket-accept", .value = "s3p
 /// An id that names no request: generation 0 names no connection.
 const no_request: server.RequestId = .{ .connection = .{ .slot = 0, .generation = 0 }, .number = 0 };
 
-/// What the bytes after a room hold, which no call may change.
+/// What the bytes after a space hold, which no call may change.
 pub const guard_byte: u8 = 0xa5;
 
 const coin_sides: u64 = 2;

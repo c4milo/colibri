@@ -7,7 +7,7 @@
 //!
 //! `write` answers through the calls every program makes on the server's engine, by the
 //! request's id. One response waits for the one before it, so a response the connection has no
-//! room or window for holds every later one of its connection, and no other connection's. Split
+//! space or window for holds every later one of its connection, and no other connection's. Split
 //! off `server_session.zig` for length.
 const std = @import("std");
 const assert = std.debug.assert;
@@ -22,7 +22,7 @@ const http = h2.http;
 
 comptime {
     // The engine holds `tcp_requests_max` open requests of a connection and refuses one more
-    // itself, so the queues below, which hold the open requests alone, always have room.
+    // itself, so the queues below, which hold the open requests alone, always have space.
     assert(constants.unanswered_requests_max > server.constants.limits.tcp_requests_max);
 }
 
@@ -236,7 +236,7 @@ pub const Answers = struct {
         return echo.written();
     }
 
-    /// What a write that failed means for the oldest response: it waits for room or a window,
+    /// What a write that failed means for the oldest response: it waits for space or a window,
     /// which the engine reports with `writable`, or the request is gone and so is its response.
     fn write_failed(answers: *Answers, failure: server.SendError) bool {
         switch (failure) {

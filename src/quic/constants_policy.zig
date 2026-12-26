@@ -57,7 +57,7 @@ pub const close_answer_backoff: u64 = 2;
 pub const flow_credit_fraction: u64 = 2;
 
 /// How the receive window grows (decision 49). A receiver that credits again within this many
-/// round trips was draining faster than the peer could learn of the room, so the window and not
+/// round trips was draining faster than the peer could learn of the capacity, so the window and not
 /// the path is the limit, and it is multiplied by the factor below. Two round trips is what
 /// Chromium's QUIC, quiche and TCP's receive buffer auto-tuning all settle on: one for the
 /// credit to reach the peer and one for the data to come back.
@@ -70,8 +70,8 @@ pub const flow_window_growth: u64 = 2;
 pub const ecn_testing_packets: u64 = 10;
 pub const ecn_testing_probe_timeouts: u64 = 3;
 
-/// The fewest bytes of room for which a packet tries one more STREAM frame (RFC 9000 §19.8).
-pub const stream_frame_room_min: usize = 8;
+/// The fewest bytes of capacity for which a packet tries one more STREAM frame (RFC 9000 §19.8).
+pub const stream_frame_space_min: usize = 8;
 
 /// The fewest 1-RTT packets colibri sends between two packet numbers it skips (RFC 9000 §21.4).
 /// Each interval adds one byte the caller drew at start, so a skip comes 128 to 383 packets

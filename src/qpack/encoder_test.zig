@@ -15,16 +15,16 @@ const FieldSection = http.FieldSection;
 const Encoder = encoder_module.Encoder;
 const Indexing = Encoder.Indexing;
 
-/// The pair the tests drive, and room for what they write. Test-only.
+/// The pair the tests drive, and space for what they write. Test-only.
 var test_encoder: Encoder align(@alignOf(Encoder)) = undefined;
 var test_decoder: decoder_module.Decoder align(@alignOf(decoder_module.Decoder)) = undefined;
 var test_section: FieldSection align(@alignOf(FieldSection)) = undefined;
 var decoded_section: FieldSection align(@alignOf(FieldSection)) = undefined;
-const test_room: usize = 1024;
-var section_octets: [test_room]u8 = undefined;
-var stream_octets: [test_room]u8 = undefined;
-var decoder_octets: [test_room]u8 = undefined;
-var strings: [test_room]u8 = undefined;
+const test_space: usize = 1024;
+var section_octets: [test_space]u8 = undefined;
+var stream_octets: [test_space]u8 = undefined;
+var decoder_octets: [test_space]u8 = undefined;
+var strings: [test_space]u8 = undefined;
 /// What the last `write` wrote. Test-only.
 var written_section: []const u8 = &.{};
 var written_stream: []const u8 = &.{};
@@ -219,7 +219,7 @@ test "§2.1.3: an insert the encoder stream's credit cannot hold is not made" {
     test_section.init();
     try test_section.append("x-a", "1");
     var output = Writer.init(&section_octets);
-    // Room for Set Dynamic Table Capacity but not for the insert behind it.
+    // Space for Set Dynamic Table Capacity but not for the insert behind it.
     var encoder_stream = Writer.init(stream_octets[0..4]);
     try test_encoder.write_section(stream_zero, &output, &encoder_stream, &test_section, &.{});
     try testing.expectEqual(0, encoder_stream.written().len);

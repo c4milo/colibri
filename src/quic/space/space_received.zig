@@ -148,7 +148,7 @@ pub const Received = struct {
         return false;
     }
 
-    /// Makes room at `at`, dropping the oldest range when every slot is taken. RFC 9000 §13.2.3:
+    /// Makes capacity at `at`, dropping the oldest range when every slot is taken. RFC 9000 §13.2.3:
     /// the ranges with the smallest packet numbers are the ones omitted.
     fn open_slot(received: *Received, at: usize) void {
         assert(at <= received.len);

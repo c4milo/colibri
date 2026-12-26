@@ -212,7 +212,7 @@ fn serve_slot(run: anytype, slot: usize, now_ns: u64) void {
 }
 
 /// Passes the socket's unread bytes to the pool and writes what its connection has to send into
-/// the socket's room, until neither moves.
+/// the socket's space, until neither moves.
 pub fn step(run: anytype, slot: usize, now_ns: u64) void {
     const state = run;
     const socket = &state.sockets[slot];
@@ -235,9 +235,9 @@ pub fn step(run: anytype, slot: usize, now_ns: u64) void {
 /// Writes what the slot's connection has to send into its socket's output.
 fn write(state: anytype, slot: usize, now_ns: u64) usize {
     const output = &state.outputs[slot];
-    const room = output.room();
-    if (room.len == 0) return 0;
-    const written = state.pool.send_stream(state.connections[slot].handle, room, now_ns);
+    const space = output.space();
+    if (space.len == 0) return 0;
+    const written = state.pool.send_stream(state.connections[slot].handle, space, now_ns);
     output.wrote(written);
     return written;
 }
@@ -245,7 +245,7 @@ fn write(state: anytype, slot: usize, now_ns: u64) usize {
 /// Writes what each socket this turn changed needs next. A socket that connects receives and
 /// sends nothing. Once the pool closed its connection, the socket's close goes at once: the host's
 /// close cancels the connect in flight, which could otherwise wait for the system's own limit. A
-/// socket whose operation found no room stays changed for the next turn.
+/// socket whose operation found no space stays changed for the next turn.
 pub fn arm(state: anytype, out: *operation_table.Outbox, now_ns: u64) void {
     var left: @TypeOf(state.touched) = .initEmpty();
     for (0..state.sockets.len) |_| {
@@ -284,7 +284,7 @@ fn give_unsent(state: anytype, slot: usize) void {
 
 /// Writes the connect of `slot`, whose deadline starts at `now_ns` (decision 153 ruling 9).
 fn write_connect(state: anytype, out: *operation_table.Outbox, slot: usize, now_ns: u64) bool {
-    if (!out.room()) return false;
+    if (!out.space()) return false;
     const connection = &state.connections[slot];
     const id = state.operations.issue(socket_module.slot_of(slot, .connect));
     out.put(.{ .id = id, .kind = .{ .connect = .{ .socket = @enumFromInt(slot), .address = connection.address } } });
@@ -300,7 +300,7 @@ pub fn cancel_late(state: anytype, out: *operation_table.Outbox, now_ns: u64) vo
         if (!connection.connecting or connection.connect_pending or connection.connect_canceled) continue;
         const at_ns = connection.connect_deadline_ns orelse continue;
         if (at_ns > now_ns) continue;
-        if (!out.room()) return;
+        if (!out.space()) return;
         const target = state.operations.id(socket_module.slot_of(slot, .connect));
         out.put(.{ .id = target, .kind = .{ .cancel = .{ .target = target } } });
         connection.connect_canceled = true;

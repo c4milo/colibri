@@ -323,18 +323,18 @@ test "RFC 9112 §7.1: content waits once the output holds no whole chunk, and en
     try testing.expect(std.mem.endsWith(u8, support.drain(), "\r\n0\r\n\r\n"));
 }
 
-test "RFC 9112 §7.1: a response that ends with its head keeps room for its last chunk" {
+test "RFC 9112 §7.1: a response that ends with its head keeps space for its last chunk" {
     try support.start_cleartext(.h11);
     _ = try expect_request(get_request, 1);
     const chunked = [_]support.Field{.{ .name = "transfer-encoding", .value = "chunked" }};
     const head = "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n";
-    // Room for the head, but not for the head and the last chunk: nothing goes out.
-    const short_room = head.len + 1;
-    connection.output_len = support.server_constants.limits.output_len - short_room;
+    // Space for the head, but not for the head and the last chunk: nothing goes out.
+    const short_space = head.len + 1;
+    connection.output_len = support.server_constants.limits.output_len - short_space;
     const before = connection.output_len;
     try testing.expectError(error.NoSpaceLeft, connection.respond(1, .{ .status = ok, .headers = &chunked, .end = true }));
     try testing.expectEqual(before, connection.output_len);
-    // Room for less than the last chunk holds no response at all.
+    // Space for less than the last chunk holds no response at all.
     connection.output_len = support.server_constants.limits.output_len - 1;
     try testing.expectError(error.NoSpaceLeft, connection.respond(1, .{ .status = ok, .headers = &chunked, .end = true }));
     connection.output_len = 0;
@@ -399,11 +399,11 @@ test "RFC 9110 §10.1.1: an interim response other than 100 leaves the 100 unsen
     try testing.expectEqualStrings("HTTP/1.1 103 \r\n\r\nHTTP/1.1 100 Continue\r\n\r\n", support.drain());
 }
 
-test "RFC 9110 §10.1.1: the 100 waits for room, and goes out once there is some" {
+test "RFC 9110 §10.1.1: the 100 waits for space, and goes out once there is some" {
     try support.start_cleartext(.h11);
     _ = try expect_request(expecting_request, 1);
-    const short_room: usize = 4;
-    connection.output_len = support.server_constants.limits.output_len - short_room;
+    const short_space: usize = 4;
+    connection.output_len = support.server_constants.limits.output_len - short_space;
     try testing.expectEqual(0, (try connection.receive(&.{}, support.now_ns)).consumed);
     try testing.expectEqual(1, connection.continue_unsent.?);
     connection.output_len = 0;

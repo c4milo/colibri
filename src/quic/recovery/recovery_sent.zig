@@ -1,4 +1,4 @@
-//! What this endpoint has sent and not yet heard about, per packet number space (RFC 9002
+//! What this endpoint has sent and not yet received about, per packet number space (RFC 9002
 //! Appendix A.1.1). Part of design §8 step 10.
 //!
 //! Loss recovery needs four facts about every packet still outstanding: its number, when it went
@@ -322,7 +322,7 @@ fn take_all(records: []Record, live: []bool, counts: *Counts) Removed {
 }
 
 /// Takes the record in `at` out, adds it to `removed` and writes it into `taken` when there is
-/// room. The slot stays where it is so the numbers keep ascending; `compact` is what frees it.
+/// capacity. The slot stays where it is so the numbers keep ascending; `compact` is what frees it.
 fn take(records: []const Record, live: []bool, counts: *Counts, at: usize, removed: *Removed, taken: []Record) void {
     assert(live[at]);
     const held = records[at];

@@ -5,7 +5,7 @@
 Ruled by the owner on 2026-09-27, for [#72](https://github.com/c4milo/colibri/issues/72).
 
 The runner counts a handshake for each distinct Source Connection ID of the server's Initial
-packets. quic-go's server drops a connection it has heard nothing from for 5 seconds, and it
+packets. quic-go's server drops a connection it has received nothing from for 5 seconds, and it
 starts a second one when the client's next Initial arrives. So `handshakeloss` counted 51
 handshakes where colibri's client made 50 connections. Design §8 step 9e's runner notes hold
 the evidence.

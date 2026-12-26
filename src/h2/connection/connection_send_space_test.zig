@@ -1,4 +1,4 @@
-//! The tests of a field block refused for room (`connection_send.zig`, `connection_request.zig`):
+//! The tests of a field block refused for space (`connection_send.zig`, `connection_request.zig`):
 //! it leaves nothing behind. A request opens no stream (RFC 9113 §5.1.1), and no block is declared
 //! to the peer's decoder until its frames are written (RFC 7541 §4.2), so the size updates a refused
 //! block carried open the next one. Split out of `connection_request.zig` for length.
@@ -18,8 +18,8 @@ const test_request: connection.Connection.RequestHead = .{ .method = "GET", .sch
 /// RFC 7541 §6.3: a dynamic table size update starts with the bits 001. Test-only.
 const size_update_mask: u8 = 0xe0;
 const size_update_pattern: u8 = 0x20;
-/// Room for less than a frame header, which no block's frames fit. Test-only.
-const room_short: usize = 4;
+/// Space for less than a frame header, which no block's frames fit. Test-only.
+const space_short: usize = 4;
 const ok: u16 = 200;
 
 /// Feeds the peer's SETTINGS frame setting HEADER_TABLE_SIZE to `size`, after which colibri's
@@ -50,10 +50,10 @@ const frame_length_len: usize = 3;
 /// A trailer section of one field line, so its block is never empty. Test-only.
 const trailers = [_]@import("hpack").Field{.{ .name = "grpc-status", .value = "0" }};
 
-test "RFC 9113 §5.1.1: a request refused for room opens no stream, and its size update goes next" {
+test "RFC 9113 §5.1.1: a request refused for space opens no stream, and its size update goes next" {
     try support.start_client();
     try feed_table_size(0);
-    const short = test_output[0..room_short];
+    const short = test_output[0..space_short];
     try testing.expectError(error.OutputTooSmall, test_connection.write_request(short, &test_request, &.{}, &.{}, true));
     try testing.expectEqual(0, test_connection.streams.local_active);
     const sent = try test_connection.write_request(test_output, &test_request, &.{}, &.{}, true);
@@ -63,11 +63,11 @@ test "RFC 9113 §5.1.1: a request refused for room opens no stream, and its size
     try testing.expect(opens_with_size_update(test_output));
 }
 
-test "RFC 7541 §4.2: a response or a trailer section refused for room leaves its size update unsent" {
+test "RFC 7541 §4.2: a response or a trailer section refused for space leaves its size update unsent" {
     try support.start_server();
     _ = try support.feed_request(1, "/", true);
     try feed_table_size(0);
-    const short = test_output[0..room_short];
+    const short = test_output[0..space_short];
     try testing.expectError(error.OutputTooSmall, test_connection.write_response(short, 1, ok, &.{}, false));
     _ = try test_connection.write_response(test_output, 1, ok, &.{}, false);
     try testing.expect(opens_with_size_update(test_output));
@@ -89,7 +89,7 @@ test "a response whose block fits one frame is one HEADERS frame, encoded where 
     try testing.expectEqual(constants.protocol.flag_end_stream | constants.protocol.flag_end_headers, test_output[4]);
 }
 
-/// Room for a block longer than `send_block_len_max` in one frame: twice that. Test-only.
+/// Space for a block longer than `send_block_len_max` in one frame: twice that. Test-only.
 const huge_output_len: usize = constants.limits.send_block_len_max + constants.limits.send_block_len_max;
 var test_huge_output: [huge_output_len]u8 = undefined;
 /// Values Huffman coding would not shorten, longer together than `send_block_len_max`. Test-only.
@@ -146,11 +146,11 @@ test "decision 132: a response's lines go into the table, so the next response s
     try testing.expectEqual(indexed_block_len, block_of(test_output).len);
 }
 
-/// Room for a frame header and a block that holds `:status` and the first line, but not the
+/// Space for a frame header and a block that holds `:status` and the first line, but not the
 /// second: `:status` 200 is one byte, and "x-new: 1" with its name and value as literals nine.
 /// Test-only.
 const block_one_line_len: usize = 12;
-const room_one_line: usize = constants.protocol.frame_header_len + block_one_line_len;
+const space_one_line: usize = constants.protocol.frame_header_len + block_one_line_len;
 const long_value_len = 100;
 
 test "decision 132: a response refused after its block inserted makes the next block empty both tables" {
@@ -160,11 +160,11 @@ test "decision 132: a response refused after its block inserted makes the next b
     _ = try support.feed_request(3, "/", true);
     _ = try test_connection.write_response(test_output, 1, ok, indexed_lines[1..2], true);
     try expect_decoded(test_output, indexed_lines[1..2]);
-    // The block inserts "x-new" and then finds no room for the long line, so it is refused and
+    // The block inserts "x-new" and then finds no space for the long line, so it is refused and
     // the peer never reads it.
     const long_value: [long_value_len]u8 = @splat('v');
     const refused = [_]@import("hpack").Field{ .{ .name = "x-new", .value = "1" }, .{ .name = "x-long", .value = &long_value } };
-    try testing.expectError(error.OutputTooSmall, test_connection.write_response(test_output[0..room_one_line], 3, ok, &refused, true));
+    try testing.expectError(error.OutputTooSmall, test_connection.write_response(test_output[0..space_one_line], 3, ok, &refused, true));
     // RFC 7541 §6.3: the next block opens with the update to 0, and the peer reads its lines over
     // the emptied table.
     _ = try test_connection.write_response(test_output, 3, ok, indexed_lines[1..2], true);

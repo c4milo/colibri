@@ -24,7 +24,7 @@ const flags_zone_key: u16 = 256;
 const flags_key_signing: u16 = 257;
 /// The TTL every example's records carry.
 const ttl: u32 = 3600;
-/// Room for one example's signed data, or a DS digest's input. Test-only.
+/// Space for one example's signed data, or a DS digest's input. Test-only.
 const data_len_max: usize = 512;
 
 /// The comptime branches decoding one byte of Base64 takes, at most. Test-only.
@@ -124,10 +124,10 @@ fn check(example: Example, data: []const u8) dnssec.Error!void {
 
 /// The example's signature verifies over its signed data, and not over the data one byte off.
 fn expect_verifies(example: Example) !void {
-    var room: [data_len_max]u8 = undefined;
-    const data = try signed_data(example.signed, &room);
+    var space: [data_len_max]u8 = undefined;
+    const data = try signed_data(example.signed, &space);
     try check(example, data);
-    room[data.len - 1] ^= 1;
+    space[data.len - 1] ^= 1;
     try testing.expectError(error.SignatureVerificationFailed, check(example, data));
 }
 
@@ -190,8 +190,8 @@ test "RFC 8080 §6.1: the Ed25519 example verifies, and data one octet off does 
 
 /// RFC 4034 §5.1.4: a DS digest is of the DNSKEY owner's canonical name, then the DNSKEY's RDATA.
 fn expect_ds(digest_type: dnssec.DigestType, owner: []const u8, flags: u16, algorithm: Algorithm, key: []const u8, expected: []const u8) !void {
-    var room: [data_len_max]u8 = undefined;
-    var writer: std.Io.Writer = .fixed(&room);
+    var space: [data_len_max]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&space);
     try put_name(&writer, owner);
     try writer.writeInt(u16, flags, .big);
     try writer.writeByte(dnskey_protocol);

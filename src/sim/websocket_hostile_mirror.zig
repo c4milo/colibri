@@ -2,7 +2,7 @@
 //! subject writes goes to `World.mirror`, a connection of the other role. The mirror must read
 //! each frame whole, and its events must be the records of what the program's calls wrote.
 //!
-//! So a frame that a seed's order of calls and rooms makes is held to RFC 6455 §5 by the
+//! So a frame that a seed's order of calls and spaces makes is held to RFC 6455 §5 by the
 //! reader that the unit tests hold to the RFC's examples: its mask, its opcode, the order of
 //! the fragments, the compressed bit, and each byte of each message.
 const std = @import("std");

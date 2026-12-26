@@ -212,7 +212,7 @@ Rotor's main at e57019e and 4ad0d91:
    `.default` included, and runs as a task in that group on the target. Rotor's decision 32
    marks this part "not ruled", because it uses the named groups. colibri makes no
    cross-core call, so decision 32 changes no colibri call. It lowers `message_tag_max` to
-   `0x7fff_effd`, and the room for a post in a mailbox from 256 to 224 messages.
+   `0x7fff_effd`, and the space for a post in a mailbox from 256 to 224 messages.
    `examples/link.zig` posts tag 1.
 6. Rotor's decision 28 names each record, poller and task in its `init`, from
    `@typeName(Parent)` and the field. colibri's task takes its name from `Task.init`, with no

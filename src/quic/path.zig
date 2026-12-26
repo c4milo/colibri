@@ -313,7 +313,7 @@ test "§8: an unvalidated path takes three times what it gave, and no more" {
     test_path.on_datagram_sent(2 * test_datagram);
     try testing.expectEqual(0, test_path.send_allowance());
     try testing.expect(test_path.is_amplification_limited(1));
-    // More arriving gives more room, in the same proportion.
+    // More arriving gives more capacity, in the same proportion.
     test_path.on_datagram_received(test_datagram);
     try testing.expectEqual(constants.protocol.anti_amplification_factor * test_datagram, test_path.send_allowance());
 }

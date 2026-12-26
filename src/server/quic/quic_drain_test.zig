@@ -21,7 +21,7 @@ const request_timeout: u16 = 408;
 /// timeout that resends a lost datagram (RFC 9002 §6.2).
 const rounds_few: usize = 2;
 const rounds_lost: usize = 40;
-/// A datagram with room for one small frame beside a packet's header, its tag and an ACK frame.
+/// A datagram with space for one small frame beside a packet's header, its tag and an ACK frame.
 const short_datagram_len: usize = 36;
 /// An idle limit and a drain limit shorter than QUIC's own idle timeout, so each is told from it.
 const short_seconds: u64 = 5;

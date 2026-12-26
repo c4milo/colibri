@@ -69,7 +69,7 @@ const rows = [_]Row{
     .{ .name = "tls.quic.Server", .size = @sizeOf(tls.quic.Server), .holds = "a TLS server session inside QUIC" },
 };
 
-/// The longest table `write_table` writes: every row's line, with room for its size's digits.
+/// The longest table `write_table` writes: every row's line, with space for its size's digits.
 const table_len_max: usize = 4096;
 
 /// Writes the table in the Markdown `docs/performance.md` holds.

@@ -80,15 +80,15 @@ fn chunked_message(head: []const u8, coded: []const u8) ![]const u8 {
 /// What `read_all` saw: the bytes consumed, the data the events carried, and whether `end` came.
 const Whole = struct { consumed: usize, body: []const u8, ended: bool };
 
-/// Receives from `input` with `room` bytes for decoding, until nothing is consumed, gathering
+/// Receives from `input` with `space` bytes for decoding, until nothing is consumed, gathering
 /// every data event's bytes into `body`.
-fn read_all(target: *Connection, input: []const u8, room: usize, body: []u8) !Whole {
+fn read_all(target: *Connection, input: []const u8, space: usize, body: []u8) !Whole {
     var decoded: [test_text.len]u8 = undefined;
     var offset: usize = 0;
     var gathered: usize = 0;
     var ended = false;
     for (0..input.len + test_text.len + test_calls_past_len) |_| {
-        const received = try target.receive(input[offset..], decoded[0..room]);
+        const received = try target.receive(input[offset..], decoded[0..space]);
         offset += received.consumed;
         if (received.event) |event| switch (event) {
             .data => |data| {
@@ -119,14 +119,14 @@ fn expect_pool_free(storage: coding.Storage) !void {
     decoding.release(storage);
 }
 
-test "decision 98: a gzip, chunked request decodes into whatever room the caller gives" {
+test "decision 98: a gzip, chunked request decodes into whatever space the caller gives" {
     const storage = pool();
-    var coded_room: [test_input_len]u8 = undefined;
-    const input = try chunked_message(request_head, try gzip_of(test_text, &coded_room));
-    for ([_]usize{ 1, 7, test_text.len }) |room| {
+    var coded_space: [test_input_len]u8 = undefined;
+    const input = try chunked_message(request_head, try gzip_of(test_text, &coded_space));
+    for ([_]usize{ 1, 7, test_text.len }) |space| {
         test_connection.init(.{ .cpu_features = .none(), .role = .server, .decoders = storage });
         var body: [test_text.len]u8 = undefined;
-        const whole = try read_all(&test_connection, input, room, &body);
+        const whole = try read_all(&test_connection, input, space, &body);
         try testing.expectEqual(input.len, whole.consumed);
         try testing.expectEqualStrings(test_text, whole.body);
         try testing.expect(whole.ended);
@@ -136,8 +136,8 @@ test "decision 98: a gzip, chunked request decodes into whatever room the caller
 }
 
 test "RFC 9112 §6.1: a server with no decoders answers a coded request 501, and one whose are taken 503" {
-    var coded_room: [test_input_len]u8 = undefined;
-    const input = try chunked_message(request_head, try gzip_of(test_text, &coded_room));
+    var coded_space: [test_input_len]u8 = undefined;
+    const input = try chunked_message(request_head, try gzip_of(test_text, &coded_space));
     test_connection.init(.{ .cpu_features = .none(), .role = .server });
     try testing.expectError(error.ConnectionFailed, test_connection.receive(input, &.{}));
     try testing.expectEqual(501, test_connection.reply_status.?);
@@ -153,8 +153,8 @@ test "RFC 9112 §6.1: a server with no decoders answers a coded request 501, and
 
 test "decision 91: a corrupt body is a 400, a refused feature a 501, and each gives its decoder back" {
     const storage = pool();
-    var coded_room: [test_input_len]u8 = undefined;
-    const coded = try gzip_of(test_text, &coded_room);
+    var coded_space: [test_input_len]u8 = undefined;
+    const coded = try gzip_of(test_text, &coded_space);
     var corrupt: [test_input_len]u8 = undefined;
     @memcpy(corrupt[0..coded.len], coded);
     // RFC 1952 §2.3.1: the CRC32 in the trailer, one bit off.
@@ -168,10 +168,10 @@ test "decision 91: a corrupt body is a 400, a refused feature a 501, and each gi
 
 test "decision 91: octets after a deflate stream, inside the body, are a 400" {
     const storage = pool();
-    var coded_room: [test_input_len]u8 = undefined;
-    const coded = try zlib_of(test_text, &coded_room);
-    coded_room[coded.len] = 'x';
-    try expect_refused(storage, try chunked_message(deflate_request_head, coded_room[0 .. coded.len + 1]), 400);
+    var coded_space: [test_input_len]u8 = undefined;
+    const coded = try zlib_of(test_text, &coded_space);
+    coded_space[coded.len] = 'x';
+    try expect_refused(storage, try chunked_message(deflate_request_head, coded_space[0 .. coded.len + 1]), 400);
 }
 
 test "RFC 9112 §7.4: a client with decoders sends TE and reads a gzip response; one without refuses it" {
@@ -186,8 +186,8 @@ test "RFC 9112 §7.4: a client with decoders sends TE and reads a gzip response;
     try testing.expectEqualStrings("GET / HTTP/1.1\r\nHost: h\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n", test_output[0..handshake]);
     test_connection.init(.{ .cpu_features = .none(), .role = .client, .decoders = storage });
     _ = try test_connection.write_request(&test_output, "GET", "/", host);
-    var coded_room: [test_input_len]u8 = undefined;
-    const input = try chunked_message("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n", try gzip_of(test_text, &coded_room));
+    var coded_space: [test_input_len]u8 = undefined;
+    const input = try chunked_message("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n", try gzip_of(test_text, &coded_space));
     var body: [test_text.len]u8 = undefined;
     const whole = try read_all(&test_connection, input, 11, &body);
     try testing.expectEqualStrings(test_text, whole.body);
@@ -202,8 +202,8 @@ test "RFC 9112 §7.4: a client with decoders sends TE and reads a gzip response;
 
 test "RFC 9112 §6.3 rule 4: a gzip response that runs until the close ended only if its stream did" {
     const storage = pool();
-    var coded_room: [test_input_len]u8 = undefined;
-    const coded = try gzip_of(test_text, &coded_room);
+    var coded_space: [test_input_len]u8 = undefined;
+    const coded = try gzip_of(test_text, &coded_space);
     for ([_]bool{ true, false }) |whole_stream| {
         test_connection.init(.{ .cpu_features = .none(), .role = .client, .decoders = storage });
         _ = try test_connection.write_request(&test_output, "GET", "/", host);
@@ -222,8 +222,8 @@ test "RFC 9112 §6.3 rule 4: a gzip response that runs until the close ended onl
 
 test "RFC 9112 §9.3: a server that answers before a coded body ends closes, and gives its decoder back" {
     const storage = pool();
-    var coded_room: [test_input_len]u8 = undefined;
-    const input = try chunked_message(request_head, try gzip_of(test_text, &coded_room));
+    var coded_space: [test_input_len]u8 = undefined;
+    const input = try chunked_message(request_head, try gzip_of(test_text, &coded_space));
     test_connection.init(.{ .cpu_features = .none(), .role = .server, .decoders = storage });
     const head = try test_connection.receive(input, &.{});
     try testing.expect(head.event.? == .request);
@@ -235,8 +235,8 @@ test "RFC 9112 §9.3: a server that answers before a coded body ends closes, and
 }
 
 test "decision 169: a connection starts its decoder, and each gzip member, on its own CPU features" {
-    var coded_room: [test_output_len]u8 = undefined;
-    const member = try gzip_of(test_text, &coded_room);
+    var coded_space: [test_output_len]u8 = undefined;
+    const member = try gzip_of(test_text, &coded_space);
     // RFC 1952 §2.2: two members in one body.
     var two: [test_output_len * 2]u8 = undefined;
     @memcpy(two[0..member.len], member);

@@ -39,7 +39,7 @@ pub const TicketKeys = struct {
 };
 
 pub const LoadError = error{
-    /// PEM text `tls.pem` refuses: a chain longer than the server's rooms is one.
+    /// PEM text `tls.pem` refuses: a chain longer than the server's spaces is one.
     IdentityInvalid,
 };
 

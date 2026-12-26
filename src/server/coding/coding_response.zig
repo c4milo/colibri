@@ -47,44 +47,44 @@ pub const Coded = struct {
     /// The encoder wrote its last byte.
     finished: bool = false,
 
-    /// Codes `input` into the ring's room, or once `finishing` ends the coding, and returns what
+    /// Codes `input` into the ring's space, or once `finishing` ends the coding, and returns what
     /// the encoder did and the bytes it wrote, now the ring's newest.
     pub fn step(coded: *Coded, encoders: Encoders, input: []const u8) Stepped {
         assert(!coded.finished);
         assert(!coded.finishing or input.len == 0);
-        const room = coded.ring.room(encoders.ring(coded.slot));
-        assert(room.len > 0);
+        const space = coded.ring.space(encoders.ring(coded.slot));
+        assert(space.len > 0);
         const flush: codec.Flush = if (coded.finishing) .finish else .none;
-        const progress = encoders.encode(coded.slot, input, room, flush);
+        const progress = encoders.encode(coded.slot, input, space, flush);
         coded.ring.wrote(progress.written);
         if (progress.status == .done) coded.finished = true;
-        return .{ .consumed = progress.consumed, .written = room[0..progress.written] };
+        return .{ .consumed = progress.consumed, .written = space[0..progress.written] };
     }
 
-    /// Codes as much of `input` as the ring has room for, and returns the bytes taken.
+    /// Codes as much of `input` as the ring has space for, and returns the bytes taken.
     pub fn code(coded: *Coded, encoders: Encoders, input: []const u8) usize {
         assert(!coded.finishing);
         var consumed: usize = 0;
-        // The room ends at the ring's end or at its oldest byte held, so two steps fill it.
+        // The space ends at the ring's end or at its oldest byte held, so two steps fill it.
         for (0..steps_max) |_| {
-            if (consumed == input.len or coded.room_len(encoders) == 0) break;
+            if (consumed == input.len or coded.space_len(encoders) == 0) break;
             consumed += coded.step(encoders, input[consumed..]).consumed;
         }
         return consumed;
     }
 
-    /// Ends the coding as far as the ring's room allows.
+    /// Ends the coding as far as the ring's space allows.
     pub fn finish(coded: *Coded, encoders: Encoders) void {
         assert(coded.finishing);
         for (0..steps_max) |_| {
-            if (coded.finished or coded.room_len(encoders) == 0) break;
+            if (coded.finished or coded.space_len(encoders) == 0) break;
             _ = coded.step(encoders, &.{});
         }
     }
 
-    /// Bytes of room the ring has after the bytes held, up to its end.
-    pub fn room_len(coded: *const Coded, encoders: Encoders) usize {
-        return coded.ring.room(encoders.ring(coded.slot)).len;
+    /// Bytes of space the ring has after the bytes held, up to its end.
+    pub fn space_len(coded: *const Coded, encoders: Encoders) usize {
+        return coded.ring.space(encoders.ring(coded.slot)).len;
     }
 };
 
@@ -94,7 +94,7 @@ pub const Stepped = struct {
     written: []const u8,
 };
 
-/// The steps that fill a ring's room: to the ring's end, then from its start.
+/// The steps that fill a ring's space: to the ring's end, then from its start.
 pub const steps_max: usize = 2;
 
 const testing = std.testing;
@@ -143,7 +143,7 @@ fn copy_held(coded: *Coded, encoders: Encoders, copied: *usize) void {
     }
 }
 
-test "decision 101: content past the ring's room waits for the ring to empty, and decodes whole" {
+test "decision 101: content past the ring's space waits for the ring to empty, and decodes whole" {
     test_fill();
     test_pool.init();
     const encoders = test_pool.encoders();

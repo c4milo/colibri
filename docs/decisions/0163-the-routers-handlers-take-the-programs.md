@@ -60,7 +60,7 @@ struct with an empty `on_request`.
     request's body, a `server.RequestStream`, and no header: the body is the request's
     payload. The stream gives the body's pieces with `next() ?[]const u8`, because a reader
     cannot say that no piece waits yet. `server.ResponseStream` writes each piece as
-    the route gives it, and the router calls `next` when it has room. The callbacks are
+    the route gives it, and the router calls `next` when it has space. The callbacks are
     `on_request`, `on_data`, `next` and `on_finished`; `on_body` and `on_writable` go.
 
     Amended on 2026-11-14 (design §8 step 50f). A stream route writes the one

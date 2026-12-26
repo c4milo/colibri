@@ -213,10 +213,10 @@ fn read_string(cursor: *Reader, strings: *Writer, comptime prefix_bits: u4) Erro
 
 const testing = std.testing;
 
-/// Room for what a test writes and for the strings it decodes. Test-only.
-const test_room: usize = 256;
-threadlocal var test_octets: [test_room]u8 = undefined;
-threadlocal var test_strings: [test_room]u8 = undefined;
+/// Space for what a test writes and for the strings it decodes. Test-only.
+const test_space: usize = 256;
+threadlocal var test_octets: [test_space]u8 = undefined;
+threadlocal var test_strings: [test_space]u8 = undefined;
 
 /// Writes an encoder instruction and reads it back. Test-only.
 fn round_trip_encoder(held: Encoder) !Encoder {
@@ -372,8 +372,8 @@ test "an instruction cut short consumes nothing" {
 }
 
 test "an instruction that does not fit writes nothing" {
-    var room: [2]u8 = undefined;
-    var tight = Writer.init(room[0..1]);
+    var space: [2]u8 = undefined;
+    var tight = Writer.init(space[0..1]);
     try testing.expectError(error.NoSpaceLeft, write_encoder(&tight, .{ .insert_literal = .{
         .name = "a",
         .name_coding = .raw,

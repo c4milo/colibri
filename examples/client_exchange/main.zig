@@ -121,10 +121,10 @@ var datagram_output: [datagram_module.datagram_len_max]u8 = undefined;
 // the server's unread bytes, one pool, and for each exchange a request and a response. The response
 // holds the memory the answer goes into (decision 124).
 // The anchors are read from the CA bundle a program holds, which colibri's test identity stands
-// in for, into rooms that stay in place while the pool runs.
+// in for, into spaces that stay in place while the pool runs.
 var anchor_der: [anchor_der_len]u8 = undefined;
-var anchor_room: [anchors_max]tls.Anchor align(@alignOf(tls.Anchor)) = undefined;
-/// Room for the DER of the bundle's certificates, and for its anchors.
+var anchor_space: [anchors_max]tls.Anchor align(@alignOf(tls.Anchor)) = undefined;
+/// Space for the DER of the bundle's certificates, and for its anchors.
 const anchor_der_len = 4096;
 const anchors_max = 4;
 const ReceivePool = client.ReceivePool(.{ .capacity = 64 * 1024 });
@@ -235,7 +235,7 @@ pub fn main(init: std.process.Init) !void {
 
 fn start_client(crypto: stdx.crypto.Context) !void {
     // The CA certificates the client trusts, each its subject Name and SubjectPublicKeyInfo.
-    const anchors = try tls.pem.anchors(identity.bundle_pem, &anchor_der, &anchor_room);
+    const anchors = try tls.pem.anchors(identity.bundle_pem, &anchor_der, &anchor_space);
     // One configuration serves both transports. Its TLS value names no protocol: the pool
     // offers h3 over QUIC, and h2 then http/1.1 over TCP, as `protocols` allows them. A pool opens
     // TCP first by default, and `.prefer = .quic` makes it open QUIC first.
@@ -377,7 +377,7 @@ fn open_transport(open: client.Open, now_ns: u64) !void {
     }
 }
 
-/// Writes the TCP connection's bytes into the socket, until a call leaves room in `output`: that
+/// Writes the TCP connection's bytes into the socket, until a call leaves space in `output`: that
 /// call wrote all the bytes the connection had (decision 125).
 fn send_bytes(connection: client.ConnectionHandle, now_ns: u64) !void {
     for (0..send_stream_calls_max) |_| {

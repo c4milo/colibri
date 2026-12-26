@@ -42,7 +42,7 @@ pub const Pieces = struct {
     held: [requests_max]u8,
     release_at_ns: [requests_max]?u64,
     received: [requests_max]usize,
-    /// The `body_taken` and `body` events the run heard.
+    /// The `body_taken` and `body` events the run received.
     taken_events: u64,
     body_events: u64,
 
@@ -57,7 +57,7 @@ pub const Pieces = struct {
         pieces.body_events = 0;
     }
 
-    /// The caller has every piece of exchange `index` back: it cancelled the exchange, or heard
+    /// The caller has every piece of exchange `index` back: it cancelled the exchange, or received
     /// its `finished` event. It hands and releases nothing more of it.
     pub fn returned(pieces: *Pieces, index: usize) void {
         pieces.stopped[index] = true;

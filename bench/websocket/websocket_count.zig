@@ -65,7 +65,7 @@ const large_len = 16384;
 /// The longest message, and the longest frame that holds one.
 const message_len_max = large_len;
 const frame_len_max = message_len_max + protocol.frame_header_len_max;
-/// Room for the bytes that one call inflates.
+/// Space for the bytes that one call inflates.
 const decoded_len = 4096;
 /// Calls of `receive` one frame takes, at most: one for each event, and one for each run of
 /// `decoded_len` bytes of a compressed message.
@@ -223,8 +223,8 @@ fn echo_into() Failure!usize {
     var placed_len: usize = 0;
     // Bounded: a pass reads bytes or gives an event.
     for (0..passes_max) |_| {
-        const room = state.output[header_len + placed_len ..][0 .. len - placed_len];
-        const received = state.server.receive_into(frames[offset..], room) catch return error.EchoDiffers;
+        const space = state.output[header_len + placed_len ..][0 .. len - placed_len];
+        const received = state.server.receive_into(frames[offset..], space) catch return error.EchoDiffers;
         offset += received.consumed;
         const event = received.event orelse continue;
         switch (event) {

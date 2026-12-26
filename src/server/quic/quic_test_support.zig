@@ -369,7 +369,7 @@ fn to_engine(octets: []u8) void {
         // The connection takes the datagram, as the engine's `receive` has it do, and the
         // engine reads none of its events.
         const slot = engine.state.connections.receive(octets, .not_ect, client_address(), now_ns, true) orelse return;
-        engine.state.room[slot] +%= 1;
+        engine.state.space[slot] +%= 1;
         engine.state.ready.touch(slot);
         engine.state.heap.mark_stale(slot);
         return;
@@ -406,8 +406,8 @@ pub fn client_address() quic.PeerAddress {
 /// Has the server send all its unsent datagrams, and the client take each one.
 pub fn server_to_client() !void {
     for (0..datagrams_per_round_max) |_| {
-        const room = datagram[0..server_datagram_len];
-        const sent = (if (through_engine) engine.send_datagram(room, now_ns) else internal.send(&connection, room, now_ns)) orelse return;
+        const space = datagram[0..server_datagram_len];
+        const sent = (if (through_engine) engine.send_datagram(space, now_ns) else internal.send(&connection, space, now_ns)) orelse return;
         if (server_drop > 0) {
             server_drop -= 1;
             continue;

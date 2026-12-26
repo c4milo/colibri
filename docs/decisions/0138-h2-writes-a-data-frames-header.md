@@ -27,6 +27,6 @@ Cost: colibri cannot check that the bytes the caller writes after the header are
 the header counts. A caller that writes others frames the stream wrongly.
 
 Amended on 2026-10-31 by decision 139: the call writes the header into a buffer of its own,
-`write_data_header(header, room_len, stream_id, payload_len, end_stream)`, where `room_len`
+`write_data_header(header, space_len, stream_id, payload_len, end_stream)`, where `space_len`
 is the bytes the whole frame may take. Over TLS the frame's data never shares a buffer with
 its header, so `output` could not size the frame.

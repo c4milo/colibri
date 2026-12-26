@@ -162,8 +162,8 @@ test "decision 160: a Content-Length at discard_len_max is discarded, and one oc
         try testing.expectEqual(content_len <= bound, phase == .discard);
         try testing.expectEqual(content_len > bound, phase == .closed);
         // RFC 9110 §10.1.1: the 405 says whether the connection closes.
-        const says_close = std.mem.indexOf(u8, sent, "Connection: close\r\n") != null;
-        try testing.expectEqual(content_len > bound, says_close);
+        const has_connection_close = std.mem.indexOf(u8, sent, "Connection: close\r\n") != null;
+        try testing.expectEqual(content_len > bound, has_connection_close);
     }
 }
 

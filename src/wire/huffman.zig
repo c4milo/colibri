@@ -384,7 +384,7 @@ const vector_encode_lines = 271;
 const vector_decode_lines = 1288;
 /// The byte values, 0 to 255: the longest vector string holds each once.
 const vector_octet_values = std.math.maxInt(u8) + 1;
-/// Room for any vector string or its encoding.
+/// Space for any vector string or its encoding.
 const vector_octets_max = encoded_len_max(vector_octet_values);
 
 /// A vector's bytes: hex, or `-` for none.

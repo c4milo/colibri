@@ -277,7 +277,7 @@ test "RFC 9000 §4.6, §19.11: a stream the peer opened gives its count back whe
     try testing.expect(!server.streams.max_streams[0].queued);
 }
 
-/// A cap above the window, so decision 49's growth has room. Test-only: the connection's own
+/// A cap above the window, so decision 49's growth has capacity. Test-only: the connection's own
 /// cap is its initial window until one is named.
 const grown_window_max: u64 = 4_000;
 const test_round_trip_ns: u64 = 100_000_000;
@@ -315,7 +315,7 @@ test "RFC 9000 §13.3: MAX_STREAM_DATA stops once the stream's final size is kno
     try testing.expect(!server_stream(id).max_stream_data.sent);
 }
 
-test "RFC 9000 §13.3: a limit frame with no room waits for the next packet" {
+test "RFC 9000 §13.3: a limit frame with no capacity waits for the next packet" {
     open_pair();
     const id = try fill_window(body_len, false);
     try flow_frames.consume(&server, id, half_window);
@@ -325,8 +325,8 @@ test "RFC 9000 §13.3: a limit frame with no room waits for the next packet" {
     try testing.expect(server.max_data.queued);
     try testing.expect(server_stream(id).max_stream_data.queued);
     // Below 1-RTT nothing is written at all (RFC 9000 §12.4, Table 3).
-    var room: [constants.protocol.datagram_len_min]u8 = undefined;
-    var handshake_writer = Writer.init(&room);
+    var capacity: [constants.protocol.datagram_len_min]u8 = undefined;
+    var handshake_writer = Writer.init(&capacity);
     try testing.expect(!flow_frames.write_limits(&server, .handshake, &handshake_writer, 0, test_now_ns));
     try testing.expectEqual(0, handshake_writer.written().len);
     try deliver((try send_from(&server)).?, &client);
@@ -346,8 +346,8 @@ test "RFC 9000 §4.1, §19.12, §19.13: a sender with octets held back by both l
     open_pair();
     const id = try fill_window(body_len, false);
     // Below 1-RTT nothing is written (RFC 9000 §12.4, Table 3).
-    var room: [constants.protocol.datagram_len_min]u8 = undefined;
-    var handshake_writer = Writer.init(&room);
+    var capacity: [constants.protocol.datagram_len_min]u8 = undefined;
+    var handshake_writer = Writer.init(&capacity);
     try testing.expect(!flow_frames.write_blocked(&client, .handshake, &handshake_writer, 0));
     try testing.expectEqual(0, handshake_writer.written().len);
     const blocked = (try send_from(&client)).?;

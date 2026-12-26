@@ -105,7 +105,7 @@ test "a frame at the window's far end moves the held octets down, and only those
     try test_stream.receive(6, "ghi");
     test_stream.consume(3);
     // "ghi" is held past a gap, so the window starts 3 bytes into `buffer`. A frame at its far
-    // end passes the end of `buffer`, and the held bytes move down to make room.
+    // end passes the end of `buffer`, and the held bytes move down to make capacity.
     const far: u64 = 3 + constants.limits.crypto_buffer_len - 1;
     try test_stream.receive(far, "z");
     try test_stream.receive(3, "def");
@@ -207,16 +207,16 @@ test "a whole window of octets arriving backwards is reassembled" {
 
 /// Fills the send window from the provider's side, as `connection_crypto.write_crypto` does.
 fn produce(stream: *CryptoStream, octet: u8, len: usize) void {
-    const room = stream.send_room();
-    const written = @min(room.len, len);
-    @memset(room[0..written], octet);
+    const capacity = stream.send_space();
+    const written = @min(capacity.len, len);
+    @memset(capacity[0..written], octet);
     stream.produced(written);
 }
 
 test "RFC 9000 §19.6: the send window hands out what was produced and not yet framed" {
     test_stream.init();
     try testing.expectEqual(0, test_stream.unsent().len);
-    try testing.expectEqual(constants.limits.crypto_send_buffer_len, test_stream.send_room().len);
+    try testing.expectEqual(constants.limits.crypto_send_buffer_len, test_stream.send_space().len);
 
     produce(&test_stream, first_octet, short_len);
     try testing.expectEqual(short_len, test_stream.unsent().len);
@@ -247,13 +247,13 @@ test "RFC 9000 §17.2.5.3: a flight that fits can be sent again from offset 0" {
     try testing.expectEqual(first_octet, test_stream.unsent()[0]);
 }
 
-test "RFC 9000 §17.2.5.3: a flight that fits is not forgotten when more room is asked for" {
+test "RFC 9000 §17.2.5.3: a flight that fits is not forgotten when more capacity is asked for" {
     test_stream.init();
     produce(&test_stream, first_octet, short_len);
     test_stream.framed(short_len);
-    // The next packet asks for room before it frames anything, and the window still reaches 0:
+    // The next packet asks for capacity before it frames anything, and the window still reaches 0:
     // §13.3 and §17.2.5.3 can only send again what the window holds.
-    _ = test_stream.send_room();
+    _ = test_stream.send_space();
     try testing.expect(test_stream.can_rewind());
     test_stream.rewind();
     try testing.expectEqual(short_len, test_stream.unsent().len);
@@ -264,13 +264,13 @@ test "RFC 9000 §13.3: a flight larger than the window forgets only what the pee
     test_stream.init();
     // Fill the window and frame all of it, which is the only state that may forget anything.
     produce(&test_stream, first_octet, window);
-    try testing.expectEqual(0, test_stream.send_room().len);
+    try testing.expectEqual(0, test_stream.send_space().len);
     try testing.expect(test_stream.send_full());
     test_stream.framed(window);
 
     // A packet in flight from `part_len` keeps its bytes: §13.3 may send them again.
     test_stream.forget_acknowledged(part_len);
-    try testing.expectEqual(part_len, test_stream.send_room().len);
+    try testing.expectEqual(part_len, test_stream.send_space().len);
     try testing.expect(!test_stream.can_rewind());
     try testing.expect(test_stream.on_lost(part_len));
     try testing.expectEqual(window - part_len, test_stream.unsent().len);
@@ -281,28 +281,28 @@ test "RFC 9000 §13.3: a flight larger than the window forgets only what the pee
     // A lost packet moved `sent_len` below a later packet in flight, and its bytes stay.
     try testing.expect(test_stream.on_lost(short_len));
     test_stream.forget_acknowledged(short_len + part_len);
-    try testing.expectEqual(short_len - part_len, test_stream.send_room().len);
+    try testing.expectEqual(short_len - part_len, test_stream.send_space().len);
     try testing.expectEqual(window + part_len - short_len, test_stream.unsent().len);
     test_stream.framed(window + part_len - short_len);
     produce(&test_stream, second_octet, short_len - part_len);
 
     // With no packet in flight, the peer acknowledged every byte framed.
     test_stream.forget_acknowledged(test_stream.sent_len);
-    try testing.expectEqual(window - (short_len - part_len), test_stream.send_room().len);
+    try testing.expectEqual(window - (short_len - part_len), test_stream.send_space().len);
     // The flow carries on at the offset it reached: §19.6 numbers the bytes, not the window.
     try testing.expectEqual(window + part_len, test_stream.sent_len);
     try testing.expectEqual(short_len - part_len, test_stream.unsent().len);
     try testing.expectEqual(second_octet, test_stream.unsent()[0]);
 }
 
-test "RFC 9000 §13.3: a window with room forgets nothing, whatever the peer acknowledged" {
+test "RFC 9000 §13.3: a window with capacity forgets nothing, whatever the peer acknowledged" {
     test_stream.init();
     produce(&test_stream, first_octet, short_len);
     test_stream.framed(short_len);
     test_stream.forget_acknowledged(short_len);
     try testing.expect(!test_stream.send_full());
     try testing.expect(test_stream.can_rewind());
-    try testing.expectEqual(constants.limits.crypto_send_buffer_len - short_len, test_stream.send_room().len);
+    try testing.expectEqual(constants.limits.crypto_send_buffer_len - short_len, test_stream.send_space().len);
 }
 
 /// A server's Handshake flight with the QUIC Interop Runner's nine-certificate chain, which RFC
@@ -316,8 +316,8 @@ test "decision 64: a 10 KB Handshake flight can be sent again from its first oct
     var produced: usize = 0;
     // Bounded by the flight: each pass produces and frames at least one byte.
     while (produced < runner_flight_len) {
-        const room = test_stream.send_room();
-        const len = @min(room.len, runner_flight_len - produced, frame_payload_len);
+        const capacity = test_stream.send_space();
+        const len = @min(capacity.len, runner_flight_len - produced, frame_payload_len);
         try testing.expect(len > 0);
         produce(&test_stream, first_octet, len);
         test_stream.framed(len);

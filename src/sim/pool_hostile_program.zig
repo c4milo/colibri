@@ -1,7 +1,7 @@
 //! The program of the pool hostile check (`pool_hostile_check.zig`): the calls a program makes
 //! on a `client.ConnectionPool`, in an order and with values a seed draws. The program keeps
 //! each call's documented contract and chooses only the order and the values: it cancels at any
-//! point, it calls by ids and handles that ended, it takes output into a room of any length, it
+//! point, it calls by ids and handles that ended, it takes output into a space of any length, it
 //! passes instants at and long past the pool's deadline, and it goes on after `shutdown`.
 const std = @import("std");
 const assert = std.debug.assert;
@@ -137,22 +137,22 @@ fn cancel(world: *World) bool {
     return true;
 }
 
-/// Takes the bytes the pool has to send to a server into a room of any length. The bytes after the
-/// room stay the program's, and the call reports no more bytes than the room holds.
+/// Takes the bytes the pool has to send to a server into a space of any length. The bytes after the
+/// space stay the program's, and the call reports no more bytes than the space holds.
 fn send(world: *World) Violation!bool {
     const index = world.random.below(world.config.tcp_connections);
-    const drawn = world.pick(usize, &limits.send_rooms);
+    const drawn = world.pick(usize, &limits.send_spaces);
     const server = &world.servers[index];
     // A server that reads nothing takes no byte, so its socket's buffer stays full.
     if (server.socket != .open or !server.reads) return false;
-    const room = if (world.honest()) @max(drawn, limits.room_frame) else drawn;
-    try send_into(world, server.handle, room);
+    const space = if (world.honest()) @max(drawn, limits.space_frame) else drawn;
+    try send_into(world, server.handle, space);
     return true;
 }
 
-fn send_into(world: *World, handle: client.ConnectionHandle, room: usize) Violation!void {
-    const written = world.pool.send_stream(handle, world.output[0..room], world.now_ns);
-    if (written > room or !std.mem.allEqual(u8, world.output[room..], guard_byte)) return error.WrittenPastRoom;
+fn send_into(world: *World, handle: client.ConnectionHandle, space: usize) Violation!void {
+    const written = world.pool.send_stream(handle, world.output[0..space], world.now_ns);
+    if (written > space or !std.mem.allEqual(u8, world.output[space..], guard_byte)) return error.WrittenPastBuffer;
     @memset(world.output[0..written], guard_byte);
     world.counts.sends += 1;
     world.counts.bytes_out += written;
@@ -165,8 +165,8 @@ fn timer(world: *World) Violation!bool {
     const deadline = world.pool.deadline_ns();
     // The pool holds TCP alone, so a deadline is the end of an h11 drop (decision 146) or of the time
     // of a silent server (decision 206).
-    const silence_ends = world.config.timeouts.read_ns != null;
-    if (deadline != null and world.protocol != .h11 and !silence_ends) return error.ResultWrong;
+    const ends_when_idle = world.config.timeouts.read_ns != null;
+    if (deadline != null and world.protocol != .h11 and !ends_when_idle) return error.ResultWrong;
     world.fold(tag_deadline, deadline orelse 0);
     const jumps = world.one_in(limits.deadline_one_in) and !world.honest();
     const late = world.coin();
@@ -245,7 +245,7 @@ fn stale_handle(world: *World, handle: client.ConnectionHandle) Violation!bool {
         // `send_stream`: 0 for a handle that names no running connection.
         .send => {
             const sends = world.counts.bytes_out;
-            try send_into(world, handle, limits.room_frame);
+            try send_into(world, handle, limits.space_frame);
             if (world.counts.bytes_out != sends) return error.ResultWrong;
         },
         .start => world.pool.start_tcp(handle, limits.start_unix_seconds, null) catch return error.ResultWrong,

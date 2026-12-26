@@ -256,7 +256,7 @@ test "scan does what the reference does at start_line_len_max and each role's he
     try std.testing.expect(seen.eql(.initMany(&.{ .span, .start_line_too_long, .head_too_large })));
 }
 
-/// Most bytes one fuzz input carries: room for a start line and a few field lines.
+/// Most bytes one fuzz input carries: space for a start line and a few field lines.
 const fuzz_input_len_max = 96;
 
 /// Reads the input in both roles, at each split, through `scan` and through the reference.

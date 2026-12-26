@@ -107,22 +107,22 @@ var datagram_output: [datagram_module.datagram_len_max]u8 = undefined;
 
 // The server: its configuration, which holds the TLS identity, and the engine that holds its
 // connections. The identity is read from the PEM files an operator holds, which colibri's test
-// identity stands in for: the chain's DER and the key go into these rooms, which stay in place
+// identity stands in for: the chain's DER and the key go into these spaces, which stay in place
 // while the engine serves.
 /// The TCP and QUIC connections the engine holds at once, and the bytes each QUIC connection
 /// holds unread.
 const Engine = server.Engine(.{ .tcp_connections = 2, .quic_connections = 1, .receive_pool_len = 64 * 1024 });
 var chain_der: [chain_der_len]u8 = undefined;
-var chain_room: [tls.constants.limits.certificate_chain_len_max][]const u8 = undefined;
+var chain_space: [tls.constants.limits.certificate_chain_len_max][]const u8 = undefined;
 var key: tls.Key align(@alignOf(tls.Key)) = .{};
 /// The identity the server presents: the chain and the key its end-entity certificate carries.
 var identities: [1]tls.Identity align(@alignOf(tls.Identity)) = undefined;
-/// Room for the DER of the chain: a PEM file's DER is at most three quarters of its length.
+/// Space for the DER of the chain: a PEM file's DER is at most three quarters of its length.
 const chain_der_len = 4096;
 var cookie_key: [tls.constants.protocol.server_key_len]u8 = undefined;
 var ticket_key: [tls.constants.protocol.server_key_len]u8 = undefined;
 var engine_config: server.Config align(@alignOf(server.Config)) = undefined;
-/// Room for the TLS session of each TCP connection over TLS the engine holds at once: both
+/// Space for the TLS session of each TCP connection over TLS the engine holds at once: both
 /// (decision 167). A server that serves no TLS over TCP passes no buffer, and holds no TLS state.
 var tls_buffer: [server.Config.tls_buffer_len(2)]u8 = undefined;
 var engine: Engine align(@alignOf(Engine)) = undefined;
@@ -157,7 +157,7 @@ const routes = .{
     },
 };
 
-/// The router's pool: an entry for each request at once. Each entry holds room for its response,
+/// The router's pool: an entry for each request at once. Each entry holds space for its response,
 /// for the POST's content and for the copy of the POST's header. The program places it once and
 /// does not move it.
 const Router = server.Router(App, routes, .{ .requests = requests_max, .response_buffer_bytes = 256, .request_body_bytes = note.len, .request_header_bytes = request_header_bytes });
@@ -229,7 +229,7 @@ fn start_server(crypto: stdx.crypto.Context) !void {
     // The program reads its PEM files into memory itself, and `tls.pem` reads them out of it: the
     // chain, the end-entity first, and the key the end-entity certificate carries. `pem.key` takes
     // the key's scheme, here ecdsa_secp256r1_sha256, from the file.
-    const chain = try tls.pem.chain(identity.chain_pem, &chain_der, &chain_room);
+    const chain = try tls.pem.chain(identity.chain_pem, &chain_der, &chain_space);
     try tls.pem.key(crypto, identity.key_pem, chain[0], &key);
     identities[0] = .{ .chain = chain, .key = &key };
     // The router starts in place. `.{}` would copy its whole default value, each entry's buffers

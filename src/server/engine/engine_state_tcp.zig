@@ -79,7 +79,7 @@ pub fn accept(state: *State, socket: Accepted, now_ns: u64) ?ConnectionHandle {
     state.transports[slot] = .open;
     state.send_outstanding[slot] = false;
     state.failed[slot] = false;
-    state.room[slot] = 0;
+    state.space[slot] = 0;
     // A slot keeps no address of the connection before it.
     state.client_addresses[slot] = socket.client_address orelse .{};
     engine_state.touch(state, slot);
@@ -111,7 +111,7 @@ pub fn take_stream(state: *State, input: StreamBytes, now_ns: u64) Taken {
     // call would read nothing again, and the slot's last poll asked it everything else.
     if (input.bytes.len == 0 and reads_nothing(state, slot, now_ns)) return .{ .consumed = 0, .reported = false };
     const connection = &state.tcp[slot];
-    // Decision 196: the poll after this call reports the `writable` once a send gave room.
+    // Decision 196: the poll after this call reports the `writable` once a send gave space.
     if (holds_tunnel(table, connection)) return .{ .consumed = 0, .reported = false };
     engine_state.touch(state, slot);
     const received = connection.receive(input.bytes, now_ns) catch {
@@ -120,14 +120,14 @@ pub fn take_stream(state: *State, input: StreamBytes, now_ns: u64) Taken {
         return dropped;
     };
     note_read(state, slot, &received, now_ns);
-    // A read may carry the peer's WINDOW_UPDATE, which gives a waiting response room.
-    if (received.consumed > 0 or connection.plain_in_read > 0) state.room[slot] +%= 1;
+    // A read may carry the peer's WINDOW_UPDATE, which gives a waiting response space.
+    if (received.consumed > 0 or connection.plain_in_read > 0) state.space[slot] +%= 1;
     const consumed = if (connection_queries.reads_no_input(connection)) input.bytes.len else received.consumed;
     const reported = if (received.event) |*reported| reported else return .{ .consumed = consumed, .reported = false };
     return .{ .consumed = consumed, .reported = engine_state_events.pass(state, slot, table, reported, @This()) };
 }
 
-/// Whether the connection carries a tunnel whose response waits for room, which reads no byte
+/// Whether the connection carries a tunnel whose response waits for space, which reads no byte
 /// until the response waits no more (decision 196). The test of the table comes first, so each
 /// other read pays one compare.
 inline fn holds_tunnel(table: *const TcpTable, connection: *const Connection) bool {
@@ -181,7 +181,7 @@ fn connection_event(state: *State, slot: u32, connection: *Connection, table: *T
             continue;
         };
         note_read(state, slot, &received, now_ns);
-        if (connection.plain_in_read > 0) state.room[slot] +%= 1;
+        if (connection.plain_in_read > 0) state.space[slot] +%= 1;
         const reported = if (received.event) |*reported| reported else return false;
         if (engine_state_events.pass(state, slot, table, reported, @This())) return true;
     }
@@ -257,7 +257,7 @@ fn end(state: *State, slot: u32, connection: *Connection) Event {
 }
 
 /// Writes into `output` the unsent bytes of the connection `handle` names, and returns the bytes
-/// written: 0 for a handle that names none, or a socket that closed. A call that leaves room in
+/// written: 0 for a handle that names none, or a socket that closed. A call that leaves space in
 /// `output` ends the `send`, and the next poll reports another while more is unsent.
 pub fn send_stream(state: *State, handle: ConnectionHandle, output: []u8, now_ns: u64) usize {
     if (handle.slot >= state.slots.tcp_count) return 0;
@@ -267,8 +267,8 @@ pub fn send_stream(state: *State, handle: ConnectionHandle, output: []u8, now_ns
     // a call between `output_stream` and its `sent_stream` takes nothing.
     if (state.tcp[slot].in_flight_len != 0) return 0;
     const written = state.tcp[slot].send(output, now_ns);
-    // A send writes a coded ring's bytes out, which frees room for more of the response.
-    state.room[slot] +%= 1;
+    // A send writes a coded ring's bytes out, which frees space for more of the response.
+    state.space[slot] +%= 1;
     if (written < output.len) state.send_outstanding[slot] = false;
     engine_state.touch(state, slot);
     return written;
@@ -278,7 +278,7 @@ pub fn send_stream(state: *State, handle: ConnectionHandle, output: []u8, now_ns
 /// a send from there (decision 176): empty for a handle that names none, or a socket that closed.
 /// The bytes are in flight, and stay in place until `sent_stream`. Every unsent byte is in flight
 /// now, so the next poll reports a `send` for the bytes written after this call, as for a
-/// `send_stream` that left room.
+/// `send_stream` that left space.
 pub fn output_stream(state: *State, handle: ConnectionHandle, now_ns: u64) []const u8 {
     if (handle.slot >= state.slots.tcp_count) return &.{};
     const slot = state.slots.resolve(handle) orelse return &.{};
@@ -290,11 +290,11 @@ pub fn output_stream(state: *State, handle: ConnectionHandle, now_ns: u64) []con
     state.send_outstanding[slot] = false;
     engine_state.changed(state, slot);
     // A call that wrote a coded response's bytes out, or sealed the output into records, freed
-    // room. A response that waits may then write, and a `receive` with no bytes reports a coded
-    // response that the call wrote whole. A call that returns the output in place frees no room,
+    // space. A response that waits may then write, and a `receive` with no bytes reports a coded
+    // response that the call wrote whole. A call that returns the output in place frees no space,
     // and leaves such a `receive` nothing to read that it had not read at this instant.
     if (coded or connection.output_len < held_len) {
-        state.room[slot] +%= 1;
+        state.space[slot] +%= 1;
         state.empty_read_ns[slot] = null;
     }
     // The slot's poll reports what the call brought: the `half_close` or the `close` of a
@@ -312,7 +312,7 @@ pub fn output_stream(state: *State, handle: ConnectionHandle, now_ns: u64) []con
 /// `output_stream` began its send. Each test answers one step of `poll`. `begin_send` fired and
 /// observed the deadlines at this instant, so a `receive` with no bytes fires none. An h11
 /// connection in cleartext whose `receive` reads nothing with no input then reports nothing, and
-/// its protocol holds no plaintext, so the read frees no room. The first test is the one h2 and
+/// its protocol holds no plaintext, so the read frees no space. The first test is the one h2 and
 /// TLS fail, at one compare (design §8 step 140).
 fn poll_finds_nothing(state: *State, slot: u32, connection: *Connection, now_ns: u64) bool {
     assert(connection.clock.checked_ns == now_ns);
@@ -343,9 +343,9 @@ pub fn set_timer(state: *State, slot: u32, number: event.Number, at_ns: ?u64) vo
     state.empty_poll_ns[slot] = null;
 }
 
-/// Whether a poll of the connection in `slot` can report an event once a send freed room in its
+/// Whether a poll of the connection in `slot` can report an event once a send freed space in its
 /// output: a `receive` with no bytes reads again, as h2's does, or a response waits to write.
-fn room_brings_event(state: *State, slot: u32, connection: *const Connection) bool {
+fn space_brings_event(state: *State, slot: u32, connection: *const Connection) bool {
     return connection_queries.reads_with_no_input(connection) or table_of(state, slot).waiting > 0;
 }
 
@@ -367,16 +367,16 @@ pub fn sent_stream(state: *State, handle: ConnectionHandle, sent: usize, now_ns:
         connection_output.end_send_whole(connection);
         // INV-31: a send that empties the output stops the send meter.
         engine_state.changed(state, slot);
-        // What the send took frees room in the output for a response that waits: the protocol's
+        // What the send took frees space in the output for a response that waits: the protocol's
         // bytes in cleartext, and over TLS the records sealed where they lay (decision 182).
-        state.room[slot] +%= 1;
-        if (room_brings_event(state, slot, connection)) engine_state.touch(state, slot);
+        state.space[slot] +%= 1;
+        if (space_brings_event(state, slot, connection)) engine_state.touch(state, slot);
         return;
     }
     if (state.transports[slot] == .open) {
         connection_output.end_send(connection, sent, now_ns);
-        // What the send took frees room in the output for a response that waits.
-        state.room[slot] +%= 1;
+        // What the send took frees space in the output for a response that waits.
+        state.space[slot] +%= 1;
     } else connection.in_flight_len = 0;
     state.send_outstanding[slot] = false;
     engine_state.touch(state, slot);
@@ -408,7 +408,7 @@ pub fn takes(state: *State, slot: u32, entry: *const Entry) bool {
     };
 }
 
-/// Refuses a request the slot's table has no room for.
+/// Refuses a request the slot's table has no space for.
 pub fn refuse(state: *State, slot: u32, number: event.Number) void {
     // The request comes from a read that reported it, so no note says the connection read
     // nothing, and the cancel changes the connection before any `receive` that note would skip.

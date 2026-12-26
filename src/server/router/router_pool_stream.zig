@@ -1,6 +1,6 @@
 //! How the router's pool calls a stream route, a struct route (decision 163 ruling 6, design §8
 //! step 50f). Its `on_request` runs at the head, `on_data` at each body event with the request's
-//! `server.RequestBodyStream`, `next` while the response has room, and `on_finished` at the
+//! `server.RequestBodyStream`, `next` while the response has space, and `on_finished` at the
 //! request's end. Each callback writes the request's `server.Response`, which the chain wrote
 //! first. The root exports none of it.
 //!
@@ -205,15 +205,15 @@ fn settle(comptime P: type, pool: *P, comptime index: usize, entry: *Parts(P).En
 }
 
 /// Calls `next` while the response is open, the engine took all it was given, and the writer has
-/// room (design §8 step 46).
+/// space (design §8 step 46).
 pub fn run_next(comptime P: type, pool: *P, comptime index: usize, entry: *Parts(P).Entry, context: *Parts(P).Context, engine: anytype) void {
     const handler = Parts(P).table.routes[index][router_call.handler_part];
     const response = &entry.response;
     for (0..next_calls_max) |_| {
         if (response.ended or response_internal.waiting(response)) return;
-        // A response with no room waits for the engine to release bytes, which `waiting` says.
-        const room = response_internal.has_room(response) catch return engine.cancel(response.id);
-        if (!room) break;
+        // A response with no space waits for the engine to release bytes, which `waiting` says.
+        const space = response_internal.has_space(response) catch return engine.cancel(response.id);
+        if (!space) break;
         const before = response_internal.mark(response);
         const outcome = router_call.call_next(handler, context, &entry.request_context, router_pool.state_of(P, handler, entry), response);
         if (!router_pool.after(P, pool, entry, context, engine, null, outcome)) return;
@@ -245,7 +245,7 @@ pub fn run_timer(comptime P: type, pool: *P, comptime index: usize, entry: *Part
 
 /// Asks for one more event of a request whose `next` wrote at each of `next_calls_max` calls, and
 /// whose response the router holds. The engine took all it was given, so no `writable` follows, and
-/// the route may have more to write (decision 199). A response that waits for room gets its
+/// the route may have more to write (decision 199). A response that waits for space gets its
 /// `writable`. A test's engine may have no `wake`.
 fn go_on_later(entry: anytype, engine: anytype) void {
     if (entry.response.ended or response_internal.waiting(&entry.response)) return;

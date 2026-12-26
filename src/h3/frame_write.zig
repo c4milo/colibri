@@ -99,9 +99,9 @@ pub fn write_reserved(writer: *Writer, n: u64, payload: []const u8) Error!void {
 const testing = std.testing;
 const Reader = core.Reader;
 
-/// Room for what a test writes, larger than any of them. Test-only.
-const test_room: usize = 256;
-threadlocal var test_octets: [test_room]u8 = undefined;
+/// Space for what a test writes, larger than any of them. Test-only.
+const test_space: usize = 256;
+threadlocal var test_octets: [test_space]u8 = undefined;
 
 /// Writes with `write` and reads the header back, returning it with the payload. Test-only.
 fn round_trip(written: []const u8) !struct { header: frame.Header, payload: []const u8 } {
@@ -216,12 +216,12 @@ test "§7.2.8: a reserved frame is 0x1f * N + 0x21 and means nothing" {
 test "a frame that does not fit writes nothing" {
     // GOAWAY with a one-byte value takes three bytes. Two are not enough, and a writer that
     // ran out must leave nothing half-written behind it.
-    var room: [3]u8 = undefined;
-    var tight = Writer.init(room[0..2]);
+    var space: [3]u8 = undefined;
+    var tight = Writer.init(space[0..2]);
     try testing.expectError(error.NoSpaceLeft, write_single(&tight, constants.protocol.frame_goaway, 4));
     try testing.expectEqual(0, tight.written().len);
     // The same for a SETTINGS frame whose header fits and whose payload does not.
-    var partial = Writer.init(room[0..3]);
+    var partial = Writer.init(space[0..3]);
     try testing.expectError(error.NoSpaceLeft, write_settings(&partial, .{ .max_field_section_size = 0x4000 }));
     try testing.expectEqual(0, partial.written().len);
 }

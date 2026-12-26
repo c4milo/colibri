@@ -255,7 +255,7 @@ fn read_chain(prefix: []const u8) ![]const []const u8 {
 /// The Go tool's pair: the end-entity certificate and the root that signed it.
 const go_chain_len: usize = 2;
 
-/// Room for `.chain.<i>.der` with a two-digit index.
+/// Space for `.chain.<i>.der` with a two-digit index.
 const chain_suffix_len_max: usize = 16;
 
 /// Appends the traffic secrets gathered since the last call to the file SSLKEYLOGFILE names,

@@ -262,7 +262,7 @@ test "decision 205: a client's turn reads a part of the responses that its datag
     var costly: Costly = .{};
     try reactor.schedule_in(client_group, &costly.task);
     const start_ns = reactor.now_ns();
-    // The server lets the client open the last stream once it has heard from it again (RFC 9000 §4.6).
+    // The server lets the client open the last stream once it has received from it again (RFC 9000 §4.6).
     while (answers < handler.requested - 1) {
         if (reactor.now_ns() - start_ns > test_ns_max) return error.Stuck;
         try testing.expectEqual(0, try reactor.tick(&events, 0));

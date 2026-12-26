@@ -56,7 +56,7 @@ pub fn check(provider: tls_provider.Provider) AttachError!void {
     // RFC 9113 §3.3: HTTP/2 connections over TLS MUST use protocol negotiation, and §3.1 names the
     // identifier. A client's provider reports what the server chose, so any other answer, null
     // included, means h2 does not run here.
-    if (!provider.speaks_h2()) return error.AlpnNotH2;
+    if (!provider.negotiated_h2()) return error.AlpnNotH2;
     const negotiated = provider.negotiated_parameters() orelse
         // The handshake is complete, so a provider that reports neither codepoint is one colibri
         // cannot check RFC 9113 §9.2 against, and §9.2's floor is a MUST.

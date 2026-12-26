@@ -17,14 +17,14 @@ const Decoder = decoder_module.Decoder;
 const Error = Decoder.Error;
 const Outcome = Decoder.Outcome;
 
-/// The decoder the tests drive, the section it fills, and room for what they write.
+/// The decoder the tests drive, the section it fills, and space for what they write.
 var test_decoder: Decoder align(@alignOf(Decoder)) = undefined;
 var test_section: FieldSection align(@alignOf(FieldSection)) = undefined;
-const test_room: usize = 1024;
-var test_strings: [test_room]u8 = undefined;
-var test_octets: [test_room]u8 = undefined;
+const test_space: usize = 1024;
+var test_strings: [test_space]u8 = undefined;
+var test_octets: [test_space]u8 = undefined;
 
-/// Appendix B's table capacity, and room for one blocked stream. Test-only.
+/// Appendix B's table capacity, and space for one blocked stream. Test-only.
 const example_capacity: u64 = 220;
 const example_blocked_streams: u64 = 1;
 const example_settings: Decoder.Settings = .{
@@ -171,7 +171,7 @@ test "decision 74: a list full of ready streams stops the reading until they are
     }
     section[0] = @intCast(constants.limits.blocked_streams_max + 2);
     try testing.expectEqual(Outcome.read_ready_first, try decode_on(constants.limits.blocked_streams_max * stream_four, &section));
-    // Reading one ready stream makes room.
+    // Reading one ready stream makes space.
     try testing.expectEqual(Outcome.decoded, try decode_on(test_decoder.ready_stream().?, &.{ 0x02, 0x00, 0x80 }));
     try testing.expectEqual(Outcome.blocked, try decode_on(constants.limits.blocked_streams_max * stream_four, &section));
 }
@@ -228,7 +228,7 @@ test "§2.2.2.2: a decoder that permits no dynamic table queues no cancellation"
 }
 
 test "§7.4: a name or value longer than colibri accepts fails the section, not the process" {
-    var octets: [test_room]u8 = undefined;
+    var octets: [test_space]u8 = undefined;
     // A literal name of field_name_len_max + 1 bytes: 0x27 fills the 3-bit prefix with 7, and
     // 0xfa 0x01 add 122 and 128.
     const name_len = core.constants.limits.field_name_len_max + 1;
@@ -249,10 +249,10 @@ test "§7.4: a name or value longer than colibri accepts fails the section, not 
     try testing.expectEqual(core.constants.limits.field_name_len_max, test_section.get(0).name.len);
 }
 
-/// Room for a literal value one byte past `field_value_len_max`, and its framing. Test-only.
-const long_value_room: usize = core.constants.limits.field_value_len_max + test_room;
-var long_octets: [long_value_room]u8 = undefined;
-var long_strings: [long_value_room]u8 = undefined;
+/// Space for a literal value one byte past `field_value_len_max`, and its framing. Test-only.
+const long_value_space: usize = core.constants.limits.field_value_len_max + test_space;
+var long_octets: [long_value_space]u8 = undefined;
+var long_strings: [long_value_space]u8 = undefined;
 
 test "§7.4: a value longer than colibri accepts fails the section" {
     var writer = Writer.init(&long_octets);
@@ -277,7 +277,7 @@ test "a line decoded from the dynamic table outlives the entry it came from" {
     // A table that holds one entry of a one-byte name and value.
     const one_entry: u64 = constants.protocol.entry_overhead_len + 2;
     test_decoder.init(.{ .max_table_capacity = one_entry, .blocked_streams = example_blocked_streams });
-    var capacity: [test_room]u8 = undefined;
+    var capacity: [test_space]u8 = undefined;
     var writer = Writer.init(&capacity);
     try instruction.write_encoder(&writer, .{ .set_capacity = one_entry });
     try encoder_stream(writer.written());

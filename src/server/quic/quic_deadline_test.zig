@@ -200,7 +200,7 @@ test "RFC 9110 §15.5.9: a request whose head is late gets a 408, the server sto
     try testing.expectEqual(request_timeout, late.status);
     try testing.expect(late.ended and late.reset == null);
     // RFC 9114 §4.1: the client was asked to stop sending, which is no cancel of its own, and the
-    // caller never hears of the request.
+    // caller never learns of the request.
     try testing.expectEqual(0, connection.peer_resets);
     try testing.expectEqual(null, support.nth(.request, 1));
     try testing.expectEqual(null, support.nth(.done, 0));

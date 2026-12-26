@@ -28,7 +28,7 @@ pub const key_update_not_requested = [_]u8{ handshake_key_update, 0, 0, 1, 0 };
 const alert_level_fatal: u8 = 2;
 const unexpected_message = [_]u8{ alert_level_fatal, @intFromEnum(tls_provider.Alert.unexpected_message) };
 
-/// Room for the alert of a failure, as a record.
+/// Space for the alert of a failure, as a record.
 const unsent_alert_len_max: usize = header_len + unexpected_message.len;
 
 /// KeyUpdates in a row the provider reads, chapulin's `CH_KEY_UPDATE_RUN_MAX`. Only a record of

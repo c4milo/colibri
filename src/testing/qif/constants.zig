@@ -11,7 +11,7 @@ pub const file_len_max: usize = 1 << 20;
 pub const section_len_max: usize = 64 * 1024;
 
 /// Bytes of decoder instructions the tools write at once: every Section Acknowledgment and
-/// Stream Cancellation the decoder can queue, and an Insert Count Increment, with room to spare.
+/// Stream Cancellation the decoder can queue, and an Insert Count Increment, with space to spare.
 pub const decoder_stream_len_max: usize = 4096;
 
 /// The offline format's block header: a 64-bit stream ID and a 32-bit length.

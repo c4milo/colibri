@@ -15,7 +15,7 @@ colibri's encoder decides this way:
   static name, and is never inserted (§7.1.3).
 - A `may_insert` line the static table does not hold whole is inserted when four things hold.
   The peer permits a table. The entry takes at most the capacity over `insert_size_divisor`,
-  so one line cannot evict every other. Making room evicts only evictable entries: §2.1.1 makes
+  so one line cannot evict every other. Making space evicts only evictable entries: §2.1.1 makes
   an entry evictable once its insertion is acknowledged and no unacknowledged section
   references it, this section included. And the whole instruction fits the encoder stream
   writer, which is how the caller passes the flow-control credit §2.1.3 asks the encoder to

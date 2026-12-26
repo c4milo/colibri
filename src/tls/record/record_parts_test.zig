@@ -21,9 +21,9 @@ test "decision 139: two parts seal as one run of plaintext, whole or not at all"
     try support.handshake_both(null);
     const sender = client.provider();
     const receiver = server.provider();
-    const room = to_server.free();
-    try testing.expect(sender.writable_len(room.len) >= head.len + data.len);
-    to_server.len += try sender.encrypt_parts(head, &data, room);
+    const space = to_server.free();
+    try testing.expect(sender.writable_len(space.len) >= head.len + data.len);
+    to_server.len += try sender.encrypt_parts(head, &data, space);
     // RFC 9846 §5.1: the peer opens the head and then the data, across the records' boundaries.
     const opened = scratch[0..try support.open_all(receiver, to_server, scratch)];
     try testing.expectEqual(head.len + data.len, opened.len);

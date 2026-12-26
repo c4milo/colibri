@@ -135,7 +135,7 @@ pub fn Pool(comptime ContextOf: type, comptime table_of: anytype, comptime Route
     }
     return struct {
         entries: [options_of.requests]EntryOf = @splat(.{}),
-        /// The answers with no entry that wait for room in the engine (design §8 step 53).
+        /// The answers with no entry that wait for space in the engine (design §8 step 53).
         answers: router_pool_answer.Answers(options_of.requests) = .{},
         parameters: PathParameters = .{},
         query: router_call.QueryMemory = .{},
@@ -172,7 +172,7 @@ pub fn Pool(comptime ContextOf: type, comptime table_of: anytype, comptime Route
         /// with the route's function, or with 404, 405, 501 or 503, passes its body to a stream
         /// route, sends what waits on `writable`, calls a stream route's `on_timer` at its
         /// `timer` (decision 192) and its `next` at its `wake` (decision 199), and frees the
-        /// request's entry on `finished`. A 404, 405, 501 or 503 that the engine has no room for
+        /// request's entry on `finished`. A 404, 405, 501 or 503 that the engine has no space for
         /// waits for its `writable` too, as long as fewer than `requests` of them wait.
         ///
         /// A function route of a request with a body gets its call at the head when

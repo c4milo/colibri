@@ -48,7 +48,7 @@ pub const window_update_threshold: u32 = window_initial / window_credit_fraction
 
 /// How many round trips may pass between two WINDOW_UPDATE frames on one window before its size
 /// stays: credit given back again inside them says the peer drained the window faster than it
-/// could learn of new room (decision 179, as decision 49 rules for QUIC).
+/// could learn of new space (decision 179, as decision 49 rules for QUIC).
 pub const window_tune_round_trips: u64 = 2;
 
 /// What a receive window's size is multiplied by when it limits a transfer (decision 179).

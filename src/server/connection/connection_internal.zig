@@ -1,5 +1,5 @@
 //! What the files of the server's TCP connection call on it between themselves, and no caller of
-//! the module does: opening its protocol's session, reading the protocol, the room in its output,
+//! the module does: opening its protocol's session, reading the protocol, the space in its output,
 //! and its failure. `server.zig` does not export this file, so a program reaches none of it
 //! (design §8 step 17f).
 const std = @import("std");
@@ -175,33 +175,33 @@ pub fn drop_read_plaintext(connection: *Connection) void {
 /// writes in front of it.
 const record_header_len = tls_provider.constants.protocol.record_header_len;
 
-/// The room left in `output` for the protocol's bytes. Over TLS a send seals them where they lie,
-/// after the records the output holds (decision 182). So the room is the plaintext whose records
-/// still fit, with a KeyUpdate's record kept free (`room_end`).
-pub fn room(connection: *Connection) []u8 {
+/// The space left in `output` for the protocol's bytes. Over TLS a send seals them where they lie,
+/// after the records the output holds (decision 182). So the space is the plaintext whose records
+/// still fit, with a KeyUpdate's record kept free (`space_end`).
+pub fn space(connection: *Connection) []u8 {
     // Cleartext, and TLS before a protocol takes the connection, write after the output's bytes.
     if (connection.tls_session == null or connection.session == .none) return connection.output[connection.output_len..];
     const start = run_end(connection);
-    const end = room_end(connection);
+    const end = space_end(connection);
     if (end <= start) return connection.output[connection.output_len..connection.output_len];
     return connection.output[start..end];
 }
 
-/// Where the room over TLS ends: the most plaintext whose records fit after the records the
+/// Where the space over TLS ends: the most plaintext whose records fit after the records the
 /// output holds, with a KeyUpdate's record kept free. The provider's answer moves as the records
-/// do, so the connection asks it once for each length of them. The KeyUpdate's room covers the
+/// do, so the connection asks it once for each length of them. The KeyUpdate's space covers the
 /// one change a record read before the seal can make (RFC 9846 §4.7.3).
-fn room_end(connection: *Connection) usize {
-    if (connection.room_end_records_len == connection.records_len) return connection.room_end;
+fn space_end(connection: *Connection) usize {
+    if (connection.space_end_records_len == connection.records_len) return connection.space_end;
     const free = connection.output.len - connection.records_len;
     const kept = tls_provider.constants.protocol.key_update_record_len;
     const writable = if (free <= kept + record_header_len) 0 else record_provider(connection).?.writable_len(free - kept);
-    connection.room_end = connection.records_len + record_header_len + writable;
-    connection.room_end_records_len = connection.records_len;
-    return connection.room_end;
+    connection.space_end = connection.records_len + record_header_len + writable;
+    connection.space_end_records_len = connection.records_len;
+    return connection.space_end;
 }
 
-/// Adds the `written` bytes that the protocol wrote at the front of `room` to the output. Over
+/// Adds the `written` bytes that the protocol wrote at the front of `space` to the output. Over
 /// TLS the first bytes of a run follow a record's header, which the seal writes (decision 182).
 pub fn wrote(connection: *Connection, written: usize) void {
     if (written == 0) return;
@@ -237,7 +237,7 @@ fn record_provider(connection: *const Connection) ?tls_provider.Provider {
 /// first.
 pub fn write_pending(connection: *Connection, now_ns: u64) bool {
     if (connection.phase != .open) return false;
-    const free = room(connection);
+    const free = space(connection);
     const update_due = connection.session == .h2 and connection.session.h2.window_update_due();
     const written = switch (connection.session) {
         .h2 => connection.session.h2.write_pending(free, now_ns),

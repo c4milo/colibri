@@ -18,7 +18,7 @@ const pepegrillo = @import("pepegrillo");
 const threshold_per_mille = 20;
 
 /// The rounds of a short run of a case whose round takes few instructions. The two short runs
-/// must agree within a tenth of the threshold's room, and the start of the program moves by a few
+/// must agree within a tenth of the threshold's space, and the start of the program moves by a few
 /// instructions from run to run.
 const short_case_rounds = 10_000;
 

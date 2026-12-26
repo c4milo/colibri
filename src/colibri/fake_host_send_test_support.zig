@@ -9,7 +9,7 @@ const server_module = @import("server.zig");
 const support = @import("test_support.zig");
 const fixture = @import("client_test_support.zig");
 
-/// The turns a test runs at most, and the room each turn writes into.
+/// The turns a test runs at most, and the space each turn writes into.
 pub const turns_max = 64;
 pub const operations_len = 16;
 /// The instant of `init`: the identity's Unix seconds and the host's first instant.
@@ -26,7 +26,7 @@ const routes = .{
     },
 };
 /// The bytes `/stream` writes: twice what a connection's output holds, so its second half waits
-/// for a send to free room (design §8 step 46).
+/// for a send to free space (design §8 step 46).
 const stream_len = stream_outputs * server.constants.limits.output_len;
 const stream_outputs = 2;
 
@@ -123,10 +123,10 @@ pub const InFlight = struct {
 };
 pub var in_flight: InFlight align(@alignOf(InFlight)) = .{};
 
-/// One turn whose room is the first `room` operations, which the host then holds in flight.
+/// One turn whose space is the first `space` operations, which the host then holds in flight.
 /// Returns how many it wrote.
-pub fn turn(room: usize) usize {
-    const turned = test_server.turn(now_ns, operations[0..room]);
+pub fn turn(space: usize) usize {
+    const turned = test_server.turn(now_ns, operations[0..space]);
     in_flight.add(operations[0..turned.operations]);
     return turned.operations;
 }

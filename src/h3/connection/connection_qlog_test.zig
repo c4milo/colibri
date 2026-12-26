@@ -12,7 +12,7 @@ const testing = std.testing;
 const client = &harness.client;
 const server = &harness.server;
 
-/// Room for every record one test writes. Test-only.
+/// Space for every record one test writes. Test-only.
 const log_len: usize = 16_384;
 var client_log: qlog.Log align(@alignOf(qlog.Log)) = undefined;
 var server_log: qlog.Log align(@alignOf(qlog.Log)) = undefined;

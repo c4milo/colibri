@@ -140,7 +140,7 @@ pub const ReceiveStorage = files.stream.stream_incoming.Storage;
 
 /// The versions an endpoint speaks (RFC 9000 §6, RFC 9368).
 pub const version = struct {
-    pub const speaks = files.connection_version.speaks;
+    pub const is_supported = files.connection_version.is_supported;
     pub const supported_versions = files.connection_version.supported_versions;
 };
 
@@ -290,7 +290,7 @@ test "decision 115: the root exports the names code outside the module uses" {
 }
 
 test "decision 158: each namespace and type holds one path for each name" {
-    try core.public_names.expect(version, &.{ "speaks", "supported_versions" });
+    try core.public_names.expect(version, &.{ "is_supported", "supported_versions" });
     try core.public_names.expect(retry, &.{ "answer", "verify_token" });
     try core.public_names.expect(packet, &.{ "header", "header_write", "invariant", "number" });
     try core.public_names.expect(frame, &.{

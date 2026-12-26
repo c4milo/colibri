@@ -22,9 +22,9 @@ pub const Violation = error{
     FailureNotRecorded,
     /// `receive` read a frame on a connection that had failed (RFC 9113 §5.4.1).
     ReadAfterFailure,
-    /// A write returned more bytes than its room.
-    WrittenPastRoom,
-    /// A new connection did not write its whole preface into a room that holds it.
+    /// A write returned more bytes than its space.
+    WrittenPastBuffer,
+    /// A new connection did not write its whole preface into a space that holds it.
     PrefaceNotWritten,
 };
 
@@ -246,9 +246,9 @@ pub const World = struct {
         _ = world.connection.field_section();
     }
 
-    /// Takes the count a write returned into `room_len` bytes.
-    pub fn written(world: *World, len: usize, room_len: usize) Violation!usize {
-        if (len > room_len) return error.WrittenPastRoom;
+    /// Takes the count a write returned into `space_len` bytes.
+    pub fn written(world: *World, len: usize, space_len: usize) Violation!usize {
+        if (len > space_len) return error.WrittenPastBuffer;
         world.fold(tag_written, len);
         return len;
     }

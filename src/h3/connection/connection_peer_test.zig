@@ -31,7 +31,7 @@ fn client_stream(octets: []const u8, fin: bool) !u64 {
     return id.value;
 }
 
-/// Room for what a test writes on a raw control stream. Test-only.
+/// Space for what a test writes on a raw control stream. Test-only.
 const control_len_max: usize = 64;
 
 /// A control stream's type and an empty SETTINGS frame, which open every raw control stream.
@@ -121,7 +121,7 @@ test "§10.5: a control frame longer than colibri holds is H3_EXCESSIVE_LOAD" {
 }
 
 test "§6.2.1: a peer that stops colibri's control stream has closed it" {
-    // Once with room in the control stream's buffer, and once with the buffer so full that h3
+    // Once with space in the control stream's buffer, and once with the buffer so full that h3
     // asks `quic` what was acknowledged first.
     for ([_]bool{ false, true }) |full| {
         try harness.pair(.{ .role = .client }, .{ .role = .server });

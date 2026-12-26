@@ -160,7 +160,7 @@ pub const Inflating = struct {
 
     /// The message's payload ended. Decompresses the four bytes that end it (RFC 7692 §7.2.2)
     /// into `output`, and returns the bytes written and whether the message is whole. A caller
-    /// with more to read calls again with more room.
+    /// with more to read calls again with more space.
     pub fn finish(inflating: *Inflating, storage: Storage, output: []u8, cpu_features: CpuFeatures) Error!Finished {
         assert(inflating.active() and inflating.tail_taken <= tail.len);
         const ran = try run(inflating, storage, tail[inflating.tail_taken..], output, cpu_features);
@@ -178,7 +178,7 @@ pub const Inflating = struct {
 /// What `Inflating.finish` did.
 pub const Finished = struct {
     written: usize,
-    /// The decoder took the four bytes and holds no byte that the output had no room for.
+    /// The decoder took the four bytes and holds no byte that the output had no space for.
     whole: bool,
 };
 
@@ -195,7 +195,7 @@ fn begin_stream(inflating: *const Inflating, storage: Storage, cpu_features: Cpu
     if (inflating.window_bits < protocol.window_bits_max) decoder.limit_window(@as(usize, 1) << inflating.window_bits);
 }
 
-/// What one run of the decoder did, and whether it holds bytes that the output had no room for.
+/// What one run of the decoder did, and whether it holds bytes that the output had no space for.
 const Ran = struct {
     consumed: usize,
     written: usize,
@@ -304,12 +304,12 @@ threadlocal var test_encoder: Encoder align(@alignOf(Encoder)) = undefined;
 /// Copies of the sentence in `test_text`: enough for DEFLATE to use back-references. Test-only.
 const test_text_repeats = 40;
 const test_text = "colibri compresses each message from an empty window. " ** test_text_repeats;
-/// Room for any compressed or decompressed form of `test_text`. Test-only.
-const test_room = 8192;
+/// Space for any compressed or decompressed form of `test_text`. Test-only.
+const test_space = 8192;
 
-/// Decompresses `payload` in pieces of `piece_len` into `output`, with room for `room_len`
+/// Decompresses `payload` in pieces of `piece_len` into `output`, with space for `space_len`
 /// bytes a call. Test-only.
-fn inflate_in_pieces(storage: Storage, payload: []const u8, piece_len: usize, room_len: usize, output: []u8) !usize {
+fn inflate_in_pieces(storage: Storage, payload: []const u8, piece_len: usize, space_len: usize, output: []u8) !usize {
     var inflating: Inflating = .{};
     try inflating.start(storage, protocol.window_bits_max, CpuFeatures.none());
     defer inflating.release(storage);
@@ -319,7 +319,7 @@ fn inflate_in_pieces(storage: Storage, payload: []const u8, piece_len: usize, ro
     for (0..payload.len + output.len + 1) |_| {
         if (taken == payload.len) break;
         const piece = payload[taken..@min(payload.len, taken + piece_len)];
-        const progress = try inflating.decode(storage, piece, output[written..@min(output.len, written + room_len)], CpuFeatures.none());
+        const progress = try inflating.decode(storage, piece, output[written..@min(output.len, written + space_len)], CpuFeatures.none());
         try testing.expect(progress.consumed + progress.written > 0);
         taken += progress.consumed;
         written += progress.written;
@@ -327,7 +327,7 @@ fn inflate_in_pieces(storage: Storage, payload: []const u8, piece_len: usize, ro
     try testing.expectEqual(payload.len, taken);
     // Bounded: every pass writes a byte or ends the message.
     for (0..output.len + tail.len + 1) |_| {
-        const finished = try inflating.finish(storage, output[written..@min(output.len, written + room_len)], CpuFeatures.none());
+        const finished = try inflating.finish(storage, output[written..@min(output.len, written + space_len)], CpuFeatures.none());
         written += finished.written;
         if (finished.whole) return written;
     }
@@ -337,9 +337,9 @@ fn inflate_in_pieces(storage: Storage, payload: []const u8, piece_len: usize, ro
 /// Passes of `deflate_in_pieces` past one for each byte: the first and the last. Test-only.
 const test_passes_spare = 2;
 
-/// Compresses `text` in pieces of `piece_len` into `payload`, with room for `room_len` bytes a
+/// Compresses `text` in pieces of `piece_len` into `payload`, with space for `space_len` bytes a
 /// call. Test-only.
-fn deflate_in_pieces(text: []const u8, piece_len: usize, room_len: usize, payload: []u8) !usize {
+fn deflate_in_pieces(text: []const u8, piece_len: usize, space_len: usize, payload: []u8) !usize {
     var deflating: Deflating = .{};
     var taken: usize = 0;
     var written: usize = 0;
@@ -347,7 +347,7 @@ fn deflate_in_pieces(text: []const u8, piece_len: usize, room_len: usize, payloa
     for (0..text.len + payload.len + test_passes_spare) |_| {
         const piece = text[taken..@min(text.len, taken + piece_len)];
         const last = taken + piece.len == text.len;
-        const compressed = deflating.compress(&test_encoder, piece, payload[written..@min(payload.len, written + room_len)], last, CpuFeatures.none());
+        const compressed = deflating.compress(&test_encoder, piece, payload[written..@min(payload.len, written + space_len)], last, CpuFeatures.none());
         taken += compressed.consumed;
         written += compressed.written;
         if (compressed.ended) {
@@ -393,22 +393,22 @@ test "RFC 7692 §7.2.1: a message compresses in any pieces to a payload without 
     test_pool.init();
     const storage = test_pool.storage();
     for ([_]usize{ 1, 7, test_text.len }) |piece_len| {
-        for ([_]usize{ tail.len + 1, 9, test_room }) |room_len| {
-            var payload: [test_room]u8 = undefined;
-            const len = try deflate_in_pieces(test_text, piece_len, room_len, &payload);
+        for ([_]usize{ tail.len + 1, 9, test_space }) |space_len| {
+            var payload: [test_space]u8 = undefined;
+            const len = try deflate_in_pieces(test_text, piece_len, space_len, &payload);
             try testing.expect(len < test_text.len / 2);
             // The payload ends with the header bits of the empty stored block, and not with the
             // four bytes that follow them.
             try testing.expect(!std.mem.endsWith(u8, payload[0..len], &tail));
-            var output: [test_room]u8 = undefined;
+            var output: [test_space]u8 = undefined;
             try testing.expectEqualStrings(test_text, output[0..try inflate_in_pieces(storage, payload[0..len], 5, 11, &output)]);
         }
     }
     // Two messages compress to the same bytes: the second starts with an empty window.
-    var first: [test_room]u8 = undefined;
-    var second: [test_room]u8 = undefined;
-    const first_len = try deflate_in_pieces("Hello", 5, test_room, &first);
-    const second_len = try deflate_in_pieces("Hello", 5, test_room, &second);
+    var first: [test_space]u8 = undefined;
+    var second: [test_space]u8 = undefined;
+    const first_len = try deflate_in_pieces("Hello", 5, test_space, &first);
+    const second_len = try deflate_in_pieces("Hello", 5, test_space, &second);
     try testing.expectEqualSlices(u8, first[0..first_len], second[0..second_len]);
 }
 
@@ -416,7 +416,7 @@ test "RFC 7692 §7.2.3.6: a message of no bytes compresses to one byte" {
     var payload: [8]u8 = undefined;
     const len = try deflate_in_pieces("", 1, payload.len, &payload);
     try testing.expectEqualSlices(u8, &protocol.deflate_empty, payload[0..len]);
-    // Room for the four held bytes and no more takes nothing and writes nothing.
+    // Space for the four held bytes and no more takes nothing and writes nothing.
     var deflating: Deflating = .{};
     try testing.expectEqual(Deflating.Compressed{ .consumed = 0, .written = 0, .ended = false }, deflating.compress(&test_encoder, "Hello", payload[0..tail.len], true, CpuFeatures.none()));
 }
@@ -444,7 +444,7 @@ fn inflate_window(storage: Storage, window_bits: u4, payload: []const u8, output
 test "RFC 7692 §7.2.2: a distance past the agreed window is refused" {
     test_pool.init();
     const storage = test_pool.storage();
-    var output: [test_room]u8 = undefined;
+    var output: [test_space]u8 = undefined;
     const message_len = test_history_len + 3;
     // A window of 2^8 bytes holds distance 256, and not distance 257.
     try testing.expectEqual(message_len, try inflate_window(storage, protocol.window_bits_min, test_match_near, &output));
@@ -464,12 +464,12 @@ const test_open_block = "\x00\x01\x00\xfe\xff\x61\xec\xc1\x81\x00\x00\x00\x00\x8
 /// from the four bytes. Test-only.
 const test_open_block_len = 2599;
 
-test "RFC 7692 §7.2.2: the four appended bytes may decode to more bytes than a call's room" {
+test "RFC 7692 §7.2.2: the four appended bytes may decode to more bytes than a call's space" {
     test_pool.init();
     const storage = test_pool.storage();
-    for ([_]usize{ 1, 64, test_room }) |room_len| {
-        var output: [test_room]u8 = undefined;
-        const len = try inflate_in_pieces(storage, test_open_block, test_open_block.len, room_len, &output);
+    for ([_]usize{ 1, 64, test_space }) |space_len| {
+        var output: [test_space]u8 = undefined;
+        const len = try inflate_in_pieces(storage, test_open_block, test_open_block.len, space_len, &output);
         try testing.expectEqual(test_open_block_len, len);
         try testing.expect(std.mem.allEqual(u8, output[0..len], 'a'));
     }

@@ -7,7 +7,7 @@ Ruled by the owner on 2026-09-25, for https://github.com/c4milo/colibri/issues/6
   and the gzip wrapper of RFC 1952 with its CRC-32 check. It imports `core` alone, and `h11`
   imports it. The three RFCs are in `docs/rfcs/compression/`.
 - It decodes input that arrives in pieces. Each call takes the bytes the caller has, writes
-  what it can into the caller's output, and says whether it needs more input or more room. It
+  what it can into the caller's output, and says whether it needs more input or more space. It
   keeps its state and its window of 32,768 bytes in storage the caller owns, because a
   deflate distance reaches that far back (RFC 1951 §2).
 - zlib and Wuffs may serve as test oracles and benchmark baselines in `tools/` and `bench/`.

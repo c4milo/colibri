@@ -91,19 +91,19 @@ pub fn quic_carries(pool: anytype) bool {
 /// asks that a client "SHOULD NOT open more than one HTTP/2 connection to a given host". An h11
 /// connection pipelines in a pool of one TCP slot (decision 88), and in a pool of more it takes
 /// one exchange at a time.
-pub fn room(pool: anytype, slot: u32) bool {
+pub fn space(pool: anytype, slot: u32) bool {
     if (is_quic(pool, slot)) return true;
     const connection = &pool.tcp[slot];
     if (pool.tcp.len == 1 or connection.protocol() != Protocol.h11) return true;
     return connection.slots.idle();
 }
 
-/// Whether the open connection of `slot` takes an exchange now: it has room, a free slot of its
-/// own, and no request that asks the websocket upgrade. A connection with room and no free slot
+/// Whether the open connection of `slot` takes an exchange now: it has space, a free slot of its
+/// own, and no request that asks the websocket upgrade. A connection with space and no free slot
 /// holds the waiting exchanges back until one of its exchanges ends, and one that holds such a
 /// request holds them back until that exchange ends.
 pub fn takes(pool: anytype, slot: u32) bool {
-    if (!room(pool, slot)) return false;
+    if (!space(pool, slot)) return false;
     if (is_quic(pool, slot)) return !pool.quic.slots.full();
     const connection = &pool.tcp[slot];
     return !connection.slots.full() and !holds_upgrade(connection);

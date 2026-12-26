@@ -7,7 +7,7 @@
 //!
 //! The trace is written into a `core.Writer` over storage the caller owns, never to a file. A run
 //! prints it when a seed fails, and a check compares two runs of one seed byte for byte. Each record
-//! is built whole in a `Record` and then written all at once, so a trace that runs out of room
+//! is built whole in a `Record` and then written all at once, so a trace that runs out of space
 //! ends at a whole line and the error says so.
 const std = @import("std");
 const assert = std.debug.assert;
@@ -223,9 +223,9 @@ test "a record keeps its last octet for the newline" {
     try testing.expectError(error.NoSpaceLeft, line.word("u", "x"));
 }
 
-test "a trace out of room keeps whole lines and counts only what it wrote" {
+test "a trace out of space keeps whole lines and counts only what it wrote" {
     const first_line = "colibri-sim-trace version=1 check=chunk seed=0x0000000000000000\n";
-    // Room for one record and its newline, then for a second record but not its newline.
+    // Space for one record and its newline, then for a second record but not its newline.
     var buffer: [first_line.len + "feed len=1\n".len + "feed len=1".len]u8 = @splat(0);
     var output = Writer.init(&buffer);
     var trace = try Trace.begin(&output, "chunk", 0);

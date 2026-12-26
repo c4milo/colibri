@@ -68,8 +68,8 @@ const testing = std.testing;
 
 /// The section and output the tests fill, placed outside any stack frame. Test-only.
 var test_section: FieldSection align(@alignOf(FieldSection)) = undefined;
-const test_room: usize = 256;
-var test_output: [test_room]u8 = undefined;
+const test_space: usize = 256;
+var test_output: [test_space]u8 = undefined;
 
 test "a QIF text is header sets of TAB-separated lines, with comments and blank lines skipped" {
     var reader = Reader.init("# stream 4\n:path\t/index.html\n\n\n# a comment\nx-a\tb\tc\r\n");

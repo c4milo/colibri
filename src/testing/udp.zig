@@ -137,7 +137,7 @@ pub const Endpoint = struct {
     /// Sends `octets` as one datagram to where `outbound` says, or as datagrams of
     /// `outbound.segment_bytes` each when it is not 0, which the kernel cuts (UDP_SEGMENT, Linux
     /// alone). Both belong to the loop until the
-    /// send's event, which carries `user_data` (rotor's rule 3). False when the loop has no room
+    /// send's event, which carries `user_data` (rotor's rule 3). False when the loop has no space
     /// for the send yet.
     pub fn send(endpoint: *Endpoint, user_data: u64, octets: []const u8, outbound: *const Outbound) bool {
         assert(user_data != receive_user_data);

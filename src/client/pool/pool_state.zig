@@ -20,7 +20,7 @@ const RequestStream = quic_streamed.RequestStream;
 /// Where an exchange is, at the pool.
 pub const Stage = enum {
     free,
-    /// The pool holds it until a connection with room takes it.
+    /// The pool holds it until a connection with space takes it.
     waiting,
     /// A connection holds it, by `carried_id`.
     carried,
@@ -77,7 +77,7 @@ pub const Link = struct {
     tried: bool = false,
     /// A `send` event went out for the connection, and no `send_stream` wrote all it could yet.
     send_outstanding: bool = false,
-    /// A `send_stream` wrote nothing: what the connection holds waits for the peer or for room,
+    /// A `send_stream` wrote nothing: what the connection holds waits for the peer or for space,
     /// so no `send` goes out until the connection reads bytes or the program makes a call.
     send_blocked: bool = false,
     /// Where the current connection goes.

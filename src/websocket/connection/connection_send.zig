@@ -104,11 +104,11 @@ fn opcode_of(connection: *const Connection, kind: Kind) frame.Opcode {
     };
 }
 
-/// The most bytes of a payload of `payload_len` that one frame in `room` bytes holds.
-fn payload_fit(room: usize, payload_len: usize, masked: bool) usize {
-    if (payload_len <= room and frame.header_len(payload_len, masked) <= room - payload_len) return payload_len;
-    // A frame that fills the room has a header no longer than one for `room` bytes of payload.
-    return room -| frame.header_len(room, masked);
+/// The most bytes of a payload of `payload_len` that one frame in `space` bytes holds.
+fn payload_fit(space: usize, payload_len: usize, masked: bool) usize {
+    if (payload_len <= space and frame.header_len(payload_len, masked) <= space - payload_len) return payload_len;
+    // A frame that fills the space has a header no longer than one for `space` bytes of payload.
+    return space -| frame.header_len(space, masked);
 }
 
 fn write_plain(connection: *const Connection, output: []u8, payload: []const u8, data: Data) SendError!Sent {
@@ -126,10 +126,10 @@ fn write_plain(connection: *const Connection, output: []u8, payload: []const u8,
 }
 
 fn write_compressed(connection: *Connection, output: []u8, payload: []const u8, data: Data, encoder: *deflate.Encoder) SendError!Sent {
-    // The payload is compressed past the longest header a frame in this room takes, and moves
+    // The payload is compressed past the longest header a frame in this space takes, and moves
     // down once its length says how long the header is.
     const reserved = frame.header_len(output.len, data.mask_key != null);
-    // Room for the header, for the four bytes the encoder holds back, and for one byte more.
+    // Space for the header, for the four bytes the encoder holds back, and for one byte more.
     if (output.len <= reserved + protocol.deflate_tail.len) return error.NoSpaceLeft;
     const compressed = connection.deflating.compress(encoder, payload, output[reserved..], data.last, connection.cpu_features);
     // A call that neither wrote a payload byte nor ended the message writes no frame. The

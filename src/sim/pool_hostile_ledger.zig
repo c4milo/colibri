@@ -8,7 +8,7 @@ const client = @import("client");
 
 const limits = sim.constants.pool_hostile;
 
-/// The byte after each room, and the byte of each room of an exchange that ended. No call
+/// The byte after each space, and the byte of each space of an exchange that ended. No call
 /// writes either.
 pub const guard_byte: u8 = 0xa5;
 
@@ -17,8 +17,8 @@ pub const Violation = error{
     PoolRefused,
     /// `receive` consumed more bytes than it was given.
     ConsumedPastInput,
-    /// A call wrote past the room it was given, or reported more bytes than the room holds.
-    WrittenPastRoom,
+    /// A call wrote past the space it was given, or reported more bytes than the space holds.
+    WrittenPastBuffer,
     /// The pool wrote the response of an exchange after its `finished` event or its cancel.
     WrittenAfterEnding,
     /// An event names a connection the program does not hold: one that never opened, or one
@@ -39,7 +39,7 @@ pub const Violation = error{
     /// A `headers` came twice, or for a response that is not streamed.
     HeadersUnexpected,
     /// A `body` came before `headers`, with a piece held, for a response that is not streamed,
-    /// or with a length past the room or of 0.
+    /// or with a length past the space or of 0.
     BodyUnexpected,
     /// A `finished` names other memory than the exchange's, a result of `pending`, a streamed
     /// piece still held, or more request bytes than the program handed.
@@ -118,12 +118,12 @@ pub const Exchange = struct {
     id: client.RequestId,
     request: client.Request,
     response: client.Response,
-    body: [limits.body_room_large + limits.guard_len]u8,
-    headers: [limits.lines_room_large + limits.guard_len]u8,
-    trailers: [limits.lines_room_large + limits.guard_len]u8,
-    body_room: usize,
-    headers_room: usize,
-    trailers_room: usize,
+    body: [limits.body_space_large + limits.guard_len]u8,
+    headers: [limits.lines_space_large + limits.guard_len]u8,
+    trailers: [limits.lines_space_large + limits.guard_len]u8,
+    body_space: usize,
+    headers_space: usize,
+    trailers_space: usize,
     /// The bytes of the request body the program handed, whole or in pieces.
     handed: u64,
     /// The program holds a request piece the pool reads, and it handed the last one.
@@ -147,9 +147,9 @@ pub const Exchange = struct {
         exchange.live = false;
         exchange.id = @enumFromInt(0);
         exchange.request = .{ .method = "", .path = "" };
-        exchange.body_room = 0;
-        exchange.headers_room = 0;
-        exchange.trailers_room = 0;
+        exchange.body_space = 0;
+        exchange.headers_space = 0;
+        exchange.trailers_space = 0;
         exchange.handed = 0;
         exchange.piece_held = false;
         exchange.pieces_ended = false;
@@ -160,7 +160,7 @@ pub const Exchange = struct {
         exchange.retire();
     }
 
-    /// The exchange ended: the program fills its response's rooms, which the pool writes no
+    /// The exchange ended: the program fills its response's spaces, which the pool writes no
     /// more, so `untouched` finds a later write.
     pub fn retire(exchange: *Exchange) void {
         exchange.live = false;
@@ -179,11 +179,11 @@ pub const Exchange = struct {
         return all_guard(&exchange.body) and all_guard(&exchange.headers) and all_guard(&exchange.trailers);
     }
 
-    /// Whether the bytes after each room hold what the program wrote there.
+    /// Whether the bytes after each space hold what the program wrote there.
     pub fn guards_whole(exchange: *const Exchange) bool {
-        if (!all_guard(exchange.body[exchange.body_room..])) return false;
-        if (!all_guard(exchange.headers[exchange.headers_room..])) return false;
-        return all_guard(exchange.trailers[exchange.trailers_room..]);
+        if (!all_guard(exchange.body[exchange.body_space..])) return false;
+        if (!all_guard(exchange.headers[exchange.headers_space..])) return false;
+        return all_guard(exchange.trailers[exchange.trailers_space..]);
     }
 };
 
@@ -252,7 +252,7 @@ pub const Server = struct {
         server.tunnel_written = 0;
     }
 
-    /// The room left for the bytes the server writes.
+    /// The space left for the bytes the server writes.
     pub fn free(server: *Server) []u8 {
         return server.wire[server.wire_len..];
     }

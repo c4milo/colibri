@@ -398,7 +398,7 @@ fn fuzz_read(_: void, smith: *testing.Smith) anyerror!void {
     const dcid_len = smith.valueRangeAtMost(u8, 0, constants.protocol.connection_id_len_max);
     const datagram = input[0..smith.slice(&input)];
     const packet = read(datagram, dcid_len) catch return;
-    // Whatever was read lies inside the datagram, and a protected packet has room for the
+    // Whatever was read lies inside the datagram, and a protected packet has capacity for the
     // Packet Number field's offset inside its own length.
     switch (packet) {
         .long => |long| {

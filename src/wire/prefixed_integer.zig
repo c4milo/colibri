@@ -307,7 +307,7 @@ test "the codec gives what the proved definitions give (spec/lean/Colibri/Wire/P
 
 // The tests below hold `encode` to the encoder it replaced, which built every encoding in an array
 // and wrote it with one call. It stays here as the reference: `encode` must return what it
-// returns and leave the same bytes written, at every prefix size and in every room.
+// returns and leave the same bytes written, at every prefix size and in every space.
 
 /// The reference: `encode` as it was.
 fn encode_by_array(comptime prefix_size: u4, writer: *Writer, high_bits: u8, value: u64) core.Writer.Error!void {
@@ -337,31 +337,31 @@ const untouched: u8 = 0xee;
 /// takes every prefix size through its one-byte, two-byte and three-byte encodings.
 const walked_bits = 15;
 const walked_values = 1 << walked_bits;
-/// The rooms a value is encoded in: none, each up to the longest encoding, and one byte past.
-const rooms = constants.protocol.integer_len_max + room_past_longest + 1;
-/// The bytes of room past the longest encoding the tests give.
-const room_past_longest = 1;
+/// The spaces a value is encoded in: none, each up to the longest encoding, and one byte past.
+const spaces = constants.protocol.integer_len_max + space_past_longest + 1;
+/// The bytes of space past the longest encoding the tests give.
+const space_past_longest = 1;
 
-/// Fails, printing both outcomes, when `encode` and the reference differ on `value` with `room`
+/// Fails, printing both outcomes, when `encode` and the reference differ on `value` with `space`
 /// bytes of output: in whether they fail, or in the bytes they leave written.
-fn expect_same_encoding(comptime prefix_size: u4, high_bits: u8, value: u64, room: usize) !void {
+fn expect_same_encoding(comptime prefix_size: u4, high_bits: u8, value: u64, space: usize) !void {
     var changed_buffer: [constants.protocol.integer_len_max + 1]u8 = @splat(untouched);
     var reference_buffer: [constants.protocol.integer_len_max + 1]u8 = @splat(untouched);
-    var changed = Writer.init(changed_buffer[0..room]);
-    var reference = Writer.init(reference_buffer[0..room]);
+    var changed = Writer.init(changed_buffer[0..space]);
+    var reference = Writer.init(reference_buffer[0..space]);
     const changed_failed = if (encode(prefix_size, &changed, high_bits, value)) false else |_| true;
     const reference_failed = if (encode_by_array(prefix_size, &reference, high_bits, value)) false else |_| true;
     const same_octets = std.mem.eql(u8, &changed_buffer, &reference_buffer);
     if (changed_failed == reference_failed and changed.offset == reference.offset and same_octets) return;
-    std.debug.print("first difference: prefix {d}, high bits {x}, value {d}, room {d}: encode {} {x}, reference {} {x}\n", .{
-        prefix_size, high_bits, value, room, changed_failed, changed.written(), reference_failed, reference.written(),
+    std.debug.print("first difference: prefix {d}, high bits {x}, value {d}, space {d}: encode {} {x}, reference {} {x}\n", .{
+        prefix_size, high_bits, value, space, changed_failed, changed.written(), reference_failed, reference.written(),
     });
     return error.TestUnexpectedResult;
 }
 
-/// Compares on `value` in each room from none to one byte past what its encoding needs.
-fn expect_same_in_every_room(comptime prefix_size: u4, high_bits: u8, value: u64) !void {
-    for (0..rooms) |room| try expect_same_encoding(prefix_size, high_bits, value, room);
+/// Compares on `value` in each space from none to one byte past what its encoding needs.
+fn expect_same_in_every_space(comptime prefix_size: u4, high_bits: u8, value: u64) !void {
+    for (0..spaces) |space| try expect_same_encoding(prefix_size, high_bits, value, space);
 }
 
 /// Compares at each value past the walked ones where an encoding gains a byte,
@@ -372,7 +372,7 @@ fn expect_same_at_boundaries(comptime prefix_size: u4, high_bits: u8) !void {
         const boundary = prefix_max(prefix_size) + group;
         if (boundary > constants.protocol.integer_value_max) return;
         if (boundary >= walked_values) {
-            for ([_]u64{ boundary - 1, boundary, boundary + 1 }) |value| try expect_same_in_every_room(prefix_size, high_bits, value);
+            for ([_]u64{ boundary - 1, boundary, boundary + 1 }) |value| try expect_same_in_every_space(prefix_size, high_bits, value);
         }
         if (group > constants.protocol.integer_value_max >> constants.protocol.integer_continuation_bits) return;
         group <<= constants.protocol.integer_continuation_bits;
@@ -383,13 +383,13 @@ fn expect_same_at_boundaries(comptime prefix_size: u4, high_bits: u8) !void {
 fn expect_same_at_prefix(comptime prefix_size: u4) !void {
     const caller_bits: u8 = ~prefix_max(prefix_size);
     for ([_]u8{ 0, caller_bits }) |high_bits| {
-        for (0..walked_values) |value| try expect_same_in_every_room(prefix_size, high_bits, value);
+        for (0..walked_values) |value| try expect_same_in_every_space(prefix_size, high_bits, value);
         try expect_same_at_boundaries(prefix_size, high_bits);
-        try expect_same_in_every_room(prefix_size, high_bits, constants.protocol.integer_value_max);
+        try expect_same_in_every_space(prefix_size, high_bits, constants.protocol.integer_value_max);
     }
 }
 
-test "encode writes what the reference writes, at every prefix size, value and room" {
+test "encode writes what the reference writes, at every prefix size, value and space" {
     inline for (constants.protocol.integer_prefix_bits_min..constants.protocol.integer_prefix_bits_max + 1) |prefix_size| {
         try expect_same_at_prefix(prefix_size);
     }

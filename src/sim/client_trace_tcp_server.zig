@@ -22,7 +22,7 @@ const Direction = link_module.Direction;
 
 /// Bytes of the records the client sent and the server has not opened, of the plaintext they
 /// opened, of what the server writes, and of one sealed write: each holds several records, and a
-/// provider opens a record only into room for all that follows its header (RFC 9846 §5.2).
+/// provider opens a record only into space for all that follows its header (RFC 9846 §5.2).
 const record_len_max: usize = tls_provider.constants.protocol.record_ciphertext_len_max;
 const input_len: usize = records_held * record_len_max;
 const plain_len: usize = records_held * record_len_max;
@@ -98,7 +98,7 @@ pub const TcpServer = struct {
     }
 
     /// Takes as many of the bytes the client sent as its input holds, and returns how many. The
-    /// rest stays in the link, as TCP keeps what a receiver has no room for (RFC 9293 §3.8.6). A
+    /// rest stays in the link, as TCP keeps what a receiver has no space for (RFC 9293 §3.8.6). A
     /// server that stopped takes every byte and keeps none.
     pub fn take(server: *TcpServer, octets: []const u8) usize {
         if (!server.running) return octets.len;

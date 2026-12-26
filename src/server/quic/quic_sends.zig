@@ -187,7 +187,7 @@ pub fn fire(connection: *QuicConnection, now_ns: u64) ?Timeout {
 }
 
 /// RFC 9114 §4.1.1: a server that abandons a response "SHOULD abort its response stream with the
-/// error code H3_REQUEST_CANCELLED". The caller reads `cancelled` for a request it still hears
+/// error code H3_REQUEST_CANCELLED". The caller reads `cancelled` for a request it still receives
 /// of. The stream is reset, so the next `look` finds its response holding nothing.
 fn cancel_stream(connection: *QuicConnection, index: usize) void {
     const record = &connection.requests.records[index];

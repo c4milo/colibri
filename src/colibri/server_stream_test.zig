@@ -1,5 +1,5 @@
 //! The tests of a long response through a `colibri.Server`'s router (design §8 step 46): a struct
-//! route writes sixteen times the router's room for a response through `body()`, and a
+//! route writes sixteen times the router's space for a response through `body()`, and a
 //! `colibri.Client` reads it whole and in order over h11, h2 and h3. Decision 150 ruling 7 lets
 //! these tests bind loopback.
 const std = @import("std");

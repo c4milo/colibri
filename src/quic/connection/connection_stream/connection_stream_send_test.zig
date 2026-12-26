@@ -255,7 +255,7 @@ test "decision 131: a packet carries at most stream_frames_per_packet_max STREAM
     try testing.expectEqual(1, stream_ranges.count(try record_kept(second)));
 }
 
-test "INV-33: a ring with no room left sends one STREAM frame a packet" {
+test "INV-33: a ring with no capacity left sends one STREAM frame a packet" {
     open_pair(.{});
     var body: Body = .{ .len = tiny_body_len };
     _ = try open_supplied(tiny_body_len, true);
@@ -433,7 +433,7 @@ test "§2.1, §3.1: octets are supplied only on a stream this endpoint may still
     try testing.expectError(stream_send.Error.NotWritable, stream_send.supply(&client, other, 1, false));
 }
 
-test "§19.8: a packet with no room for a STREAM frame's header leaves the bytes unsent" {
+test "§19.8: a packet with no capacity for a STREAM frame's header leaves the bytes unsent" {
     open_pair(.{});
     var body: Body = .{ .len = short_body_len };
     const id = try open_supplied(short_body_len, true);

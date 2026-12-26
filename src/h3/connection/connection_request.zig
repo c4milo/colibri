@@ -64,7 +64,7 @@ pub const RequestStream = struct {
     head_request: bool = false,
     /// The decoder's insert count when the stream's section blocked (RFC 9204 §2.2.1), or null.
     blocked_at: ?u64 = null,
-    /// A Stream Cancellation the decoder has to send but had no room to queue (RFC 9204 §2.2.2.2).
+    /// A Stream Cancellation the decoder has to send but had no space to queue (RFC 9204 §2.2.2.2).
     cancellation_unqueued: bool = false,
     /// Whether colibri has taken the stream's FIN (RFC 9000 §3.2), so its end comes next.
     fin_read: bool = false,
@@ -412,7 +412,7 @@ fn refuse_stream(connection: *Connection, transport: *QuicConnection, request: *
 }
 
 /// Has the QPACK decoder cancel the references the stream's sections held (RFC 9204 §2.2.2.2),
-/// and notes a Stream Cancellation it had no room to queue.
+/// and notes a Stream Cancellation it had no space to queue.
 pub fn queue_stream_cancellation(connection: *Connection, request: *RequestStream) void {
     request.cancellation_unqueued = connection.decoder.abandon_stream(request.id) == .write_instructions_first;
 }

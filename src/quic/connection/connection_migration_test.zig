@@ -374,7 +374,7 @@ test "decision 72: each challenge on a path awaiting validation repeats the late
     const recorded = client.recovery.table_of(.application).count();
     const resent = try send_into(&server, 0, due_ns);
     _ = try deliver(&client, resent, 0, server_address, due_ns);
-    // The client's PING is acknowledged, so its window has room for the PATH_RESPONSE.
+    // The client's PING is acknowledged, so its window has capacity for the PATH_RESPONSE.
     try testing.expect(client.recovery.table_of(.application).count() < recorded);
 }
 

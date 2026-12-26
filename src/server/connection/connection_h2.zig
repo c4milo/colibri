@@ -25,7 +25,7 @@ const version: event.Version = .{ .major = version_major, .minor = 0 };
 const version_major: u8 = 2;
 
 /// Reads frames from `plaintext` until one means something to the caller, h2 needs more bytes,
-/// or h2's pending replies must be written first and `output` has no room for them.
+/// or h2's pending replies must be written first and `output` has no space for them.
 pub fn receive(connection: *Connection, plaintext: []const u8, now_ns: u64) Error!ConnectionResult {
     const session = &connection.session.h2;
     // RFC 9113 §3.4: the server's SETTINGS "MUST be the first frame the server sends", so it goes
@@ -113,7 +113,7 @@ fn write_pending_first(connection: *Connection) void {
     // Most calls find nothing pending, and then `write_replies` writes nothing.
     if (!session.has_pending()) return;
     const update_due = session.window_update_due();
-    internal.note_pending_write(connection, session.write_replies(internal.room(connection)), update_due);
+    internal.note_pending_write(connection, session.write_replies(internal.space(connection)), update_due);
 }
 
 pub fn respond(connection: *Connection, id: Number, status: u16, fields: []const Field, end: bool) SendError!void {
@@ -126,7 +126,7 @@ pub fn respond(connection: *Connection, id: Number, status: u16, fields: []const
     // END_STREAM whatever the caller asked.
     const interim = status >= http.constants.protocol.status_code_min and status < @intFromEnum(http.Status.ok);
     if (!interim) try advertise(connection, stream_id);
-    const written = connection.session.h2.write_response(internal.room(connection), stream_id, status, fields, end and !interim) catch |failure| {
+    const written = connection.session.h2.write_response(internal.space(connection), stream_id, status, fields, end and !interim) catch |failure| {
         return send_error(connection, failure);
     };
     internal.wrote(connection, written);
@@ -139,14 +139,14 @@ pub fn respond(connection: *Connection, id: Number, status: u16, fields: []const
 fn advertise(connection: *Connection, stream_id: u32) SendError!void {
     if (connection.advert.sent) return;
     const value = connection.advert.value() orelse return;
-    const written = connection.session.h2.write_alt_svc(internal.room(connection), stream_id, value) catch |failure| {
+    const written = connection.session.h2.write_alt_svc(internal.space(connection), stream_id, value) catch |failure| {
         return send_error(connection, failure);
     };
     internal.wrote(connection, written);
     connection.advert.sent = true;
 }
 
-/// Writes as much of `octets` as the room and h2's windows allow, in as many DATA frames as the
+/// Writes as much of `octets` as the space and h2's windows allow, in as many DATA frames as the
 /// peer's largest frame cuts it into (https://github.com/c4milo/colibri/issues/91).
 pub fn write_body(connection: *Connection, id: Number, octets: []const u8, end: bool) SendError!usize {
     const stream_id = try stream_of(id);
@@ -154,7 +154,7 @@ pub fn write_body(connection: *Connection, id: Number, octets: []const u8, end: 
     var consumed: usize = 0;
     var written: usize = 0;
     for (0..constants.limits.data_frames_per_write_max) |_| {
-        const sent = connection.session.h2.write_data(internal.room(connection), stream_id, octets[consumed..], end) catch |failure| {
+        const sent = connection.session.h2.write_data(internal.space(connection), stream_id, octets[consumed..], end) catch |failure| {
             // A frame cut at the frame size leaves the stream open, so only the first call fails.
             assert(written == 0);
             return send_error(connection, failure);
@@ -164,10 +164,10 @@ pub fn write_body(connection: *Connection, id: Number, octets: []const u8, end: 
         consumed += sent.consumed;
         written += sent.written;
         // RFC 9113 §4.2: the frame stopped at the peer's SETTINGS_MAX_FRAME_SIZE, and the windows
-        // and the room may take another.
+        // and the space may take another.
         if (sent.short_by != .frame_size) break;
     }
-    // RFC 9113 §6.9: no window, or no room for a frame, and nothing moved.
+    // RFC 9113 §6.9: no window, or no space for a frame, and nothing moved.
     if (written == 0) return error.Blocked;
     // h2 sets END_STREAM on the frame that carries the last byte, and only then.
     if (end and consumed == octets.len) connection.done_unreported.push(id);
@@ -178,7 +178,7 @@ pub fn write_trailers(connection: *Connection, id: Number, fields: []const Field
     const stream_id = try stream_of(id);
     try check_count(fields);
     write_pending_first(connection);
-    const written = connection.session.h2.write_trailers(internal.room(connection), stream_id, fields) catch |failure| {
+    const written = connection.session.h2.write_trailers(internal.space(connection), stream_id, fields) catch |failure| {
         return send_error(connection, failure);
     };
     internal.wrote(connection, written);
@@ -240,7 +240,7 @@ fn send_error(connection: *const Connection, failure: h2.Connection.SendError) S
 pub fn write_continue(connection: *Connection, id: Number) SendError!usize {
     const stream_id = try stream_of(id);
     write_pending_first(connection);
-    return connection.session.h2.write_response(internal.room(connection), stream_id, continue_status, &.{}, false) catch |failure| {
+    return connection.session.h2.write_response(internal.space(connection), stream_id, continue_status, &.{}, false) catch |failure| {
         return send_error(connection, failure);
     };
 }

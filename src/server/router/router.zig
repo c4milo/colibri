@@ -63,7 +63,7 @@ const router_pool_form = @import("router_pool_form.zig");
 ///   `on_request`. The body comes after the head.
 /// - `on_data`, which a route may leave out, takes the `*server.RequestBodyStream` of the body
 ///   and the response, at each body event.
-/// - `next`, which a route may leave out, takes the response, while the response has room.
+/// - `next`, which a route may leave out, takes the response, while the response has space.
 /// - `on_timer`, which a route may leave out, takes the response, once the request's timer passed.
 /// - `on_finished`, which a route may leave out, takes the request's result.
 ///

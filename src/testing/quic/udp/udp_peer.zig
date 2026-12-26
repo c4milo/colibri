@@ -142,7 +142,7 @@ pub fn version_negotiation(datagram: []const u8, output: []u8) ?[]const u8 {
     const long = invariant.read_long(datagram) catch return null;
     // RFC 8999 §6: a Version Negotiation packet is never answered with one, and RFC 9000 §6.1: a
     // version the server accepts starts a connection instead.
-    if (long.is_version_negotiation() or quic.version.speaks(long.version)) return null;
+    if (long.is_version_negotiation() or quic.version.is_supported(long.version)) return null;
     if (datagram.len < quic.constants.protocol.datagram_len_min) return null;
     var writer = quic.core.Writer.init(output);
     // RFC 9000 §17.2.1: the server "SHOULD set the most significant bit of this field (0x40) to
@@ -288,7 +288,7 @@ const test_id: [test_id_len]u8 = @splat(test_id_octet);
 const test_payload_len: usize = 20;
 var test_packet: [quic.constants.protocol.datagram_len_min]u8 = undefined;
 
-/// A long header of `long_type` followed by its payload's room, as colibri writes one. Test-only.
+/// A long header of `long_type` followed by its payload's space, as colibri writes one. Test-only.
 fn long_packet(long_type: quic.packet.header.LongType) ![]const u8 {
     var writer = quic.core.Writer.init(&test_packet);
     try quic.packet.header_write.write_long(&writer, .{

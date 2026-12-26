@@ -38,8 +38,8 @@ pub fn handshake(connection: *Connection, input: []u8, now_ns: u64) usize {
     // chapulin writes all that a call has to send, a ClientHello or the alert of a refused flight,
     // and the output holds every flight the handshake writes before a send
     // (`constants.limits.flights_max`).
-    assert(internal.room(connection).len >= constants.limits.flight_len_max);
-    const progress = connection.tls_client.handshake(input, internal.room(connection)) catch {
+    assert(internal.space(connection).len >= constants.limits.flight_len_max);
+    const progress = connection.tls_client.handshake(input, internal.space(connection)) catch {
         // RFC 9846 §6.2: what the refused handshake wrote ends with the alert that says why, and
         // the connection closes once `send` has written it.
         connection.output_len += connection.tls_client.failure_written();
@@ -166,8 +166,8 @@ fn open_records(connection: *Connection, input: []u8, now_ns: u64) Taken {
         // KeyUpdate's answer "prior to sending its next Application Data record". The provider
         // writes the answer in front of that record, so this loop opens records while it is unsent.
         if (connection.peer_closed or connection.stopped) return taken;
-        const room = connection.plain_in[connection.plain_in_len..];
-        const record = decrypt(connection, input[taken.consumed..], room, now_ns) catch |failure| switch (failure) {
+        const space = connection.plain_in[connection.plain_in_len..];
+        const record = decrypt(connection, input[taken.consumed..], space, now_ns) catch |failure| switch (failure) {
             // The protocol has not read enough of what earlier records held.
             error.NoSpaceLeft => return taken,
             // An h2 connection error with its GOAWAY queued, or TLS failed with its alert unsent.

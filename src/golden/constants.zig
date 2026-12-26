@@ -42,6 +42,6 @@ comptime {
     assert(decoded_len_max >= case_len_max);
 }
 
-test "a manifest line has room for the longest case's parameters" {
+test "a manifest line has space for the longest case's parameters" {
     try std.testing.expect(case_len_max * 2 < manifest_len_max / cases_per_format_max);
 }

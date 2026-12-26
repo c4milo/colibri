@@ -11,7 +11,7 @@
 //! which the section limit colibri advertises bounds.
 //!
 //! DATA is bounded by four things at once: what the connection's send window holds, what the
-//! stream's holds (§6.9.1), what one frame carries and what the caller's buffer has room for. The
+//! stream's holds (§6.9.1), what one frame carries and what the caller's buffer has space for. The
 //! call writes what all four allow and says how much of the payload that was, and which of them
 //! held it short, so a caller loops until the whole payload is sent or a call sends nothing, and
 //! waits for a WINDOW_UPDATE when a window held it. Once the peer has sent a small increment, a
@@ -62,7 +62,7 @@ pub const Error = error{
 
 /// What `write_data` did: the bytes of the payload it sent, and the bytes it wrote.
 pub const DataWritten = struct {
-    /// Bytes of the caller's payload that went into frames. 0 means no window or no room.
+    /// Bytes of the caller's payload that went into frames. 0 means no window or no space.
     consumed: usize,
     /// Bytes written into the caller's buffer, headers included.
     written: usize,
@@ -96,7 +96,7 @@ pub fn write_response(
     const block = try encode_response(target, block_space(output), code, fields);
     const written = try frame_block(target, output, stream_id, block.len, end_stream);
     // RFC 7541 §4.2: the block is on its way, so the capacity its size updates named is the
-    // peer's now. A block refused for room is never declared, and the next one carries them again.
+    // peer's now. A block refused for space is never declared, and the next one carries them again.
     target.encoder.commit_block();
     const verdict = stream.on_send(record.state, record.closed, .headers, end_stream, target.role, record.peer_initiated);
     target.streams.transition(record, verdict, .send, .headers, end_stream);
@@ -146,23 +146,23 @@ pub fn write_data(
     // none before its final response.
     if (!record.final_sent) return error.SectionOutOfOrder;
     const next = connection_send_window.sendable(target, record, output.len, payload.len);
-    const room = next.len;
+    const space = next.len;
     // A frame that carries nothing and ends nothing is one RFC 9113 §6.1 has no use for.
-    if (room == 0 and !(payload.len == 0 and end_stream)) return .{ .consumed = 0, .written = 0, .short_by = next.short_by };
-    const last = room == payload.len;
+    if (space == 0 and !(payload.len == 0 and end_stream)) return .{ .consumed = 0, .written = 0, .short_by = next.short_by };
+    const last = space == payload.len;
     const flag = end_stream and last;
     var writer = Writer.init(output);
     // RFC 9113 §4.1: a frame is its header and its whole payload, so a buffer that holds less
     // holds no frame at all.
-    frame.write_data(&writer, stream_id, payload[0..room], flag, 0) catch return error.OutputTooSmall;
-    spend_windows(target, record, @intCast(room));
+    frame.write_data(&writer, stream_id, payload[0..space], flag, 0) catch return error.OutputTooSmall;
+    spend_windows(target, record, @intCast(space));
     const verdict = stream.on_send(record.state, record.closed, .data, flag, target.role, record.peer_initiated);
     target.streams.transition(record, verdict, .send, .data, flag);
-    return .{ .consumed = room, .written = writer.written().len, .short_by = next.short_by };
+    return .{ .consumed = space, .written = writer.written().len, .short_by = next.short_by };
 }
 
 /// Ends one stream with a RST_STREAM the caller asked for (RFC 9113 §6.4). The stream's record
-/// holds the unsent frame and `write_pending` writes it, so the call needs no room in the reply
+/// holds the unsent frame and `write_pending` writes it, so the call needs no space in the reply
 /// queue: a caller may reset every stream it holds between two writes (decision 113,
 /// `streams_reset.zig`).
 pub fn reset(target: *Connection, stream_id: u32, error_code: u32) Error!void {
@@ -255,8 +255,8 @@ pub fn block_frames_len(target: *const Connection, block_len: usize) usize {
 /// caller's buffer after the HEADERS frame's header, at most `send_block_len_max` bytes.
 pub fn block_space(output: []u8) []u8 {
     if (output.len <= constants.protocol.frame_header_len) return output[0..0];
-    const room = output[constants.protocol.frame_header_len..];
-    return room[0..@min(room.len, constants.limits.send_block_len_max)];
+    const space = output[constants.protocol.frame_header_len..];
+    return space[0..@min(space.len, constants.limits.send_block_len_max)];
 }
 
 /// Cuts the block of `block_len` bytes that `block_space(output)` holds into a HEADERS frame and
@@ -389,7 +389,7 @@ test "the connection's window bounds a send as the stream's does (§6.9.1)" {
     try start_server();
     _ = try feed_request(1, "/", true);
     _ = try write_response(test_connection, test_output, 1, 200, &.{}, false);
-    // The stream has room for the whole body and the connection has room for three bytes.
+    // The stream has space for the whole body and the connection has space for three bytes.
     test_connection.send_window = @import("../window.zig").Window.init(3);
     var body: [8]u8 = @splat('x');
     const sent = try write_data(test_connection, test_output, 1, &body, true);
@@ -422,7 +422,7 @@ test "a field block longer than one frame is cut into a HEADERS frame and a CONT
     try testing.expectEqual(constants.protocol.flag_end_headers, second[4]);
 }
 
-test "a send RFC 9113 §5.1 forbids writes nothing, and so does a buffer with no room" {
+test "a send RFC 9113 §5.1 forbids writes nothing, and so does a buffer with no space" {
     try start_server();
     _ = try feed_request(1, "/", true);
     _ = try write_response(test_connection, test_output, 1, 200, &.{}, true);
@@ -492,7 +492,7 @@ test "RFC 7541 §4.2: a table-size change is declared once and not repeated on t
 
 test {
     _ = @import("connection_send_trailers_test.zig");
-    _ = @import("connection_send_room_test.zig");
+    _ = @import("connection_send_space_test.zig");
     _ = @import("connection_send_frame_test.zig");
     _ = @import("connection_send_fuzz.zig");
     _ = @import("connection_send_window.zig");

@@ -161,8 +161,8 @@ const Probe = struct {
         probe.has_unsent = false;
         const bytes = probe.engine.output_stream(probe.handle, probe.now_ns);
         if (bytes.len == 0) return false;
-        const room = probe.output.len - probe.output_used;
-        const kept = @min(room, bytes.len);
+        const space = probe.output.len - probe.output_used;
+        const kept = @min(space, bytes.len);
         @memcpy(probe.output[probe.output_used..][0..kept], bytes[0..kept]);
         probe.output_used += kept;
         probe.engine.sent_stream(probe.handle, bytes.len, probe.now_ns);

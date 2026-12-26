@@ -44,7 +44,7 @@ const kinds = std.meta.fields(Kind).len;
 pub fn step(world: *World) Violation!Kind {
     const kind: Kind = @enumFromInt(world.random.below(kinds));
     switch (kind) {
-        .send => try send(world, world.pick(usize, &limits.send_rooms)),
+        .send => try send(world, world.pick(usize, &limits.send_spaces)),
         .send_burst => try send_burst(world),
         .deadline_instant => deadline_instant(world),
         .instant => instant(world),
@@ -66,18 +66,18 @@ pub fn step(world: *World) Violation!Kind {
     return kind;
 }
 
-/// Asks the subject for one datagram, into a room of `room_len` bytes. The program of a stalled
+/// Asks the subject for one datagram, into a space of `space_len` bytes. The program of a stalled
 /// seed asks for none.
-fn send(world: *World, room_len: usize) Violation!void {
+fn send(world: *World, space_len: usize) Violation!void {
     if (world.plan.shape == .stalled) return;
-    _ = try send_one(world, room_len);
+    _ = try send_one(world, space_len);
 }
 
 /// Calls `send` once, and returns whether it wrote a datagram.
-fn send_one(world: *World, room_len: usize) Violation!bool {
+fn send_one(world: *World, space_len: usize) Violation!bool {
     const subject = &world.subject;
     const silent = subject.connection.termination.permission() == .send_nothing;
-    const room = World.guarded(&world.output, room_len);
+    const space = World.guarded(&world.output, space_len);
     world.counts.sends += 1;
     const sent = Connection.send(
         &subject.connection,
@@ -86,19 +86,19 @@ fn send_one(world: *World, room_len: usize) Violation!bool {
         world.stream_provider(),
         .{},
         &subject.send_scratch,
-        room,
+        space,
         world.now_ns,
     ) catch |failure| {
-        try World.check_guard(&world.output, room_len, 0);
+        try World.check_guard(&world.output, space_len, 0);
         world.counts.send_errors += 1;
         world.fold_error(tag_send_failed, failure);
         return false;
     } orelse {
-        try World.check_guard(&world.output, room_len, 0);
-        world.fold(tag_send_nothing, room_len);
+        try World.check_guard(&world.output, space_len, 0);
+        world.fold(tag_send_nothing, space_len);
         return false;
     };
-    try World.check_guard(&world.output, room_len, sent.len);
+    try World.check_guard(&world.output, space_len, sent.len);
     // RFC 9000 §10.2.2: a draining endpoint sends no packet, and neither does a closed one.
     if (silent) return error.SentAfterDraining;
     world.note_sent(&sent);

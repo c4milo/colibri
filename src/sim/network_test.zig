@@ -229,7 +229,7 @@ fn drain_endpoint(now_ns: u64, to: Endpoint) void {
 }
 
 /// Datagrams one replay sends, and the interval between them: well under the delay range, so
-/// several are in flight at once and reordering has room to happen. Test-only.
+/// several are in flight at once and reordering has space to happen. Test-only.
 const test_replay_datagrams = 200;
 const test_replay_step_ns = 2_000_000;
 

@@ -33,7 +33,7 @@ var test_other_echo: h11_echo.Echo align(@alignOf(h11_echo.Echo)) = undefined;
 
 const test_input_len: usize = constants.echo_body_len_max + test_head_len_max;
 const test_output_len: usize = 4096;
-/// Room for a head of a request whose content is one past the echo's limit. Test-only.
+/// Space for a head of a request whose content is one past the echo's limit. Test-only.
 const test_head_len_max: usize = 128;
 /// An output smaller than any echo, so an echo goes out in slices. Test-only.
 const test_small_output_len: usize = 128;
@@ -79,9 +79,9 @@ fn step_over(index: usize, input: []u8, output: []u8) Stepped {
         const stepped = test_session.step(index, input[result.consumed..], true, test_now_ns);
         result.consumed += stepped.consumed;
         result.done = stepped.done;
-        const room = output[result.written..];
-        const taken = @min(room.len, stepped.to_send.len);
-        @memcpy(room[0..taken], stepped.to_send[0..taken]);
+        const space = output[result.written..];
+        const taken = @min(space.len, stepped.to_send.len);
+        @memcpy(space[0..taken], stepped.to_send[0..taken]);
         result.written += taken;
         // A socket whose connection closed sends every byte in flight before it reports them.
         if (stepped.to_send.len == 0 or (stepped.done and taken < stepped.to_send.len)) break;
@@ -303,10 +303,10 @@ test "an h2 peer that breaks the protocol gets a GOAWAY, and the session is done
     try testing.expectEqual(0, after.written);
 }
 
-test "an h2 response's body waits for room, and goes out with END_STREAM" {
+test "an h2 response's body waits for space, and goes out with END_STREAM" {
     _ = try fresh_session(.h2, null);
     _ = step(client_preface, &test_output);
-    // No room at all: the request is read and its answer waits to be written.
+    // No space at all: the request is read and its answer waits to be written.
     var cramped: [1]u8 = undefined;
     const first = step(get_frame(1), &cramped);
     try testing.expectEqual(get_frame(1).len, first.consumed);
@@ -439,13 +439,13 @@ fn content_length(head: []const u8) !usize {
 
 test "decision 176: a long echo goes out in slices, the rest of each after the part a send took" {
     _ = try fresh_session(.h11, &test_echo);
-    // An echo many times the room each step has.
+    // An echo many times the space each step has.
     const long_get = "GET /" ++ "a" ** 1200 ++ " HTTP/1.1\r\nHost: a\r\n\r\n";
     var gathered: usize = 0;
     var steps: usize = 0;
     for (0..test_output_len) |_| {
-        const room = test_output[gathered..][0..test_small_output_len];
-        const stepped = step_entry(0, if (steps == 0) long_get else "", room);
+        const space = test_output[gathered..][0..test_small_output_len];
+        const stepped = step_entry(0, if (steps == 0) long_get else "", space);
         if (stepped.written == 0) break;
         gathered += stepped.written;
         steps += 1;

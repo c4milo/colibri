@@ -175,7 +175,7 @@ pub fn Server(comptime options: server_options.ServerOptions) type {
             server_loop.reset(self, 0);
             self.engine_config = config.engine;
             assert(self.engine_config.tls == null);
-            // Decision 167: an identity served over TCP needs room for one TLS session at least.
+            // Decision 167: an identity served over TCP needs space for one TLS session at least.
             assert(config.identity == null or capacity.tcp_connections == 0 or
                 config.engine.tls_buffer.len >= server.Config.tls_buffer_len(1));
             self.stopping = .init(false);
@@ -429,7 +429,7 @@ test "decision 150: no identity serves cleartext" {
 }
 
 test "design §8 step 37c: a server with no QUIC connection holds no UDP socket and no batch" {
-    // It serves no h3, so the batches of a UDP socket are room that it never writes.
+    // It serves no h3, so the batches of a UDP socket are space that it never writes.
     const TcpAlone = Server(.{ .tcp_connections = 1, .quic_connections = 0, .reactor = .hosted });
     try testing.expectEqual(0, @sizeOf(@FieldType(TcpAlone, "udp")));
     try testing.expect(@sizeOf(TcpAlone) < @sizeOf(server_loop.Datagrams));

@@ -271,7 +271,7 @@ pub const Provider = struct {
 
     /// True when the handshake has selected exactly the "h2" identifier RFC 9113 §3.1 defines.
     /// Anything else, a missing selection included, is the same answer: h2 does not run here.
-    pub fn speaks_h2(provider: Provider) bool {
+    pub fn negotiated_h2(provider: Provider) bool {
         const selected = provider.negotiated_alpn() orelse return false;
         // RFC 9113 §3.1: "h2" is the two-byte sequence 0x68, 0x32.
         return std.mem.eql(u8, selected, &constants.protocol.alpn_h2);
@@ -355,15 +355,15 @@ test "a provider that selects h2 speaks h2, and every other answer does not" {
     table.handshake_complete = Fake.done;
     const provider: Provider = .{ .context = @ptrCast(&state), .vtable = &table };
     // RFC 9113 §3.1: nothing is selected yet, so h2 does not run.
-    try testing.expect(!provider.speaks_h2());
+    try testing.expect(!provider.negotiated_h2());
     try testing.expect(!provider.handshake_complete());
     state.selected = "http/1.1";
-    try testing.expect(!provider.speaks_h2());
+    try testing.expect(!provider.negotiated_h2());
     // RFC 9113 §3.2: the "h2c" identifier is never selected.
     state.selected = "h2c";
-    try testing.expect(!provider.speaks_h2());
+    try testing.expect(!provider.negotiated_h2());
     state.selected = &constants.protocol.alpn_h2;
     state.complete = true;
-    try testing.expect(provider.speaks_h2());
+    try testing.expect(provider.negotiated_h2());
     try testing.expect(provider.handshake_complete());
 }

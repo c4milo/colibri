@@ -251,7 +251,7 @@ test "decision 203: more spans than one request holds go out one request after a
     try testing.expect(collector.requests > 1);
 }
 
-test "decision 203: a busy collector gets the same request again, and the program hears nothing" {
+test "decision 203: a busy collector gets the same request again, and the program learns nothing" {
     const collector = &test_collector;
     try collector.start();
     collector.answer = "HTTP/1.1 503 Service Unavailable\r\ncontent-length: 0\r\n\r\n";
@@ -286,7 +286,7 @@ fn event_of(collector: *Collector, rounds: usize) !?TraceExporterEvent {
     return found;
 }
 
-test "decision 203: the program hears once that the collector is away, and once that it is back" {
+test "decision 203: the program receives once that the collector is away, and once that it is back" {
     const collector = &test_collector;
     try collector.start();
     collector.refuses_connection = true;
@@ -352,7 +352,7 @@ test "decision 206: a collector that reads nothing holds up one connection, and 
     try testing.expectEqual(1, collector.requests);
 }
 
-test "decision 203: the program hears how many spans had no place" {
+test "decision 203: the program learns how many spans had no place" {
     const collector = &test_collector;
     try collector.start();
     for (0..1000) |_| collector.add_span();

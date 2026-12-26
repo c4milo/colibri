@@ -17,7 +17,7 @@ const Body = send_test.Body;
 const testing = std.testing;
 
 const test_sent_at_ns: u64 = 1_000_000;
-/// Room for every stream a test completes at once.
+/// Capacity for every stream a test completes at once.
 const completed_max: usize = 4;
 
 /// The record the caller keeps for a packet `send` reported (RFC 9002 Appendix A.1.1).

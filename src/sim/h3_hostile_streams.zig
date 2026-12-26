@@ -14,18 +14,18 @@ const quic = @import("quic");
 const limits = sim.constants.h3_hostile;
 const protocol = quic.constants.protocol;
 
-/// The bytes after a room that a call must leave as they are, and the value they hold.
+/// The bytes after a space that a call must leave as they are, and the value they hold.
 pub const guard_len: usize = 8;
 pub const guard_byte: u8 = 0xa5;
 
-/// A room of `len` bytes at the front of `buffer`, with guard bytes set after it.
+/// A space of `len` bytes at the front of `buffer`, with guard bytes set after it.
 pub fn guarded(buffer: []u8, len: usize) []u8 {
     assert(len + guard_len <= buffer.len);
     @memset(buffer[len..][0..guard_len], guard_byte);
     return buffer[0..len];
 }
 
-/// Whether the guard bytes after a room of `len` bytes at the front of `buffer` are unchanged.
+/// Whether the guard bytes after a space of `len` bytes at the front of `buffer` are unchanged.
 pub fn guard_holds(buffer: []const u8, len: usize) bool {
     return std.mem.allEqual(u8, buffer[len..][0..guard_len], guard_byte);
 }
@@ -48,7 +48,7 @@ pub const Side = struct {
         side.ending = false;
     }
 
-    /// The bytes that are free, with room for the guard after them.
+    /// The bytes that are free, with space for the guard after them.
     pub fn free(side: *Side) []u8 {
         return side.bytes[side.len..];
     }

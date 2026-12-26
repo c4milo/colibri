@@ -471,19 +471,19 @@ test "a peer that reads nothing has read nothing when the server closes" {
     return error.TestUnexpectedResult;
 }
 
-/// A seed whose honest peer reads so slowly that the server's output has no room for the second
+/// A seed whose honest peer reads so slowly that the server's output has no space for the second
 /// and third answers' heads when they are due, and the seed's exchanges.
-const no_room_seed: u64 = 0x1f4c;
-const no_room_seed_requests: u8 = 3;
+const no_space_seed: u64 = 0x1f4c;
+const no_space_seed_requests: u8 = 3;
 
-test "an answer whose head finds no room is written once the peer has read, and its exchange ends whole" {
-    const result = try run_seed(&check_storage, no_room_seed);
-    try std.testing.expectEqual(no_room_seed_requests, result.record.requests_done);
-    // The first answer found room, and the second and third waited for bytes of the answers
+test "an answer whose head finds no space is written once the peer has read, and its exchange ends whole" {
+    const result = try run_seed(&check_storage, no_space_seed);
+    try std.testing.expectEqual(no_space_seed_requests, result.record.requests_done);
+    // The first answer found space, and the second and third waited for bytes of the answers
     // before them to leave the output.
     const answers = result.record.app.answers;
     try std.testing.expectEqual([_]bool{ false, true, true }, [_]bool{
-        answers[0].waited_for_room, answers[1].waited_for_room, answers[2].waited_for_room,
+        answers[0].waited_for_space, answers[1].waited_for_space, answers[2].waited_for_space,
     });
 }
 

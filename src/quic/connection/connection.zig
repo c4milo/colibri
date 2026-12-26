@@ -368,7 +368,7 @@ pub const Connection = struct {
         // RFC 9000 §5.2: "a non-zero-length Destination Connection ID corresponding to an
         // existing connection", which is one this endpoint issued (§5.1).
         if (connection.local_ids.sequence_number_of(dcid) != null) return true;
-        // RFC 9000 §7.2: until a client hears from the server it addresses the value it chose,
+        // RFC 9000 §7.2: until a client receives from the server it addresses the value it chose,
         // so a server also answers to that one. A client never chose its own address.
         if (connection.role != .server) return false;
         // RFC 9000 §17.2.5.2: after a Retry, the client addresses the Retry's Source Connection

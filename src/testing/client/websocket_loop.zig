@@ -100,7 +100,7 @@ fn on_socket(happened: pool_tcp.Happened, now_ns: u64) void {
         // connection that never started, so the socket closes here.
         .connected => pool.start_tcp(tcp_connection, now_seconds, null) catch tcp.close(&loop),
         // The server closed the socket, or it failed. RFC 6455 §7.1.1: the server closes first.
-        // The pool reads each byte that the socket read before the close, and then hears of it.
+        // The pool reads each byte that the socket read before the close, and then learns of it.
         .failed, .open_failed => {
             if (tcp.input_len > 0) tcp.consume(drain(.{ .stream = .{ .connection = tcp_connection, .bytes = tcp.unread() } }, now_ns));
             websocket_tunnel.on_transport_closed();
@@ -190,9 +190,9 @@ fn send_stream(now_ns: u64) bool {
     // Bounded: each pass writes a byte, or stops.
     for (0..constants.steps_per_read_max) |_| {
         if (!tcp.carrying()) return wrote;
-        const room = tcp.room();
-        if (room.len == 0) return wrote;
-        const written = pool.send_stream(tcp_connection, room, now_ns);
+        const space = tcp.space();
+        if (space.len == 0) return wrote;
+        const written = pool.send_stream(tcp_connection, space, now_ns);
         if (written == 0) return wrote;
         tcp.wrote(written);
         wrote = true;

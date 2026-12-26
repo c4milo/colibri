@@ -157,10 +157,10 @@ fn fill(random: *Random, octets: []u8) u32 {
     // Every pass writes at least one byte.
     for (0..len) |_| {
         if (index == len) break;
-        const room = len - index;
-        if (index >= copy_len_min and room >= copy_len_min and random.below(copy_one_in) == 0) {
+        const space = len - index;
+        if (index >= copy_len_min and space >= copy_len_min and random.below(copy_one_in) == 0) {
             const distance: usize = @intCast(random.between(1, @min(index, limits.copy_distance_max)));
-            const run: usize = @intCast(random.between(copy_len_min, @min(room, limits.copy_len_max)));
+            const run: usize = @intCast(random.between(copy_len_min, @min(space, limits.copy_len_max)));
             for (0..run) |offset| octets[index + offset] = octets[index + offset - distance];
             index += run;
         } else {

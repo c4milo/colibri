@@ -33,7 +33,7 @@ pub const Error = error{
     ConnectionFailed,
     /// An endpoint reported a reset, a refusal, a GOAWAY or a message the run never sends.
     EventUnexpected,
-    /// A write call failed for a reason other than room or window.
+    /// A write call failed for a reason other than space or window.
     WriteRefused,
     /// A byte of the body arrived out of its place.
     BodyMismatch,
@@ -93,9 +93,9 @@ const Link = struct {
         link.taken = 0;
     }
 
-    /// The room the direction has in this step: what is left of the step's bytes, and of its
+    /// The space the direction has in this step: what is left of the step's bytes, and of its
     /// storage once the bytes in flight move to its front.
-    fn room(link: *Link) []u8 {
+    fn space(link: *Link) []u8 {
         if (link.start > 0) {
             @memmove(link.octets[0 .. link.end - link.start], link.octets[link.start..link.end]);
             link.end -= link.start;
@@ -105,7 +105,7 @@ const Link = struct {
         return link.octets[link.end..][0..len];
     }
 
-    /// Takes the `written` bytes at the front of `room`, due at `due_ns`.
+    /// Takes the `written` bytes at the front of `space`, due at `due_ns`.
     fn put(link: *Link, written: usize, due_ns: u64) void {
         if (written == 0) return;
         const len: u32 = @intCast(written);
@@ -122,7 +122,7 @@ const Link = struct {
         link.segment_count += 1;
     }
 
-    /// Moves the bytes due by `now_ns` into `input`, as far as it has room.
+    /// Moves the bytes due by `now_ns` into `input`, as far as it has space.
     fn deliver(link: *Link, now_ns: u64, input: *Input) void {
         link.taken = 0;
         while (link.segment_count > 0 and link.segments[0].due_ns <= now_ns) {
@@ -244,7 +244,7 @@ pub const Storage = struct {
     /// fit.
     fn write_pending(storage: *Storage, side: Side) bool {
         const link = storage.link_from(side);
-        const written = storage.endpoint_of(side).connection.write_pending(link.room(), storage.now_ns);
+        const written = storage.endpoint_of(side).connection.write_pending(link.space(), storage.now_ns);
         link.put(written, storage.now_ns + limits.one_way_ns);
         return written > 0;
     }
@@ -296,7 +296,7 @@ pub const Storage = struct {
         if (!client.headed) {
             const download = storage.transfer == .download;
             const request = if (download) &download_request else &upload_request;
-            const sent = client.connection.write_request(storage.to_server.room(), request, &.{}, &.{}, download) catch return error.WriteRefused;
+            const sent = client.connection.write_request(storage.to_server.space(), request, &.{}, &.{}, download) catch return error.WriteRefused;
             if (sent.stream_id != stream_id) return error.WriteRefused;
             storage.to_server.put(sent.written, storage.now_ns + limits.one_way_ns);
             client.headed = true;
@@ -314,8 +314,8 @@ pub const Storage = struct {
         // A download's answer goes at the request's head, and an upload's once the body ended.
         const may_answer = server.head_read and (download or server.ended_read);
         if (may_answer and !server.headed) {
-            const written = server.connection.write_response(storage.to_client.room(), stream_id, status_ok, &.{}, !download) catch |failure| {
-                // A step whose room is spent leaves the head for the next one.
+            const written = server.connection.write_response(storage.to_client.space(), stream_id, status_ok, &.{}, !download) catch |failure| {
+                // A step whose space is spent leaves the head for the next one.
                 if (failure == error.OutputTooSmall) return;
                 return error.WriteRefused;
             };
@@ -326,7 +326,7 @@ pub const Storage = struct {
         _ = storage.write_pending(.server);
     }
 
-    /// Writes the body's next DATA frames from `side` while the windows and the step's room let
+    /// Writes the body's next DATA frames from `side` while the windows and the step's space let
     /// some go.
     fn send_body(storage: *Storage, side: Side) Error!void {
         const endpoint = storage.endpoint_of(side);
@@ -336,7 +336,7 @@ pub const Storage = struct {
             const offset = endpoint.sent % limits.pattern_period;
             const len = @min(limits.chunk_len_max, limits.body_len - endpoint.sent);
             const end = endpoint.sent + len == limits.body_len;
-            const sent = endpoint.connection.write_data(link.room(), stream_id, pattern[offset..][0..len], end) catch return error.WriteRefused;
+            const sent = endpoint.connection.write_data(link.space(), stream_id, pattern[offset..][0..len], end) catch return error.WriteRefused;
             if (sent.written == 0) return;
             link.put(sent.written, storage.now_ns + limits.one_way_ns);
             endpoint.sent += @intCast(sent.consumed);

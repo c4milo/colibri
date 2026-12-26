@@ -64,7 +64,7 @@ pub const Worker = struct {
     decoded: [constants.h11_decoded_len]u8,
     /// The encoders the worker's connections code responses with under `--coded` (decision 101).
     encoders: server.EncoderPool(.{ .count = constants.encoders_per_worker, .level = server.constants.policy.encoder_level_default }),
-    /// Room for a TLS session for each of the worker's connections, which its engine takes under
+    /// Space for a TLS session for each of the worker's connections, which its engine takes under
     /// `--tls` (decision 167).
     tls_buffer: [server.Config.tls_buffer_len(constants.connections_per_worker_max)]u8,
     /// What the worker's engine serves under: the identity or none, the versions, and the
@@ -248,7 +248,7 @@ fn on_event(worker: *Worker, event: rotor.Event, now_ns: u64) void {
 /// Takes the end of the send of the socket at `index`, and hands the engine what the send took.
 /// The engine returns no more bytes for a connection it closed (decision 176 as amended). So a
 /// socket whose connection closed sends the rest of the bytes in flight first, from where the
-/// engine holds them, and the engine hears of the bytes once they are all out or the socket failed.
+/// engine holds them, and the engine learns of the bytes once they are all out or the socket failed.
 fn end_send(worker: *Worker, index: usize, event: rotor.Event, now_ns: u64) void {
     const socket = &worker.sockets[index];
     const held = socket.outgoing;
@@ -334,8 +334,8 @@ fn serve_entry(worker: *Worker, index: usize, now_ns: u64) void {
 }
 
 /// Begins the send of the unsent records of the TLS connection of the socket at `index`
-/// (decision 176). The call seals the connection's output, which frees its room, and the engine
-/// then reports what the room brings. So the worker calls it once every entry of the turn was
+/// (decision 176). The call seals the connection's output, which frees its space, and the engine
+/// then reports what the space brings. So the worker calls it once every entry of the turn was
 /// stepped: no step of the turn reads those events before the socket sends (design §8 step 80).
 /// A socket that holds bytes in flight begins no other send, and a stopped socket sends no more.
 pub fn begin_send_sealed(worker: *Worker, index: usize) void {

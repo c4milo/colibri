@@ -30,7 +30,7 @@ pub const example_key: frame.MaskKey = "\x37\xfa\x21\x3d".*;
 
 /// Bytes of a peer that a feed holds between two calls: a header and a control frame whole.
 const held_len = 512;
-/// Room for decompressed bytes of one call.
+/// Space for decompressed bytes of one call.
 const decoded_len = 64;
 /// Calls of `receive` one feed makes at most.
 const steps_max = 65536;
@@ -75,7 +75,7 @@ pub fn connection_of(role: Role, agreed: bool, message_len_max: u64) Connection 
 }
 
 /// The unsent frame of a connection, or no byte.
-pub fn unsent_frame_of(connection: *Connection, output: *[frame_room]u8) []const u8 {
+pub fn unsent_frame_of(connection: *Connection, output: *[frame_space]u8) []const u8 {
     const key: ?frame.MaskKey = if (connection.role == .client) example_key else null;
     return output[0..connection.write_pending(output, key)];
 }
@@ -163,7 +163,7 @@ pub fn expect_failure(connection: *Connection, bytes: []const u8, failure: Conne
     try std.testing.expectError(error.ConnectionFailed, feed(connection, bytes, bytes.len + 1, &log));
     try std.testing.expectEqual(@as(?Connection.Failure, failure), connection.failure);
     try std.testing.expect(connection.has_unsent_frames());
-    var output: [frame_room]u8 = undefined;
+    var output: [frame_space]u8 = undefined;
     const key: ?frame.MaskKey = if (connection.role == .client) example_key else null;
     const written = connection.write_pending(&output, key);
     const read = (try frame.read_header(output[0..written])).?;
@@ -176,5 +176,5 @@ pub fn expect_failure(connection: *Connection, bytes: []const u8, failure: Conne
     try std.testing.expectError(error.ConnectionFailed, feed(connection, "", 1, &log));
 }
 
-/// Room for one control frame.
-pub const frame_room = 256;
+/// Space for one control frame.
+pub const frame_space = 256;

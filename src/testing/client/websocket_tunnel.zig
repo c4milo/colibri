@@ -271,14 +271,14 @@ pub fn report() bool {
 
 /// Writes what the step sends into `frames`.
 fn take_step() !void {
-    const room = frames[frames_used..];
+    const space = frames[frames_used..];
     switch (steps[step]) {
         .message => |message| try write_message(message),
         .ask_ping => try write_message(.{ .kind = .text, .bytes = ping_request }),
         // RFC 6455 §5.5.2: a Ping may carry application data.
-        .ping => frames_used += connection.write_ping(room, ping_payload, mask_key()) catch return error.WorkUnfinished,
+        .ping => frames_used += connection.write_ping(space, ping_payload, mask_key()) catch return error.WorkUnfinished,
         // RFC 6455 §7.4.1: 1000, a normal closure.
-        .close => frames_used += connection.write_close(room, .{ .code = .normal, .reason = close_reason }, mask_key()) catch return error.WorkUnfinished,
+        .close => frames_used += connection.write_close(space, .{ .code = .normal, .reason = close_reason }, mask_key()) catch return error.WorkUnfinished,
     }
 }
 

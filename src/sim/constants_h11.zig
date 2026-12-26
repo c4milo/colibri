@@ -25,8 +25,8 @@ const coded_len_margin: u32 = 64;
 /// The longest chunk of coded bytes (RFC 9112 §7.1).
 pub const chunk_len_max: u32 = 24;
 
-/// The most bytes of room one call to `receive` gets for decoding, drawn from one up.
-pub const room_max: u32 = 48;
+/// The most bytes of space one call to `receive` gets for decoding, drawn from one up.
+pub const space_max: u32 = 48;
 
 /// One gzip body in this many is written as two members (RFC 1952 §2.2).
 pub const two_members_one_in: u64 = 3;
@@ -57,7 +57,7 @@ const trace_lines_beside_messages: u32 = 3;
 
 comptime {
     assert(messages_max > 0 and body_len_max > copy_len_max);
-    assert(chunk_len_max > 0 and room_max > 0);
+    assert(chunk_len_max > 0 and space_max > 0);
     // A chunk's size fits the four hex digits the framing counts.
     assert(chunk_len_max < 1 << 16);
     assert(two_members_one_in > 0 and defect_one_in > 0);

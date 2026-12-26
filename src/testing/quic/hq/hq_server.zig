@@ -99,8 +99,8 @@ pub const Server = struct {
 
     /// Reads what has arrived of the request line, and answers once the client's side ended.
     fn read_line(server: *Server, connection: *Connection, request: *Request) Error!void {
-        const room = request.line[request.line_len..];
-        const read = quic.Connection.read(connection, request.id, room) catch {
+        const space = request.line[request.line_len..];
+        const read = quic.Connection.read(connection, request.id, space) catch {
             // The client reset the stream, so there is no request to answer.
             request.* = .{};
             return;

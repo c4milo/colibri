@@ -3,7 +3,7 @@
 //! again into memory whose bytes the engine released. The engine releases bytes at once over h11
 //! and h2, which copy them inside `write_body`, and for a coded h3 response, whose encoder copies
 //! them. It releases the bytes of an uncoded h3 response once the peer acknowledged them (RFC 9000
-//! §3.1). Each function here is the slow path of a write that found no room, or of a cut that
+//! §3.1). Each function here is the slow path of a write that found no space, or of a cut that
 //! found a run in every slot. The root exports none of it.
 //!
 //! A cut that finds no free slot adds its bytes to the newest run (the owner's ruling of
@@ -117,7 +117,7 @@ fn extend_newest(response: *Response, written: usize) bool {
 }
 
 /// Places the writer over a free region of `need` bytes at least: after the newest run, or from
-/// the region's start up to the oldest run the engine holds. Returns false when neither has room.
+/// the region's start up to the oldest run the engine holds. Returns false when neither has space.
 fn select(response: *Response, need: usize) bool {
     const low = response.header_len;
     const high = response.memory.len;

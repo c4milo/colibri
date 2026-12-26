@@ -339,7 +339,7 @@ test "decision 205: the objects go on while other work of the reactor never ends
     for (0..connections) |_| try handler.request("/");
     const runs_before = Busy.runs;
     try testing.expectEqual(0, try reactor.tick(&events, 0));
-    // The client's turn wrote a send for each socket that it stepped, and the group owes a unit for
+    // The client's turn wrote a send for each socket that it stepped, and the group has to send a unit for
     // each. So the whole next tick goes to the other work, although the server has a turn queued.
     try testing.expectEqual(busy.len - 1, Busy.runs - runs_before);
     test_server.host.ask_turn();

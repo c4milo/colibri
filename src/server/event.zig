@@ -313,7 +313,7 @@ pub const Done = struct {
     user_data: usize = 0,
 };
 
-/// A response whose last write took fewer bytes than it was given, or found no room, can take
+/// A response whose last write took fewer bytes than it was given, or found no space, can take
 /// more (decision 119).
 pub const Writable = struct {
     id: RequestId,

@@ -81,7 +81,7 @@ const FalseRequest = enum { old_stream, even_stream, malformed, block_open };
 /// One GOAWAY a peer draws in this many resets; the others are RST_STREAM.
 const goaway_one_in: u64 = 8;
 
-/// The frames of one message, written into the room a peer's socket has left.
+/// The frames of one message, written into the space a peer's socket has left.
 const Out = struct {
     writer: core.Writer,
     fits: bool = true,

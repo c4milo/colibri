@@ -2,11 +2,11 @@
 //! keeps the contract its doc comment states, since a program that breaks one is in error and
 //! colibri may halt on it. What the seed chooses is the order and the values: a call between any
 //! two pieces of the peer's bytes, a response before the request ended, a second response, a
-//! body piece with no body or after its end, a room of any length, and each call on a
+//! body piece with no body or after its end, a space of any length, and each call on a
 //! connection that failed or closed (decision 187 rulings 1 and 2).
 //!
 //! The contracts the driver keeps:
-//!   - `receive` gets the bytes it did not consume again, at the start of its input, and room to
+//!   - `receive` gets the bytes it did not consume again, at the start of its input, and space to
 //!     decode into when the connection has a decoder pool (decision 98);
 //!   - `write_request` is a client's call and `write_response` a server's;
 //!   - a server's program sets `request_body` to `.keep_reading` before `write_response` alone.
@@ -67,7 +67,7 @@ const statuses_taken: usize = 9;
 
 const reasons = [_][]const u8{ "OK", "", "two\r\nlines" };
 
-/// One head, one room and one trailer section in this many is drawn from every value, where
+/// One head, one space and one trailer section in this many is drawn from every value, where
 /// the others are ones the call takes.
 const odd_one_in: u64 = 4;
 
@@ -206,13 +206,13 @@ fn call(world: *World, kind: Kind) Violation!void {
         .body => try body(world),
         .count => count(world),
         .chunk_head => {
-            const room = draw_room(world);
-            try world.sent(connection.write_chunk_head(room, world.pick(u64, &count_lens)), room.len);
+            const space = draw_space(world);
+            try world.sent(connection.write_chunk_head(space, world.pick(u64, &count_lens)), space.len);
         },
         .end => try end(world),
         .pending => {
-            const room = draw_room(world);
-            try world.sent(connection.write_pending(room), room.len);
+            const space = draw_space(world);
+            try world.sent(connection.write_pending(space), space.len);
             query(world);
         },
         .fail => {
@@ -250,8 +250,8 @@ fn receive(world: *World) Violation!void {
 /// reading the body.
 fn answer_at_once(world: *World) Violation!void {
     if (world.coin()) world.connection.request_body = .keep_reading;
-    const room = world.room(limits.output_len);
-    try world.sent(world.connection.write_response(room, status_ok, reasons[0], response_fields[response_fields_empty]), room.len);
+    const space = world.space(limits.output_len);
+    try world.sent(world.connection.write_response(space, status_ok, reasons[0], response_fields[response_fields_empty]), space.len);
 }
 
 /// The piece of the peer's bytes one step delivers.
@@ -272,11 +272,11 @@ fn request(world: *World) Violation!void {
     if (std.mem.eql(u8, line.method, "CONNECT")) line.asked = .connect else if (!std.mem.eql(u8, line.method, "HEAD")) line.asked = .other;
     // A GET with the lines of the websocket upgrade asks it, and waits for a 101 (decision 191).
     if (fields.ptr == &upgrade_request_lines and std.mem.eql(u8, line.method, "GET")) line.asked = .websocket;
-    const room = draw_room(world);
-    const result = world.connection.write_request(room, line.method, line.target, fields);
+    const space = draw_space(world);
+    const result = world.connection.write_request(space, line.method, line.target, fields);
     // The peer answers each request the client wrote (RFC 9112 §9.2).
     if (result) |_| world.note_request(line.asked) else |_| {}
-    try world.sent(result, room.len);
+    try world.sent(result, space.len);
 }
 
 fn respond(world: *World) Violation!void {
@@ -296,24 +296,24 @@ fn respond(world: *World) Violation!void {
         status = status_switching_protocols;
         fields = &upgrade_lines;
     }
-    const room = draw_room(world);
-    const result = world.connection.write_response(room, status, reason, fields);
+    const space = draw_space(world);
+    const result = world.connection.write_response(space, status, reason, fields);
     // The connection writes a 101 only where it then holds a tunnel (decision 191).
     if (status == status_switching_protocols) world.counts.switches_written += @intFromBool(!std.meta.isError(result));
-    try world.sent(result, room.len);
+    try world.sent(result, space.len);
 }
 
-/// A room for a write: all of `output_len` at most draws, and any room of `write_rooms` at the
+/// A space for a write: all of `output_len` at most draws, and any space of `write_spaces` at the
 /// others.
-fn draw_room(world: *World) []u8 {
-    if (!world.one_in(odd_one_in)) return world.room(limits.output_len);
-    return world.room(world.pick(usize, &limits.write_rooms));
+fn draw_space(world: *World) []u8 {
+    if (!world.one_in(odd_one_in)) return world.space(limits.output_len);
+    return world.space(world.pick(usize, &limits.write_spaces));
 }
 
 fn body(world: *World) Violation!void {
     const data = h11_hostile_world.payload[0..world.pick(usize, &limits.body_lens)];
-    const room = draw_room(world);
-    try world.sent(world.connection.write_body(room, data), room.len);
+    const space = draw_space(world);
+    try world.sent(world.connection.write_body(space, data), space.len);
 }
 
 fn count(world: *World) void {
@@ -323,8 +323,8 @@ fn count(world: *World) void {
 
 fn end(world: *World) Violation!void {
     const trailers = if (world.one_in(odd_one_in)) world.pick([]const Field, &trailer_sets) else trailer_sets[0];
-    const room = draw_room(world);
-    try world.sent(world.connection.write_end(room, trailers), room.len);
+    const space = draw_space(world);
+    try world.sent(world.connection.write_end(space, trailers), space.len);
 }
 
 fn query(world: *World) void {

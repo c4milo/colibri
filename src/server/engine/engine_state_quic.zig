@@ -9,7 +9,7 @@ const constants = @import("../constants.zig");
 const event = @import("../event.zig");
 const quic_connection = @import("../quic/quic_connection.zig");
 const internal = @import("../quic/quic_connection_internal.zig");
-const quic_connection_h3_room = @import("../quic/quic_connection_h3_room.zig");
+const quic_connection_h3_space = @import("../quic/quic_connection_h3_space.zig");
 const engine_requests = @import("engine_requests.zig");
 const engine_state = @import("engine_state.zig");
 const engine_state_events = @import("engine_state_events.zig");
@@ -42,7 +42,7 @@ pub fn take_datagram(state: *State, datagram: Datagram, now_ns: u64) usize {
     if (!state.served.quic) return datagram.bytes.len;
     const accepting = !state.shutting_down;
     const slot = state.connections.receive(datagram.bytes, datagram.ecn, datagram.from, now_ns, accepting) orelse return datagram.bytes.len;
-    state.room[slot] +%= 1;
+    state.space[slot] +%= 1;
     engine_state.touch(state, slot);
     return datagram.bytes.len;
 }
@@ -140,27 +140,27 @@ pub fn send_datagram(state: *State, output: []u8, now_ns: u64) ?Sent {
     return null;
 }
 
-/// What a head or a trailer section that found no room waits for: a run, when its response held
-/// as many as it can, or else every run acknowledged, when the section was larger than the room
+/// What a head or a trailer section that found no space waits for: a run, when its response held
+/// as many as it can, or else every run acknowledged, when the section was larger than the space
 /// its kept frames left, so that it either fits or is refused as too large.
 pub fn wait_for_head(state: *State, slot: u32, number: event.Number, wait: Wait) Wait {
-    return if (quic_connection_h3_room.takes_head(state.connections.at(slot), number)) .empty else wait;
+    return if (quic_connection_h3_space.takes_head(state.connections.at(slot), number)) .empty else wait;
 }
 
 /// Whether the connection in `slot` now takes what request `entry` waits to write.
 pub fn takes(state: *State, slot: u32, entry: *const Entry) bool {
     const connection = state.connections.at(slot);
     return switch (entry.waiting_for) {
-        .head => quic_connection_h3_room.takes_head(connection, entry.number),
-        .content => quic_connection_h3_room.takes_content(connection, entry.number),
-        .trailers => quic_connection_h3_room.takes_trailers(connection, entry.number),
-        .empty => quic_connection_h3_room.takes_any(connection, entry.number),
+        .head => quic_connection_h3_space.takes_head(connection, entry.number),
+        .content => quic_connection_h3_space.takes_content(connection, entry.number),
+        .trailers => quic_connection_h3_space.takes_trailers(connection, entry.number),
+        .empty => quic_connection_h3_space.takes_any(connection, entry.number),
         // Design §8 step 46: the peer acknowledged some of the bytes held when the wait began.
-        .release => quic_connection_h3_room.held_len(connection, entry.number) < entry.waiting_len,
+        .release => quic_connection_h3_space.held_len(connection, entry.number) < entry.waiting_len,
     };
 }
 
-/// Refuses a request the slot's table has no room for.
+/// Refuses a request the slot's table has no space for.
 pub fn refuse(state: *State, slot: u32, number: event.Number) void {
     state.connections.at(slot).cancel(number);
 }

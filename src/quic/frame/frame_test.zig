@@ -13,7 +13,7 @@ const Writer = core.Writer;
 const Frame = frame.Frame;
 const testing = std.testing;
 
-/// Where a test writes a frame before reading it back, and how much room it has: past the
+/// Where a test writes a frame before reading it back, and how much capacity it has: past the
 /// longest frame these cases produce, which is a NEW_CONNECTION_ID with a 20-byte connection
 /// ID. Test-only.
 const buffer_len = 512;
@@ -402,8 +402,8 @@ test "§19: a frame that does not fit the buffer writes nothing at all" {
         var whole = Writer.init(&buffer);
         try frame.write(&whole, value);
         const written = whole.written().len;
-        for (0..written) |room| {
-            var writer = Writer.init(buffer[0..room]);
+        for (0..written) |capacity| {
+            var writer = Writer.init(buffer[0..capacity]);
             try testing.expectError(error.NoSpaceLeft, frame.write(&writer, value));
             // Nothing of a refused frame reaches the buffer, so the caller may write another.
             try testing.expectEqual(0, writer.written().len);

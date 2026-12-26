@@ -47,7 +47,7 @@ pub fn on_body(pool: anytype, slot: u32, piece: event.Piece) ?Event {
 }
 
 /// A connection reported an exchange's end. One that moves goes to another connection (the model's
-/// MoveOn), and any other goes to the caller (its Deliver), which frees its room for a waiting one.
+/// MoveOn), and any other goes to the caller (its Deliver), which frees its space for a waiting one.
 pub fn on_finished(pool: anytype, slot: u32, ended: event.Ended) ?Event {
     // A cancelled exchange reports nothing, so every reported one is carried.
     const entry = pool_events.carried(pool, slot, ended.id).?;

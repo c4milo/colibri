@@ -33,7 +33,7 @@ const known_clients = [_]tls.Pin{ @splat(0x11), identity.client.pin };
 const client_index = 1;
 const known_servers = [_]tls.Pin{identity.server.pin};
 
-/// Room for all the bytes of one side's flight.
+/// Space for all the bytes of one side's flight.
 const wire_len = 16 * 1024;
 /// Turns the handshake takes at most.
 const turns_max = 8;
@@ -62,14 +62,14 @@ const Wire = struct {
     }
 };
 
-/// One side's chain and key, in the room that its sessions read them from.
+/// One side's chain and key, in the space that its sessions read them from.
 const Held = struct {
     der: [2048]u8 = undefined,
-    room: [tls.constants.limits.certificate_chain_len_max][]const u8 = undefined,
+    space: [tls.constants.limits.certificate_chain_len_max][]const u8 = undefined,
     key: tls.Key = .{},
 
     fn load(held: *Held, crypto: stdx.crypto.Context, side: identity.Side) !tls.Identity {
-        const chain = try tls.pem.chain(side.chain_pem, &held.der, &held.room);
+        const chain = try tls.pem.chain(side.chain_pem, &held.der, &held.space);
         try tls.pem.key(crypto, side.key_pem, chain[0], &held.key);
         return .{ .chain = chain, .key = &held.key };
     }

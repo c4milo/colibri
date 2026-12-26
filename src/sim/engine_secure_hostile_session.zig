@@ -135,9 +135,9 @@ pub fn read(secure: *Secure, session: *Session, bytes: []const u8) void {
         const before = session.inbound_len;
         advance(secure, session);
         if (rest.len == 0 and session.inbound_len == before) return;
-        // RFC 9846 §5.2: no record is longer than the room, so a session that reads nothing
-        // of a full room was given no record.
-        if (len == 0 and session.inbound_len == before) return fail(secure, session, error.RecordPastRoom);
+        // RFC 9846 §5.2: no record is longer than the space, so a session that reads nothing
+        // of a full space was given no record.
+        if (len == 0 and session.inbound_len == before) return fail(secure, session, error.RecordPastBuffer);
     }
 }
 
@@ -155,9 +155,9 @@ fn advance(secure: *Secure, session: *Session) void {
 }
 
 fn handshake(secure: *Secure, session: *Session) void {
-    const room = session.free();
-    if (room.len < limits.handshake_room_min) return;
-    const progress = session.client.handshake(session.inbound[0..session.inbound_len], room) catch |cause| {
+    const space = session.free();
+    if (space.len < limits.handshake_space_min) return;
+    const progress = session.client.handshake(session.inbound[0..session.inbound_len], space) catch |cause| {
         // RFC 9846 §6.2: what the client had to send, and then its alert, go out before it closes.
         session.cipher_len += session.client.failure_written();
         return fail(secure, session, cause);
@@ -175,8 +175,8 @@ fn open(secure: *Secure, session: *Session) void {
     const provider = session.client.provider();
     const opened = provider.decrypt_record(session.inbound[0..session.inbound_len], &secure.plain) catch |cause| {
         // RFC 9846 §6: the alert that a failed read raised must go to the peer.
-        const room = session.free();
-        if (room.len >= limits.seal_room_min) session.cipher_len += provider.handshake_write(room, secure.world.now_ns) catch 0;
+        const space = session.free();
+        if (space.len >= limits.seal_space_min) session.cipher_len += provider.handshake_write(space, secure.world.now_ns) catch 0;
         return fail(secure, session, cause);
     };
     session.drop(opened.consumed);
@@ -225,15 +225,15 @@ fn fail(secure: *Secure, session: *Session, cause: anyerror) void {
 }
 
 /// Seals the bytes the peer wrote (`peer.wire`) into records of lengths the seed draws, as
-/// many as the socket's room holds. In cleartext the bytes go as they are.
+/// many as the socket's space holds. In cleartext the bytes go as they are.
 pub fn seal(secure: *Secure, peer: *Peer, session: *Session) void {
     const world = &secure.world;
     // Bounded: each pass moves a byte, or returns.
     for (0..limits.seals_per_step_max) |_| {
         if (peer.wire_len == 0) return;
-        const room = session.free();
+        const space = session.free();
         const drawn = @min(peer.wire_len, world.pick(usize, &limits.record_pieces));
-        const moved = seal_one(secure, session, peer.wire[0..drawn], room) orelse return;
+        const moved = seal_one(secure, session, peer.wire[0..drawn], space) orelse return;
         const len = moved.taken;
         const written = moved.written;
         if (len == 0) return;
@@ -248,20 +248,20 @@ pub fn seal(secure: *Secure, peer: *Peer, session: *Session) void {
 /// The bytes of the peer's that one seal took, and the bytes it wrote into the socket.
 const Moved = struct { taken: usize, written: usize };
 
-/// Moves the first bytes of `plain` into `room`: sealed as one record, or in cleartext as they
+/// Moves the first bytes of `plain` into `space`: sealed as one record, or in cleartext as they
 /// are. Null when the session writes nothing more now.
-fn seal_one(secure: *Secure, session: *Session, plain: []const u8, room: []u8) ?Moved {
+fn seal_one(secure: *Secure, session: *Session, plain: []const u8, space: []u8) ?Moved {
     if (session.stage == .cleartext) {
-        const len = @min(plain.len, room.len);
-        @memcpy(room[0..len], plain[0..len]);
+        const len = @min(plain.len, space.len);
+        @memcpy(space[0..len], plain[0..len]);
         return .{ .taken = len, .written = len };
     }
-    if (session.stage != .connected or room.len < limits.seal_room_min) return null;
+    if (session.stage != .connected or space.len < limits.seal_space_min) return null;
     const provider = session.client.provider();
-    const len = @min(plain.len, provider.writable_len(room.len));
+    const len = @min(plain.len, provider.writable_len(space.len));
     if (len == 0) return null;
     // RFC 9846 §6.1: a session that closed seals nothing more.
-    const written = provider.encrypt_parts(plain[0..len], &.{}, room) catch {
+    const written = provider.encrypt_parts(plain[0..len], &.{}, space) catch {
         session.stage = .over;
         return null;
     };

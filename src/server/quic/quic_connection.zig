@@ -238,7 +238,7 @@ pub const QuicConnection = struct {
     /// Takes `content.octets` whole as the next content of the response to request `id`, and ends
     /// the content with `end`. Nothing is copied: the bytes stay the caller's until the request
     /// is `done` or `cancelled`. A coded response instead takes as many bytes as its encoder's
-    /// ring has room for, and returns them, coded, to the caller at once (decision 101).
+    /// ring has space for, and returns them, coded, to the caller at once (decision 101).
     /// `error.Blocked` says the response holds as many runs, or its ring as many bytes, as it can
     /// until the peer acknowledges some: `receive`, then call again.
     pub fn write_body(connection: *QuicConnection, id: Number, content: event.ResponseBody) SendError!usize {

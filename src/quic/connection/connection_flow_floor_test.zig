@@ -77,8 +77,8 @@ fn open_server_with(receive: ?stream_module.stream_incoming.Storage, local_param
 
 /// The MAX_DATA frame `write_limits` writes now, or null when it writes none. Test-only.
 fn max_data_written() !?u64 {
-    var room: [constants.protocol.datagram_len_min]u8 = undefined;
-    var writer = Writer.init(&room);
+    var capacity: [constants.protocol.datagram_len_min]u8 = undefined;
+    var writer = Writer.init(&capacity);
     if (!flow_frames.write_limits(&server, .application, &writer, 0, test_now_ns)) return null;
     var reader = core.Reader.init(writer.written());
     return switch (try frame_module.read(&reader)) {

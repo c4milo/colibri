@@ -118,7 +118,7 @@ pub const Batch = struct {
 
 const testing = std.testing;
 
-/// Room for the longest text a test writes. Test-only.
+/// Space for the longest text a test writes. Test-only.
 const test_output_len: usize = 8192;
 
 /// A string long enough that the members' copies fill the batch's buffer more than once. Test-only.

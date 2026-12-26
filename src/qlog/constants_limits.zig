@@ -14,7 +14,7 @@ pub const tuple_id_len_max: usize = 10;
 pub const batch_items_max: usize = 64;
 pub const batch_octets_len: usize = 1024;
 
-/// Smallest buffer a log may be given, in bytes: the header record fits with room for events.
+/// Smallest buffer a log may be given, in bytes: the header record fits with space for events.
 /// Policy.
 pub const log_len_min: usize = 1024;
 

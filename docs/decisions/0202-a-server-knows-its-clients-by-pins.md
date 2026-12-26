@@ -23,7 +23,7 @@ judges one, so colibri had only to pass the values.
 4. **Two calls on a configuration, in `tls.record` alone.** `present` and `require_client` change a
    configuration that `init` made. `tls.Client` and `tls.Server` get no field, because QUIC, the engine
    and the pool read those values too, and would each hold a setting that they do not support.
-5. **An output with no room for the certificate ends the handshake with no alert.** chapulin seals the
+5. **An output with no space for the certificate ends the handshake with no alert.** chapulin seals the
    record that does not fit, and the alert after it then has a sequence number that the peer cannot open
    (RFC 9846 §5.3). colibri gives the caller the whole records that fitted, and nothing after them.
 6. **An empty list of pins gives `error.NoPins`,** and never a halt (decision 187).

@@ -1,5 +1,5 @@
 //! What the files of the client's TCP connection call on it between themselves, and no caller of
-//! the module does: opening its protocol's session, reading the protocol, the room in its output,
+//! the module does: opening its protocol's session, reading the protocol, the space in its output,
 //! the events it has not reported, and its failure. `client.zig` does not export this file, so a
 //! program reaches none of it (design §8 step 17f).
 const std = @import("std");
@@ -159,8 +159,8 @@ pub fn take_plaintext(connection: *Connection, read: usize) void {
     connection.plain_in_len -= read;
 }
 
-/// The room left in `output`.
-pub fn room(connection: *Connection) []u8 {
+/// The space left in `output`.
+pub fn space(connection: *Connection) []u8 {
     return connection.output[connection.output_len..];
 }
 
@@ -186,7 +186,7 @@ pub fn finished(connection: *const Connection) bool {
 /// GOAWAY, after what `output` holds. Returns whether it wrote anything. `send` calls it first.
 pub fn write_pending(connection: *Connection, now_ns: u64) bool {
     if (connection.phase != .open) return false;
-    const free = room(connection);
+    const free = space(connection);
     const written = switch (connection.session) {
         .h2 => connection.session.h2.write_pending(free, now_ns),
         .h11 => connection.session.h11.write_pending(free) catch 0,

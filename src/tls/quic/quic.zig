@@ -229,7 +229,7 @@ pub const Server = struct {
 };
 
 test "design §8 step 63: a server session takes the server's limits, and a client the client's" {
-    // A QUIC server asks its client for no certificate, so its session holds no room for one.
+    // A QUIC server asks its client for no certificate, so its session holds no space for one.
     const limits = comptime config_module.limits_of(chapulin);
     try std.testing.expectEqual(false, limits.client_auth);
     try std.testing.expect(@FieldType(Server, "session") == chapulin.Server(constants.limits.receive_len, limits));

@@ -267,7 +267,7 @@ fn struct_field(text: *TextWriter, comptime member_name: []const u8, value: anyt
 
 const testing = std.testing;
 
-/// Room for the longest event a test writes.
+/// Space for the longest event a test writes.
 const test_buffer_len = 512;
 
 fn expect_event(expected: []const u8, event: anytype) !void {

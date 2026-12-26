@@ -86,19 +86,19 @@ fn note_ended(storage: *Storage, handle: server.ConnectionHandle) void {
 }
 
 /// P7: a `send` brings bytes. The run answers it at once with a buffer of the endpoint's output,
-/// again until a call leaves room, and the peer's socket takes every byte: it is never full.
+/// again until a call leaves space, and the peer's socket takes every byte: it is never full.
 fn answer_send(storage: *Storage, handle: server.ConnectionHandle, now_ns: u64) Error!void {
     const connection = storage.ledger.connection_of(handle).?;
     const stream = &storage.tcp.peers[connection.peer].to_client;
     const output_len = server.constants.limits.output_len;
     // Bounded: the socket holds `sends_per_event_max` buffers of the endpoint's output.
     for (0..limits.sends_per_event_max) |index| {
-        const room = stream.free();
-        if (room.len < output_len) return error.SocketFull;
-        const written = try storage.program.send_stream(handle, room[0..output_len], now_ns);
+        const space = stream.free();
+        if (space.len < output_len) return error.SocketFull;
+        const written = try storage.program.send_stream(handle, space[0..output_len], now_ns);
         // P7 (design §8 step 21b.5): a `send` is followed by a `send_stream` that writes a byte.
         if (index == 0 and written == 0) return storage.program.fail(error.SendEmpty, "send_stream", handle, 0);
-        storage.record.wire.update(room[0..written]);
+        storage.record.wire.update(space[0..written]);
         stream.written += written;
         if (written < output_len) return;
     }
@@ -106,7 +106,7 @@ fn answer_send(storage: *Storage, handle: server.ConnectionHandle, now_ns: u64) 
 }
 
 /// The program writes the unsent part of each answer that can be written: its request ended, it
-/// waits for no room, and it is not over. Returns whether the endpoint took anything.
+/// waits for no space, and it is not over. Returns whether the endpoint took anything.
 pub fn answer_all(storage: *Storage) Error!bool {
     var moved = false;
     const ledger = &storage.ledger;

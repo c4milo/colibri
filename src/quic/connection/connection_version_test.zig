@@ -127,11 +127,11 @@ test "RFC 9000 §5.2.2: a datagram below the minimum size is dropped rather than
     // "Servers MUST drop smaller packets that specify unsupported versions." §14.1 puts the size
     // at 1200 bytes, so 1199 is dropped and 1200 is answered.
     const short = datagram[0 .. constants.protocol.datagram_len_min - 1];
-    try testing.expectEqual(version.Silence.datagram_too_small, version.answer(.server, short, &output).none);
+    try testing.expectEqual(version.NoReplyReason.datagram_too_small, version.answer(.server, short, &output).none);
     try testing.expect(version.answer(.server, &datagram, &output) == .written);
     // A datagram no longer than its own header is short for the same reason, not another.
     const bare = datagram[0..header_len];
-    try testing.expectEqual(version.Silence.datagram_too_small, version.answer(.server, bare, &output).none);
+    try testing.expectEqual(version.NoReplyReason.datagram_too_small, version.answer(.server, bare, &output).none);
 }
 
 test "RFC 8999 §5.1: a datagram with no readable long header is answered with nothing" {
@@ -139,11 +139,11 @@ test "RFC 8999 §5.1: a datagram with no readable long header is answered with n
     // `answer` reads the datagram itself, so a header cut before its end says nothing about a
     // version and is not one to answer. Every cut short of the whole header reads the same way.
     for (0..header_len) |len| {
-        try testing.expectEqual(version.Silence.unreadable, version.answer(.server, datagram[0..len], &output).none);
+        try testing.expectEqual(version.NoReplyReason.unreadable, version.answer(.server, datagram[0..len], &output).none);
     }
     // The whole header is readable, and is then short for RFC 9000 §5.2.2's reason instead.
     try testing.expectEqual(
-        version.Silence.datagram_too_small,
+        version.NoReplyReason.datagram_too_small,
         version.answer(.server, datagram[0..header_len], &output).none,
     );
 }
@@ -151,21 +151,21 @@ test "RFC 8999 §5.1: a datagram with no readable long header is answered with n
 test "RFC 9000 §6.1, §17.2.1, RFC 8999 §6: the four datagrams a server answers nothing with" {
     // §17.2.1: "It is only sent by servers."
     _ = write_long(other_version, &client_destination, &client_source);
-    try testing.expectEqual(version.Silence.not_a_server, version.answer(.client, &datagram, &output).none);
+    try testing.expectEqual(version.NoReplyReason.not_a_server, version.answer(.client, &datagram, &output).none);
     // A version the server speaks belongs to a connection instead.
     _ = write_long(constants.protocol.version_1, &client_destination, &client_source);
-    try testing.expectEqual(version.Silence.version_supported, version.answer(.server, &datagram, &output).none);
+    try testing.expectEqual(version.NoReplyReason.version_supported, version.answer(.server, &datagram, &output).none);
     // RFC 9000 §6.1: "An endpoint MUST NOT send a Version Negotiation packet in response to
     // receiving a Version Negotiation packet."
     _ = write_long(invariant.version_negotiation, &client_destination, &client_source);
     try testing.expectEqual(
-        version.Silence.is_version_negotiation,
+        version.NoReplyReason.is_version_negotiation,
         version.answer(.server, &datagram, &output).none,
     );
     // RFC 8999 §6: "Packets with a short header do not trigger version negotiation."
     _ = write_long(other_version, &client_destination, &client_source);
     datagram[0] &= ~header_form_bit;
-    try testing.expectEqual(version.Silence.short_header, version.answer(.server, &datagram, &output).none);
+    try testing.expectEqual(version.NoReplyReason.short_header, version.answer(.server, &datagram, &output).none);
 }
 
 test "RFC 9000 §17.2.1: no version 1 rule reaches the decision to send one" {
@@ -291,10 +291,10 @@ test "RFC 9000 §17.2.1: a server receiving a Version Negotiation packet discard
 
 test "RFC 9000 §6.1: colibri lists the two versions it speaks" {
     try testing.expectEqualSlices(u32, &.{ 0x0000_0001, 0x6b33_43cf }, &version.supported_versions);
-    try testing.expect(version.speaks(constants.protocol.version_1) and version.speaks(version_2));
-    try testing.expect(!version.speaks(other_version));
+    try testing.expect(version.is_supported(constants.protocol.version_1) and version.is_supported(version_2));
+    try testing.expect(!version.is_supported(other_version));
     // RFC 8999 §5.4 reserves 0 for version negotiation, so it is no version to speak.
-    try testing.expect(!version.speaks(invariant.version_negotiation));
+    try testing.expect(!version.is_supported(invariant.version_negotiation));
 }
 
 test "RFC 9368 §4: a server holds the client's Chosen Version to the version in use" {

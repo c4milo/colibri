@@ -86,17 +86,17 @@ fn check_octets(id: quic.StreamId, offset: ?u64, octets: []const u8) Violation!v
 
 pub fn read(world: *World) Violation!void {
     const stream = named(world) orelse return open(world);
-    const room_len = world.pick(usize, &limits.read_rooms);
-    const room = World.guarded(&world.read_buffer, room_len);
+    const space_len = world.pick(usize, &limits.read_spaces);
+    const space = World.guarded(&world.read_buffer, space_len);
     const offset = read_offset(world, stream.id);
     note_after_reset(world, stream.known);
     world.counts.calls += 1;
-    const taken = Connection.read(&world.subject.connection, stream.id, room) catch |failure| {
-        try World.check_guard(&world.read_buffer, room_len, 0);
+    const taken = Connection.read(&world.subject.connection, stream.id, space) catch |failure| {
+        try World.check_guard(&world.read_buffer, space_len, 0);
         return read_refused(world, stream, failure);
     };
-    try World.check_guard(&world.read_buffer, room_len, taken.len);
-    try check_octets(stream.id, offset, room[0..taken.len]);
+    try World.check_guard(&world.read_buffer, space_len, taken.len);
+    try check_octets(stream.id, offset, space[0..taken.len]);
     if (stream.known) |known| known.peeked_len = 0;
     world.counts.octets_read += taken.len;
     world.fold(tag_read, taken.len << 1 | @intFromBool(taken.fin));
@@ -104,17 +104,17 @@ pub fn read(world: *World) Violation!void {
 
 pub fn peek(world: *World) Violation!void {
     const stream = named(world) orelse return open(world);
-    const room_len = world.pick(usize, &limits.read_rooms);
-    const room = World.guarded(&world.read_buffer, room_len);
+    const space_len = world.pick(usize, &limits.read_spaces);
+    const space = World.guarded(&world.read_buffer, space_len);
     const offset = read_offset(world, stream.id);
     note_after_reset(world, stream.known);
     world.counts.calls += 1;
-    const copied = Connection.peek(&world.subject.connection, stream.id, room) catch |failure| {
-        try World.check_guard(&world.read_buffer, room_len, 0);
+    const copied = Connection.peek(&world.subject.connection, stream.id, space) catch |failure| {
+        try World.check_guard(&world.read_buffer, space_len, 0);
         return read_refused(world, stream, failure);
     };
-    try World.check_guard(&world.read_buffer, room_len, copied.len);
-    try check_octets(stream.id, offset, room[0..copied.len]);
+    try World.check_guard(&world.read_buffer, space_len, copied.len);
+    try check_octets(stream.id, offset, space[0..copied.len]);
     if (stream.known) |known| known.peeked_len = copied.len;
     world.fold(tag_peeked, copied.len << 1 | @intFromBool(copied.fin));
 }

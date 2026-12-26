@@ -21,7 +21,7 @@ const testing = std.testing;
 /// The longest the fake host waits at a time, and the turns a test runs at most.
 const host_wait_ns: u64 = 1_000_000_000;
 const turns_max = 64;
-/// The room each turn writes into.
+/// The space each turn writes into.
 const operations_len = 16;
 /// The instant of each hosted `init`: the identity's Unix seconds and the host's first instant.
 const started: server.Timestamp = .{ .unix_seconds = fixture.now_seconds, .monotonic_ns = 0 };
@@ -401,7 +401,7 @@ test "decision 156 ruling 13: after set_destination to a family with no UDP sock
     try test_client.init(&.{ .destination = fixture.loopback(fixture.https_port), .pool = pool, .now = started, .datagram = .{ .ipv4 = .{} } }, &handler);
     test_client.set_destination(&fixture.loopback_ipv6_on(fixture.https_port));
     try handler.request();
-    // A turn with room for one operation: the open of QUIC to ::1 ended before the TCP connect
+    // A turn with space for one operation: the open of QUIC to ::1 ended before the TCP connect
     // was written, so the connect is the one operation.
     var operations: [1]host.Operation = undefined;
     const turned = test_client.turn(0, &operations);

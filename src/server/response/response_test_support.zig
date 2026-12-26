@@ -25,7 +25,7 @@ pub const Call = union(enum) {
     trailers: []const http.Field,
 };
 
-/// An engine that records each call. `room` is how many body bytes the next `write_body`
+/// An engine that records each call. `space` is how many body bytes the next `write_body`
 /// takes, `head_blocked` refuses the next `respond`, and `failure` fails the next call. It reads
 /// each run of body bytes in place, as h3 does, so it holds `held` bytes until a test releases
 /// them (design §8 step 46). With `copies` it holds none, as h11 and h2 do. `stream` is a copy of
@@ -36,13 +36,13 @@ pub const Recorder = struct {
     count: usize = 0,
     stream: [stream_len_max]u8 = undefined,
     stream_len: usize = 0,
-    room: usize = std.math.maxInt(usize),
+    space: usize = std.math.maxInt(usize),
     head_blocked: bool = false,
     failure: ?connection_errors.SendError = null,
     copies: bool = false,
     held: usize = 0,
     release_waits: usize = 0,
-    /// The room that `place_body` gives, as a TCP connection's output (decision 195), or none.
+    /// The space that `place_body` gives, as a TCP connection's output (decision 195), or none.
     /// Each byte that `placed_body` counts joins `stream`.
     place: []u8 = &.{},
     placed_calls: usize = 0,
@@ -55,9 +55,9 @@ pub const Recorder = struct {
 
     pub fn write_body(recorder: *Recorder, _: event.RequestId, body: event.ResponseBody) connection_errors.SendError!usize {
         // RFC 9113 §6.9: a closed flow-control window takes no content.
-        if (recorder.room == 0 and body.bytes.len > 0) return error.Blocked;
-        const taken = @min(recorder.room, body.bytes.len);
-        recorder.room -= taken;
+        if (recorder.space == 0 and body.bytes.len > 0) return error.Blocked;
+        const taken = @min(recorder.space, body.bytes.len);
+        recorder.space -= taken;
         if (!recorder.copies) recorder.held += taken;
         @memcpy(recorder.stream[recorder.stream_len..][0..taken], body.bytes[0..taken]);
         recorder.stream_len += taken;

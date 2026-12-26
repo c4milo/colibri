@@ -101,7 +101,7 @@ pub const Encoder = struct {
 
     /// Writes a whole encoded field section for stream `stream_id` into `output`, and any
     /// encoder instructions it needs into `encoder_stream`. `indexing` gives each line's choice,
-    /// or is empty to let every line be inserted. `encoder_stream`'s room is the flow-control
+    /// or is empty to let every line be inserted. `encoder_stream`'s space is the flow-control
     /// credit the caller has for it (§2.1.3).
     ///
     /// The section is written whole or not at all. What `encoder_stream` gained must be sent
@@ -133,7 +133,7 @@ pub const Encoder = struct {
         }
         output.* = cursor;
         // RFC 9204 §2.1.1: the encoder tracks each section that references the dynamic table
-        // until the decoder acknowledges it. `usage` allowed a reference only with room to.
+        // until the decoder acknowledges it. `usage` allowed a reference only with space to.
         const smallest = plan.smallest orelse return;
         encoder.state.on_section_sent(stream_id, plan.required, smallest) catch unreachable;
     }

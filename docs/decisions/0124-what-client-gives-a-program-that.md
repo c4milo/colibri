@@ -106,7 +106,7 @@ and in the server, grows by about 16 KB for ruling 7.
 Amended by the owner on 2026-10-30, for
 [#106](https://github.com/c4milo/colibri/issues/106): a response too large ends at its
 head, by default.
-- A final response whose Content-Length is larger than the room left in `body` ends
+- A final response whose Content-Length is larger than the space left in `body` ends
   `too_large` at its head, and its content is not read. The response to HEAD and a 304 are
   not judged so, because their Content-Length counts content they do not carry (RFC 9110
   §8.6).

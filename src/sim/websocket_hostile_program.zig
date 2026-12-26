@@ -1,7 +1,7 @@
 //! The program of the websocket hostile check (`websocket_hostile_check.zig`): one call a step.
 //! Each call keeps the contract its doc comment states, since a program that breaks one is in
 //! error and colibri may halt on it. What the seed chooses is the order and the values: a call
-//! between any two pieces of the peer's bytes, a message of any pieces into rooms of any
+//! between any two pieces of the peer's bytes, a message of any pieces into spaces of any
 //! length, another kind inside a message, a Close frame in the middle of a message, and each
 //! call on a connection that failed or closed (decision 187 rulings 1 and 2).
 //!
@@ -9,7 +9,7 @@
 //!   - `receive` gets the bytes it did not consume again, at the start of its input, and so
 //!     do `receive_into` and `peek_message`;
 //!   - the output of `take_message` holds the message's bytes, and no more;
-//!   - a frame's payload follows the header that `write_data_header` wrote, in room that
+//!   - a frame's payload follows the header that `write_data_header` wrote, in space that
 //!     holds both, masked with the call's key at a client;
 //!   - a client's call passes a masking key, and a server's passes none (RFC 6455 §5.1);
 //!   - a text message's bytes are UTF-8 (RFC 6455 §5.6), which the connection does not check;
@@ -118,7 +118,7 @@ const DataCall = struct {
     odd: bool,
     last: bool,
     len: usize,
-    room_len: usize,
+    space_len: usize,
 };
 
 /// Draws a call: a piece of the message being written, or the first of a new one.
@@ -132,11 +132,11 @@ fn draw_data(world: *World, compressed_drawn: bool) DataCall {
     call.len = world.pick(usize, &limits.payload_lens);
     if (world.one_in(limits.long_one_in)) call.len = limits.payload_len_long;
     call.last = world.coin();
-    call.room_len = world.pick(usize, &limits.write_rooms);
+    call.space_len = world.pick(usize, &limits.write_spaces);
     if (world.expected_out_data.len > limits.records_held_max) {
         call.len = 0;
         call.last = true;
-        call.room_len = limits.output_len;
+        call.space_len = limits.output_len;
     }
     return call;
 }
@@ -145,13 +145,13 @@ fn draw_data(world: *World, compressed_drawn: bool) DataCall {
 fn data(world: *World, compressed_drawn: bool) Violation!void {
     const call = draw_data(world, compressed_drawn);
     const piece = pattern_of(call.kind, world.out_offset)[0..call.len];
-    const result = world.connection.write_data(world.room(call.room_len), piece, .{
+    const result = world.connection.write_data(world.space(call.space_len), piece, .{
         .kind = call.kind,
         .last = call.last,
         .mask_key = world.subject_key(),
         .encoder = if (call.compressed) &world.encoder else null,
     });
-    const written_len = (try world.written(if (result) |sent| sent.written else |refusal| refusal, call.room_len)) orelse return;
+    const written_len = (try world.written(if (result) |sent| sent.written else |refusal| refusal, call.space_len)) orelse return;
     const sent = result catch unreachable;
     // A message takes one kind and one coding, and a compressed one an agreed extension.
     if (call.odd or (call.compressed and !world.agreed) or sent.consumed > piece.len) return error.WrittenDiffers;
@@ -170,13 +170,13 @@ fn data_placed(world: *World) Violation!void {
     const piece = pattern_of(call.kind, world.out_offset)[0..call.len];
     const key = world.subject_key();
     const header_len = websocket.frame.header_len(call.len, key != null);
-    // A frame that the room does not hold gets room for less than its header, which the call
-    // refuses: a program asks for a header once it has room for the payload after it.
-    const fits = call.room_len >= header_len + call.len;
-    const output = world.room(call.room_len);
-    const header_room = if (fits) output else output[0..@min(call.room_len, header_len - 1)];
-    const result = world.connection.write_data_header(header_room, call.len, .{ .kind = call.kind, .last = call.last, .mask_key = key });
-    const written_len = (try world.written(result, call.room_len)) orelse return;
+    // A frame that the space does not hold gets space for less than its header, which the call
+    // refuses: a program asks for a header once it has space for the payload after it.
+    const fits = call.space_len >= header_len + call.len;
+    const output = world.space(call.space_len);
+    const header_space = if (fits) output else output[0..@min(call.space_len, header_len - 1)];
+    const result = world.connection.write_data_header(header_space, call.len, .{ .kind = call.kind, .last = call.last, .mask_key = key });
+    const written_len = (try world.written(result, call.space_len)) orelse return;
     if (refused or !fits or written_len != header_len) return error.WrittenDiffers;
     const payload = output[header_len..][0..call.len];
     @memcpy(payload, piece);
@@ -223,11 +223,11 @@ fn control(world: *World, kind: Kind) Violation!void {
     const odd = world.one_in(limits.odd_one_in);
     if (odd) len = limits.control_len_past;
     const payload = websocket_hostile_pattern.binary[0..len];
-    const room_len = world.pick(usize, &limits.write_rooms);
-    const output = world.room(room_len);
+    const space_len = world.pick(usize, &limits.write_spaces);
+    const output = world.space(space_len);
     const key = world.subject_key();
     const result = if (kind == .ping) world.connection.write_ping(output, payload, key) else world.connection.write_pong(output, payload, key);
-    const written_len = (try world.written(result, room_len)) orelse return;
+    const written_len = (try world.written(result, space_len)) orelse return;
     if (odd) return error.WrittenDiffers;
     if (kind == .ping) world.expected_out.ping(payload) else world.expected_out.pong(payload);
     try websocket_hostile_mirror.read_frame(world, written_len);
@@ -273,9 +273,9 @@ fn close(world: *World) Violation!void {
             reason = "why";
         },
     };
-    const room_len = world.pick(usize, &limits.write_rooms);
-    const result = world.connection.write_close(world.room(room_len), .{ .code = code, .reason = reason }, world.subject_key());
-    const written_len = (try world.written(result, room_len)) orelse return;
+    const space_len = world.pick(usize, &limits.write_spaces);
+    const result = world.connection.write_close(world.space(space_len), .{ .code = code, .reason = reason }, world.subject_key());
+    const written_len = (try world.written(result, space_len)) orelse return;
     if (odd) return error.WrittenDiffers;
     var body: [protocol.control_payload_len_max]u8 = undefined;
     var body_len: usize = 0;
@@ -291,9 +291,9 @@ const odd_closes: u64 = 3;
 
 /// One call of `write_pending`: the unsent Pong or Close frame, or none.
 fn pending(world: *World) Violation!void {
-    const room_len = world.pick(usize, &limits.write_rooms);
+    const space_len = world.pick(usize, &limits.write_spaces);
     const has_unsent = world.connection.has_unsent_frames();
-    const len = (try world.written(world.connection.write_pending(world.room(room_len), world.subject_key()), room_len)).?;
+    const len = (try world.written(world.connection.write_pending(world.space(space_len), world.subject_key()), space_len)).?;
     // A connection with no unsent frame writes nothing.
     if (len > 0 and !has_unsent) return error.StateDiffers;
     if (len > 0) try websocket_hostile_mirror.read_pending(world, len);

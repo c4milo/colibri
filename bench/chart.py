@@ -113,10 +113,10 @@ CPU_PARTS = {"0xd49": "Neoverse-N2"}
 # The share of a rate that the load tool must reach for the rate to count as sustained, as
 # bench/report_latency.py counts it.
 REACHED_SHARE = 0.95
-# In a bar chart: the room right of the axis's last tick, the gap between a bar and its words,
+# In a bar chart: the space right of the axis's last tick, the gap between a bar and its words,
 # and the width of a character of the words, which are 11 px high and semibold. A browser draws
 # a character of "145,506 msg/s, colibri 0.47×" 5.5 wide, and of "68,936 msg/s" 6.2.
-BAR_WORDS_ROOM = 120
+BAR_WORDS_WIDTH = 120
 BAR_WORDS_GAP = 6
 VALUE_CHARACTER_WIDTH = 6.2
 # For each load tool of the latency run: the column of bench/report_latency.py's tables that says
@@ -304,17 +304,17 @@ def bar_words(server, servers, lower_wins, unit, at_least):
     return words + (f", {ratio:.{digits}f}× colibri" if lower_wins else f", colibri {ratio:.{digits}f}×")
 
 
-def bars_scale(servers, words, room, high, was):
+def bars_scale(servers, words, space, high, was):
     """The width of one unit of a panel's bars, and the step of its axis. The axis's last tick
-    lies BAR_WORDS_ROOM from the panel's right, and where a bar's words are longer than the room
+    lies BAR_WORDS_WIDTH from the panel's right, and where a bar's words are longer than the space
     right of it, every bar draws shorter, so that the words end inside the panel. colibri's words
     start past the line of the previous release's value, `was`, where that lies beyond its bar."""
     step = nice_step(high, 4)
-    scales = [(room - BAR_WORDS_ROOM) / (math.ceil(high / step) * step)]
+    scales = [(space - BAR_WORDS_WIDTH) / (math.ceil(high / step) * step)]
     for server, (value, _) in servers.items():
         extent = max(value, was or 0) if server == "colibri" else value
         if extent > 0:
-            scales.append((room - BAR_WORDS_GAP - VALUE_CHARACTER_WIDTH * len(words[server])) / extent)
+            scales.append((space - BAR_WORDS_GAP - VALUE_CHARACTER_WIDTH * len(words[server])) / extent)
     return min(scales), step
 
 
@@ -609,7 +609,7 @@ def websocket_throughput_chart(texts, run, change=None, release=None):
              "A bar marked ≥ is a floor: the server's core was not full, so the load was the limit.",
              *no_deflate(values),
              f"One run of bench.yml measured all: run {run}, {machine}."]
-    # "messages a second" is as wide as the room right of the bars, and meets the last tick's name.
+    # "messages a second" is as wide as the space right of the bars, and meets the last tick's name.
     return bars_chart(values, WEBSOCKET_INPUTS, False, title, lines, messages_a_second, "messages/s",
                       f"{title}. " + described(values, WEBSOCKET_INPUTS, messages_a_second), at_least, change, facts)
 
@@ -992,10 +992,10 @@ def distribution_legend(y, bound):
                (f"{bound:g} ms bound on p99", 10,
                 lambda x: f'<line x1="{x + 1}" y1="{y}" x2="{x + 1}" y2="{y + 14}" {ink2} stroke-width="1.5" stroke-dasharray="4 3"/>')]
     parts, x = [], PAD
-    for words, room, mark in samples:
+    for words, space, mark in samples:
         parts.append(mark(x))
-        parts.append(f'<text class="legend" x="{x + room}" y="{y + 11}">{words}</text>')
-        x += room + round(LEGEND_CHARACTER_WIDTH * len(words)) + 24
+        parts.append(f'<text class="legend" x="{x + space}" y="{y + 11}">{words}</text>')
+        x += space + round(LEGEND_CHARACTER_WIDTH * len(words)) + 24
     return parts
 
 

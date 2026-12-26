@@ -1,7 +1,7 @@
 //! The tests of content that a program writes where a TCP connection's next bytes go, through the
 //! engine's state (decision 195, design §8 step 135): the state finds the request's connection, and
 //! the slot has a `send` to report once the bytes are counted. `engine_state_test.zig` holds the
-//! test of a request over QUIC, which gets no room.
+//! test of a request over QUIC, which gets no space.
 const std = @import("std");
 const http = @import("http");
 const support = @import("engine_tcp_test_support.zig");
@@ -14,7 +14,7 @@ const get_request = "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n";
 const length = [_]http.Field{.{ .name = "content-length", .value = "5" }};
 const answered = "HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\n";
 
-test "decision 195: the state gives a request the room of its TCP connection, and the slot sends the bytes placed" {
+test "decision 195: the state gives a request the space of its TCP connection, and the slot sends the bytes placed" {
     try support.start(null, .{});
     const handle = engine.accept(.{ .tls = false }, support.now_ns).?;
     _ = support.give(handle, get_request);
@@ -26,9 +26,9 @@ test "decision 195: the state gives a request the room of its TCP connection, an
     // The engine finds no event more, so the slot has left the ring of those it asks.
     support.collect();
     const sends_before = sends();
-    const room = engine.state.place_body(id, 1).?;
-    try testing.expectEqual(engine.state.tcp[handle.slot].output.len, room.len);
-    @memcpy(room[0..5], "hello");
+    const space = engine.state.place_body(id, 1).?;
+    try testing.expectEqual(engine.state.tcp[handle.slot].output.len, space.len);
+    @memcpy(space[0..5], "hello");
     try engine.state.placed_body(id, 5);
     // The slot has a `send` to report, as after `write_body`.
     support.collect();
@@ -40,7 +40,7 @@ test "decision 195: the state gives a request the room of its TCP connection, an
     try testing.expect(support.nth(.done, 0) != null);
 }
 
-test "RFC 9110 §3.4: the state gives no room to a request it does not hold, and counts no byte for it" {
+test "RFC 9110 §3.4: the state gives no space to a request it does not hold, and counts no byte for it" {
     try support.start(null, .{});
     const handle = engine.accept(.{ .tls = false }, support.now_ns).?;
     _ = support.give(handle, get_request);
@@ -53,7 +53,7 @@ test "RFC 9110 §3.4: the state gives no room to a request it does not hold, and
     const free_slot = support.id_of(.{ .slot = handle.slot + 1, .generation = handle.generation }, 1);
     try testing.expectEqual(null, engine.state.place_body(free_slot, 1));
     try testing.expectError(error.RequestUnknown, engine.state.placed_body(free_slot, 1));
-    // The request that the connection answers has room.
+    // The request that the connection answers has space.
     try testing.expect(engine.state.place_body(id, 1) != null);
 }
 

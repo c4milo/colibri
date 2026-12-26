@@ -177,7 +177,7 @@ const Run = struct {
     }
 
     /// The encoder writes the next planned section, with a random share of the encoder stream's
-    /// room as its credit (RFC 9204 §2.1.3).
+    /// space as its credit (RFC 9204 §2.1.3).
     fn encode(run: *Run) (Violation || sim.trace.Error)!void {
         const storage = run.storage;
         const index = run.next_section;
@@ -193,8 +193,8 @@ const Run = struct {
             storage.written_section.append(line.name, line.value) catch unreachable;
             indexing[at] = line.indexing;
         }
-        const room = storage.encoder_octets.len - run.encoder_stream.written;
-        const credit = run.random.below(room + 1);
+        const space = storage.encoder_octets.len - run.encoder_stream.written;
+        const credit = run.random.below(space + 1);
         var output = Writer.init(&storage.section_octets[index]);
         var instructions = Writer.init(storage.encoder_octets[run.encoder_stream.written..][0..credit]);
         const inserted = storage.encoder.table.insert_count();

@@ -156,11 +156,11 @@ const CountingEngine = struct {
     reported: u64 = 0,
     stream_reads: usize = 0,
     begun: usize = 0,
-    /// The bytes of content the engine has room for: `write_body` takes them, and with none
+    /// The bytes of content the engine has space for: `write_body` takes them, and with none
     /// left it is blocked.
-    body_room: usize = std.math.maxInt(usize),
+    body_space: usize = std.math.maxInt(usize),
     /// Whether the engine reports a `send` after each send begins, as it does while it holds
-    /// bytes that `output_stream` had no room for.
+    /// bytes that `output_stream` had no space for.
     queued_after_begin: bool = false,
     /// A letter for each call, in order: `r` a read of bytes, `e` a read of events, `w` a
     /// response's head written, and `b` a send begun.
@@ -202,9 +202,9 @@ const CountingEngine = struct {
     }
 
     pub fn write_body(engine: *CountingEngine, _: server.RequestId, content: server.ResponseBody) server.SendError!usize {
-        if (engine.body_room == 0) return error.Blocked;
-        const taken = @min(content.bytes.len, engine.body_room);
-        engine.body_room -= taken;
+        if (engine.body_space == 0) return error.Blocked;
+        const taken = @min(content.bytes.len, engine.body_space);
+        engine.body_space -= taken;
         return taken;
     }
 
@@ -306,19 +306,19 @@ test "design §8 step 80: each part of a response that the engine took goes in f
     // The engine takes the head and one byte of the content, and the step begins their send.
     const session = try counted_session(1);
     session.engine.queued = &one_event;
-    session.engine.body_room = 1;
+    session.engine.body_space = 1;
     _ = session_module.step_entry(session, 0, test_input[0..input_len], true, 0);
     try testing.expectEqual(1, session.engine.begun);
     try testing.expectEqual(1, session.entries[0].answers.unanswered_count);
     // The next step writes content alone, and begins its send too.
-    session.engine.body_room = std.math.maxInt(usize);
+    session.engine.body_space = std.math.maxInt(usize);
     _ = session_module.step_entry(session, 0, test_input[0..0], true, 0);
     try testing.expectEqual(0, session.entries[0].answers.unanswered_count);
     try testing.expectEqual(1 + 1, session.engine.begun);
 }
 
 test "design §8 step 80: an engine that reports a send after each send begins is asked once a turn" {
-    // The engine holds bytes that one call had no room for, such as records past the TLS session's
+    // The engine holds bytes that one call had no space for, such as records past the TLS session's
     // buffer, and reports their `send` after each call. A second call would bring the same event.
     for ([_]bool{ false, true }) |tls| {
         const session = try counted_session_over(1, tls);

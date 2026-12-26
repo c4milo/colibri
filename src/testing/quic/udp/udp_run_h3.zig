@@ -7,7 +7,7 @@
 //! answers each event the engine reports, by its connection's slot, and sends the engine's queued
 //! datagrams. A sent datagram's bytes belong to Rotor until its send's event (Rotor's rule 3), so
 //! each goes into a batch of its peer's, which holds it until then, and a datagram Rotor has no
-//! room for is one lost on the way, which RFC 9002 recovers.
+//! space for is one lost on the way, which RFC 9002 recovers.
 //!
 //! On Linux the socket asks the kernel to coalesce datagrams (UDP_GRO), and each batch goes out as
 //! one segmented send (UDP_SEGMENT, `udp_batch.zig`, design §8 step 13f.6). Rotor splits what the
@@ -200,7 +200,7 @@ fn flush(socket: *udp.Endpoint, now_ns: u64) void {
     for (&batches.batches, 0..) |*batch, index| {
         if (batch.state != .open) continue;
         batch_outbound[index] = outbound(batch);
-        // A batch Rotor has no room for is freed, and its datagrams are lost on the way.
+        // A batch Rotor has no space for is freed, and its datagrams are lost on the way.
         batch.state = if (socket.send(index, batch.bytes[0..batch.len], &batch_outbound[index])) .sending else .free;
     }
 }

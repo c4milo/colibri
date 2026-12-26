@@ -112,7 +112,7 @@ var socket: ?client.ConnectionHandle align(@alignOf(client.ConnectionHandle)) = 
 /// whether the call finished, the socket closed and the shut-down pool is over.
 var handed: usize = 0;
 var taken: usize = 0;
-var heard_headers: bool = false;
+var received_headers: bool = false;
 var received_len: usize = 0;
 var finished: bool = false;
 var socket_closed: bool = false;
@@ -191,13 +191,13 @@ fn on_headers(id: client.RequestId) !void {
     if (id != call_id or response.status != .ok) return error.ExchangeWrong;
     const kind = response.headers.get("content-type") orelse "";
     if (!std.mem.eql(u8, kind, content_type)) return error.ExchangeWrong;
-    heard_headers = true;
+    received_headers = true;
 }
 
 /// `body` holds a piece of the replies. It must be the next bytes of the server's replies, and
 /// come only from a reply to a message the server could read whole. The client then releases it.
 fn on_piece(held: client.Event.Piece) !void {
-    if (held.id != call_id or !heard_headers) return error.ExchangeWrong;
+    if (held.id != call_id or !received_headers) return error.ExchangeWrong;
     if (received_len + held.len > messages_len(greeting, replies_after[handed - 1])) return error.ExchangeWrong;
     if (!std.mem.eql(u8, response.body[0..held.len], replies[received_len..][0..held.len])) return error.ExchangeWrong;
     received_len += held.len;
@@ -231,7 +231,7 @@ fn send_bytes(connection: client.ConnectionHandle, now_ns: u64) !void {
     return error.ExchangeWrong;
 }
 
-/// Closes the socket. The server hears the close at its next turn.
+/// Closes the socket. The server receives the close at its next turn.
 fn close_socket(connection: client.ConnectionHandle) void {
     std.debug.assert(std.meta.eql(socket, connection));
     socket = null;

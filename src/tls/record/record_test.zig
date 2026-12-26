@@ -89,7 +89,7 @@ test "RFC 9846 §5.2: records carry data each way, and a seal takes only what fi
     const part = try support.seal(sender, &long, &small);
     try testing.expect(part.consumed > 0 and part.consumed < long.len and part.written <= small.len);
     try testing.expectError(error.NoSpaceLeft, support.seal(sender, &long, small[0..20]));
-    // No plaintext seals nothing, whatever room there is.
+    // No plaintext seals nothing, whatever space there is.
     const nothing = try support.seal(sender, "", &small);
     try testing.expectEqual(0, nothing.consumed + nothing.written);
 }
@@ -165,7 +165,7 @@ test "RFC 9846 §6.1: close_notify goes out once, reaches the peer, and the peer
     try testing.expect(written > 0);
     to_server.len += written;
     try testing.expectEqual(0, try closing.send_close_notify(to_server.free()));
-    // Once sent, there is nothing more to send, whatever the room.
+    // Once sent, there is nothing more to send, whatever the space.
     try testing.expectEqual(0, try closing.send_close_notify(&short));
     const opened = try peer.decrypt_record(to_server.held(), scratch);
     try testing.expectEqual(tls_provider.Content.alert, opened.content);

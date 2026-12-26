@@ -1,16 +1,16 @@
 //! The h11 coding check (design §8 step 15c): a seed's messages coded with `gzip` or `deflate`
 //! (`h11_coding_plan.zig`), read by a colibri server or client that has a decoder pool, delivered
-//! in seeded pieces, with a seeded amount of room for decoding on each call (decision 98).
+//! in seeded pieces, with a seeded amount of space for decoding on each call (decision 98).
 //!
 //! No colibri writer codes a body (decision 91), so this check cannot be step 15b's exchange
 //! between two colibri connections: the plan writes the coded side itself, and a colibri
 //! connection reads it.
 //!
 //! Each seed runs three times: in pieces, in the same pieces again, and in one piece with the most
-//! room. The trace records what the connection decoded, message by message, and the refusal a
+//! space. The trace records what the connection decoded, message by message, and the refusal a
 //! planted defect meets. So:
 //!   1. the two runs in pieces must write the same trace and draw the same values (invariant 5);
-//!   2. their trace must be the one-piece run's: neither a split nor the room changes what decodes;
+//!   2. their trace must be the one-piece run's: neither a split nor the space changes what decodes;
 //!   3. every body must decode to the plan's bytes, a defect must meet the refusal decision 91
 //!      gives it after every message before it read whole, and the decoder must be back in the pool
 //!      when the run ends.
@@ -59,7 +59,7 @@ pub const Violation = sim.trace.Error || error{
 const scratch_len = 256;
 
 /// Passes of a read per byte held: one that consumes it, one that ends its message, and those a
-/// message's decoding takes past its last byte, one for each byte of room it fills.
+/// message's decoding takes past its last byte, one for each byte of space it fills.
 const passes_per_octet = passes_per_octet_framing + limits.body_len_max;
 const passes_per_octet_framing = 2;
 
@@ -78,7 +78,7 @@ pub const Storage = struct {
     connection: Connection,
     pool: coding.Pool(.{ .count = 1 }),
     holder: coding.Decoding,
-    decoded: [limits.room_max]u8,
+    decoded: [limits.space_max]u8,
     scratch: [scratch_len]u8,
     seen: [limits.messages_max]Seen,
     pieces: [limits.trace_len_max]u8,
@@ -126,7 +126,7 @@ pub fn run_seed(storage: *Storage, seed: u64) Violation!SeedResult {
     return pieces;
 }
 
-/// One run: the stream in pieces drawn from `random`, or whole with the most room when it is null.
+/// One run: the stream in pieces drawn from `random`, or whole with the most space when it is null.
 fn run_once(storage: *Storage, seed: u64, random: ?*Random, buffer: []u8) Violation!SeedResult {
     try start(storage);
     var run: Run = .{ .storage = storage, .random = random };
@@ -189,10 +189,10 @@ const Run = struct {
     fn read_held(run: *Run) Violation!bool {
         const passes = passes_per_octet * (run.delivered - run.consumed) + 1;
         for (0..passes) |_| {
-            const room: usize = if (run.random) |random| @intCast(random.between(1, limits.room_max)) else limits.room_max;
+            const space: usize = if (run.random) |random| @intCast(random.between(1, limits.space_max)) else limits.space_max;
             const held = run.storage.stream[run.consumed..run.delivered];
             run.calls += 1;
-            const received = run.storage.connection.receive(held, run.storage.decoded[0..room]) catch {
+            const received = run.storage.connection.receive(held, run.storage.decoded[0..space]) catch {
                 run.refused = true;
                 return false;
             };
@@ -319,7 +319,7 @@ const testing = std.testing;
 /// The storage the check test runs in, placed outside any stack frame.
 var test_storage: Storage align(@alignOf(Storage)) = undefined;
 
-test "h11 coding check: seeds replay, no split or room changes a body, and traces hash as committed" {
+test "h11 coding check: seeds replay, no split or space changes a body, and traces hash as committed" {
     var census: Census = .{};
     var failed_seed: ?u64 = null;
     run_check(&test_storage, constants.check_seeds_default, &census, &failed_seed) catch |failure| {

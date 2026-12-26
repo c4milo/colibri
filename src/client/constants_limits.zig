@@ -36,10 +36,10 @@ pub const pool_requests_max: u16 = 1024;
 pub const frame_len_max: usize = h2.constants.protocol.frame_header_len + h2.constants.limits.frame_size_max;
 
 /// Bytes of the protocol's stream that records opened and `receive` has not read: the longest
-/// unit that is not whole yet, and room to open one more record after it. So the next record always
+/// unit that is not whole yet, and space to open one more record after it. So the next record always
 /// opens while a unit waits for its last bytes, as the owner ruled on 2026-10-17. A provider opens
-/// a record into room for all that follows its header, and not only for its plaintext. RFC 9846
-/// §5.2 bounds that room by `record_ciphertext_len_max`.
+/// a record into space for all that follows its header, and not only for its plaintext. RFC 9846
+/// §5.2 bounds that space by `record_ciphertext_len_max`.
 pub const plaintext_in_len: usize = partial_unit_len_max + tls_provider.constants.protocol.record_ciphertext_len_max;
 
 /// The most bytes of a unit that is not whole yet: an h11 head or an h2 frame, whichever is
@@ -127,7 +127,7 @@ const record_len_max: usize = tls_provider.constants.protocol.record_header_len 
 /// - h2 takes whole frames (RFC 9113 §4.1), at most `frame_len_max` bytes with the frame size
 ///   colibri advertises (RFC 9113 §4.2).
 /// - Over TLS, the connection opens whole records, at most `record_len_max` bytes each (RFC 9846
-///   §5.2). It holds an h11 head or an h2 frame that is not whole yet beside room for one more
+///   §5.2). It holds an h11 head or an h2 frame that is not whole yet beside space for one more
 ///   record (`plaintext_in_len`), so a whole record always opens.
 pub const stream_input_len_min: usize = @max(h11.constants.limits.response_head_len_max, @max(frame_len_max, record_len_max));
 
@@ -156,7 +156,7 @@ pub const exchange_events_max: usize = 4;
 
 comptime {
     // A unit that waits for its last bytes never stops the next record from opening: an h11 head
-    // (RFC 9112 §2.1) or an h2 frame (RFC 9113 §4.1), each one byte short of its limit, then room
+    // (RFC 9112 §2.1) or an h2 frame (RFC 9113 §4.1), each one byte short of its limit, then space
     // for the most that follows a record's header (RFC 9846 §5.2).
     assert(plaintext_in_len >= h11.constants.limits.response_head_len_max - 1 + tls_provider.constants.protocol.record_ciphertext_len_max);
     assert(plaintext_in_len >= frame_len_max - 1 + tls_provider.constants.protocol.record_ciphertext_len_max);
@@ -166,7 +166,7 @@ comptime {
     assert(output_len >= h2.constants.limits.send_block_len_max + frame_len_max);
     // The client adds its lines to at least one of the caller's.
     assert(request_fields_max > added_fields_max);
-    // h11 queues every exchange the connection holds, or the rest wait for room (RFC 9112 §9.3.2).
+    // h11 queues every exchange the connection holds, or the rest wait for space (RFC 9112 §9.3.2).
     assert(requests_max > 0 and h11.constants.limits.pipeline_depth_max > 0);
     // `std.math.maxInt(usize)` has at most this many decimal digits.
     assert(std.fmt.count("{d}", .{std.math.maxInt(usize)}) <= content_length_digits_max);

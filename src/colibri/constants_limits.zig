@@ -9,7 +9,7 @@ const server = @import("server");
 /// The longest PEM text of a server's certificate chain (RFC 7468 §2): an ML-DSA-87 chain's two
 /// certificates, about 7,500 bytes of DER each, as base64.
 pub const chain_pem_len_max: usize = 24 * 1024;
-/// The DER room that holds any chain text of `chain_pem_len_max` bytes: base64 carries three
+/// The DER space that holds any chain text of `chain_pem_len_max` bytes: base64 carries three
 /// bytes in four characters (RFC 4648 §4).
 pub const chain_der_len_max: usize = chain_pem_len_max / 4 * 3;
 /// The certificates of a chain, as many as `tls` reads.

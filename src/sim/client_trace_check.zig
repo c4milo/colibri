@@ -27,7 +27,7 @@ pub const Violation = world_module.Error || error{
     HeldAfterReturn,
     /// A stream holds an exchange's bytes on a connection that is not live.
     HeldOffLiveConnection,
-    /// A connection refused an exchange its server processed, the caller heard `refused` for an
+    /// A connection refused an exchange its server processed, the caller received `refused` for an
     /// exchange a server processed, two servers processed a request that is not idempotent, or an
     /// exchange moved more than `moves_max` times (decision 124).
     RefusedProcessed,
@@ -36,7 +36,7 @@ pub const Violation = world_module.Error || error{
     /// A connection closed while it held an exchange.
     ClosedHolding,
     /// Decision 153: the caller has an exchange back while the pool holds a piece of its request
-    /// or the caller holds one of its response, holds two pieces of one response, heard
+    /// or the caller holds one of its response, holds two pieces of one response, received
     /// `refused` for an exchange a piece of whose request was taken, or such an exchange waits to
     /// go out again.
     PieceAfterReturn,
@@ -206,7 +206,7 @@ fn check_pieces(state: *const State, index: usize) Violation!void {
 }
 
 /// Safe's rules of what a server processed and how often an exchange moved. A connection refuses
-/// only what its server did not process, and the caller hears `refused` only for an exchange no
+/// only what its server did not process, and the caller receives `refused` only for an exchange no
 /// server processed. Decision 124: the pool sends an idempotent request again once, so two
 /// servers may process it, and no other request is processed twice.
 fn check_processed(state: *const State, index: usize, idempotent: bool) Violation!void {

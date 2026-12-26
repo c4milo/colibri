@@ -191,7 +191,7 @@ test "write_settings and write_settings_ack write what parse_settings reads back
     try testing.expectEqualSlices(u8, "\x00\x00\x00\x04\x01\x00\x00\x00\x00", writer.written());
 }
 
-test "a writer with too little room commits nothing" {
+test "a writer with too little space commits nothing" {
     var buffer: [12]u8 = @splat(0xee);
     var writer = Writer.init(&buffer);
     try testing.expectError(error.NoSpaceLeft, write_settings(&writer, &.{.{ .id = 1, .value = 1 }}));

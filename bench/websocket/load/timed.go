@@ -32,11 +32,11 @@ func (c *connection) exchangeUntil(deadline time.Time) (int, int, error) {
 		if !open && c.echoed == sent {
 			return sent, inTime, nil
 		}
-		if room := c.run.inFlight - (sent - c.echoed); open && room > 0 {
-			if _, err := c.conn.Write(c.batch[:room*c.frameLen]); err != nil {
+		if space := c.run.inFlight - (sent - c.echoed); open && space > 0 {
+			if _, err := c.conn.Write(c.batch[:space*c.frameLen]); err != nil {
 				return sent, inTime, err
 			}
-			sent += room
+			sent += space
 		}
 		if held == len(buffer) {
 			return sent, inTime, errors.New("a frame longer than the read buffer")

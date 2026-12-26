@@ -18,7 +18,7 @@ pub var peer_out: [support.buffer_len]u8 = undefined;
 
 /// Rounds a handshake in memory takes at most.
 const handshake_rounds_max: usize = 8;
-/// The bytes a forged record carries after its header: room for a content type and a 16-byte
+/// The bytes a forged record carries after its header: space for a content type and a 16-byte
 /// tag.
 const forged_octets_len: usize = 32;
 /// Bytes that are no record chapulin will open: an application_data header over bytes no key

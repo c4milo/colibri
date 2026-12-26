@@ -39,7 +39,7 @@ pub const Phase = enum(u8) {
     end,
 };
 
-/// What `receive` returns when it needs more bytes, or more room for decompressed ones.
+/// What `receive` returns when it needs more bytes, or more space for decompressed ones.
 const nothing: Received = .{ .consumed = 0, .event = null };
 
 /// The longest character of UTF-8, in bytes (RFC 3629 §3).
@@ -139,7 +139,7 @@ fn read_control(connection: *Connection, comptime in_place: bool, input: Input(i
 
 /// A control frame's payload, unmasked (RFC 6455 §5.3): where the input holds it, or in the
 /// connection's `control` for an input the connection does not write. So a control frame is
-/// read whatever room the caller has for a message's bytes.
+/// read whatever space the caller has for a message's bytes.
 fn control_payload(connection: *Connection, comptime in_place: bool, masked: Input(in_place), mask_key: ?frame.MaskKey) []const u8 {
     if (in_place) {
         if (mask_key) |key| frame.mask(masked, key, 0);
@@ -379,7 +379,7 @@ fn finish_message(connection: *Connection, decoded: []u8) Error!Received {
         return fail(connection, failure);
     };
     const data = decoded[0..finished.written];
-    // The decoder takes the four bytes unless the room fills first.
+    // The decoder takes the four bytes unless the space fills first.
     assert(data.len > 0 or finished.whole);
     if (finished.whole) {
         connection.inflating.release(connection.decoders);

@@ -25,7 +25,7 @@ pub const Payload = struct {
     writer: Writer,
     /// Bytes of the frames written whole.
     whole_len: usize = 0,
-    /// Whether a write found no room since the last whole frame.
+    /// Whether a write found no space since the last whole frame.
     short: bool = false,
 
     pub fn init(buffer: []u8) Payload {

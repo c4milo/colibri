@@ -193,7 +193,7 @@ const vector_lines = 205;
 const vector_leading_fields = 4;
 /// A Gap and an ACK Range Length (RFC 9000 §19.3.1).
 const vector_fields_per_pair = 2;
-/// Room for a vector's frame: every field at a varint's longest, and `ack_ranges_max` pairs.
+/// Capacity for a vector's frame: every field at a varint's longest, and `ack_ranges_max` pairs.
 const vector_frame_len_max = (vector_leading_fields + vector_fields_per_pair * constants.limits.ack_ranges_max) *
     wire.constants.protocol.varint_len_max;
 

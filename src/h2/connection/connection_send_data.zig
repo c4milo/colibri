@@ -18,14 +18,14 @@ const DataWritten = connection_send.DataWritten;
 
 /// Writes into `header` the header of the DATA frame on `stream_id` that carries the next
 /// `consumed` bytes of a payload `payload_len` long, as many as `write_data` would send into a
-/// buffer of `room_len` bytes. The caller sends those bytes right after the header, from its own
+/// buffer of `space_len` bytes. The caller sends those bytes right after the header, from its own
 /// memory, before any other byte of the connection: in cleartext after it in one buffer, and over
 /// TLS sealed with it (decision 139). `written` counts the header alone, or is 0 when no frame
 /// goes out. END_STREAM is set only on the frame that carries the last byte.
 pub fn write_data_header(
     target: *Connection,
     header: *[constants.protocol.frame_header_len]u8,
-    room_len: usize,
+    space_len: usize,
     stream_id: u32,
     payload_len: usize,
     end_stream: bool,
@@ -34,22 +34,22 @@ pub fn write_data_header(
     // RFC 9113 §8.1: a message's DATA frames follow its final header section, so a server sends
     // none before its final response.
     if (!record.final_sent) return error.SectionOutOfOrder;
-    const next = connection_send_window.sendable(target, record, room_len, payload_len);
-    const room = next.len;
-    // RFC 9113 §4.1: a frame is its header and its whole payload, so a room that holds less holds
+    const next = connection_send_window.sendable(target, record, space_len, payload_len);
+    const space = next.len;
+    // RFC 9113 §4.1: a frame is its header and its whole payload, so a space that holds less holds
     // no frame at all.
-    if (room_len < header.len) return .{ .consumed = 0, .written = 0, .short_by = .room };
+    if (space_len < header.len) return .{ .consumed = 0, .written = 0, .short_by = .space };
     // A frame that carries nothing and ends nothing is one RFC 9113 §6.1 has no use for.
-    if (room == 0 and !(payload_len == 0 and end_stream)) return .{ .consumed = 0, .written = 0, .short_by = next.short_by };
-    const flag = end_stream and room == payload_len;
+    if (space == 0 and !(payload_len == 0 and end_stream)) return .{ .consumed = 0, .written = 0, .short_by = next.short_by };
+    const flag = end_stream and space == payload_len;
     var writer = Writer.init(header);
-    frame.write_data_header(&writer, stream_id, @intCast(room), flag) catch unreachable;
-    // `sendable` left room for the data after the header.
-    assert(room_len >= header.len + room);
-    connection_send.spend_windows(target, record, @intCast(room));
+    frame.write_data_header(&writer, stream_id, @intCast(space), flag) catch unreachable;
+    // `sendable` left space for the data after the header.
+    assert(space_len >= header.len + space);
+    connection_send.spend_windows(target, record, @intCast(space));
     const verdict = stream.on_send(record.state, record.closed, .data, flag, target.role, record.peer_initiated);
     target.streams.transition(record, verdict, .send, .data, flag);
-    return .{ .consumed = room, .written = header.len, .short_by = next.short_by };
+    return .{ .consumed = space, .written = header.len, .short_by = next.short_by };
 }
 
 const testing = std.testing;
@@ -90,13 +90,13 @@ test "decision 138: the header and the caller's data are the frame write_data wr
     try testing.expectEqualSlices(u8, &whole, &split);
 }
 
-test "decision 138: a short room carries part of the data, without END_STREAM, and none past a frame" {
+test "decision 138: a short space carries part of the data, without END_STREAM, and none past a frame" {
     var header: [constants.protocol.frame_header_len]u8 = undefined;
     try start();
-    const room = constants.protocol.frame_header_len + test_payload_len / 2;
-    const sent = try write_data_header(test_connection, &header, room, 1, test_payload_len, true);
+    const space = constants.protocol.frame_header_len + test_payload_len / 2;
+    const sent = try write_data_header(test_connection, &header, space, 1, test_payload_len, true);
     try testing.expectEqual(test_payload_len / 2, sent.consumed);
-    try testing.expectEqual(.room, sent.short_by);
+    try testing.expectEqual(.space, sent.short_by);
     // RFC 9113 §6.1: END_STREAM is on the frame of the last byte, which is still to come.
     var reader = core.Reader.init(header[0..sent.written]);
     try testing.expect(!frame.has_flag(try frame.read_header(&reader), constants.protocol.flag_end_stream));
@@ -116,13 +116,13 @@ test "RFC 9113 §8.1: a server's DATA header before its final response is Sectio
     try testing.expectError(error.SectionOutOfOrder, write_data_header(test_connection, &header, test_output.len, 1, test_payload_len, true));
 }
 
-test "RFC 9113 §4.1: a room shorter than a frame header holds no frame, not even an empty one" {
+test "RFC 9113 §4.1: a space shorter than a frame header holds no frame, not even an empty one" {
     var header: [constants.protocol.frame_header_len]u8 = undefined;
     try start();
     const none = try write_data_header(test_connection, &header, header.len - 1, 1, 0, true);
     try testing.expectEqual(0, none.written);
-    try testing.expectEqual(.room, none.short_by);
-    // A room of a header holds the empty frame that ends the stream (RFC 9113 §6.1).
+    try testing.expectEqual(.space, none.short_by);
+    // A space of a header holds the empty frame that ends the stream (RFC 9113 §6.1).
     const empty = try write_data_header(test_connection, &header, header.len, 1, 0, true);
     try testing.expectEqual(header.len, empty.written);
     try testing.expectEqual(0, empty.consumed);

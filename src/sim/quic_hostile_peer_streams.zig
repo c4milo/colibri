@@ -64,7 +64,7 @@ pub fn stream(world: *World, payload: *Payload) void {
         len = @min(len, known.peer_end - offset);
         fin = fin and offset + len == known.peer_end;
     } else {
-        len = @min(len, room_for(world, known, offset));
+        len = @min(len, space_for(world, known, offset));
         // A FIN under bytes the peer sent already changes the final size too.
         fin = fin and offset + len >= known.peer_end;
     }
@@ -90,10 +90,10 @@ pub fn stream(world: *World, payload: *Payload) void {
 
 /// The new bytes an honest peer may send from `offset`: what the stream's window and the
 /// connection's window leave (RFC 9000 §4.1).
-fn room_for(world: *const World, known: *const Known, offset: u64) u64 {
-    const stream_room = limits.stream_window -| offset;
-    const connection_room = limits.connection_window -| world.peer_data_sent;
-    return @min(stream_room, connection_room + (known.peer_end -| offset));
+fn space_for(world: *const World, known: *const Known, offset: u64) u64 {
+    const stream_space = limits.stream_window -| offset;
+    const connection_space = limits.connection_window -| world.peer_data_sent;
+    return @min(stream_space, connection_space + (known.peer_end -| offset));
 }
 
 fn on_stream_sent(world: *World, known: *Known, end: u64, fin: bool) void {

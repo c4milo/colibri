@@ -11,12 +11,12 @@
 //!
 //! A cancel or a shutdown decides a RST_STREAM or a GOAWAY that h2 queues and writes later, at the
 //! caller's next `send`. The model sends either frame in the step that decides it, so after each
-//! the run calls `send` with no room, the server's through the endpoint's `send_stream`: the
+//! the run calls `send` with no space, the server's through the endpoint's `send_stream`: the
 //! connection writes what it has to send into its output at once and hands out nothing. The
 //! client's call also writes the requests that wait, as any `send` of its does.
 //!
 //! Over TLS a send seals the protocol's bytes into records, so the run calls `send` twice. The
-//! first, with no room, writes what the connection has to send and seals nothing; the run copies
+//! first, with no space, writes what the connection has to send and seals nothing; the run copies
 //! the plaintext the connection then holds, and the second call seals it
 //! (`tcp_trace_direction.zig`).
 //!
@@ -228,7 +228,7 @@ pub const World = struct {
         _ = world.pool.send_stream(world.connection, &.{}, world.now_ns);
         const staged = world.client_pending();
         world.to_server.stage(staged);
-        const written = world.pool.send_stream(world.connection, world.to_server.room(), world.now_ns);
+        const written = world.pool.send_stream(world.connection, world.to_server.space(), world.now_ns);
         world.to_server.note_send(world.tls, staged.len, written, world.client_pending());
     }
 
@@ -238,7 +238,7 @@ pub const World = struct {
         _ = world.endpoint.send_stream(world.accepted, &.{}, world.now_ns);
         const staged = direction_module.plaintext_held(connection);
         world.to_client.stage(staged);
-        const written = world.endpoint.send_stream(world.accepted, world.to_client.room(), world.now_ns);
+        const written = world.endpoint.send_stream(world.accepted, world.to_client.space(), world.now_ns);
         world.to_client.note_send(world.tls, staged.len, written, direction_module.plaintext_held(connection));
     }
 

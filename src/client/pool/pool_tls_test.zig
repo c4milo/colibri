@@ -127,7 +127,7 @@ const h11_response = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello";
 /// A response whose head nears h11's limit, then its content, which the server seals in records
 /// of an odd size. After two records, 24,000 bytes of the head wait in the connection, and the
 /// head ends in the third record. That record opens only while the connection holds the head's
-/// first two records beside room for a whole record (RFC 9112 §2.1, RFC 9846 §5.2). Test-only.
+/// first two records beside space for a whole record (RFC 9112 §2.1, RFC 9846 §5.2). Test-only.
 const long_head_len: usize = 30_000;
 const long_content_len: usize = 6_000;
 const odd_record_len: usize = 12_000;

@@ -158,18 +158,18 @@ fn deliver(secure: *Secure, peer: *Peer, session: *Session) Violation!void {
 fn garbage(secure: *Secure, peer: *Peer) void {
     const world = &secure.world;
     const len: usize = @intCast(world.random.between(1, limits.raw_len_max));
-    const room = peer.free();
-    if (room.len < len) return;
-    for (room[0..len]) |*byte| byte.* = @truncate(world.random.next());
+    const space = peer.free();
+    if (space.len < len) return;
+    for (space[0..len]) |*byte| byte.* = @truncate(world.random.next());
     peer.wire_len += len;
 }
 
 /// The peer's close_notify (RFC 9846 §6.1). A hostile peer goes on, and writes after it.
 fn close_notify(secure: *Secure, session: *Session) void {
     if (session.stage != .connected) return;
-    const room = session.free();
-    if (room.len < limits.seal_room_min) return;
-    session.cipher_len += session.client.provider().send_close_notify(room) catch 0;
+    const space = session.free();
+    if (space.len < limits.seal_space_min) return;
+    session.cipher_len += session.client.provider().send_close_notify(space) catch 0;
     session.stage = .over;
     secure.world.fold(tag_fault, @intFromEnum(Kind.close_notify));
 }
@@ -177,11 +177,11 @@ fn close_notify(secure: *Secure, session: *Session) void {
 /// An error alert of the peer's (RFC 9846 §6.2). `fail` takes one on a connected session alone.
 fn alert(secure: *Secure, session: *Session) void {
     if (session.stage != .connected) return;
-    const room = session.free();
-    if (room.len < limits.seal_room_min) return;
+    const space = session.free();
+    if (space.len < limits.seal_space_min) return;
     const description = secure.world.pick(Alert, &alerts);
     // `fail` refuses an alert that is no error alert, and the session stays as it was.
-    session.cipher_len += session.client.fail(description, room) catch return;
+    session.cipher_len += session.client.fail(description, space) catch return;
     session.stage = .over;
     secure.world.fold(tag_fault, @intFromEnum(description));
 }
@@ -202,21 +202,21 @@ fn corrupt(secure: *Secure, session: *Session) void {
 /// more than RFC 9846 §5.2 allows, or a request in cleartext.
 fn raw(secure: *Secure, session: *Session) void {
     const world = &secure.world;
-    const room = session.free();
-    if (room.len < limits.seal_room_min) return;
+    const space = session.free();
+    if (space.len < limits.seal_space_min) return;
     var len: usize = 0;
     switch (world.pick(Raw, std.enums.values(Raw))) {
         .random => {
             len = @intCast(world.random.between(1, limits.raw_len_max));
-            for (room[0..len]) |*byte| byte.* = @truncate(world.random.next());
+            for (space[0..len]) |*byte| byte.* = @truncate(world.random.next());
         },
         .header => {
-            @memcpy(room[0..record_header_start.len], record_header_start);
-            std.mem.writeInt(u16, room[record_header_start.len..][0..@sizeOf(u16)], limits.record_len_false, .big);
+            @memcpy(space[0..record_header_start.len], record_header_start);
+            std.mem.writeInt(u16, space[record_header_start.len..][0..@sizeOf(u16)], limits.record_len_false, .big);
             len = record_header_start.len + @sizeOf(u16);
         },
         .request => {
-            @memcpy(room[0..request_cleartext.len], request_cleartext);
+            @memcpy(space[0..request_cleartext.len], request_cleartext);
             len = request_cleartext.len;
         },
     }

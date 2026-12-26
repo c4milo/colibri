@@ -134,7 +134,7 @@ test "§10.2.2: a draining endpoint is silent even when it was answering before"
     try testing.expectEqual(Permission.send_nothing, test_termination.permission());
 }
 
-test "§10.2.2: a closing endpoint that hears a close drains, keeping why and when it began" {
+test "§10.2.2: a closing endpoint that receives a close drains, keeping why and when it began" {
     test_termination.init(null, 0);
     test_termination.on_close_sent(millisecond_ns, test_pto_ns);
     test_termination.on_packet_received(2 * millisecond_ns);

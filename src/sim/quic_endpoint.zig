@@ -68,7 +68,7 @@ pub fn start_log(log: *quic.qlog.Log, buffer: []u8, role: Role, event_schemas: [
     log.start(trace, now_ns) catch unreachable;
 }
 
-/// What each endpoint grants its peer (RFC 9000 §18.2): room for the one stream the client sends,
+/// What each endpoint grants its peer (RFC 9000 §18.2): space for the one stream the client sends,
 /// and an idle timeout long enough that only a dead path reaches it.
 pub const stream_window: u64 = 65_536;
 const connection_window: u64 = 131_072;

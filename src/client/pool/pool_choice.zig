@@ -50,9 +50,9 @@ pub const View = struct {
     /// The TCP slots whose handshake runs, and whether a TCP connection is open.
     tcp_opening: u32,
     tcp_open: bool,
-    /// The exchanges that wait, and whether an open connection has room for one.
+    /// The exchanges that wait, and whether an open connection has space for one.
     waiting: u32,
-    room: bool,
+    space: bool,
     /// The fallback delay passed while QUIC ran its handshake.
     fallback: bool,
     /// No slot has a connection.
@@ -88,9 +88,9 @@ pub fn attempt_over(view: *const View) bool {
     return view.waiting == 0 and view.all_idle;
 }
 
-/// An exchange waits, and no open connection has room for it.
+/// An exchange waits, and no open connection has space for it.
 fn wanted(view: *const View) bool {
-    return view.waiting > 0 and !view.room;
+    return view.waiting > 0 and !view.space;
 }
 
 /// TCP carries the exchanges: a TCP connection is open, and the QUIC connection is not.
@@ -117,7 +117,7 @@ fn after_tcp(view: *const View) bool {
 /// and not while QUIC's handshake runs. Under `.quic` it opens when QUIC is not allowed, when the
 /// fallback delay passed during QUIC's handshake, when this attempt's QUIC failed, or when a QUIC
 /// connection still ends with exchanges in it. Under each, it opens when TCP carries the exchanges and they need
-/// another connection: an h11 one with no room (decision 125). RFC 9114 §3.1: a client that cannot establish QUIC "SHOULD
+/// another connection: an h11 one with no space (decision 125). RFC 9114 §3.1: a client that cannot establish QUIC "SHOULD
 /// attempt to use TCP-based versions", and a client that speaks h3 alone has none (the model's
 /// TcpWhenAllowed). Until TCP carries the exchanges, one TCP handshake runs at a time, so the pool
 /// learns whether ALPN picks h2 before it opens a second connection.
@@ -168,7 +168,7 @@ fn fresh() View {
         .tcp_opening = 0,
         .tcp_open = false,
         .waiting = 1,
-        .room = false,
+        .space = false,
         .fallback = false,
         .all_idle = true,
     };
@@ -179,16 +179,16 @@ test "RFC 9114 §3.1: QUIC opens first when it is allowed, and TCP first when it
     try testing.expectEqual(Choice.quic, next_open(&view).?);
     view.quic_allowed = false;
     try testing.expectEqual(Choice{ .tcp = 0 }, next_open(&view).?);
-    // Nothing opens without an exchange waiting, or beside an open connection with room.
+    // Nothing opens without an exchange waiting, or beside an open connection with space.
     view.waiting = 0;
     try testing.expectEqual(null, next_open(&view));
     view = fresh();
     view.tcp_open = true;
-    view.room = true;
+    view.space = true;
     try testing.expectEqual(null, next_open(&view));
     view = fresh();
     view.quic = .open;
-    view.room = true;
+    view.space = true;
     try testing.expectEqual(null, next_open(&view));
 }
 
@@ -272,8 +272,8 @@ test "decision 125: TCP grows while it carries the exchanges in h11 and an excha
     view.tcp_opening = 0;
     view.quic_allowed = true;
     try testing.expectEqual(Choice{ .tcp = 1 }, next_open(&view).?);
-    // An open connection with room, as an h2 one always has (RFC 9113 §9.1), opens nothing.
-    view.room = true;
+    // An open connection with space, as an h2 one always has (RFC 9113 §9.1), opens nothing.
+    view.space = true;
     try testing.expectEqual(null, next_open(&view));
     // Until TCP carries the exchanges, one TCP handshake runs at a time.
     view = fresh();

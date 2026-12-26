@@ -7,8 +7,8 @@
         // Developer tooling only, never linked into the library (decision 36). Lazy, and requested
         // only when colibri is the root build, so a project that depends on colibri never fetches it.
         .pepegrillo = .{
-            .url = "git+https://github.com/c4milo/pepegrillo#5fe70ed0e8277124f4036a6e73d54b0a95d762b0",
-            .hash = "pepegrillo-0.0.0-axiFUEFqDgBkJJc0ScqKwmW_QoS4Y_mnOG3TGszrjpoB",
+            .url = "git+https://github.com/c4milo/pepegrillo#beb039a6aab60e0574e3e100c38f202a56b1f70e",
+            .hash = "pepegrillo-0.0.0-axiFUJipDgCyXZhOUveey-X7y0rA05RunnZ0oiNbLoqw",
             .lazy = true,
         },
         // The event loop of the `.private` kind of the `colibri` module (decisions 150 and 159),

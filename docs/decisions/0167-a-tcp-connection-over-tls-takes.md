@@ -10,7 +10,7 @@ Ruled by the owner on 2026-11-18, for [#137](https://github.com/c4milo/colibri/i
   place for the switch, because it counts connections.
 - `Config.tls` keeps its type, `?tls.Server`. `Config.tls_buffer`, a `[]u8` that is empty by
   default, holds the TLS sessions of the TCP connections over TLS that the engine holds at
-  once. `Config.tls_buffer_len(n)` gives the bytes that hold `n` sessions, with room to align
+  once. `Config.tls_buffer_len(n)` gives the bytes that hold `n` sessions, with space to align
   them. So the program declares a plain `[N]u8`, as `std.crypto.tls.Client.Options` takes its
   `read_buffer`.
 - `accept(.{ .tls = true })` takes a free session, and returns null when none is free, as when
@@ -19,7 +19,7 @@ Ruled by the owner on 2026-11-18, for [#137](https://github.com/c4milo/colibri/i
   set and no buffer, the TCP connections serve cleartext alone, and QUIC still serves h3.
 - `colibri.Server` adds no name: a program passes the buffer in `ServerConfig.engine`, which
   holds the engine's other fields. With an identity and TCP connections, `init` requires
-  room for one session at least.
+  space for one session at least.
 - The alternatives refused:
   - `Capacity.tls = false`. `Capacity` counts connections, and this is not a count.
   - A slice of `server.TlsSession` that the program declares. The program then names

@@ -72,10 +72,10 @@ pub fn mark(response: *const Response) Mark {
     };
 }
 
-/// Whether a call of a stream route's `next` finds room in the body's writer (design §8 step
+/// Whether a call of a stream route's `next` finds space in the body's writer (design §8 step
 /// 46). A full region sends what it holds and takes back the memory the engine released. When
 /// none is free, the response waits for the engine's `writable`.
-pub fn has_room(response: *Response) Error!bool {
+pub fn has_space(response: *Response) Error!bool {
     if (!response.body_started) return true;
     if (response.writer.end < response.writer.buffer.len) return true;
     if (!try send(response)) return false;
@@ -174,14 +174,14 @@ pub fn close_body(response: *Response) void {
     response.writer.buffer = response.writer.buffer[0..0];
 }
 
-/// Copies the trailers into the writer's free region, after the body. With no room it returns
+/// Copies the trailers into the writer's free region, after the body. With no space it returns
 /// `error.NoSpaceLeft`, and the response may wait for the engine to release bytes.
 pub fn copy_trailers(response: *Response, headers: []const http.Field) Error!void {
     // RFC 9110 §5.4: a section has no predefined limit, so colibri's applies to what it sends.
     if (response.header_count + headers.len > constants.limits.response_headers_max) return error.SectionTooLarge;
     assert(response.writer.end == 0);
     const total = lines_len(headers);
-    if (response.writer.buffer.len < total) try make_room(response, total);
+    if (response.writer.buffer.len < total) try make_space(response, total);
     var first = @intFromPtr(response.writer.buffer.ptr) - @intFromPtr(response.memory.ptr);
     for (headers, 0..) |line, index| {
         const copied = try copy_line(response, first, line.name, line.value);
@@ -194,7 +194,7 @@ pub fn copy_trailers(response: *Response, headers: []const http.Field) Error!voi
 
 /// The slow path of `copy_trailers`: it sends the run `trailers` cut, so the engine has a
 /// `writable` to report or releases it, then takes back the released memory.
-fn make_room(response: *Response, need: usize) Error!void {
+fn make_space(response: *Response, need: usize) Error!void {
     try push(response);
     if (!ring.refill(response, need)) return error.NoSpaceLeft;
 }
@@ -255,7 +255,7 @@ pub fn copy_trailers_last(response: *Response, headers: []const http.Field) Erro
 }
 
 /// Adds Content-Length to a head that carries the whole body, unless the program set one, the
-/// head has no room, or the status forbids it.
+/// head has no space, or the status forbids it.
 pub fn add_content_length(response: *Response) void {
     assert(!response.head_out and response.ended);
     // RFC 9110 §8.6: a server does not send Content-Length in a 1xx or 204 response.
@@ -292,7 +292,7 @@ const decimal_radix = 10;
 /// Sends what waits, in order: the head, each run of the body, and the end or the trailers. It
 /// stops where the engine takes no more, and the request's `writable` calls it again.
 pub fn push(response: *Response) Error!void {
-    // The program gave back the room of `place` before it wrote another way (decision 195).
+    // The program gave back the space of `place` before it wrote another way (decision 195).
     assert(response.place_len == 0);
     if (response.complete) return;
     if (!response.head_out) {
@@ -383,8 +383,8 @@ fn drain(writer: *std.Io.Writer, data: []const []const u8, splat: usize) std.Io.
     const len = data_len(data, splat);
     if (len == 0) return 0;
     // Bytes a cut left in the writer hold its region where it is.
-    const room = writer.buffer.len - writer.end;
-    if (room < len and (!whole or !ring.refill(response, len))) return error.WriteFailed;
+    const space = writer.buffer.len - writer.end;
+    if (space < len and (!whole or !ring.refill(response, len))) return error.WriteFailed;
     const copied = copy_data(writer, data, splat);
     assert(copied == len);
     return copied;
@@ -393,7 +393,7 @@ fn drain(writer: *std.Io.Writer, data: []const []const u8, splat: usize) std.Io.
 /// The body writer's flush: it makes a run of the bytes the writer holds, and sends what waits.
 /// With a run in every slot, the bytes go to the newest run, or stay in the writer until a slot
 /// is free (the owner's ruling of 2026-11-09). It fails only when they stay and the writer's
-/// region has no room for one more byte. Either way the route does not write them again.
+/// region has no space for one more byte. Either way the route does not write them again.
 fn flush(writer: *std.Io.Writer) std.Io.Writer.Error!void {
     if (writer.end == 0) return;
     const response: *Response = @alignCast(@fieldParentPtr("writer", writer));
@@ -406,8 +406,8 @@ fn copy_data(writer: *std.Io.Writer, data: []const []const u8, splat: usize) usi
     for (data, 0..) |slice, index| {
         const times = if (index + 1 == data.len) splat else 1;
         for (0..times) |_| {
-            const room = writer.buffer.len - writer.end;
-            const len = @min(room, slice.len);
+            const space = writer.buffer.len - writer.end;
+            const len = @min(space, slice.len);
             @memcpy(writer.buffer[writer.end..][0..len], slice[0..len]);
             writer.end += len;
             copied += len;

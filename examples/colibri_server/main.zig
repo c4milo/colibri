@@ -66,7 +66,7 @@ const routes = .{
     },
 };
 
-/// The router's pool: an entry for each request at once, with room for its response. No route
+/// The router's pool: an entry for each request at once, with space for its response. No route
 /// takes a request with a body, so the router keeps no copy of a header (`request_header_bytes`).
 const Router = server.Router(App, routes, .{ .requests = connections, .response_buffer_bytes = 256, .request_body_bytes = 0, .request_header_bytes = 0 });
 var router: Router align(@alignOf(Router)) = undefined;
@@ -76,7 +76,7 @@ var router: Router align(@alignOf(Router)) = undefined;
 const connections = 4;
 const Server = colibri.Server(.{ .tcp_connections = connections, .quic_connections = connections, .reactor = .private });
 var http_server: Server align(@alignOf(Server)) = undefined;
-/// Room for the TLS session of each TCP connection over TLS the server holds at once (decision
+/// Space for the TLS session of each TCP connection over TLS the server holds at once (decision
 /// 167). A server that serves no TLS over TCP passes no buffer.
 var tls_buffer: [server.Config.tls_buffer_len(connections)]u8 = undefined;
 
@@ -102,7 +102,7 @@ const named_greeting = "hello, colibri!\n";
 /// RFC 9110 §15.3.1: 200 (OK), and §15.6.1: 500 (Internal Server Error).
 const ok: client.Status = .ok;
 const internal_server_error: server.Status = .internal_server_error;
-/// The room for each response's body.
+/// The space for each response's body.
 const body_len_max = 256;
 
 /// A random source over the operating system's entropy, which every TLS session of the program

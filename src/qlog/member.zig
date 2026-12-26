@@ -61,7 +61,7 @@ pub fn milliseconds(text: *TextWriter, name: []const u8, nanoseconds: u64) Error
 
 const testing = std.testing;
 
-/// Room for the longest text a test writes. Test-only.
+/// Space for the longest text a test writes. Test-only.
 const test_buffer_len = 128;
 
 test "each member is its name and its value, with commas between members" {

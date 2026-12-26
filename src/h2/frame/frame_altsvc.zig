@@ -63,7 +63,7 @@ pub fn write_altsvc(writer: *Writer, stream_id: u32, origin: []const u8, value: 
 
 const testing = std.testing;
 
-/// Room for the test frames: a header and a short payload. Test-only.
+/// Space for the test frames: a header and a short payload. Test-only.
 const test_frame_len: usize = 64;
 
 test "RFC 7838 §4: an ALTSVC frame carries its Origin-Len, its Origin and the field value" {

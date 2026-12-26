@@ -15,7 +15,7 @@ Ruled by the owner on 2026-11-23, for [#153](https://github.com/c4milo/colibri/i
   ruled both limits, and the store in each connection.
 - The walk names such a packet's discard `handshake_pending`, apart from `no_keys`, which
   now means RFC 9001 §4.9's absent or discarded keys. A server keeps a `handshake_pending`
-  packet, and a client keeps none. A packet that finds no room is dropped, as before.
+  packet, and a client keeps none. A packet that finds no space is dropped, as before.
 - When the handshake completes, each kept packet opens as a datagram of its own, in the order
   it arrived, after the datagram that completed it. It does not move the path.
 - Its space records it at the instant it arrived. RFC 9000 §13.2.5 says the ACK Delay SHOULD

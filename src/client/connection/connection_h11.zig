@@ -324,7 +324,7 @@ pub fn cancel(connection: *Connection, slot: *Slot, now_ns: u64) void {
     internal.fail(connection);
 }
 
-/// Writes exchanges in order while h11, the room and decision 88 allow: the rest of the content
+/// Writes exchanges in order while h11, the space and decision 88 allow: the rest of the content
 /// being written, then the next head and its content.
 pub fn write_requests(connection: *Connection) void {
     // Bounded: each pass finishes an exchange's request, or stops.
@@ -346,7 +346,7 @@ fn write_request(connection: *Connection, slot: *Slot) bool {
     return connection_h11_streamed.end_content(connection, slot);
 }
 
-/// Writes the head of `slot`'s request. Returns false when it must wait: for room, or for
+/// Writes the head of `slot`'s request. Returns false when it must wait: for space, or for
 /// decision 88 to let it follow the requests outstanding.
 fn write_head(connection: *Connection, slot: *Slot) bool {
     var lines: [constants.limits.request_fields_max]Header = unfilled_lines();
@@ -356,7 +356,7 @@ fn write_head(connection: *Connection, slot: *Slot) bool {
         slots_module.end(slot, .invalid);
         return true;
     };
-    const written = connection.session.h11.write_request(internal.room(connection), slot.request.method, slot.request.path, fields) catch |failure| {
+    const written = connection.session.h11.write_request(internal.space(connection), slot.request.method, slot.request.path, fields) catch |failure| {
         return refused(connection, slot, failure);
     };
     connection.output_len += written;

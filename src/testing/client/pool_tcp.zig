@@ -20,12 +20,12 @@ const kinds_count: u64 = @typeInfo(Kind).@"enum".fields.len;
 
 /// What an event meant, which the loop tells the pool.
 pub const Happened = enum {
-    /// Nothing the pool needs to hear of.
+    /// Nothing the pool needs to learn of.
     none,
     /// The connect succeeded, and the pool starts its connection.
     connected,
     /// The socket failed, or the peer closed it, before the pool asked for the close: the
-    /// pool hears `transport_closed`.
+    /// pool receives `transport_closed`.
     failed,
     /// The socket closed, and the open that waited for it, if any, failed to start.
     open_failed,
@@ -62,7 +62,7 @@ pub const Socket = struct {
     receiving: bool,
     sending: bool,
     /// The pool asked for the close. The socket closes once its bytes are sent, and the pool
-    /// hears nothing more of it.
+    /// learns nothing more of it.
     close_asked: bool,
     /// An open the pool asked for while the last socket was still closing.
     open_pending: ?rotor.Address,
@@ -90,7 +90,7 @@ pub const Socket = struct {
     }
 
     /// Opens a socket to `to` and starts its connect, or waits for the last socket's close. False
-    /// when the system gave no socket, which the pool hears as `transport_closed`.
+    /// when the system gave no socket, which the pool receives as `transport_closed`.
     pub fn open(socket: *Socket, loop: *rotor.Loop, to: rotor.Address) bool {
         assert(socket.open_pending == null);
         if (socket.state != .idle) {
@@ -181,7 +181,7 @@ pub const Socket = struct {
         return if (socket.open(loop, pending)) .none else .open_failed;
     }
 
-    /// Closes the socket, and says whether the pool must hear that its transport failed: it
+    /// Closes the socket, and says whether the pool must learn that its transport failed: it
     /// must unless it asked for the close. Rotor's close cancels the receive and the send first.
     /// Ends the socket for `cause`, and keeps the cause when the pool did not ask for the close.
     fn end_by(socket: *Socket, loop: *rotor.Loop, cause: Ending.Cause, error_name: ?[]const u8) Happened {
@@ -222,7 +222,7 @@ pub const Socket = struct {
     }
 
     /// Where the pool writes what the socket sends next.
-    pub fn room(socket: *Socket) []u8 {
+    pub fn space(socket: *Socket) []u8 {
         return socket.output[socket.output_len..];
     }
 
@@ -231,7 +231,7 @@ pub const Socket = struct {
         socket.output_len += written;
     }
 
-    /// Submits a send of the unsent bytes and a receive while there is room for more.
+    /// Submits a send of the unsent bytes and a receive while there is space for more.
     pub fn arm(socket: *Socket, loop: *rotor.Loop) void {
         if (socket.state != .open) return;
         if (!socket.sending and socket.output_sent < socket.output_len) {
@@ -263,8 +263,8 @@ pub const Socket = struct {
     }
 };
 
-/// Submits one operation. The loop that runs the socket keeps room for the operations it has in
-/// flight at once, so it always has room.
+/// Submits one operation. The loop that runs the socket keeps space for the operations it has in
+/// flight at once, so it always has space.
 fn submit(loop: *rotor.Loop, operation: rotor.Operation) void {
     const taken = loop.submit(&.{operation}, &.{});
     assert(taken == 1);

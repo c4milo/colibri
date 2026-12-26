@@ -129,7 +129,7 @@ pub const Event = union(enum) {
     open: Open,
     /// The TCP connection has bytes to send: the program calls `send_stream` for it (decision 125),
     /// as a server's program does for its engine (decision 119). The event comes once, and not
-    /// again until a call of `send_stream` leaves room in its output: that call wrote all that
+    /// again until a call of `send_stream` leaves space in its output: that call wrote all that
     /// the connection could write. Bytes to send after that call give the next event.
     send: ConnectionHandle,
     /// Close the transport of this connection: the connection is over, and the pool reads and

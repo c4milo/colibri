@@ -43,8 +43,8 @@ pub const Queue = struct {
         return queue.octets[0..queue.len];
     }
 
-    /// The room left under `capacity` bytes.
-    fn room(queue: *Queue, capacity: u32) []u8 {
+    /// The space left under `capacity` bytes.
+    fn space(queue: *Queue, capacity: u32) []u8 {
         const end = @min(capacity, queue.octets.len);
         return queue.octets[queue.len..@max(queue.len, end)];
     }
@@ -159,7 +159,7 @@ pub const World = struct {
         // RFC 9113 §3.4: the client's preface, then its SETTINGS, and the server's SETTINGS, which
         // colibri writes into its output at its first call. Each side's WINDOW_UPDATE that opens
         // the connection window follows (decision 179 as amended), a frame of its own.
-        world.to_server.len = world.client.write_pending(world.to_server.room(limits.channel_len_max), world.now_ns);
+        world.to_server.len = world.client.write_pending(world.to_server.space(limits.channel_len_max), world.now_ns);
         const magic_len = h2.constants.protocol.client_preface_len;
         const preface_len = magic_len + frame_len(world.to_server.held()[magic_len..]);
         assert(preface_len > magic_len and preface_len <= world.to_server.len);
@@ -235,7 +235,7 @@ pub const World = struct {
     }
 
     fn settle(world: *World, plan: *const Plan) void {
-        world.to_server.len += world.client.write_pending(world.to_server.room(plan.channel_len), world.now_ns);
+        world.to_server.len += world.client.write_pending(world.to_server.space(plan.channel_len), world.now_ns);
     }
 
     fn open(world: *World, plan: *const Plan) void {
@@ -246,7 +246,7 @@ pub const World = struct {
         // unless it pipelines.
         if (!plan.pipelining and !world.earlier_read(index)) return;
         const end = plan.request_body == 0;
-        const sent = world.client.write_request(world.to_server.room(plan.channel_len), &request, &.{}, &.{}, end) catch return;
+        const sent = world.client.write_request(world.to_server.space(plan.channel_len), &request, &.{}, &.{}, end) catch return;
         assert(sent.stream_id == id_of(index));
         if (plan.client_windows_initial) h2_initial_windows.apply_to_stream(&world.client, sent.stream_id);
         world.note_head_len(&world.request_head_len, sent.written);
@@ -267,7 +267,7 @@ pub const World = struct {
         const index = stream - 1;
         if (world.client_has_pending() or world.cli_req[index] != .head) return;
         const payload = content[world.cli_sent[index]..plan.request_body];
-        const sent = world.client.write_data(world.to_server.room(plan.channel_len), id_of(index), payload, true) catch return;
+        const sent = world.client.write_data(world.to_server.space(plan.channel_len), id_of(index), payload, true) catch return;
         if (sent.written == 0) return;
         world.to_server.len += sent.written;
         world.cli_sent[index] += @intCast(sent.consumed);
@@ -321,7 +321,7 @@ pub const World = struct {
             if (received.consumed == 0 and received.event == null) break;
             taken += received.consumed;
         }
-        // colibri reads a frame whole once a hand-out makes room for its pending frames.
+        // colibri reads a frame whole once a hand-out makes space for its pending frames.
         if (taken < len) {
             assert(taken == 0);
             return;
@@ -355,13 +355,13 @@ pub const World = struct {
     }
 
     /// colibri's caller hands the socket the oldest frame colibri's output holds, once the socket
-    /// has room for it. colibri writes its pending frames into its output first.
+    /// has space for it. colibri writes its pending frames into its output first.
     fn hand_out(world: *World, plan: *const Plan) void {
         const held = world.server_connection();
         const len = frame_len(held.output[0..held.output_len]);
-        const room = world.to_client.room(plan.channel_len);
-        const given = if (len > 0 and len <= room.len) len else 0;
-        const written = world.endpoint.send_stream(world.accepted, room[0..given], world.now_ns);
+        const space = world.to_client.space(plan.channel_len);
+        const given = if (len > 0 and len <= space.len) len else 0;
+        const written = world.endpoint.send_stream(world.accepted, space[0..given], world.now_ns);
         assert(written == given);
         world.to_client.len += written;
         world.handed_out += @intFromBool(written > 0);

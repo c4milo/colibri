@@ -12,18 +12,18 @@
 //
 // Each of -workers threads owns a share of the connections. It sends what is due and reads what
 // arrived, in turns, with no wait between two turns. So the turn that first finds a message due
-// finds it late by the tool's own work alone, and a message that has no room at that turn waits
+// finds it late by the tool's own work alone, and a message that has no space at that turn waits
 // for the server. The step names the side that was the limit with the shares and the order of
 // paila's design §9 (github.com/c4milo/paila), which loads the HTTP servers of
 // bench/run_latency.sh:
 //
 //   - late: of the messages that a turn found due, the share that it first found lateFrom late
 //     or more. From lateShareMax, the tool was the limit.
-//   - waited: of the planned messages, the share that had no room at that turn, or that no turn
+//   - waited: of the planned messages, the share that had no space at that turn, or that no turn
 //     found due. From waitedShareMax, and with the tool not the limit, the server was.
 //
-// paila reads its late share from the sends that found room. This tool reads it from each
-// message, with room or without: once a window stays full, a few sends find room, and their
+// paila reads its late share from the sends that found space. This tool reads it from each
+// message, with space or without: once a window stays full, a few sends find space, and their
 // share says nothing of the tool.
 //
 // The tool prints one line of JSON for each step, with its echoes counted by their time in the
@@ -47,7 +47,7 @@ import (
 )
 
 const (
-	// A send that leaves this late or more, with room in its window, is late by the tool's own
+	// A send that leaves this late or more, with space in its window, is late by the tool's own
 	// work: paila's tool_lateness_ns_max.
 	lateFrom = 100 * time.Microsecond
 	// The shares from which a step names the tool, or the server, the limit: paila's
@@ -166,7 +166,7 @@ func (p *paced) find(now int64, due int, t *tally) {
 	p.seen = max(p.seen, due)
 }
 
-// Sends the messages that are due at `now` and that the window has room for.
+// Sends the messages that are due at `now` and that the window has space for.
 func (p *paced) send(now int64, t *tally) error {
 	if err := p.flush(); err != nil {
 		return err
@@ -181,7 +181,7 @@ func (p *paced) send(now int64, t *tally) error {
 	for index := range count {
 		p.instants[(p.head+p.count+index)%len(p.instants)] = p.instant(p.next + index)
 	}
-	// A message that leaves at the turn that first found it due had room: it did not wait.
+	// A message that leaves at the turn that first found it due had space: it did not wait.
 	t.free += max(p.next+count-first, 0)
 	p.count += count
 	p.next += count

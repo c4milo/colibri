@@ -1,6 +1,6 @@
 //! What every kind of slot does with its connection's events (decision 119): an event of a
 //! request the slot's table holds is passed on with its id naming the connection and with the
-//! request's word, an ending takes the request out of the table, and a request waiting for room is
+//! request's word, an ending takes the request out of the table, and a request waiting for space is
 //! reported `writable` once its connection takes the write. Each function takes the kind of slot
 //! as `Side`, whose `refuse` and `takes` ask that kind's connection. Split out of
 //! `engine_state.zig` for length; `server.zig` does not export this file.
@@ -55,20 +55,20 @@ pub fn pass(state: *State, slot: u32, table: anytype, reported: *const Connectio
 }
 
 /// Writes the `writable` of the first request of `slot` whose wait the connection now takes, which
-/// waits no more, into the engine's `event`, and returns whether one did. A request whose room
+/// waits no more, into the engine's `event`, and returns whether one did. A request whose space
 /// counter moved and which the connection still cannot take waits for the next move, so
-/// `writable` comes once for each move of room at most.
+/// `writable` comes once for each move of space at most.
 pub fn writable_of(state: *State, slot: u32, table: anytype, comptime Side: type) bool {
     if (table.waiting == 0) return false;
-    const room = state.room[slot];
+    const space = state.space[slot];
     var open = table.in_use.iterator(.{});
     // Bounded by the table's capacity.
     while (open.next()) |index| {
         const entry = &table.entries[index];
         const since = entry.waiting_since orelse continue;
-        if (since == room) continue;
+        if (since == space) continue;
         if (!Side.takes(state, slot, entry)) {
-            entry.waiting_since = room;
+            entry.waiting_since = space;
             continue;
         }
         table.stop_waiting(entry);

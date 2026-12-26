@@ -27,7 +27,7 @@ Amended by the owner on 2026-09-25, for design §8 step 15d: the HTTP Garden run
 its own, started by hand and every Monday, and not in `tools/ci.sh`. It builds every origin
 the Garden carries from source, which takes hours and tens of GB, past the 45 minutes of the
 push job. Its work is still one script, `tools/http_garden.sh`, which a person on Linux runs
-for the same answer; the job adds only what a hosted runner lacks: uv, and room on the disk.
+for the same answer; the job adds only what a hosted runner lacks: uv, and space on the disk.
 The alternatives offered: a manual job alone, which lets the comparison go stale while colibri
 changes; and a person running it on Linux with no job, which leaves no record between runs.
 

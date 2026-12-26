@@ -21,9 +21,9 @@ const Slot = slots_module.Slot;
 pub fn fill_record(connection: *Connection, slot: *Slot) void {
     const fill = internal.record_fill(connection);
     if (fill <= h2.constants.protocol.frame_header_len) return;
-    const room = internal.room(connection);
+    const space = internal.space(connection);
     const content = slot.piece[slot.piece_sent..];
-    const sent = connection.session.h2.write_data(room[0..@min(room.len, fill)], @intCast(slot.stream_id), content, slot.ends_with_piece()) catch {
+    const sent = connection.session.h2.write_data(space[0..@min(space.len, fill)], @intCast(slot.stream_id), content, slot.ends_with_piece()) catch {
         // RFC 9113 §5.1: the stream is no longer one the client may send on.
         slot.content_stopped = true;
         return;
@@ -45,7 +45,7 @@ fn count_sent(slot: *Slot, consumed: usize) void {
 }
 
 /// Writes the content of each request going out into `output`, sealed over TLS, as the windows and
-/// the room allow, once the connection's own output is empty. h2 writes each DATA frame's header,
+/// the space allow, once the connection's own output is empty. h2 writes each DATA frame's header,
 /// and the data follows it from the caller's memory (decisions 138 and 139). Returns the bytes
 /// written.
 pub fn send_content(connection: *Connection, output: []u8, now_ns: u64) usize {
@@ -71,16 +71,16 @@ fn send_frames(connection: *Connection, slot: *Slot, output: []u8, now_ns: u64) 
         if (!slot.content_ready() or slot.trailers_next()) return written;
         const left = slot.piece[slot.piece_sent..];
         var header: [h2.constants.protocol.frame_header_len]u8 = undefined;
-        const room_len = frame_room(connection, output.len - written);
+        const space_len = frame_space(connection, output.len - written);
         // RFC 9113 §6.1: END_STREAM goes on the frame that carries the last byte of the last
         // piece, and on no frame of a piece before it (decision 153), nor before a trailer
         // section (RFC 9113 §8.1).
-        const sent = connection.session.h2.write_data_header(&header, room_len, @intCast(slot.stream_id), left.len, slot.ends_with_piece()) catch {
+        const sent = connection.session.h2.write_data_header(&header, space_len, @intCast(slot.stream_id), left.len, slot.ends_with_piece()) catch {
             // RFC 9113 §5.1: the stream is no longer one the client may send on.
             slot.content_stopped = true;
             return written;
         };
-        // RFC 9113 §6.9: no window, or no room for a frame.
+        // RFC 9113 §6.9: no window, or no space for a frame.
         if (sent.written == 0) return written;
         // Decision 138: the frame's data follows its header, before any other byte.
         written += put_frame(connection, &header, left[0..sent.consumed], output[written..], now_ns);
@@ -94,7 +94,7 @@ fn send_frames(connection: *Connection, slot: *Slot, output: []u8, now_ns: u64) 
 /// plaintext that one seal writes into them, at most one record's. A frame of 16,384 bytes of
 /// data and its header would pass one record by 9 bytes (RFC 9113 §4.2, RFC 9846 §5.1), and
 /// would cost a second record of 9 bytes.
-fn frame_room(connection: *const Connection, output_len: usize) usize {
+fn frame_space(connection: *const Connection, output_len: usize) usize {
     if (connection.config.tls == null) return output_len;
     const writable = h2.Connection.writable_len(&connection.session.h2, output_len);
     return @min(writable, tls_provider.constants.protocol.record_plaintext_len_max);

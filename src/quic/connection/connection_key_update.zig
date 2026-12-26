@@ -194,7 +194,7 @@ pub fn previous_keys_deadline_ns(connection: *const Connection) ?u64 {
 /// and their corresponding secrets SHOULD be discarded."
 ///
 /// It is public because a caller driving timers may reach the instant before a packet does; the
-/// receive path calls it on every 1-RTT packet that opens, which is when colibri hears a clock.
+/// receive path calls it on every 1-RTT packet that opens, which is when colibri receives a clock.
 pub fn on_instant(connection: *Connection, suite: Suite, now_ns: u64) void {
     const phase = &connection.key_phase;
     if (!phase.previous_held) return;

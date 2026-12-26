@@ -104,12 +104,12 @@ fn call(world: *World, kind: Kind) Violation!void {
     const connection = &world.connection;
     switch (kind) {
         .write_pending => {
-            const room = world.output[0..world.pick(usize, &limits.write_rooms)];
-            _ = try world.written(connection.write_pending(room, world.now_ns), room.len);
+            const space = world.output[0..world.pick(usize, &limits.write_spaces)];
+            _ = try world.written(connection.write_pending(space, world.now_ns), space.len);
         },
         .write_replies => {
-            const room = world.output[0..world.pick(usize, &limits.write_rooms)];
-            _ = try world.written(connection.write_replies(room), room.len);
+            const space = world.output[0..world.pick(usize, &limits.write_spaces)];
+            _ = try world.written(connection.write_replies(space), space.len);
         },
         .head => try head(world),
         .data => try data(world),
@@ -176,8 +176,8 @@ fn data_header(world: *World, id: u32, len: u32) Violation!void {
     const end = world.one_in(limits.end_stream_one_in);
     const result = world.connection.write_data_header(header, world.output.len, id, len, end) catch return refusable(world, error.Refused);
     refusable(world, {});
-    // The header states the bytes the caller sends after it, which fit the room.
-    if (result.consumed > len or result.written > header.len) return error.WrittenPastRoom;
+    // The header states the bytes the caller sends after it, which fit the space.
+    if (result.consumed > len or result.written > header.len) return error.WrittenPastBuffer;
     const frame_len = try world.written(result.written + result.consumed, world.output.len);
     @memcpy(world.output[result.written..frame_len], h2_hostile_world.payload[0..result.consumed]);
 }

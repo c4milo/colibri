@@ -17,7 +17,7 @@ const support = @import("test_support.zig");
 const server_support = @import("server_test_support.zig");
 const fixture = @import("client_test_support.zig");
 
-/// The rounds a test runs at most, and the room each turn writes into.
+/// The rounds a test runs at most, and the space each turn writes into.
 const rounds_max = 512;
 const operations_len = 32;
 /// The bytes on their way to one object at most: what one send carries, and what one receive
@@ -235,9 +235,9 @@ const Pair = struct {
     fn carry(host_pair: *Pair, side: Side, id: host.OperationId, bytes: []const u8, ecn: server.Ecn) void {
         const peer = peer_of(side);
         if (host_pair.datagram_receives[@intFromEnum(peer)]) |receive| {
-            const lent = host_pair.datagram[0..bytes.len];
-            @memcpy(lent, bytes);
-            host_pair.complete(peer, .{ .id = receive, .more = true, .result = .{ .datagram = .{ .bytes = lent, .from = address_of(side), .ecn = ecn } } });
+            const datagram = host_pair.datagram[0..bytes.len];
+            @memcpy(datagram, bytes);
+            host_pair.complete(peer, .{ .id = receive, .more = true, .result = .{ .datagram = .{ .bytes = datagram, .from = address_of(side), .ecn = ecn } } });
         }
         host_pair.complete(side, .{ .id = id, .result = .{ .datagram_sent = @intCast(bytes.len) } });
     }

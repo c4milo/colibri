@@ -43,18 +43,18 @@ pub const Pieces = struct {
     }
 
     /// Where the next kept frame is written.
-    pub fn kept_room(pieces: *Pieces) []u8 {
+    pub fn kept_space(pieces: *Pieces) []u8 {
         return pieces.kept[pieces.kept_len..];
     }
 
     /// Whether a run can be added.
-    pub fn has_room(pieces: *const Pieces) bool {
+    pub fn has_space(pieces: *const Pieces) bool {
         return pieces.runs_len < pieces.runs.len;
     }
 
-    /// Adds the `len` bytes just written at the front of `kept_room` as the stream's next run.
+    /// Adds the `len` bytes just written at the front of `kept_space` as the stream's next run.
     pub fn add_kept(pieces: *Pieces, len: usize) void {
-        assert(pieces.has_room());
+        assert(pieces.has_space());
         assert(len > 0 and len <= pieces.kept.len - pieces.kept_len);
         pieces.runs[pieces.runs_len] = .{ .offset = pieces.end, .len = len, .caller = null, .kept_start = pieces.kept_len };
         pieces.runs_len += 1;
@@ -65,7 +65,7 @@ pub const Pieces = struct {
     /// Adds the caller's `octets` as the stream's next run. They stay the caller's, and are read
     /// in place until the peer acknowledges them.
     pub fn add_caller(pieces: *Pieces, octets: []const u8) void {
-        assert(pieces.has_room());
+        assert(pieces.has_space());
         assert(octets.len > 0);
         pieces.runs[pieces.runs_len] = .{ .offset = pieces.end, .len = octets.len, .caller = octets.ptr, .kept_start = 0 };
         pieces.runs_len += 1;
@@ -138,7 +138,7 @@ threadlocal var test_pieces: Pieces align(@alignOf(Pieces)) = undefined;
 
 /// Adds `frame` as a kept run of `pieces`. Test-only.
 fn test_keep(pieces: *Pieces, frame: []const u8) void {
-    @memcpy(pieces.kept_room()[0..frame.len], frame);
+    @memcpy(pieces.kept_space()[0..frame.len], frame);
     pieces.add_kept(frame.len);
 }
 

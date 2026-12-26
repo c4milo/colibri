@@ -15,7 +15,7 @@ pub const mldsa87_public_key_len: usize = 2592;
 pub const mldsa87_private_key_len: usize = 4896;
 
 comptime {
-    // A `Key` holds either key in the room of the larger.
+    // A `Key` holds either key in the space of the larger.
     assert(mldsa87_public_key_len >= p256_public_key_len);
     assert(mldsa87_private_key_len >= p256_private_key_len);
 }

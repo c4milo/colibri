@@ -165,7 +165,7 @@ fn on_reset(connection: *QuicConnection, stream_id: u64) ?event.ConnectionEvent 
 /// RFC 9114 §4.1.2: h3 refused a malformed request and reset its stream.
 fn on_refused(connection: *QuicConnection, stream_id: u64) ?event.ConnectionEvent {
     stop_waiting(connection, stream_id);
-    // Decision 110 as amended: each refusal counts, whether the caller heard of the request or
+    // Decision 110 as amended: each refusal counts, whether the caller learned of the request or
     // not, as h2 counts each RST_STREAM it sends.
     if (!resets.count_reset_sent(connection)) return null;
     const record = live(connection, stream_id) orelse return null;
@@ -174,14 +174,14 @@ fn on_refused(connection: *QuicConnection, stream_id: u64) ?event.ConnectionEven
     return .{ .cancelled = .{ .id = event.id_of(stream_id), .reason = .refused } };
 }
 
-/// The request on `stream_id` brings no more content, whether the caller still hears of it or
+/// The request on `stream_id` brings no more content, whether the caller still learns of it or
 /// not, so the wait for its body ends.
 fn stop_waiting(connection: *QuicConnection, stream_id: u64) void {
     const record = connection.requests.of(stream_id) orelse return;
     quic_body.remove(connection, record);
 }
 
-/// The record of a request the caller still hears of, or null.
+/// The record of a request the caller still learns of, or null.
 pub fn live(connection: *QuicConnection, stream_id: u64) ?*Request {
     const record = connection.requests.of(stream_id) orelse return null;
     return if (record.over) null else record;
@@ -207,7 +207,7 @@ pub fn respond(connection: *QuicConnection, id: Number, response: event.Response
 
 /// A final response on a connection that codes, with its head as decision 101 plans it. The
 /// rewritten field lines live in this frame alone, so a response that `plans` passes over does not
-/// pay for the room: a safe build fills `undefined` memory on every call.
+/// pay for the space: a safe build fills `undefined` memory on every call.
 fn respond_planned(connection: *QuicConnection, record: *Request, response: event.ResponseHeader) SendError!void {
     var rewritten: coding_fields.Rewritten = undefined;
     return send_head(connection, record, response, try quic_coding.plan_head(connection, record, response, &rewritten));
@@ -252,8 +252,8 @@ pub fn write_body(connection: *QuicConnection, id: Number, content: event.Respon
         // RFC 9000 §3.1: a run leaves only once the peer acknowledges it, and a DATA frame takes two:
         // its header, which the connection keeps, and the caller's bytes.
         if (pieces.runs_len + data_runs > pieces.runs.len) return error.Blocked;
-        var writer = quic.core.Writer.init(pieces.kept_room());
-        // RFC 9114 §7.2.1: the frame's header goes before its content, when the kept frames have room.
+        var writer = quic.core.Writer.init(pieces.kept_space());
+        // RFC 9114 §7.2.1: the frame's header goes before its content, when the kept frames have space.
         connection.h3.write_data_header(record.stream_id, octets.len, &writer, connection.last_ns) catch return error.Blocked;
         pieces.add_kept(writer.written().len);
         pieces.add_caller(octets);
@@ -378,8 +378,8 @@ fn build_section(connection: *QuicConnection, status: u16, fields: []const Field
 fn keep_head(connection: *QuicConnection, record: *Request, kind: enum { response, trailers }) SendError!void {
     const pieces = &record.response;
     const empty = pieces.runs_len == 0;
-    if (!pieces.has_room()) return error.NoSpaceLeft;
-    var writer = quic.core.Writer.init(pieces.kept_room());
+    if (!pieces.has_space()) return error.NoSpaceLeft;
+    var writer = quic.core.Writer.init(pieces.kept_space());
     const section = &connection.section;
     const written = switch (kind) {
         .response => connection.h3.write_response(&connection.transport, record.stream_id, section, no_insert[0..section.len()], &writer, connection.last_ns),
@@ -391,7 +391,7 @@ fn keep_head(connection: *QuicConnection, record: *Request, kind: enum { respons
 
 fn head_error(connection: *QuicConnection, failure: h3.Connection.SendError, empty: bool) SendError {
     return switch (failure) {
-        // A section that does not fit the room an empty response keeps never will.
+        // A section that does not fit the space an empty response keeps never will.
         error.NoSpaceLeft => if (empty) error.SectionTooLarge else error.NoSpaceLeft,
         // RFC 9114 §4.2.2: the peer's SETTINGS_MAX_FIELD_SECTION_SIZE.
         error.FieldSectionTooLarge => error.SectionTooLarge,

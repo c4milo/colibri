@@ -8,7 +8,7 @@ const assert = std.debug.assert;
 const protocol = @import("constants_protocol.zig");
 
 /// The unidirectional streams of the peer's that one connection tracks at once (design §7): the
-/// three RFC 9114 §6.2 and RFC 9204 §4.2 make critical, and room for more whose type the
+/// three RFC 9114 §6.2 and RFC 9204 §4.2 make critical, and space for more whose type the
 /// connection reads before it stops reading them (§6.2, §6.2.3). A caller's QUIC transport
 /// parameter `initial_max_streams_uni` must not grant the peer more.
 pub const uni_streams_max: u32 = 8;

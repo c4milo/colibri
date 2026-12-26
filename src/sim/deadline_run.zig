@@ -8,7 +8,7 @@
 //! with it still open.
 //!
 //! The socket between them holds `socket_len` bytes the peer has not read, so the server's
-//! `send_stream` takes only what the peer's reading has made room for. Each pass reads, answers
+//! `send_stream` takes only what the peer's reading has made space for. Each pass reads, answers
 //! and sends in that order, so nothing is read between a write and its send.
 const std = @import("std");
 const assert = std.debug.assert;
@@ -99,8 +99,8 @@ const Stream = struct {
         return stream.octets[stream.consumed..stream.delivered];
     }
 
-    /// The room the socket has for more: `socket_len` less what the reader has not read.
-    fn socket_room(stream: *Stream) []u8 {
+    /// The space the socket has for more: `socket_len` less what the reader has not read.
+    fn socket_space(stream: *Stream) []u8 {
         const unread = stream.written - stream.delivered;
         assert(unread <= limits.socket_len);
         return stream.free()[0..@min(stream.free().len, limits.socket_len - unread)];
@@ -356,10 +356,10 @@ const events_per_exchange: usize = 4;
 const events_per_connection: usize = 3;
 const events_max: usize = limits.requests_max * events_per_exchange + events_per_connection;
 
-/// The server writes into the socket as much as its room takes.
+/// The server writes into the socket as much as its space takes.
 fn server_send(storage: *Storage, plan: *const Plan, now_ms: u64) bool {
     const stream = &storage.to_client;
-    const written = storage.endpoint.send_stream(storage.accepted, stream.socket_room(), ns_of(plan, now_ms));
+    const written = storage.endpoint.send_stream(storage.accepted, stream.socket_space(), ns_of(plan, now_ms));
     stream.written += written;
     return written > 0;
 }

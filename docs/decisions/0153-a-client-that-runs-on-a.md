@@ -37,7 +37,7 @@ and runs its client both over sockets and in memory.
    - Design §8 step 41 then adds a `std.Io.Writer` for a request body and a `std.Io.Reader`
      for a response body over the pool, in the way of stdx's codec adapters (stdx decision
      56). The writer's `drain` takes what the pool takes and fails with `WriteFailed` when the
-     stream has no room, and the reader fails with `ReadFailed` until the next `body` event.
+     stream has no space, and the reader fails with `ReadFailed` until the next `body` event.
      Each keeps its state, so the next call goes on from it. stdx's encoders and decoders
      compose over them unchanged. Code that treats either failure as the end, such as
      `writeAll` with no retry, does not work over them, and the docs say so.
@@ -82,7 +82,7 @@ and runs its client both over sockets and in memory.
     `Client`, a type function, and `ClientCapacity` keeps its three sizes.
 11. Ruled by the owner on 2026-11-06, after the review of step 39: over h3 a held piece keeps
     the connection's credit, and that is correct. QUIC gives back MAX_DATA as bytes are
-    consumed (RFC 9000 §4.1), and a held piece's bytes still take room in the client's
+    consumed (RFC 9000 §4.1), and a held piece's bytes still take space in the client's
     receive pool. The gap was the window of a request stream: the client granted each one
     the whole pool, so one held stream could fill the pool and stop the others. The client
     grants each request stream `@min(quic_stream_window, capacity)`, as it grants each
@@ -116,7 +116,7 @@ Alternatives that lost:
   does not call the program back inside its loop.
 - A module of its own for the client. Two modules would then do I/O.
 - For ruling 11: give back the connection's credit when a held piece arrives. The piece's
-  bytes still take room in the receive pool, so the server could send more than the pool
+  bytes still take space in the receive pool, so the server could send more than the pool
   holds.
 - For ruling 12: an output for each held stream, given at `write_request`. h3 would then
   write into the caller's memory after the exchange ended, as when a GOAWAY refuses the

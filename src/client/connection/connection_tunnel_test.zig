@@ -18,7 +18,7 @@ var trailer_lines: [lines_len]u8 = undefined;
 const bodies_count: usize = 2;
 const body_len: usize = 64;
 const lines_len: usize = 256;
-/// A room of four bytes, which holds less than one run of the tunnel's bytes. Test-only.
+/// A space of four bytes, which holds less than one run of the tunnel's bytes. Test-only.
 const small_len: usize = 4;
 
 /// RFC 9110 §15.2.2, §15.3.1 and §15.5.21: the statuses the peer answers with.
@@ -286,7 +286,7 @@ test "RFC 9112 §9.6: after the program's last piece, the rest of a run that it 
     try start();
     var exchange = upgrade(bodies[0][0..small_len]);
     const id = try open(&exchange);
-    // The run is longer than the room: the program holds its first piece, and the rest waits.
+    // The run is longer than the space: the program holds its first piece, and the rest waits.
     try peer_write("abcdefgh");
     try support.client_receive();
     try testing.expectEqualStrings("abcd", held(&exchange));

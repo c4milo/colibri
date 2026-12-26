@@ -41,7 +41,7 @@ const client_id: [id_len]u8 = @splat(client_octet);
 const server_id: [id_len]u8 = @splat(server_octet);
 const original_id: [id_len]u8 = @splat(original_octet);
 
-/// What each endpoint grants its peer (RFC 9000 §18.2): room for the one stream the client sends.
+/// What each endpoint grants its peer (RFC 9000 §18.2): space for the one stream the client sends.
 const stream_window: u64 = 65_536;
 const connection_window: u64 = 131_072;
 const streams_granted: u64 = 1;

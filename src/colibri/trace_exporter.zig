@@ -115,9 +115,9 @@ pub fn TraceExporter(comptime options: TraceExporterOptions) type {
         attempts: u32,
         /// When the next look for spans is.
         next_ns: u64,
-        /// Why the last request failed, or null. `is_told` is whether the program knows.
+        /// Why the last request failed, or null. `is_reported` is whether the program knows.
         failure: ?TraceExporterEvent.Failure,
-        is_told: bool,
+        is_reported: bool,
         /// A request ended since the last look at the spans that had no place, and those that
         /// the program knows of.
         has_settled: bool,
@@ -140,7 +140,7 @@ pub fn TraceExporter(comptime options: TraceExporterOptions) type {
             const now_ns = started_ns(config);
             self.next_ns = now_ns;
             self.failure = null;
-            self.is_told = false;
+            self.is_reported = false;
             self.has_settled = false;
             self.dropped = 0;
             self.tracer.init(&self.ring, config.random, &.{ .unix_offset = unix_offset(now_ns, config.unix_ns) });
@@ -284,8 +284,8 @@ fn settle(exporter: anytype, failure: ?TraceExporterEvent.Failure, now_ns: u64) 
 /// for each request, so a ring that stays full does not fill the program's log.
 fn next_event(exporter: anytype) ?TraceExporterEvent {
     if (!exporter.has_settled) return null;
-    if (exporter.is_told != (exporter.failure != null)) {
-        exporter.is_told = exporter.failure != null;
+    if (exporter.is_reported != (exporter.failure != null)) {
+        exporter.is_reported = exporter.failure != null;
         return if (exporter.failure) |failure| .{ .failed = failure } else .recovered;
     }
     exporter.has_settled = false;

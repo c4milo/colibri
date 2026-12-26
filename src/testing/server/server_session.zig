@@ -38,7 +38,7 @@
 //! So a step begins no send over TLS. The worker calls `begin_send_sealed` when it arms the
 //! socket, once every entry of the turn was stepped, and the responses to the requests one read
 //! carried leave in one record and one send (decision 119 as amended). The call also frees the
-//! output's room, and the engine then reports what the room brings, such as a `writable`. A
+//! output's space, and the engine then reports what the space brings, such as a `writable`. A
 //! call inside a step let the steps of other entries read those events in the same turn. With
 //! 16 connections the server then tried to write each 256 KiB response 17 times, where 8
 //! tries write it (design §8 step 80). A read of the turn that finds a response not in flight
@@ -48,7 +48,7 @@
 //!
 //! An entry begins one send a turn at most, and only for a socket with no bytes in flight: a
 //! socket's send takes what one `output_stream` returned. After the call the engine may report a
-//! `send` at once, for bytes that the call had no room for, such as records that the TLS session's
+//! `send` at once, for bytes that the call had no space for, such as records that the TLS session's
 //! buffer did not hold. A second call would return no more of them before the send ends, and the
 //! engine would report its `send` again. So the entry keeps `has_unsent` until `sent`, and begins a
 //! send in the turn after it. The step returns the bytes in flight, and the caller's socket sends
@@ -230,7 +230,7 @@ pub fn Session(comptime connections_max: usize) type {
             return session.pending.toggleFirstSet();
         }
 
-        /// Names entry `index` for a step: its socket was accepted, read bytes or has room again.
+        /// Names entry `index` for a step: its socket was accepted, read bytes or has space again.
         pub fn mark(session: *Self, index: usize) void {
             session.pending.set(index);
         }

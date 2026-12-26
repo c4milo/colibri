@@ -151,7 +151,7 @@ pub const Requests = struct {
         return index;
     }
 
-    /// Whether the caller still hears of any request: one whose head arrived and which is not
+    /// Whether the caller still learns of any request: one whose head arrived and which is not
     /// over. A record that is over only waits for its stream to close.
     pub fn any_open(requests: *const Requests) bool {
         var held = requests.held.iterator(.{});
@@ -170,7 +170,7 @@ pub const Ending = struct {
     id: Number,
 };
 
-/// The unreported events, oldest first. Each request gets one at most, so the ring has room for
+/// The unreported events, oldest first. Each request gets one at most, so the ring has space for
 /// every request the connection holds.
 pub const UnreportedEndings = struct {
     endings: [constants.limits.quic_requests_max]Ending = undefined,

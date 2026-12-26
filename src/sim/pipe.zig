@@ -57,7 +57,7 @@ pub const Schedule = union(enum) {
 };
 
 /// Feeds `stream` to `subject` on `schedule`, writing every transition to `trace` and ending it.
-/// The only error is a trace out of room, which ends the run before its `end` record.
+/// The only error is a trace out of space, which ends the run before its `end` record.
 pub fn run(
     comptime Subject: type,
     subject: *Subject,

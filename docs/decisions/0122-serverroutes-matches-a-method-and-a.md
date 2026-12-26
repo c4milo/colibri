@@ -257,7 +257,7 @@ absolute-form gives a query alone: h2 and h3 refuse a `:path` without a first "/
 path of a CONNECT request is null.
 
 The alternatives refused:
-- Room for "/?x" in each h11 connection, so that `Request.path` always starts with "/". A
+- Space for "/?x" in each h11 connection, so that `Request.path` always starts with "/". A
   request line holds up to 8,192 bytes, so each connection grows by that much, for a form
   that only a proxy sends (RFC 9112 §3.2.2).
 - A `query` field beside `path`, with `path` holding "/" alone. Each program that reads

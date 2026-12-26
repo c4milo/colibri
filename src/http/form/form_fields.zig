@@ -62,13 +62,13 @@ pub fn index_of(comptime Fields: type, name: []const u8) ?usize {
 
 /// Whether the reader takes another pair: a struct keeps any count, and `http.QueryParameters`
 /// keeps `query_parameters_max` pairs at most.
-pub fn has_room(comptime Fields: type, values: *const Values(Fields)) bool {
+pub fn has_space(comptime Fields: type, values: *const Values(Fields)) bool {
     if (comptime !keeps_every_pair(Fields)) return true;
     assert(values.count <= pairs_max);
     return values.count < pairs_max;
 }
 
-/// Adds a pair to `http.QueryParameters`, which `has_room` said holds one more.
+/// Adds a pair to `http.QueryParameters`, which `has_space` said holds one more.
 pub fn add(values: *QueryParameters, name: []const u8, value: []const u8) void {
     assert(values.count < pairs_max);
     values.names[values.count] = name;
@@ -121,11 +121,11 @@ test "decision 180: a struct's fields fill from their values, a default, or null
 test "decision 180: http.QueryParameters keeps every pair, up to query_parameters_max" {
     var values = empty(QueryParameters);
     for (0..pairs_max) |_| {
-        try testing.expect(has_room(QueryParameters, &values));
+        try testing.expect(has_space(QueryParameters, &values));
         add(&values, "a", "1");
     }
-    try testing.expect(!has_room(QueryParameters, &values));
+    try testing.expect(!has_space(QueryParameters, &values));
     const filled = try fill(QueryParameters, &values);
     try testing.expectEqualStrings("1", filled.get("a").?);
-    try testing.expect(has_room(Album, &empty(Album)));
+    try testing.expect(has_space(Album, &empty(Album)));
 }

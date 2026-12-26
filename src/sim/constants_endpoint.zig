@@ -63,7 +63,7 @@ pub const port_first: u16 = 50_000;
 /// What the program answers a request with: content of one of three tiers, drawn out of
 /// `answer_tiers`. Draws below `answer_small_below` are small, one equal to `answer_medium_draw`
 /// medium, and the rest long. A long answer passes h2's first window of 65,535 bytes and h3's
-/// credit, so the response waits for room.
+/// credit, so the response waits for space.
 pub const answer_tiers: u64 = 4;
 pub const answer_small_below: u64 = 2;
 pub const answer_medium_draw: u64 = 2;

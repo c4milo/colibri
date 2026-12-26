@@ -246,13 +246,13 @@ fn read_response(context: *anyopaque, stream_id: u64, offset: u64, output: []u8)
 /// The response's content from `content_offset`, as much as fits.
 fn read_content(response: *const Response, content_offset: u64, output: []u8) usize {
     if (content_offset >= response.content_len) return 0;
-    const room = output[0..@intCast(@min(output.len, response.content_len - content_offset))];
+    const space = output[0..@intCast(@min(output.len, response.content_len - content_offset))];
     return switch (response.content) {
-        .file => |descriptor| hq_file.read_at(descriptor, content_offset, room),
+        .file => |descriptor| hq_file.read_at(descriptor, content_offset, space),
         .root => blk: {
             const rest = constants.h3_root_body[@intCast(content_offset)..];
-            @memcpy(room[0..@min(room.len, rest.len)], rest[0..@min(room.len, rest.len)]);
-            break :blk @min(room.len, rest.len);
+            @memcpy(space[0..@min(space.len, rest.len)], rest[0..@min(space.len, rest.len)]);
+            break :blk @min(space.len, rest.len);
         },
         .none => 0,
     };

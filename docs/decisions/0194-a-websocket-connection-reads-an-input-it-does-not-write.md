@@ -21,7 +21,7 @@ counts as calls of a program.
    the events that `receive` gives. It unmasks a message's bytes into `output`, as many as
    `output` holds, so the pass that unmasks a byte is the one that copies it. A `data` event is
    a slice of `output`.
-   - A control frame's payload is unmasked into the connection, whatever room `output` has. It
+   - A control frame's payload is unmasked into the connection, whatever space `output` has. It
      is valid until the next call.
    - A compressed message is decompressed into `output`. A masked run of it is unmasked into
      memory of the call first, `constants.policy.unmask_len` bytes for each call, which is 512.

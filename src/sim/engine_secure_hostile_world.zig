@@ -44,8 +44,8 @@ pub const Violation = engine_hostile_world.Violation || error{
     OutputMisplaced,
     /// The bytes `output_stream` returned changed before their `sent_stream` (decision 176).
     OutputNotKept,
-    /// `send_datagram` wrote past its room, or returned bytes outside it.
-    DatagramPastRoom,
+    /// `send_datagram` wrote past its space, or returned bytes outside it.
+    DatagramPastBuffer,
     /// `send_datagram` named an address that no peer sent from.
     DatagramToNoPeer,
     /// `receive` did not take a datagram whole.
@@ -148,10 +148,10 @@ pub const Secure = struct {
     datagram_ended_next: u32,
     /// The next connection a QUIC peer starts, which its connection IDs carry.
     datagram_serial: u64,
-    datagram: [limits.datagram_room_len + base.guard_len]u8,
+    datagram: [limits.datagram_space_len + base.guard_len]u8,
     /// Where a peer writes a datagram, and the copy of one it sends twice.
-    packet: [limits.datagram_room_len]u8,
-    replay: [limits.datagram_room_len]u8,
+    packet: [limits.datagram_space_len]u8,
+    replay: [limits.datagram_space_len]u8,
     /// The requests that ended `peer_reset` in an honest seed after a peer refused a response.
     resets_excused: u64,
     /// What a hook found, which the step that called it returns.

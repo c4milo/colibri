@@ -173,7 +173,7 @@ fn take_part_event(comptime Fields: type, reader: *FormReader(Fields), event: Mu
 fn start_field(comptime Fields: type, reader: *FormReader(Fields), name: []const u8) FormReader(Fields).ReadError!void {
     assert(reader.part == .none);
     if (comptime form_fields.keeps_every_pair(Fields)) {
-        if (!form_fields.has_room(Fields, &reader.values)) return error.Full;
+        if (!form_fields.has_space(Fields, &reader.values)) return error.Full;
         reader.name_start = reader.writer.written().len;
         // The head's slices are valid until the next call, so the reader copies the name.
         try reader.writer.write_bytes(name);

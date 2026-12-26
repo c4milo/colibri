@@ -31,7 +31,7 @@ pub const server_name_len_max: usize = 255;
 
 /// Certificates in one identity's chain, the end-entity first (RFC 9846 §4.5.1). chapulin sets no
 /// limit on a chain it sends. The QUIC Interop Runner's amplification case presents a leaf under
-/// eight intermediates, and the owner set this on 2026-09-26 with room past it.
+/// eight intermediates, and the owner set this on 2026-09-26 with space past it.
 pub const certificate_chain_len_max: usize = 16;
 
 /// Cipher suites a server may name in its order: the three colibri admits (decision 45).
@@ -48,7 +48,7 @@ pub const ticket_psk_len_max: usize = 48;
 pub const crypto_out_len: usize = 20 * 1024;
 
 /// Bytes of the peer's transport parameters a QUIC session keeps (RFC 9001 §8.2). RFC 9000 §18
-/// sets no bound, and this holds every parameter §18.2 defines with room for a peer's own.
+/// sets no bound, and this holds every parameter §18.2 defines with space for a peer's own.
 pub const transport_parameters_len_max: usize = 1024;
 
 comptime {

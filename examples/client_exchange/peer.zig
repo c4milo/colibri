@@ -56,7 +56,7 @@ const routes = .{
 /// fields too.
 const request_header_bytes = 512;
 
-/// One request at a time, with room for the POST's header and content.
+/// One request at a time, with space for the POST's header and content.
 const Router = server.Router(void, routes, .{ .requests = 1, .response_buffer_bytes = 256, .request_body_bytes = note.len, .request_header_bytes = request_header_bytes });
 
 /// One TCP connection at a time, and no QUIC connection: this server has no UDP socket.
@@ -72,7 +72,7 @@ var output: [output_len]u8 = undefined;
 var cookie_key: [tls.constants.protocol.server_key_len]u8 = undefined;
 var ticket_key: [tls.constants.protocol.server_key_len]u8 = undefined;
 var config: server.Config align(@alignOf(server.Config)) = undefined;
-/// Room for the TLS session of the one TCP connection (decision 167).
+/// Space for the TLS session of the one TCP connection (decision 167).
 var tls_buffer: [server.Config.tls_buffer_len(1)]u8 = undefined;
 var engine: Engine align(@alignOf(Engine)) = undefined;
 /// Where each `receive` of the engine writes what it took and the event it reports. The

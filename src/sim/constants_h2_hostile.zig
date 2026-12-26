@@ -71,12 +71,12 @@ pub const ending_one_in: u64 = 32;
 /// full DATA frame fit.
 pub const output_len: usize = 65_536;
 
-/// The rooms the program gives `write_pending` and `write_replies`: none, less than a frame
+/// The spaces the program gives `write_pending` and `write_replies`: none, less than a frame
 /// header, one header, a few frames, and all of `output_len`.
-pub const room_under_header: usize = 8;
-pub const room_header: usize = 9;
-pub const room_few_frames: usize = 64;
-pub const write_rooms = [_]usize{ 0, room_under_header, room_header, room_few_frames, output_len };
+pub const space_under_header: usize = 8;
+pub const space_header: usize = 9;
+pub const space_few_frames: usize = 64;
+pub const write_spaces = [_]usize{ 0, space_under_header, space_header, space_few_frames, output_len };
 
 /// The DATA payload lengths the peer and the program draw beside the largest frame's: none, one
 /// byte, the five bytes the driver's field blocks declare, and two longer ones.
@@ -97,7 +97,7 @@ comptime {
     assert(check_seeds_default > 0 and steps > 0 and known_streams_max > 0);
     assert(stalled_one_in > 0 and flood_one_in > 0 and hostile_one_in > 0);
     assert(burst_one_in > 0 and burst_short_max > 1 and burst_long_one_in > 0);
-    assert(write_rooms[write_rooms.len - 1] == output_len);
+    assert(write_spaces[write_spaces.len - 1] == output_len);
     assert(data_header_one_in > 0);
     assert(end_stream_one_in > 0 and full_frame_one_in > 0 and known_stream_one_in > 0 and ending_one_in > 0);
 }

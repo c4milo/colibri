@@ -63,7 +63,7 @@ pub fn accept(stream: usize) !void {
     accepted[stream] = engine.accept(.{ .tls = false }, link.now_ns(.server)) orelse return error.ExchangeWrong;
 }
 
-/// The client closed the socket of `stream`, and the engine hears it.
+/// The client closed the socket of `stream`, and the engine receives it.
 pub fn closed(stream: usize) void {
     const connection = accepted[stream] orelse return;
     engine.transport_closed(connection);

@@ -8,8 +8,8 @@ pub const Violation = error{
     FailureNotRecorded,
     /// `receive` returned bytes that lie in neither buffer it was given.
     DataOutsideBuffers,
-    /// A call returned more bytes than its room, or wrote past its room.
-    WrittenPastRoom,
+    /// A call returned more bytes than its space, or wrote past its space.
+    WrittenPastBuffer,
     /// `receive` refused bytes of a peer that sends no false value.
     HonestPeerRefused,
     /// `receive` returned an event that the peer's frames do not hold, or other bytes.

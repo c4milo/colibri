@@ -207,7 +207,7 @@ fn on_happened(connection: *Connection, slot: u32, happened: pool_tcp.Happened) 
     }
 }
 
-/// `slot`'s socket ended before the pool was done with it, which the pool hears. In h11 a peer's
+/// `slot`'s socket ended before the pool was done with it, which the pool receives. In h11 a peer's
 /// close may end a response, so it is a failure only if the run fails.
 fn socket_ended(connection: *Connection, slot: u32, failure: Failure) void {
     connection.failure = failure;
@@ -238,15 +238,15 @@ fn step_once(connection: *Connection) bool {
     return moved;
 }
 
-/// Steps the pool with the bytes `slot`'s socket read and the room it has, while it carries the
+/// Steps the pool with the bytes `slot`'s socket read and the space it has, while it carries the
 /// slot's connection. Returns whether the step read or wrote a byte.
 fn step_slot(connection: *Connection, slot: u32) bool {
     const socket = &connection.sockets[slot];
     if (!socket.carrying()) return false;
-    const room = socket.room();
+    const space = socket.space();
     // A full output waits for the send in flight, whose event steps the pool again.
-    if (room.len == 0) return false;
-    const step = connection.session.step(slot, socket.unread(), room);
+    if (space.len == 0) return false;
+    const step = connection.session.step(slot, socket.unread(), space);
     socket.consume(step.consumed);
     socket.wrote(step.written);
     return step.consumed + step.written > 0;

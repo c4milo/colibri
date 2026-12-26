@@ -12,7 +12,7 @@ pub const Ready = struct {
     first: u32,
     len: u32,
 
-    /// An empty ring with room for every slot: `numbers` and `queued` hold one entry for each.
+    /// An empty ring with space for every slot: `numbers` and `queued` hold one entry for each.
     pub fn init(ready: *Ready, numbers: []u32, queued: []bool) void {
         assert(numbers.len == queued.len and numbers.len > 0);
         ready.* = .{ .numbers = numbers, .queued = queued, .first = 0, .len = 0 };
@@ -23,7 +23,7 @@ pub const Ready = struct {
     pub fn touch(ready: *Ready, slot: u32) void {
         assert(slot < ready.queued.len);
         if (ready.queued[slot]) return;
-        // Each slot is queued once at most, so the ring has room for one more.
+        // Each slot is queued once at most, so the ring has space for one more.
         assert(ready.len < ready.numbers.len);
         const at = (ready.first + ready.len) % @as(u32, @intCast(ready.numbers.len));
         ready.numbers[at] = slot;

@@ -81,7 +81,7 @@ pub fn DatagramSockets(comptime count: u32) type {
         receivers: [count]Receiver,
         /// The first slot in the operation table.
         first_slot: u32,
-        /// The batches and their destinations, and the room each datagram is written in.
+        /// The batches and their destinations, and the space each datagram is written in.
         batches: batch_module.Batches,
         datagram: [constants.limits.udp_datagram_len_max]u8,
 
@@ -169,8 +169,8 @@ fn write_all(sockets: anytype, comptime count: u32, out: *operation_table.Outbox
     }
     for (&sockets.batches.batches, 0..) |*batch, index| {
         if (batch.state != .open) continue;
-        // A batch with no room stays open, and the next turn writes it.
-        if (!out.room()) return;
+        // A batch with no space stays open, and the next turn writes it.
+        if (!out.space()) return;
         const receiver = &sockets.receivers[family_index(count, &batch.to)];
         // The pool sends to the address of its QUIC connection alone, and the client ends an
         // open of QUIC to a family with no socket (`client_loop.zig`).
@@ -207,14 +207,14 @@ fn complete_one(sockets: anytype, comptime count: u32, offset: u32, completion: 
 /// does not, it cancels the receive in flight, whose final completion follows.
 fn write_receive(receiver: *Receiver, slot: u32, out: *operation_table.Outbox, table: anytype, receives: bool) void {
     if (receives and !receiver.receiving) {
-        if (!out.room()) return;
+        if (!out.space()) return;
         out.put(.{ .id = table.issue(slot), .kind = .{ .receive_datagram = .{ .socket = receiver.socket } } });
         receiver.receiving = true;
         receiver.receive_canceled = false;
         return;
     }
     if (receives or !receiver.receiving or receiver.receive_canceled) return;
-    if (!out.room()) return;
+    if (!out.space()) return;
     const target = table.id(slot);
     out.put(.{ .id = target, .kind = .{ .cancel = .{ .target = target } } });
     receiver.receive_canceled = true;

@@ -89,8 +89,8 @@ test "decision 202: a server that asks nothing takes a client with an identity, 
 
 test "decision 202: a client presents an RSA key" {
     var der: [testdata.rsa_chain_pem.len]u8 = undefined;
-    var room: [constants.limits.certificate_chain_len_max][]const u8 = undefined;
-    const chain = try pem.chain(testdata.rsa_chain_pem, &der, &room);
+    var space: [constants.limits.certificate_chain_len_max][]const u8 = undefined;
+    const chain = try pem.chain(testdata.rsa_chain_pem, &der, &space);
     var key: values.Key = .{};
     defer key.wipe();
     try pem.key(support.crypto, testdata.rsa_key_pem, chain[0], &key);

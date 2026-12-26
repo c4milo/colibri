@@ -132,39 +132,39 @@ pub const reply_trailers_one_in: u64 = 4;
 pub const continuation_one_in: u64 = 4;
 pub const padded_one_in: u64 = 8;
 
-/// The bytes the program gives `send_stream` to write into, and the bytes after each room that
+/// The bytes the program gives `send_stream` to write into, and the bytes after each space that
 /// no call may write.
 pub const output_len: usize = 65_536;
 pub const guard_len: usize = 16;
 
-/// The rooms the program gives `send_stream`: none, one byte, less than an h2 frame header, a
+/// The spaces the program gives `send_stream`: none, one byte, less than an h2 frame header, a
 /// few frames, and all of `output_len`.
-pub const room_under_header: usize = 8;
-pub const room_few_frames: usize = 64;
-pub const room_frame: usize = 4096;
-pub const send_rooms = [_]usize{ 0, 1, room_under_header, room_few_frames, room_frame, output_len };
+pub const space_under_header: usize = 8;
+pub const space_few_frames: usize = 64;
+pub const space_frame: usize = 4096;
+pub const send_spaces = [_]usize{ 0, 1, space_under_header, space_few_frames, space_frame, output_len };
 
-/// The room of a response's body: none, one byte, a small one, and one that holds each content
-/// an honest server sends. A streamed response's room is never empty (`Streamed.response`).
-pub const body_room_small: usize = 64;
-pub const body_room_large: usize = 32_768;
-pub const body_rooms = [_]usize{ 0, 1, body_room_small, body_room_large, body_room_large };
-pub const body_rooms_streamed = [_]usize{ 1, body_room_small, body_room_large, body_room_large };
+/// The space of a response's body: none, one byte, a small one, and one that holds each content
+/// an honest server sends. A streamed response's space is never empty (`Streamed.response`).
+pub const body_space_small: usize = 64;
+pub const body_space_large: usize = 32_768;
+pub const body_spaces = [_]usize{ 0, 1, body_space_small, body_space_large, body_space_large };
+pub const body_spaces_streamed = [_]usize{ 1, body_space_small, body_space_large, body_space_large };
 
 /// The buffer of a response's header section and of its trailer section: none, which drops the
 /// section, one that holds no line, and one that holds each section a server sends.
-pub const lines_room_small: usize = 6;
-pub const lines_room_large: usize = 512;
-pub const lines_rooms = [_]usize{ 0, lines_room_small, lines_room_large, lines_room_large };
+pub const lines_space_small: usize = 6;
+pub const lines_space_large: usize = 512;
+pub const lines_spaces = [_]usize{ 0, lines_space_small, lines_space_large, lines_space_large };
 
 /// The lengths of the content of a request, of a piece of it, and of a response: none, one
-/// byte, and longer ones up to a whole h2 frame. A false response is longer than each room.
+/// byte, and longer ones up to a whole h2 frame. A false response is longer than each space.
 pub const piece_declared: u32 = 5;
 pub const piece_short: u32 = 64;
 pub const piece_long: u32 = 1024;
 pub const piece_frame: u32 = 16_384;
-pub const piece_past_room: u32 = 70_000;
-pub const request_pieces = [_]u32{ 0, 0, 1, piece_declared, piece_short, piece_long, piece_frame, piece_past_room };
+pub const piece_past_space: u32 = 70_000;
+pub const request_pieces = [_]u32{ 0, 0, 1, piece_declared, piece_short, piece_long, piece_frame, piece_past_space };
 pub const reply_lens = [_]u32{ 0, 1, piece_declared, piece_short, piece_long, piece_frame };
 pub const server_pieces = [_]u32{ 1, piece_declared, piece_short, piece_long, piece_frame };
 
@@ -218,9 +218,9 @@ pub const address_first: u8 = 0x0a;
 comptime {
     assert(exchanges_max > requests_most);
     assert(steps * durations_honest_ns[durations_honest_ns.len - 1] < honest_run_max_ns);
-    assert(send_rooms[send_rooms.len - 1] == output_len);
-    assert(body_room_large >= reply_lens[reply_lens.len - 1]);
-    assert(piece_past_room > body_room_large);
-    assert(wire_len > piece_past_room + piece_frame);
+    assert(send_spaces[send_spaces.len - 1] == output_len);
+    assert(body_space_large >= reply_lens[reply_lens.len - 1]);
+    assert(piece_past_space > body_space_large);
+    assert(wire_len > piece_past_space + piece_frame);
     assert(replies_max >= requests_most);
 }

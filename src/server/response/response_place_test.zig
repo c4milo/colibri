@@ -12,14 +12,14 @@ const support = @import("response_test_support.zig");
 const testing = std.testing;
 const Fixture = support.Fixture;
 
-/// Bytes of the room a test's engine gives. Test-only.
-const room_len = 16;
+/// Bytes of the space a test's engine gives. Test-only.
+const space_len = 16;
 
-/// A response over an engine that copies each write, as h11 does, and gives `room`. Its head and
+/// A response over an engine that copies each write, as h11 does, and gives `space`. Its head and
 /// the bytes "first" are out. Test-only.
-fn start_placing(fixture: *Fixture, room: []u8) !*Response {
+fn start_placing(fixture: *Fixture, space: []u8) !*Response {
     fixture.recorder.copies = true;
-    fixture.recorder.place = room;
+    fixture.recorder.place = space;
     const response = fixture.start();
     try response.body().writeAll("first");
     try response.body().flush();
@@ -29,13 +29,13 @@ fn start_placing(fixture: *Fixture, room: []u8) !*Response {
 
 test "decision 195: bytes placed reach the engine where the program wrote them, in the order of the calls" {
     var fixture: Fixture = .{};
-    var room: [room_len]u8 = undefined;
-    const response = try start_placing(&fixture, &room);
+    var space: [space_len]u8 = undefined;
+    const response = try start_placing(&fixture, &space);
     const calls_before = fixture.recorder.count;
     const given = response.place(1).?;
-    // The program gets the engine's whole room, which holds more than it asked.
-    try testing.expectEqual(@as([*]u8, &room), given.ptr);
-    try testing.expectEqual(room_len, given.len);
+    // The program gets the engine's whole space, which holds more than it asked.
+    try testing.expectEqual(@as([*]u8, &space), given.ptr);
+    try testing.expectEqual(space_len, given.len);
     @memcpy(given[0..6], "second");
     const before = internal.mark(response);
     try response.placed(6);
@@ -52,11 +52,11 @@ test "decision 195: bytes placed reach the engine where the program wrote them, 
     try testing.expect(ended);
 }
 
-test "decision 195: a response gives no room before its head, after its end, or for a wrapped body" {
+test "decision 195: a response gives no space before its head, after its end, or for a wrapped body" {
     var fixture: Fixture = .{};
-    var room: [room_len]u8 = undefined;
+    var space: [space_len]u8 = undefined;
     fixture.recorder.copies = true;
-    fixture.recorder.place = &room;
+    fixture.recorder.place = &space;
     const response = fixture.start();
     // RFC 9110 §6.3: the head goes before the content.
     try testing.expectEqual(null, response.place(1));
@@ -65,7 +65,7 @@ test "decision 195: a response gives no room before its head, after its end, or 
     try testing.expect(response.place(1) != null);
     try response.placed(0);
     // Design §8 step 25.6: a middleware's writer reads each byte of the body.
-    var wrapper_memory: [room_len]u8 = undefined;
+    var wrapper_memory: [space_len]u8 = undefined;
     var wrapper: std.Io.Writer = .fixed(&wrapper_memory);
     response.wrapped = &wrapper;
     try testing.expectEqual(null, response.place(1));
@@ -77,19 +77,19 @@ test "decision 195: a response gives no room before its head, after its end, or 
     try testing.expectEqual(null, response.place(1));
 }
 
-test "decision 195: a response gives no room while bytes wait in the writer or for the engine" {
+test "decision 195: a response gives no space while bytes wait in the writer or for the engine" {
     var fixture: Fixture = .{};
-    var room: [room_len]u8 = undefined;
-    const response = try start_placing(&fixture, &room);
+    var space: [space_len]u8 = undefined;
+    const response = try start_placing(&fixture, &space);
     // Bytes in the writer go to the engine first.
     try response.body().writeAll("second");
     try testing.expectEqual(null, response.place(1));
     // RFC 9113 §6.9: an engine that takes no content keeps the run, which goes first too.
-    fixture.recorder.room = 0;
+    fixture.recorder.space = 0;
     try response.body().flush();
     try testing.expect(internal.waiting(response));
     try testing.expectEqual(null, response.place(1));
-    fixture.recorder.room = std.math.maxInt(usize);
+    fixture.recorder.space = std.math.maxInt(usize);
     try testing.expect(!try internal.resume_writes(response));
     const given = response.place(1).?;
     @memcpy(given[0..5], "third");
@@ -99,20 +99,20 @@ test "decision 195: a response gives no room while bytes wait in the writer or f
     try testing.expectEqualStrings("firstsecondthird", body);
 }
 
-test "decision 195: a room with fewer bytes than the program asks is none" {
+test "decision 195: a space with fewer bytes than the program asks is none" {
     var fixture: Fixture = .{};
-    var room: [room_len]u8 = undefined;
-    const response = try start_placing(&fixture, &room);
-    try testing.expectEqual(null, response.place(room_len + 1));
-    try testing.expectEqual(room_len, response.place(room_len).?.len);
-    try response.placed(room_len);
+    var space: [space_len]u8 = undefined;
+    const response = try start_placing(&fixture, &space);
+    try testing.expectEqual(null, response.place(space_len + 1));
+    try testing.expectEqual(space_len, response.place(space_len).?.len);
+    try response.placed(space_len);
     try testing.expectEqual(1, fixture.recorder.placed_calls);
 }
 
-test "decision 195: a count of no bytes gives the room back and calls no engine" {
+test "decision 195: a count of no bytes gives the space back and calls no engine" {
     var fixture: Fixture = .{};
-    var room: [room_len]u8 = undefined;
-    const response = try start_placing(&fixture, &room);
+    var space: [space_len]u8 = undefined;
+    const response = try start_placing(&fixture, &space);
     try testing.expect(response.place(1) != null);
     const before = internal.mark(response);
     // The engine would fail a call, and gets none.
@@ -121,7 +121,7 @@ test "decision 195: a count of no bytes gives the room back and calls no engine"
     fixture.recorder.failure = null;
     try testing.expect(internal.mark(response).eql(before));
     try testing.expectEqual(0, fixture.recorder.placed_calls);
-    // The room is back, so the program may ask again, or write through the body.
+    // The space is back, so the program may ask again, or write through the body.
     try testing.expect(response.place(1) != null);
     try response.placed(0);
     try response.body().writeAll("second");
@@ -130,8 +130,8 @@ test "decision 195: a count of no bytes gives the room back and calls no engine"
 
 test "RFC 9112 §6.2: the engine's refusal of bytes placed comes back, and counts none" {
     var fixture: Fixture = .{};
-    var room: [room_len]u8 = undefined;
-    const response = try start_placing(&fixture, &room);
+    var space: [space_len]u8 = undefined;
+    const response = try start_placing(&fixture, &space);
     try testing.expect(response.place(1) != null);
     const before = internal.mark(response);
     fixture.recorder.failure = error.ContentLengthMismatch;
@@ -139,7 +139,7 @@ test "RFC 9112 §6.2: the engine's refusal of bytes placed comes back, and count
     try testing.expect(internal.mark(response).eql(before));
 }
 
-/// An engine with the three calls that write a response, and no call that gives room.
+/// An engine with the three calls that write a response, and no call that gives space.
 const Plain = struct {
     heads: usize = 0,
 
@@ -154,7 +154,7 @@ const Plain = struct {
     pub fn write_trailers(_: *Plain, _: event.RequestId, _: []const http.Field) connection_errors.SendError!void {}
 };
 
-test "decision 195: an engine with no call that gives room gives none, and counts no byte" {
+test "decision 195: an engine with no call that gives space gives none, and counts no byte" {
     var plain: Plain = .{};
     var memory: [support.memory_len]u8 = undefined;
     var response: Response = undefined;

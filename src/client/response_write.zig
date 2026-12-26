@@ -53,8 +53,8 @@ pub fn record_trailers(slot: *Slot, section: *const FieldSection) Error!void {
 pub fn append_body(slot: *Slot, octets: []const u8, cpu_features: coding.CpuFeatures) Error!void {
     if (coding.active(slot)) return coding.decode(slot, octets, cpu_features);
     const response = slot.response;
-    const room = response.body.len - response.body_len;
-    if (octets.len > room) return error.NoSpaceLeft;
+    const space = response.body.len - response.body_len;
+    if (octets.len > space) return error.NoSpaceLeft;
     @memcpy(response.body[response.body_len..][0..octets.len], octets);
     response.body_len += octets.len;
     assert(response.body_len <= response.body.len);
@@ -65,15 +65,15 @@ pub fn append_body(slot: *Slot, octets: []const u8, cpu_features: coding.CpuFeat
 /// is held until the caller releases it, and its `body` event is unreported.
 pub fn hold_piece(slot: *Slot, octets: []const u8) usize {
     assert(octets.len > 0);
-    const room = piece_room(slot);
-    const len = @min(octets.len, room.len);
-    @memcpy(room[0..len], octets[0..len]);
+    const space = piece_space(slot);
+    const len = @min(octets.len, space.len);
+    @memcpy(space[0..len], octets[0..len]);
     hold_len(slot, len);
     return len;
 }
 
 /// The caller's empty `body`, where the next piece of a streamed response goes.
-pub fn piece_room(slot: *const Slot) []u8 {
+pub fn piece_space(slot: *const Slot) []u8 {
     assert(slot.request.streamed.response and !slot.body_held);
     assert(slot.response.body_len == 0 and slot.response.body.len > 0);
     return slot.response.body;
@@ -82,7 +82,7 @@ pub fn piece_room(slot: *const Slot) []u8 {
 /// Holds the first `len` bytes of the caller's `body` as the next piece, which the connection
 /// wrote there itself, as `hold_piece` does once it copied them.
 pub fn hold_len(slot: *Slot, len: usize) void {
-    assert(len > 0 and len <= piece_room(slot).len);
+    assert(len > 0 and len <= piece_space(slot).len);
     slot.response.body_len = len;
     slot.body_held = true;
     slot.body_unreported = true;
@@ -105,7 +105,7 @@ pub fn release_piece(slot: *Slot) usize {
 }
 
 /// Whether the final response that `record_head` just read declares, in its Content-Length, more
-/// content than the room left in the caller's `body`, so the exchange ends `too_large` at its
+/// content than the space left in the caller's `body`, so the exchange ends `too_large` at its
 /// head (https://github.com/c4milo/colibri/issues/106). Decoded content has a length no head
 /// gives (decision 101), so a response the client decodes is judged as its content arrives.
 pub fn too_large_at_head(slot: *const Slot, status: u16, section: *const FieldSection) bool {
@@ -113,14 +113,14 @@ pub fn too_large_at_head(slot: *const Slot, status: u16, section: *const FieldSe
     // The protocol checked the value before the head was an event (RFC 9112 §6.3, RFC 9113
     // §8.1.1, RFC 9114 §4.1.2), so a value it refused never reaches here.
     const declared = http.content_length.from_section(section) catch return false;
-    return past_room(slot, declared);
+    return past_space(slot, declared);
 }
 
 /// `too_large_at_head` for a Content-Length that the protocol read from the head already, or null
 /// for a head with none. h11 reads it into its `fixed` length (RFC 9112 §6.3 rule 6).
 pub fn declares_too_large(slot: *const Slot, status: u16, declared: ?u64) bool {
     if (!length_counts(slot, status)) return false;
-    return past_room(slot, declared);
+    return past_space(slot, declared);
 }
 
 /// Whether the Content-Length of `slot`'s final head counts the content that the client writes.
@@ -131,8 +131,8 @@ fn length_counts(slot: *const Slot, status: u16) bool {
     return !(http.method.standard(slot.request.method) == .head or status == not_modified);
 }
 
-/// Whether `declared` content is more than the room left in the caller's `body`.
-fn past_room(slot: *const Slot, declared: ?u64) bool {
+/// Whether `declared` content is more than the space left in the caller's `body`.
+fn past_space(slot: *const Slot, declared: ?u64) bool {
     const response = slot.response;
     return (declared orelse return false) > response.body.len - response.body_len;
 }

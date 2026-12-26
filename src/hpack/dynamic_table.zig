@@ -114,7 +114,7 @@ pub const DynamicTable = struct {
             assert(table.count == 0);
             return;
         }
-        table.make_room(@intCast(name.len + value.len));
+        table.make_space(@intCast(name.len + value.len));
         const slot = (table.first + table.count) % constants.limits.dynamic_table_entries_max;
         table.entries[slot] = .{
             .offset = table.octets_end,
@@ -164,7 +164,7 @@ pub const DynamicTable = struct {
     }
 
     /// Moves the live bytes to the buffer's start when `needed` more would run past its end.
-    fn make_room(table: *DynamicTable, needed: u32) void {
+    fn make_space(table: *DynamicTable, needed: u32) void {
         if (table.octets_end + needed <= constants.limits.dynamic_table_capacity_max) return;
         const live = table.octets_end - table.octets_start;
         @memmove(table.octets[0..live], table.octets[table.octets_start..table.octets_end]);
@@ -220,7 +220,7 @@ test "RFC 7541 Appendix C.3: three inserts, newest at index 1, sizes 57, 110 and
     try testing.expectEqual(null, test_table.get(4));
 }
 
-test "RFC 7541 Appendix C.5: at capacity 256 the oldest entry is evicted to make room" {
+test "RFC 7541 Appendix C.5: at capacity 256 the oldest entry is evicted to make space" {
     test_table.init(256);
     test_table.insert(":status", "302");
     test_table.insert("cache-control", "private");

@@ -23,8 +23,8 @@ part of it.
 - `writable` also follows a `respond` that returned `NoSpaceLeft` and a coded
   `write_trailers` that returned `Blocked`. Over h3 nothing else tells a program that a
   response's runs freed.
-- h2's `Connection` adds `sendable_len(stream_id, room_len)`, the bytes of DATA a stream
-  can send now: both windows, decision 110's floor and the room for a frame header.
+- h2's `Connection` adds `sendable_len(stream_id, space_len)`, the bytes of DATA a stream
+  can send now: both windows, decision 110's floor and the space for a frame header.
   `writable` and `send` read it. h2's send window alone is not exact, because the floor can
   hold a frame while both windows are open.
 - What a TCP connection did not consume stays with the program, which passes it again with
@@ -37,7 +37,7 @@ part of it.
   QUIC connections. A program sizes its own with `EndpointOf`.
 
 The alternatives refused:
-- A `u64` id with the slot in its high bits. A QUIC stream ID does not leave room.
+- A `u64` id with the slot in its high bits. A QUIC stream ID does not leave space.
 - A table index with a generation as the id. It is a second number beside the protocol's,
   and events would still need a lookup by number.
 - `user_data` in a per-connection record. It changes the sizes `docs/performance.md` pins
@@ -52,7 +52,7 @@ The alternatives refused:
 
 Amended on 2026-10-09 by design §8 step 21b.4, which met five things the text above left
 open:
-- `sendable_len` takes the payload's length too: `sendable_len(stream_id, room_len,
+- `sendable_len` takes the payload's length too: `sendable_len(stream_id, space_len,
   payload_len)`. The floor holds a frame only when the window is shorter than the payload,
   so without it a window under the floor that holds the rest of a response would get no
   `writable` and no `send`, and the stream would wait until `send_rate` cancelled it. A

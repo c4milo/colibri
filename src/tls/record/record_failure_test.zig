@@ -105,7 +105,7 @@ test "a client reads nothing while its output cannot take a whole alert" {
     var short: [record.alert_record_len - 1]u8 = undefined;
     const waited = try client.handshake(to_client.held(), &short);
     try testing.expectEqual(0, waited.consumed + waited.written);
-    // With room for the alert, it reads the flight and writes its Finished.
+    // With space for the alert, it reads the flight and writes its Finished.
     const finished = try client.handshake(to_client.held(), to_server.free());
     try testing.expectEqual(to_client.len, finished.consumed);
     try testing.expect(finished.complete);

@@ -156,7 +156,7 @@ test "INV-30: a connection whose send fails ends its open requests at the next e
     try testing.expectEqual(first_word, cancelled.user_data);
 }
 
-test "decision 195: a request over QUIC gets no room, since h3 frames its content" {
+test "decision 195: a request over QUIC gets no space, since h3 frames its content" {
     try support.start_engine(null);
     try support.connect();
     const fetch = try support.request_open("GET", "/slow", "");

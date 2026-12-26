@@ -99,8 +99,8 @@ const small_capacity: u64 = small_entries * (constants.protocol.entry_overhead_l
 
 /// The decoder the tests drive, placed outside any stack frame. Test-only.
 threadlocal var test_decoder: Decoder align(@alignOf(Decoder)) = undefined;
-/// Room for the tests' encoded instructions. Test-only.
-const test_room: usize = 256;
+/// Space for the tests' encoded instructions. Test-only.
+const test_space: usize = 256;
 
 /// Reads `octets` as encoder stream bytes, and returns how many stayed unread. Test-only.
 fn feed(octets: []const u8) Error!usize {
@@ -113,7 +113,7 @@ fn feed(octets: []const u8) Error!usize {
 /// Test-only.
 fn use_capacity(capacity: u64) !void {
     test_decoder.init(.{ .max_table_capacity = capacity });
-    var octets: [test_room]u8 = undefined;
+    var octets: [test_space]u8 = undefined;
     var writer = Writer.init(&octets);
     try instruction.write_encoder(&writer, .{ .set_capacity = capacity });
     try testing.expectEqual(0, try feed(writer.written()));
@@ -163,7 +163,7 @@ test "§2.2.3: an instruction naming an entry never inserted, or evicted, is ref
 test "§3.2.2: an insert that evicts the entry it names still copies its name" {
     try use_capacity(small_capacity);
     try testing.expectEqual(0, try feed(&.{ 0x41, 'a', 0x01, 'x', 0x41, 'b', 0x01, 'y' }));
-    // A name reference to relative 1, absolute 0, evicts absolute 0 to make room for itself.
+    // A name reference to relative 1, absolute 0, evicts absolute 0 to make space for itself.
     try testing.expectEqual(0, try feed(&.{ 0x81, 0x01, 'z' }));
     try testing.expect(test_decoder.table.get_absolute(0) == null);
     try expect_entry(2, "a", "z");
@@ -187,7 +187,7 @@ test "§3.2.2: copying the only entry of a full table evicts it first and still 
 
 test "§3.2.2: an entry larger than the capacity is an encoder stream error" {
     try use_capacity(small_capacity);
-    var octets: [test_room]u8 = undefined;
+    var octets: [test_space]u8 = undefined;
     var writer = Writer.init(&octets);
     const long: [small_capacity]u8 = @splat('v');
     try instruction.write_encoder(&writer, .{ .insert_literal = .{ .name = "n", .name_coding = .raw, .value = &long, .value_coding = .raw } });

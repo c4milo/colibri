@@ -15,7 +15,7 @@ const test_client = &fixture.test_client;
 const ok: client.Status = .ok;
 /// The body that a POST sends, which the server's `/echo` route answers with.
 const note = "a note for the server";
-/// The room of a response's body, a room shorter than the greeting, and the room of a header
+/// The space of a response's body, a space shorter than the greeting, and the space of a header
 /// section.
 const body_len = 64;
 const short_body_len = 4;

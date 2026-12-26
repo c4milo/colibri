@@ -39,7 +39,7 @@ Context:
    nothing to give way to.
 5. **A turn pays for its work.** It charges its group one unit for each operation that it wrote, and one
    for each datagram that it took. A turn that left work reached a bound, so it pays the most that Rotor
-   takes for one run. A group that owes units waits while the other groups run, so the shares hold for the
+   takes for one run. A group that has to send units waits while the other groups run, so the shares hold for the
    work and not for the count of turns.
 6. **A call between two ticks asks for a turn.** `request`, `cancel`, `wake`, `set_destination` and
    `shutdown` queue the task, so the next tick does not wait. `cancel(id)` takes the reactor's instant.

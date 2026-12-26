@@ -1,6 +1,6 @@
 //! The tests of content that the caller writes where a connection's next bytes go (decision 195,
-//! design §8 step 135): `place_body` gives the room of the output, `placed_body` counts the bytes
-//! written there, and a response whose content the connection frames or codes gets no room.
+//! design §8 step 135): `place_body` gives the space of the output, `placed_body` counts the bytes
+//! written there, and a response whose content the connection frames or codes gets no space.
 const std = @import("std");
 const http = @import("http");
 const support = @import("connection_test_support.zig");
@@ -35,10 +35,10 @@ fn read_head(request: []const u8) !void {
     try testing.expectEqual(1, received.event.?.request.id.number);
 }
 
-/// Writes `bytes` into the room that `place_body` gives request 1, and counts them. Test-only.
+/// Writes `bytes` into the space that `place_body` gives request 1, and counts them. Test-only.
 fn place(bytes: []const u8) !void {
-    const room = connection.place_body(1, bytes.len) orelse return error.TestUnexpectedResult;
-    @memcpy(room[0..bytes.len], bytes);
+    const space = connection.place_body(1, bytes.len) orelse return error.TestUnexpectedResult;
+    @memcpy(space[0..bytes.len], bytes);
     try connection.placed_body(1, bytes.len);
 }
 
@@ -46,11 +46,11 @@ test "decision 195: a tunnel's bytes that the caller places leave as written, in
     try support.start_cleartext(.h11);
     try read_head(upgrade_request);
     try connection.respond(1, .{ .status = switching, .headers = &accept, .end = false });
-    // The room is the output's, after the 101's head, which waits there.
-    const room = connection.place_body(1, frame_reply.len).?;
-    try testing.expectEqual(connection.output.len - switched.len, room.len);
-    try testing.expectEqual(connection.output[switched.len..].ptr, room.ptr);
-    @memcpy(room[0..frame_reply.len], frame_reply);
+    // The space is the output's, after the 101's head, which waits there.
+    const space = connection.place_body(1, frame_reply.len).?;
+    try testing.expectEqual(connection.output.len - switched.len, space.len);
+    try testing.expectEqual(connection.output[switched.len..].ptr, space.ptr);
+    @memcpy(space[0..frame_reply.len], frame_reply);
     try connection.placed_body(1, frame_reply.len);
     try testing.expectEqualStrings(switched ++ frame_reply, support.drain());
     // Bytes placed follow the bytes of `write_body`, and the reverse.
@@ -63,7 +63,7 @@ test "decision 195: a tunnel's bytes that the caller places leave as written, in
     try testing.expectEqualStrings("", support.drain());
 }
 
-test "decision 195: a room with fewer bytes than the caller asks is none" {
+test "decision 195: a space with fewer bytes than the caller asks is none" {
     try support.start_cleartext(.h11);
     try read_head(upgrade_request);
     try connection.respond(1, .{ .status = switching, .headers = &accept, .end = false });
@@ -71,9 +71,9 @@ test "decision 195: a room with fewer bytes than the caller asks is none" {
     try testing.expectEqual(null, connection.place_body(1, free + 1));
     try testing.expectEqual(free, connection.place_body(1, free).?.len);
     // A full output has none, until a send takes its bytes.
-    const room = connection.place_body(1, 1).?;
-    @memset(room, 'x');
-    try connection.placed_body(1, room.len);
+    const space = connection.place_body(1, 1).?;
+    @memset(space, 'x');
+    try connection.placed_body(1, space.len);
     try testing.expectEqual(null, connection.place_body(1, 1));
     try testing.expectEqual(connection.output.len, support.drain().len);
     try testing.expectEqual(connection.output.len, connection.place_body(1, 1).?.len);
@@ -83,8 +83,8 @@ test "RFC 9112 §6.2: bytes placed count against the Content-Length that the hea
     try support.start_cleartext(.h11);
     try read_head(get_request);
     try connection.respond(1, .{ .status = ok, .headers = &length, .end = false });
-    const room = connection.place_body(1, 1).?;
-    @memcpy(room[0..6], "hello!");
+    const space = connection.place_body(1, 1).?;
+    @memcpy(space[0..6], "hello!");
     try testing.expectError(error.ContentLengthMismatch, connection.placed_body(1, 6));
     // The refused count added no byte to the output.
     try testing.expectEqual(answered.len, connection.output_len);
@@ -94,11 +94,11 @@ test "RFC 9112 §6.2: bytes placed count against the Content-Length that the hea
     try testing.expectEqual(0, try connection.write_body(1, .{ .bytes = "", .end = true }));
     try testing.expectEqualStrings(answered ++ "hello", support.drain());
     try support.expect_done(1);
-    // RFC 9112 §6: the content ended, so no room follows it.
+    // RFC 9112 §6: the content ended, so no space follows it.
     try testing.expectEqual(null, connection.place_body(1, 1));
 }
 
-test "RFC 9112 §6: a response has no room before its head, and none for another request" {
+test "RFC 9112 §6: a response has no space before its head, and none for another request" {
     try support.start_cleartext(.h11);
     try testing.expectEqual(null, connection.place_body(1, 1));
     try read_head(get_request);
@@ -112,7 +112,7 @@ test "RFC 9112 §6: a response has no room before its head, and none for another
     try testing.expect(connection.place_body(1, 1) != null);
 }
 
-test "RFC 9112 §7.1: chunked content gets no room, since a size line goes before each chunk" {
+test "RFC 9112 §7.1: chunked content gets no space, since a size line goes before each chunk" {
     try support.start_cleartext(.h11);
     try read_head(get_request);
     try connection.respond(1, .{ .status = ok, .end = false });
@@ -121,7 +121,7 @@ test "RFC 9112 §7.1: chunked content gets no room, since a size line goes befor
     try testing.expectEqualStrings("HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n", support.drain());
 }
 
-test "RFC 9110 §9.3.2: a response to HEAD gets no room, since it has no content" {
+test "RFC 9110 §9.3.2: a response to HEAD gets no space, since it has no content" {
     try support.start_cleartext(.h11);
     try read_head(head_request);
     try connection.respond(1, .{ .status = ok, .headers = &length, .end = false });
@@ -129,7 +129,7 @@ test "RFC 9110 §9.3.2: a response to HEAD gets no room, since it has no content
     try testing.expectEqualStrings(answered, support.drain());
 }
 
-test "decision 101: a coded response gets no room, since an encoder reads its content" {
+test "decision 101: a coded response gets no space, since an encoder reads its content" {
     try support.start_coding(.h11);
     try read_head(gzip_request);
     try connection.respond(1, .{ .status = ok, .headers = &length, .end = false, .codable = true });
@@ -137,7 +137,7 @@ test "decision 101: a coded response gets no room, since an encoder reads its co
     try testing.expectEqual(null, connection.place_body(1, 1));
 }
 
-test "RFC 9112 §6.3 rule 8: content that the close ends gets room, and leaves after its head" {
+test "RFC 9112 §6.3 rule 8: content that the close ends gets space, and leaves after its head" {
     try support.start_cleartext(.h11);
     try read_head(old_request);
     try connection.respond(1, .{ .status = ok, .end = false });
@@ -147,7 +147,7 @@ test "RFC 9112 §6.3 rule 8: content that the close ends gets room, and leaves a
     try testing.expect(std.mem.endsWith(u8, sent, "\r\n\r\nhello"));
 }
 
-test "RFC 9113 §6.1: a response over h2 gets no room, since a DATA frame carries its content" {
+test "RFC 9113 §6.1: a response over h2 gets no space, since a DATA frame carries its content" {
     try h2_support.start();
     const head = try support.receive_copy(try h2_support.request_frame(1, "/chat", true));
     try testing.expectEqual(1, head.event.?.request.id.number);
@@ -156,7 +156,7 @@ test "RFC 9113 §6.1: a response over h2 gets no room, since a DATA frame carrie
     try testing.expectError(error.RequestUnknown, connection.placed_body(1, 1));
 }
 
-test "RFC 9112 §9.6: a tunnel that ended has no room, and counts no byte" {
+test "RFC 9112 §9.6: a tunnel that ended has no space, and counts no byte" {
     try support.start_cleartext(.h11);
     try read_head(upgrade_request);
     try connection.respond(1, .{ .status = switching, .headers = &accept, .end = false });
@@ -169,7 +169,7 @@ test "RFC 9112 §9.6: a tunnel that ended has no room, and counts no byte" {
     try testing.expectError(error.ConnectionClosed, connection.placed_body(1, 1));
 }
 
-test "decision 110: a tunnel that a deadline cut has no room, and counts no byte" {
+test "decision 110: a tunnel that a deadline cut has no space, and counts no byte" {
     try support.start_cleartext(.h11);
     try read_head(upgrade_request);
     try connection.respond(1, .{ .status = switching, .headers = &accept, .end = false });

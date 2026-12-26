@@ -38,7 +38,7 @@ var config: tls.record.ClientConfig align(@alignOf(tls.record.ClientConfig)) = u
 var spki_storage: [spki_len_max]u8 = undefined;
 /// The root's Subject Name DER, which the anchor carries beside the key.
 var name_storage: [spki_len_max]u8 = undefined;
-/// What this run reads from the socket, the plaintext it opens it into, and the room chapulin
+/// What this run reads from the socket, the plaintext it opens it into, and the space chapulin
 /// writes its bytes for the server into.
 var input: check_socket.Input align(@alignOf(check_socket.Input)) = .{};
 var plaintext_storage: [constants.tls_record_buffer_len]u8 = undefined;
@@ -205,7 +205,7 @@ fn read_until_data(socket: std.c.fd_t) !void {
 }
 
 /// The records the check opens after the handshake before it expects data: a server's tickets,
-/// with room to spare.
+/// with space to spare.
 const post_handshake_records_max: usize = 8;
 
 /// Opens one connection to the peer. The socket stays blocking: this check serves one connection

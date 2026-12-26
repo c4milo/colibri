@@ -13,7 +13,7 @@
 //!
 //! The check requires that each call returns: assertions stay on, so a halt stops the run. It
 //! requires what `pool_hostile_events.zig` names of each event, and of each call that no write
-//! passes its room, that no `receive` consumes past its input, and that each refusal is the
+//! passes its space, that no `receive` consumes past its input, and that each refusal is the
 //! one its documentation states. A seed of the `honest` shape sends no false value, closes
 //! nothing and passes no deadline, and there each exchange a server answered ends with that
 //! response, byte for byte. Each seed runs twice and must do the same (invariant 6). The census

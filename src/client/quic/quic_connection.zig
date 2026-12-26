@@ -229,7 +229,7 @@ pub const QuicConnection = struct {
     pub fn request(connection: *QuicConnection, message: *const Request, response: *Response) RequestError!RequestId {
         // RFC 9000 §10 and RFC 9114 §8: a connection that closed or failed carries no request.
         if (connection.closed or connection.stopped) return error.ConnectionClosed;
-        // RFC 9114 §5.2: a connection that heard GOAWAY, or is shutting down, opens no request.
+        // RFC 9114 §5.2: a connection that received GOAWAY, or is shutting down, opens no request.
         if (connection.draining) return error.Draining;
         try connection_module.check_request(message);
         event_internal.clear(response);

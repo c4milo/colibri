@@ -233,7 +233,7 @@ pub fn identity_into(comptime chapulin: type, options: anytype, identity: values
         .rsa_pss_rsae_sha256 => {
             // RFC 9846 §4.5.1.2, as for P-256 above.
             if (options.rsa_pss != null) return error.IdentityRepeated;
-            // `pem.key` wrote chapulin's `RsaKey` at the start of the private room, which is
+            // `pem.key` wrote chapulin's `RsaKey` at the start of the private space, which is
             // aligned and large enough for it in every object colibri builds.
             comptime assert(@sizeOf(chapulin.RsaKey) <= @sizeOf(@FieldType(values.Key, "private_key")));
             comptime assert(@alignOf(chapulin.RsaKey) <= @alignOf(values.Key) and
@@ -273,7 +273,7 @@ fn certificates(chain: []const []const u8) IdentityError![]const []const u8 {
 
 /// The lengths a session of the object takes, colibri's: the longest chain, and no revocation lists,
 /// which only a server that judges a client's chain fills (chapulin's `Limits`, design §8 step 115).
-/// chapulin leaves out the room of a client's certificate, and `tls.record.Server` adds it.
+/// chapulin leaves out the space of a client's certificate, and `tls.record.Server` adds it.
 pub fn limits_of(comptime chapulin: type) chapulin.Limits {
     return .{
         .chain_max = constants.limits.certificate_chain_len_max,

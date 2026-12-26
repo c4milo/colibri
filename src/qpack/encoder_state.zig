@@ -103,7 +103,7 @@ pub const EncoderState = struct {
     }
 
     /// Whether another section with dynamic references can be recorded.
-    pub fn has_room(state: *const EncoderState) bool {
+    pub fn has_space(state: *const EncoderState) bool {
         return state.len < constants.limits.outstanding_sections_max;
     }
 

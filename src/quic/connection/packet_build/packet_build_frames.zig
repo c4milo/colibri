@@ -1,7 +1,7 @@
 //! The frames one packet carries, written into the caller's scratch before anything is sealed.
 //! Split off `packet_build.zig` for length; `plan` is what calls it, once per packet.
 //!
-//! This file decides the order frames compete in for one packet's room. Each frame is written by
+//! This file decides the order frames compete in for one packet's capacity. Each frame is written by
 //! the piece that holds its information, which is what RFC 9000 §13.3 asks for: "the information
 //! that might be carried in frames is sent again in new frames as needed". The order, and why:
 //!
@@ -46,7 +46,7 @@ const Carries = @import("../../recovery/recovery_sent.zig").Carries;
 /// What one packet may hold. RFC 9002 §7 bounds the bytes in flight by the congestion window,
 /// and §2 counts a packet of ACK frames alone as not in flight, so an endpoint the window holds
 /// back still acknowledges.
-pub const Room = struct {
+pub const Capacity = struct {
     /// Bytes of the datagram the packet may occupy.
     len: usize,
     /// Whether the packet may count toward the bytes in flight. False admits only ACK and
@@ -92,10 +92,10 @@ pub fn write(
     level: Level,
     number: u64,
     payload: []u8,
-    room: Room,
+    capacity: Capacity,
     now_ns: u64,
 ) Error!Framed {
-    const budget = @min(room.len, payload.len);
+    const budget = @min(capacity.len, payload.len);
     // RFC 9000 §10.2.1: a closing endpoint "retains only enough information to generate a packet
     // containing a CONNECTION_CLOSE frame", so once one is queued it is the only frame written.
     // Nothing else would be read: §10.2.2 puts the peer into the draining state on reading it.
@@ -105,22 +105,22 @@ pub fn write(
         // there is no longer a connection to acknowledge it on.
         return .{ .len = close_len, .ack_eliciting = false, .carries_close = close_len > 0 };
     }
-    if (room.probing_only) return probing_packet(connection, level, payload[0..budget]);
+    if (capacity.probing_only) return probing_packet(connection, level, payload[0..budget]);
     var writer = Writer.init(payload[0..budget]);
-    const ack = write_ack(connection, space, &writer, now_ns, repeats_ack(connection, level, room));
+    const ack = write_ack(connection, space, &writer, now_ns, repeats_ack(connection, level, capacity));
     const written_ack = writer.written().len;
     // RFC 9002 §7: "An endpoint MUST NOT send a packet if it would cause bytes_in_flight ... to
     // be larger than the congestion window", and a packet of ACK frames alone adds nothing (§2).
-    if (!room.in_flight_allowed) return acknowledgment_only(space, ack, written_ack);
+    if (!capacity.in_flight_allowed) return acknowledgment_only(space, ack, written_ack);
     // RFC 9000 §8.2: the path frames go next. §8.2.2 says an endpoint "MUST NOT delay
     // transmission of a packet containing a PATH_RESPONSE frame unless constrained by congestion
-    // control", so they are written before the handshake's bytes compete for the room.
+    // control", so they are written before the handshake's bytes compete for the capacity.
     const path = write_path_frames(connection, level, &writer);
-    if (room.withholding_data) return path_packet(space, ack, written_ack, writer.written().len, path);
+    if (capacity.withholding_data) return path_packet(space, ack, written_ack, writer.written().len, path);
     // RFC 9001 §4.1.2: "The server MUST send a HANDSHAKE_DONE frame as soon as the handshake is
-    // complete", so it goes before any bytes compete for the room.
+    // complete", so it goes before any bytes compete for the capacity.
     const carries_handshake_done = connection_handshake.write_done(connection, level, &writer);
-    // RFC 9000 §4.2: the limits the peer may use, before any bytes compete for the room, so a
+    // RFC 9000 §4.2: the limits the peer may use, before any bytes compete for the capacity, so a
     // peer waiting on credit is not kept waiting by this endpoint's own data.
     var carries_control = connection_flow.write_limits(connection, level, &writer, number, now_ns);
     // RFC 9000 §4.1, §4.6: what the peer's limits hold back, after the limits this endpoint gives.
@@ -275,7 +275,7 @@ fn write_data(
     level: Level,
     output: []u8,
 ) Error!DataFrame {
-    // The frames before the data can fill a short room to its last byte. No CRYPTO or STREAM
+    // The frames before the data can fill a short capacity to its last byte. No CRYPTO or STREAM
     // frame fits in none, and the packet goes without one.
     if (output.len == 0) return .{};
     // RFC 9001 §4.1.3: the handshake's bytes, which `connection_crypto` puts in CRYPTO frames.
@@ -306,17 +306,17 @@ const Extras = struct {
     count: u8 = 0,
 };
 
-/// Writes more STREAM frames after a packet's first while the packet has room, the ring has room
+/// Writes more STREAM frames after a packet's first while the packet has capacity, the ring has capacity
 /// for their ranges, and `stream_frames_per_packet_max` allows (decision 131). Each range goes
 /// into the ring at its head, so the packet's record names them by the head it started at.
 fn write_extra_streams(connection: *Connection, stream_provider: StreamProvider, output: []u8) Extras {
     const ring = &connection.stream_ranges;
     const tail = connection_stream_ranges.tail(connection);
-    const allowed = @min(constants.limits.stream_frames_per_packet_max - 1, ring.room(tail));
+    const allowed = @min(constants.limits.stream_frames_per_packet_max - 1, ring.capacity(tail));
     var extras: Extras = .{};
     // Bounded by `stream_frames_per_packet_max`.
     for (0..allowed) |_| {
-        if (output.len - extras.len < constants.policy.stream_frame_room_min) break;
+        if (output.len - extras.len < constants.policy.stream_frame_space_min) break;
         const stream = connection_stream_send.write(connection, stream_provider, output[extras.len..]);
         if (stream.len == 0) break;
         ring.push(tail, .{ .stream_id = stream.stream_id, .offset = stream.offset, .len = stream.data_len, .fin = stream.fin });
@@ -334,8 +334,8 @@ fn write_extra_streams(connection: *Connection, stream_provider: StreamProvider,
 /// probe repeats the latest one (decision 107). Not at the Initial level: RFC 9002 §5.3 lets the
 /// peer ignore the ACK Delay of an Initial ACK, so an old one repeated gives it a round trip that
 /// includes the whole wait, and a probe timeout that long.
-fn repeats_ack(connection: *const Connection, level: Level, room: Room) bool {
-    if (room.withholding_data) return true;
+fn repeats_ack(connection: *const Connection, level: Level, capacity: Capacity) bool {
+    if (capacity.withholding_data) return true;
     return level != .initial and connection.unsent_probe_count[@intFromEnum(level)] > 0;
 }
 
@@ -367,7 +367,7 @@ const PathFrames = struct {
 };
 
 /// Writes the PATH_RESPONSE this endpoint has to send and the PATH_CHALLENGE it means to send,
-/// when there is room for each (RFC 9000 §8.2.1, §8.2.2). A frame that does not fit stays unsent,
+/// when there is capacity for each (RFC 9000 §8.2.1, §8.2.2). A frame that does not fit stays unsent,
 /// so the next packet carries it.
 ///
 /// §12.5's Table 3 permits neither below the application level, so nothing is written there.

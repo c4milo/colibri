@@ -248,7 +248,7 @@ fn draw_repeats(world: *World) u64 {
     return world.random.between(1 + 1, limits.burst_short_max);
 }
 
-/// Writes `repeats` messages as one unit, which has room whole or is not written.
+/// Writes `repeats` messages as one unit, which has space whole or is not written.
 fn unit(world: *World, repeats: u64) void {
     world.unit_begin();
     for (0..repeats) |_| message(world);

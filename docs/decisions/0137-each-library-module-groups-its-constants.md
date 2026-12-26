@@ -5,7 +5,7 @@
 Ruled by the owner on 2026-10-30, for design §8 step 30.
 
 `src/quic/constants.zig` reached the 500-line limit (CLAUDE.md), and step 29a had to place
-a unit in `core` to make room. The file mixed values an RFC fixes with limits colibri
+a unit in `core` to make space. The file mixed values an RFC fixes with limits colibri
 chose, so a reader could not see which values CLAUDE.md says to ask before changing.
 
 The rulings:

@@ -68,7 +68,7 @@ test "decision 115: the root exports the names code outside the module uses" {
 
 test "decision 158 ruling 14: a provider has one method for each member of its vtable" {
     try core.public_names.expect(Provider, &.{
-        "speaks_h2",           "handshake_read",         "handshake_write", "encrypt_record",
+        "negotiated_h2",       "handshake_read",         "handshake_write", "encrypt_record",
         "writable_len",        "encrypt_parts",          "decrypt_record",  "negotiated_alpn",
         "handshake_complete",  "negotiated_parameters",  "take_alert",      "send_close_notify",
         "initiate_key_update", "export_keying_material",

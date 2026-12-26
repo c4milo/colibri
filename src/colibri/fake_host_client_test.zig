@@ -11,7 +11,7 @@ const fixture = @import("client_test_support.zig");
 
 const testing = std.testing;
 
-/// The turns the test runs at most, and the room each turn writes into.
+/// The turns the test runs at most, and the space each turn writes into.
 const turns_max = 8;
 const operations_len = 16;
 /// The instant of `init`: the test identity's Unix seconds, and the host's first instant.

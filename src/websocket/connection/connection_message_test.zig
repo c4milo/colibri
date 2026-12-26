@@ -27,8 +27,8 @@ const ping_unmasked = "\x89\x05\x48\x65\x6c\x6c\x6f";
 /// RFC 7692 §7.2.3.1: a compressed text message that holds "Hello", in one unmasked frame.
 const hello_compressed = "\xc1\x07\xf2\x48\xcd\xc9\xc9\x07\x00";
 
-/// Room for the events one call gives.
-const room = 512;
+/// Space for the events one call gives.
+const space = 512;
 /// Calls one feed makes at most.
 const steps_max = 65536;
 /// The limit the property's connections hold a message to.
@@ -48,7 +48,7 @@ const Feed = struct {
     /// Hands the connection its peer's bytes `piece_len` at a time, and logs each event.
     fn run(self: *Feed, piece_len: usize, log: *Log) !void {
         std.debug.assert(piece_len > 0);
-        var output: [room]u8 = undefined;
+        var output: [space]u8 = undefined;
         var arrived_len: usize = @min(piece_len, self.bytes.len);
         for (0..steps_max) |_| {
             const input = self.bytes[self.read_len..arrived_len];
@@ -67,7 +67,7 @@ const Feed = struct {
     }
 
     /// Takes `message`, and logs the three events it stands for.
-    fn take(self: *Feed, input: []const u8, message: Connection.Message, output: *[room]u8, log: *Log) !void {
+    fn take(self: *Feed, input: []const u8, message: Connection.Message, output: *[space]u8, log: *Log) !void {
         try testing.expect(message.frame_len <= input.len and message.len <= fuzz_message_len_max);
         const bytes = output[0..message.len];
         log.add(.{ .message = message.kind });
@@ -109,8 +109,8 @@ fn expect_same(bytes: []const u8, role: Role, agreed: bool, piece_len: usize) !u
         if (expected != actual) return subject_feed.taken;
     }
     try testing.expectEqual(reference.closed(), subject.closed());
-    var reference_unsent: [support.frame_room]u8 = undefined;
-    var subject_unsent: [support.frame_room]u8 = undefined;
+    var reference_unsent: [support.frame_space]u8 = undefined;
+    var subject_unsent: [support.frame_space]u8 = undefined;
     try testing.expectEqualSlices(u8, support.unsent_frame_of(&reference, &reference_unsent), support.unsent_frame_of(&subject, &subject_unsent));
     _ = reference.transport_closed();
     _ = subject.transport_closed();
@@ -242,7 +242,7 @@ test "design §8 step 132: peek_message leaves to receive_into each frame that i
     const server = support.init(.server);
     try testing.expectEqual(@as(?Connection.Message, null), server.peek_message(hello_unmasked));
     // RFC 7692 §6: a compressed message, on a connection that agreed the extension.
-    var compressing = support.init_deflate(.client, room);
+    var compressing = support.init_deflate(.client, space);
     try testing.expectEqual(@as(?Connection.Message, null), compressing.peek_message(hello_compressed));
     try testing.expect(compressing.peek_message(hello_unmasked) != null);
     _ = compressing.transport_closed();
@@ -272,7 +272,7 @@ test "RFC 6455 §5.2: peek_message leaves to receive_into a frame of a long leng
     limited.message_len_max = long_len - 1;
     try testing.expectEqual(@as(?Connection.Message, null), limited.peek_message(long_frame));
     // RFC 7692 §6: a compressed message, on a connection that agreed the extension.
-    var compressing = support.init_deflate(.client, room);
+    var compressing = support.init_deflate(.client, space);
     try testing.expectEqual(@as(?Connection.Message, null), compressing.peek_message("\xc2" ++ rest));
     try testing.expect(compressing.peek_message(long_frame) != null);
     _ = compressing.transport_closed();
@@ -288,7 +288,7 @@ test "RFC 6455 §10.4: peek_message leaves a message past the limit to receive_i
 }
 
 test "RFC 6455 §5.4: peek_message finds no message inside one, after a Close frame, or after a failure" {
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     // Inside a message in fragments, and inside a message of one frame whose bytes wait.
     var fragments = support.init(.client);
     _ = try fragments.receive_into(hello_fragments[0..2], &output);
@@ -316,7 +316,7 @@ test "RFC 6455 §5.4: peek_message finds no message inside one, after a Close fr
 test "design §8 step 132: take_message writes no byte of its input, and unmasks into its output" {
     var connection = support.init(.server);
     const input: [hello_masked.len + 1]u8 = (hello_masked ++ "x").*;
-    var output: [room]u8 = @splat(0xee);
+    var output: [space]u8 = @splat(0xee);
     const message = connection.peek_message(&input).?;
     try connection.take_message(&input, message, output[0..message.len]);
     try testing.expectEqualStrings("Hello", output[0..message.len]);
@@ -333,7 +333,7 @@ test "design §8 step 132: take_message writes no byte of its input, and unmasks
 }
 
 test "RFC 6455 §8.1: take_message fails the connection at a text message that is not UTF-8" {
-    var output: [room]u8 = undefined;
+    var output: [space]u8 = undefined;
     const invalid = "\x81\x02\xc3\x28";
     var connection = support.init(.client);
     const message = connection.peek_message(invalid).?;

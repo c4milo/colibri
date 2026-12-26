@@ -14,7 +14,7 @@ const support = @import("test_support.zig");
 
 const testing = std.testing;
 
-/// The room each turn writes into.
+/// The space each turn writes into.
 const operations_len = 16;
 const response_buffer_bytes = 64;
 /// RFC 9110 §15.6.1: 500 (Internal Server Error).

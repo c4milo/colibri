@@ -42,7 +42,7 @@ pub const Plan = struct {
     /// one, whose bodies go in one part.
     first_len: u32,
     /// Bytes a write call puts in a DATA frame at most, in a random seed's bodies and an aligned
-    /// seed's second parts. An aligned seed's first parts go in frames as large as the room allows.
+    /// seed's second parts. An aligned seed's first parts go in frames as large as the space allows.
     chunk_len: u32,
     /// Write calls, and frames read, one endpoint's turn makes at most.
     writes_per_turn: u32,

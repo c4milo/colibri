@@ -122,7 +122,7 @@ test "RFC 9002 A.5, decision 59: a packet in flight is recorded with what it car
     try testing.expectEqual(.crypto, record.carries);
     try testing.expectEqual(flight_len, record.data_len);
     try testing.expectEqual(sent.len, endpoint.recovery.in_flight_len());
-    // RFC 9002 §7.8: the window had room, so it was not what bounded sending.
+    // RFC 9002 §7.8: the window had capacity, so it was not what bounded sending.
     try testing.expect(!endpoint.window_limited);
 }
 
@@ -265,7 +265,7 @@ test "RFC 9000 §10.1: the first ack-eliciting packet since a receive restarts t
 }
 
 test "RFC 9002 §7.3.2: entering recovery lets one datagram past the window, and only one" {
-    // A window with room leaves the allowance for when it has none.
+    // A window with capacity leaves the allowance for when it has none.
     open(.server);
     provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .handshake };
     endpoint.recovery.congestion.past_window_allowed = true;
@@ -294,19 +294,19 @@ fn queue_flight_and_ping() void {
 }
 
 /// Bytes of the Handshake flight ahead of the PING, enough that the datagram passes the header
-/// `send` needs room for before it plans anything. Test-only.
+/// `send` needs capacity for before it plans anything. Test-only.
 const leading_flight_len: usize = 1000;
-/// Room after the Handshake packet for a 1-RTT PING before its number is widened, and not after:
+/// Capacity after the Handshake packet for a 1-RTT PING before its number is widened, and not after:
 /// a short header of byte 0, a four-byte connection ID and a one-byte number, one byte of
 /// payload and the tag make 23, and RFC 9001 §5.4.2's widening makes 25. Test-only.
-const unwidened_ping_room: u64 = 24;
+const unwidened_ping_space: u64 = 24;
 
-test "RFC 9001 §5.4.2: no packet is planned in room its widened number would overrun" {
+test "RFC 9001 §5.4.2: no packet is planned in capacity its widened number would overrun" {
     queue_flight_and_ping();
     const leading_len = (try send_now() orelse return error.NothingSent).packets[0].len;
     // The same datagram again, with an allowance that leaves the PING 24 bytes (RFC 9000 §8.1).
     queue_flight_and_ping();
-    const allowance = leading_len + unwidened_ping_room;
+    const allowance = leading_len + unwidened_ping_space;
     const received = allowance / constants.protocol.anti_amplification_factor + 1;
     endpoint.path.received = received;
     endpoint.path.sent = received * constants.protocol.anti_amplification_factor - allowance;
@@ -383,7 +383,7 @@ test "draft-ietf-ccwg-bbr-06 §4.1.2.4: a sender that ran out of data is marked 
     _ = endpoint.send_flow.raise(test_max_data);
     provider_holder = .{ .unsent_handshake = &flight, .unsent_handshake_level = .handshake };
     const sent = try send_now() orelse return error.NothingSent;
-    // Nothing is left to send and the window has room: the sender ran out of data.
+    // Nothing is left to send and the window has capacity: the sender ran out of data.
     try testing.expectEqual(null, try send_now());
     try testing.expect(endpoint.ran_out_of_data);
     // The next call is the application asking to send more, which marks the limit at the bytes

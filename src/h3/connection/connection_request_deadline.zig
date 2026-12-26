@@ -82,7 +82,7 @@ const request_tests = @import("connection_request_test.zig");
 const client = &harness.client;
 const server = &harness.server;
 
-/// Room for the HEADERS frame a test writes. Test-only.
+/// Space for the HEADERS frame a test writes. Test-only.
 const frame_len_max: usize = 256;
 /// The instants the tests' server first sees each stream at. Test-only.
 const first_ns: u64 = 5;

@@ -138,10 +138,10 @@ fn next_stored(stream: *RequestBodyStream) ?[]const u8 {
     assert(kept <= stream.storage.len);
     stream.given = kept;
     const fresh = stream.reader.peekGreedy(1) catch |failure| return past_end(stream, failure);
-    const room = stream.storage.len - kept;
+    const space = stream.storage.len - kept;
     // RFC 9110 §15.5.14: kept bytes that fill the entry's `request_body_bytes` join no later byte.
-    if (room == 0) return mark_too_large(stream);
-    return join(stream, fresh[0..@min(fresh.len, room)]);
+    if (space == 0) return mark_too_large(stream);
+    return join(stream, fresh[0..@min(fresh.len, space)]);
 }
 
 /// Copies the kept bytes at the end of the wrapper's last piece to the end of `storage`, and

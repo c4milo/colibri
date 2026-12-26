@@ -15,7 +15,7 @@ const Smith = std.testing.Smith;
 const testing = std.testing;
 const test_connection = &support.test_connection;
 
-/// An input: the field count, the room, the frame size, END_STREAM, then each field's name, its
+/// An input: the field count, the space, the frame size, END_STREAM, then each field's name, its
 /// value's length in units of `value_unit`, and the bytes its values cycle through.
 const head_octets = 4;
 const fields_max = 6;
@@ -28,14 +28,14 @@ const value_len_max = std.math.maxInt(u8) * value_unit;
 
 const names = [_][]const u8{ "content-type", "x-a", "cache-control", "x-trace-id", "etag", "vary" };
 const ok: u16 = 200;
-/// Room for more than the largest block, so that only `send_block_len_max` refuses one.
+/// Space for more than the largest block, so that only `send_block_len_max` refuses one.
 const output_len_max = constants.limits.send_block_len_max + constants.limits.send_block_len_max;
 /// A frame size larger than the initial one, which the peer may set (RFC 9113 §6.5.2).
 const frame_size_large: u32 = frame_size_factor * constants.limits.frame_size_max;
 const frame_size_factor = 4;
 /// Where each byte of the input's head sits.
 const at_count = 0;
-const at_room = 1;
+const at_space = 1;
 const at_frame_size = 2;
 const at_end_stream = 3;
 
@@ -46,7 +46,7 @@ var block_octets: [constants.limits.send_block_len_max]u8 = undefined;
 const Case = struct {
     fields: [fields_max]hpack.Field = undefined,
     count: usize,
-    room: usize,
+    space: usize,
     frame_size: u32,
     end_stream: bool,
 };
@@ -54,7 +54,7 @@ const Case = struct {
 fn case_of(input: *const [fuzz_input_len]u8) Case {
     var case: Case = .{
         .count = input[at_count] % (fields_max + 1),
-        .room = (@as(usize, input[at_room]) * output_len_max) / std.math.maxInt(u8),
+        .space = (@as(usize, input[at_space]) * output_len_max) / std.math.maxInt(u8),
         .frame_size = if (input[at_frame_size] & 1 == 0) constants.limits.frame_size_max else frame_size_large,
         .end_stream = input[at_end_stream] & 1 == 1,
     };
@@ -84,15 +84,15 @@ fn start(case: Case) !void {
 fn check(case: Case) !void {
     try start(case);
     const fields = case.fields[0..case.count];
-    const written = test_connection.write_response(fuzz_output[0..case.room], 1, ok, fields, case.end_stream) catch |failure| {
+    const written = test_connection.write_response(fuzz_output[0..case.space], 1, ok, fields, case.end_stream) catch |failure| {
         try testing.expectEqual(error.OutputTooSmall, failure);
-        // Refused for room: on a fresh connection, a buffer of every byte either takes more than
-        // the room, or refuses the block for `send_block_len_max` too.
+        // Refused for space: on a fresh connection, a buffer of every byte either takes more than
+        // the space, or refuses the block for `send_block_len_max` too.
         try start(case);
         const whole = test_connection.write_response(&fuzz_output, 1, ok, fields, case.end_stream) catch |again| {
             return testing.expectEqual(error.OutputTooSmall, again);
         };
-        return testing.expect(whole > case.room);
+        return testing.expect(whole > case.space);
     };
     _ = try expect_frames(fuzz_output[0..written], case);
 }
@@ -141,7 +141,7 @@ fn feed_frame_size(size: u32) !void {
 test "fuzz: a response's frames decode to its fields, keep RFC 9113 §4.2 and §6.10, and fit" {
     try testing.fuzz({}, fuzz_response, .{
         .corpus = &.{
-            // No field, with room for every byte, and with room for less than a frame header.
+            // No field, with space for every byte, and with space for less than a frame header.
             core.fuzz.input("\x00\xff\x00\x01"),
             core.fuzz.input("\x00\x00\x00\x01"),
             // Five long values: a block longer than one frame, cut into a CONTINUATION.

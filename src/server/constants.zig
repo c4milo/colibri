@@ -21,7 +21,7 @@ pub const nanoseconds_per_second: u64 = 1_000_000_000;
 
 comptime {
     assert(limits.quic_response_pieces_max > 2 and limits.quic_read_len > 0 and policy.quic_id_len >= 8);
-    // Every chunk the output holds leaves room for the last one.
+    // Every chunk the output holds leaves space for the last one.
     assert(limits.output_len > limits.chunk_framing_len_max + protocol.last_chunk_len);
     assert(limits.bodies_max > 0 and policy.body_rate_min > 0 and policy.send_rate_min > 0);
     assert(policy.rate_grace_ns + policy.rate_window_ns <= policy.body_timeout_ns and policy.body_timeout_ns <= limits.timeout_ns_max);

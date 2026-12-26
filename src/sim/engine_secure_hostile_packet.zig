@@ -115,7 +115,7 @@ fn draw_kind(secure: *Secure, endpoint: *const Endpoint) Kind {
 /// What a peer with no connection that runs does.
 fn draw_idle(secure: *Secure, endpoint: *const Endpoint, fault: bool) Kind {
     const world = &secure.world;
-    // A connection that is over makes room for the peer's next one.
+    // A connection that is over makes space for the peer's next one.
     if (endpoint.stage == .over) return if (world.one_in(base.close_one_in)) .abandon else .idle;
     if (world.coin()) return .connect;
     return if (fault) .junk else .idle;
@@ -303,7 +303,7 @@ fn junk(secure: *Secure) Violation!void {
         std.mem.writeInt(u32, bytes[1..][0..@sizeOf(u32)], version, .big);
         bytes[long_dcid_len_at] = limits.id_len;
         bytes[long_scid_len_at] = limits.id_len;
-        len = if (variant == .initial_short) limits.junk_initial_short else limits.datagram_room_path;
+        len = if (variant == .initial_short) limits.junk_initial_short else limits.datagram_space_path;
     }
     try pass(secure, bytes[0..len], engine_secure_hostile_datagram.junk_address(), true);
 }

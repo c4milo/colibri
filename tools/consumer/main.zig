@@ -162,7 +162,7 @@ pub fn main(init: std.process.Init) !void {
     if (open != .open) return error.ExchangeWrong;
     asked_connection = open.open.connection;
     try asked.start_tcp(asked_connection, 0, null);
-    hear(server_output[0..0]);
+    receive(server_output[0..0]);
     for (0..exchange_rounds_max) |_| {
         try serve(accepted, asked.send_stream(asked_connection, &wire, 0));
     }
@@ -256,12 +256,12 @@ fn serve(accepted: server_module.ConnectionHandle, len: usize) !void {
 fn send(connection: server_module.ConnectionHandle) !void {
     const written = engine.send_stream(connection, &server_output, 0);
     if (written == server_output.len) return error.ExchangeWrong;
-    hear(server_output[0..written]);
+    receive(server_output[0..written]);
 }
 
 /// The client reads `octets`, which the server wrote, and its response holds what they say. Each
 /// call passes the bytes it still holds, or `.none` when it holds none.
-fn hear(octets: []u8) void {
+fn receive(octets: []u8) void {
     var consumed: usize = 0;
     for (0..events_per_round_max) |_| {
         const held = octets[consumed..];

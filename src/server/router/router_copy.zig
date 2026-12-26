@@ -7,7 +7,7 @@
 //! route gets its call when the body ends. So the router copies the header's live parts into the
 //! request's entry at the request's event. The copy holds the section's live line records and
 //! their bytes. A part of the request that lies in those bytes, or in the target, takes no more
-//! room. The copy gives it the same offset in its own bytes. Over h2 and h3 each part is a
+//! space. The copy gives it the same offset in its own bytes. Over h2 and h3 each part is a
 //! pseudo-header field's value, so it takes none. One exception: a `:path` that starts with `?`
 //! has the static "/" as its path, which takes one byte. Over h11 the copy holds the method and
 //! the target after the lines, and each part that lies in neither, such as the scheme.
@@ -240,7 +240,7 @@ test "RFC 6585 §5: a header one octet past the copy's octets is refused" {
     try testing.expectError(error.HeaderTooLarge, copy(&request, &octets, &lines, &copied));
 }
 
-test "decision 163 ruling 5: a part that lies in the section or in the target takes no more room" {
+test "decision 163 ruling 5: a part that lies in the section or in the target takes no more space" {
     var unused = "/unused".*;
     var request = try test_request(&unused);
     // Over h2 and h3 each part of a request is a pseudo-header field's value in the section.

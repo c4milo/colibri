@@ -175,9 +175,9 @@ pub fn send(
     // and a short header carries no Length so §12.2 makes it the last packet anyway.
     for (0..core.levels_count) |index| {
         const level: Level = @enumFromInt(index);
-        const room = room_on_path(connection, level, window.len -| planned_len, ceiling - planned_len) orelse continue;
+        const capacity = space_on_path(connection, level, window.len -| planned_len, ceiling - planned_len) orelse continue;
         const payload = &scratch.payloads[index];
-        const planned = packet_build.plan(connection, provider, stream_provider, level, payload, room, now_ns) catch |failure| switch (failure) {
+        const planned = packet_build.plan(connection, provider, stream_provider, level, payload, capacity, now_ns) catch |failure| switch (failure) {
             // A level that cannot fit a packet in what is left ends the datagram rather than
             // failing it: §12.2 coalesces what fits and the rest goes in the next one.
             error.NoSpaceLeft => break,
@@ -229,8 +229,8 @@ fn send_previous_probe(
     const payload = &scratch.payloads[@intFromEnum(Level.application)];
     // RFC 9000 §12.5: a PATH_CHALLENGE goes only in a 1-RTT packet, which `plan` refuses to build
     // without its keys.
-    const room: packet_build.Room = .{ .len = ceiling, .probing_only = true };
-    const planned = try packet_build.plan(connection, provider, stream_provider, .application, payload, room, now_ns) orelse return null;
+    const capacity: packet_build.Capacity = .{ .len = ceiling, .probing_only = true };
+    const planned = try packet_build.plan(connection, provider, stream_provider, .application, payload, capacity, now_ns) orelse return null;
     var plans = [_]packet_build.Planned{planned};
     connection_expand.expand_last(connection, &plans, packet_len_of(connection, planned), ceiling);
     var sent = try seal_all(connection, suite, scratch, &plans, output, now_ns);
@@ -251,51 +251,51 @@ fn note_handshake_complete(connection: *Connection, provider: tls_provider.QuicP
     };
 }
 
-/// `room_at`, on a path that may be waiting for validation. Decision 72: until a path the peer
+/// `space_at`, on a path that may be waiting for validation. Decision 72: until a path the peer
 /// moved to is validated, §8 limits what may go there to three times what arrived, and the
 /// PATH_CHALLENGE frames §13.3 sends until one is answered need those bytes more than data.
-fn room_on_path(connection: *const Connection, level: Level, window_len: u64, room: usize) ?packet_build.Room {
-    if (!connection.migration.awaiting_validation or level != .application) return room_at(connection, level, window_len, room);
+fn space_on_path(connection: *const Connection, level: Level, window_len: u64, capacity: usize) ?packet_build.Capacity {
+    if (!connection.migration.awaiting_validation or level != .application) return space_at(connection, level, window_len, capacity);
     // `constants.limits.sent_packets_max`: a path frame elicits an acknowledgment, so RFC 9002
     // Appendix A.1 tracks its packet, and a full table holds no record for it. The path frames
-    // wait for an acknowledgment, as `room_at` makes every other frame wait, and an ACK goes.
-    if (connection.recovery.tables[@intFromEnum(space_module.Kind.application)].is_full()) return .{ .len = room, .in_flight_allowed = false };
+    // wait for an acknowledgment, as `space_at` makes every other frame wait, and an ACK goes.
+    if (connection.recovery.tables[@intFromEnum(space_module.Kind.application)].is_full()) return .{ .len = capacity, .in_flight_allowed = false };
     // RFC 9000 §9.4: "Packets sent on the old path MUST NOT contribute to congestion control or
     // RTT estimation for the new path", and "A sender can make exceptions for probe packets". So
     // the bytes still in flight to the old address hold back nothing here: the packet carries ACK
     // and path frames alone, and §8's limit is what bounds it.
-    return .{ .len = room, .withholding_data = true };
+    return .{ .len = capacity, .withholding_data = true };
 }
 
 /// What `level`'s packet may hold, given the bytes `window_len` the congestion window leaves and
-/// the bytes `room` the datagram leaves. Null when the level sends nothing in this datagram.
-fn room_at(connection: *const Connection, level: Level, window_len: u64, room: usize) ?packet_build.Room {
+/// the bytes `capacity` the datagram leaves. Null when the level sends nothing in this datagram.
+fn space_at(connection: *const Connection, level: Level, window_len: u64, capacity: usize) ?packet_build.Capacity {
     // RFC 9000 §10.2.1: a closing endpoint "retains only enough information to generate a packet
     // containing a CONNECTION_CLOSE frame", so no recovery state bounds it, and §10.2.1's own
     // limit on how often it answers is the caller's to keep.
-    if (connection_close.close_due(connection)) return .{ .len = room };
+    if (connection_close.close_due(connection)) return .{ .len = capacity };
     const kind: space_module.Kind = @enumFromInt(@intFromEnum(level));
     // `constants.limits.sent_packets_max`: a space whose table is full waits for an acknowledgment, and
     // RFC 9002 Appendix A.1 tracks every ack-eliciting packet, so none goes until one arrives.
     if (connection.recovery.tables[@intFromEnum(kind)].is_full()) return null;
-    if (in_flight_len_allowed(connection, level, window_len, room)) |len| return .{ .len = len };
+    if (in_flight_len_allowed(connection, level, window_len, capacity)) |len| return .{ .len = len };
     // RFC 9000 §14.1: "A client MUST expand the payload of all UDP datagrams carrying Initial
     // packets", and RFC 9002 §2 counts that PADDING in flight, so a client the window holds back
     // sends no Initial at all.
     if (connection.role == .client and level == .initial) return null;
-    return .{ .len = room, .in_flight_allowed = false };
+    return .{ .len = capacity, .in_flight_allowed = false };
 }
 
 /// The bytes `level`'s packet may add to the bytes in flight, or null when the congestion window
 /// allows it none.
-fn in_flight_len_allowed(connection: *const Connection, level: Level, window_len: u64, room: usize) ?usize {
+fn in_flight_len_allowed(connection: *const Connection, level: Level, window_len: u64, capacity: usize) ?usize {
     // RFC 9002 §7: the window binds every packet "unless the packet is sent on a PTO timer
     // expiration".
-    if (connection.unsent_probe_count[@intFromEnum(level)] > 0) return room;
+    if (connection.unsent_probe_count[@intFromEnum(level)] > 0) return capacity;
     // RFC 9002 §7: "An endpoint MUST NOT send a packet if it would cause bytes_in_flight ... to be
     // larger than the congestion window." colibri waits for a whole datagram's worth of window.
-    if (window_len < @min(room, connection.recovery.congestion.max_datagram_len)) return null;
-    return @intCast(@min(room, window_len));
+    if (window_len < @min(capacity, connection.recovery.congestion.max_datagram_len)) return null;
+    return @intCast(@min(capacity, window_len));
 }
 
 /// RFC 9000 §10.1: "An endpoint also restarts its idle timer when sending an ack-eliciting packet
@@ -334,7 +334,7 @@ fn record_all(connection: *Connection, plans: []const packet_build.Planned, sent
             connection.recovery.on_packet_sent_unrecorded(kind, sent.ecn, now_ns);
             continue;
         }
-        // `room_at` and `room_on_path` let no frame that needs a record into a packet of a level
+        // `space_at` and `space_on_path` let no frame that needs a record into a packet of a level
         // whose table was full, so the record fits.
         connection.recovery.on_packet_sent(kind, record_of(packet, sent.ecn, now_ns), now_ns) catch unreachable;
         recorded = true;

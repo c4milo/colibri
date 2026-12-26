@@ -368,7 +368,7 @@ const received_octet: u8 = 0x2b;
 const wide_received: [wide_offset_len]u8 = @splat(received_octet);
 const exact_payload: [exact_payload_len]u8 = @splat(sent_octet);
 
-test "RFC 9000 §19.6: the room a frame leaves is measured from the offset it will write" {
+test "RFC 9000 §19.6: the capacity a frame leaves is measured from the offset it will write" {
     // The asymmetric case: colibri has read a long flight from the peer at this level and sent
     // nothing back on it yet. §19.6 gives each direction of a level its own flow, so the Offset
     // this frame carries is the sending one and it is still 0, while the receiving mark is 4096.
@@ -380,7 +380,7 @@ test "RFC 9000 §19.6: the room a frame leaves is measured from the offset it wi
     try testing.expectEqual(0, stream.sent_len);
 
     // The provider has to send exactly what fits once the type, an Offset of 0 and the Length are
-    // paid for. Reserving room for the receiving mark instead would cost one byte more and refuse
+    // paid for. Reserving capacity for the receiving mark instead would cost one byte more and refuse
     // it.
     var fake: Fake = .{ .unsent_handshake = &exact_payload, .unsent_handshake_level = .handshake };
     var output: [narrow_output_len]u8 = undefined;

@@ -27,8 +27,8 @@ const Connection = quic.Connection;
 pub const levels_count = quic.core.levels_count;
 
 pub const Violation = error{
-    /// A call returned more bytes than its room, or changed a byte after its room.
-    WrittenPastRoom,
+    /// A call returned more bytes than its space, or changed a byte after its space.
+    WrittenPastBuffer,
     /// `receive` returned its error and queued no CONNECTION_CLOSE (RFC 9000 §10.2).
     CloseNotPending,
     /// `send` wrote a datagram on a connection that was draining or closed (RFC 9000 §10.2.2).
@@ -123,7 +123,7 @@ pub const World = struct {
     /// The frames of the packet the driver seals, and the bytes a STREAM or CRYPTO frame carries.
     payload: [limits.payload_len]u8,
     data: [limits.data_long]u8,
-    /// The rooms the program gives `send`, `read` and `peek`, each with its guard after it.
+    /// The spaces the program gives `send`, `read` and `peek`, each with its guard after it.
     output: [limits.datagram_len + limits.guard_len]u8,
     read_buffer: [limits.read_len + limits.guard_len]u8,
     /// The streams the driver aims at, the latest first to be replaced.
@@ -387,17 +387,17 @@ pub const World = struct {
         return .{ .context = world, .vtable = &stream_vtable };
     }
 
-    /// The first `room_len` bytes of `buffer`, with the guard written after them.
-    pub fn guarded(buffer: []u8, room_len: usize) []u8 {
-        @memset(buffer[room_len..][0..limits.guard_len], limits.guard_octet);
-        return buffer[0..room_len];
+    /// The first `space_len` bytes of `buffer`, with the guard written after them.
+    pub fn guarded(buffer: []u8, space_len: usize) []u8 {
+        @memset(buffer[space_len..][0..limits.guard_len], limits.guard_octet);
+        return buffer[0..space_len];
     }
 
-    /// Requires that a call which returned `written_len` wrote inside its room of `room_len`.
-    pub fn check_guard(buffer: []const u8, room_len: usize, written_len: usize) Violation!void {
-        if (written_len > room_len) return error.WrittenPastRoom;
-        for (buffer[room_len..][0..limits.guard_len]) |octet| {
-            if (octet != limits.guard_octet) return error.WrittenPastRoom;
+    /// Requires that a call which returned `written_len` wrote inside its space of `space_len`.
+    pub fn check_guard(buffer: []const u8, space_len: usize, written_len: usize) Violation!void {
+        if (written_len > space_len) return error.WrittenPastBuffer;
+        for (buffer[space_len..][0..limits.guard_len]) |octet| {
+            if (octet != limits.guard_octet) return error.WrittenPastBuffer;
         }
     }
 };

@@ -50,6 +50,7 @@ const rules = .{
     @import("slow_std.zig"),
     @import("memset_export.zig"),
     @import("dependency_pins.zig"),
+    @import("standard_terms.zig"),
 };
 
 const Linter = pepegrillo.lint.Linter(rules);
@@ -85,6 +86,7 @@ test "the registered rules are exactly the rules CLAUDE.md names" {
         "slow-std",
         "memset-export",
         "dependency-pins",
+        "standard-terms",
     };
     try testing.expectEqual(expected.len, Linter.count);
     inline for (rules, 0..) |rule, index| {

@@ -231,11 +231,11 @@ fn table_of(first: u8, flag: u8) Table {
 const testing = std.testing;
 const representation_write = @import("representation_write.zig");
 
-/// Room for the bytes a test writes and for the strings it decodes, larger than any of them.
+/// Space for the bytes a test writes and for the strings it decodes, larger than any of them.
 /// Test-only.
-const test_room: usize = 256;
-threadlocal var test_octets: [test_room]u8 = undefined;
-threadlocal var test_strings: [test_room]u8 = undefined;
+const test_space: usize = 256;
+threadlocal var test_octets: [test_space]u8 = undefined;
+threadlocal var test_strings: [test_space]u8 = undefined;
 
 /// Reads one representation out of `octets`, with the strings written into `test_strings`.
 fn read_one(octets: []const u8) Error!Representation {
@@ -330,7 +330,7 @@ test "§4.5.4: the N and T bits of a literal with a name reference are read and 
         .value = "/index.html",
         .value_coding = .huffman,
     } });
-    var held: [test_room]u8 = undefined;
+    var held: [test_space]u8 = undefined;
     @memcpy(held[0..coded.len], coded);
     const back = (try read_one(held[0..coded.len])).literal_name_reference;
     try testing.expectEqualStrings("/index.html", back.value);
@@ -417,8 +417,8 @@ test "a representation that runs off the end consumes nothing" {
     // And with the value whole it reads, so the bytes before it were never the problem.
     const full = [_]u8{ 0x23, 'a', 'b', 'c', 0x05, 'd', 'e', 'f', 'g', 'h' };
     var whole = Reader.init(&full);
-    var room = Writer.init(&test_strings);
-    const line = (try read(&whole, &room)).literal;
+    var space = Writer.init(&test_strings);
+    const line = (try read(&whole, &space)).literal;
     try testing.expectEqualStrings("abc", line.name);
     try testing.expectEqualStrings("defgh", line.value);
 }

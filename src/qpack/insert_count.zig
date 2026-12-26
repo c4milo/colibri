@@ -56,7 +56,7 @@ pub fn decode(encoded: u64, total_inserts: u64, max_entries: u64) Error!u64 {
     return required;
 }
 
-/// RFC 9204 §4.5.1.1's `FullRange` is twice `MaxEntries`, which is what leaves room for a
+/// RFC 9204 §4.5.1.1's `FullRange` is twice `MaxEntries`, which is what leaves space for a
 /// Required Insert Count on either side of what the decoder has received.
 const full_range_factor: u64 = 2;
 

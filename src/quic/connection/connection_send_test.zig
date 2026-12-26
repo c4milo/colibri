@@ -178,7 +178,7 @@ test "RFC 9000 §8, invariant 18: a server sends no more than three times what i
     // connection, so there is nothing here to assert about: it simply has nothing to send.
     try testing.expectEqual(null, try send_from(&server));
 
-    // One datagram in gives it room for three out, and what it sends counts against that.
+    // One datagram in gives it capacity for three out, and what it sends counts against that.
     server.path.on_datagram_received(constants.protocol.datagram_len_min);
     const before = server.path.send_allowance();
     const sent = (try send_from(&server)).?;

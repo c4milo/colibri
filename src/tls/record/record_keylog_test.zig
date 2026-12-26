@@ -131,23 +131,23 @@ fn connect() !void {
 }
 
 var sealed_storage: [support.wire_len]u8 = undefined;
-/// Room for one short record, which the answer's room takes part of.
-const room_len: usize = 100;
+/// Space for one short record, which the answer's space takes part of.
+const space_len: usize = 100;
 var output_storage: [support.wire_len]u8 = undefined;
 
 test "RFC 9846 §4.7.3: a KeyUpdate that asks is answered in front of the next record of data" {
     try connect();
     const receiver = support.server.provider();
-    const room = receiver.writable_len(room_len);
+    const space = receiver.writable_len(space_len);
     const update = try seal(Keys.init(logged.client), 0, content_handshake, &key_update_requested, &sealed_storage);
     const opened = try receiver.decrypt_record(update, &support.scratch);
     try testing.expectEqual(update.len, opened.consumed);
     try testing.expectEqual(tls_provider.Content.without_data, opened.content);
     // chapulin sends the answer from `seal`, so no handshake byte waits to be sent.
     try testing.expectEqual(0, try receiver.handshake_write(&output_storage, 0));
-    // Each seal keeps room for the answer until one writes it.
+    // Each seal keeps space for the answer until one writes it.
     const answer_len = chapulin.key_update_record_len;
-    try testing.expectEqual(room - answer_len, receiver.writable_len(room_len));
+    try testing.expectEqual(space - answer_len, receiver.writable_len(space_len));
     // An output that holds the answer and no record of data takes nothing.
     try testing.expectError(error.NoSpaceLeft, support.seal(receiver, "after", output_storage[0..answer_len]));
     // Empty plaintext writes nothing, and the answer stays unsent.
@@ -162,8 +162,8 @@ test "RFC 9846 §4.7.3: a KeyUpdate that asks is answered in front of the next r
     try testing.expectEqualSlices(u8, &key_update_not_requested, answer.content);
     const after = open(Keys.init(next_secret(logged.server)), 0, output_storage[answer_len..sealed.written], &inner).?;
     try testing.expectEqualStrings("after", after.content);
-    // The answer went out, so the next seal keeps no room for one.
-    try testing.expectEqual(room, receiver.writable_len(room_len));
+    // The answer went out, so the next seal keeps no space for one.
+    try testing.expectEqual(space, receiver.writable_len(space_len));
     // The second seal writes no KeyUpdate.
     const again = try support.seal(receiver, "again", &output_storage);
     const second = open(Keys.init(next_secret(logged.server)), 1, output_storage[0..again.written], &inner).?;
@@ -211,14 +211,14 @@ test "RFC 9846 §4.7.3: the close_notify after a KeyUpdate that asks has no answ
 test "RFC 9846 §4.7.3: a KeyUpdate that asks for none is taken, and no answer is due" {
     try connect();
     const receiver = support.server.provider();
-    const room = receiver.writable_len(room_len);
+    const space = receiver.writable_len(space_len);
     const update = try seal(Keys.init(logged.client), 0, content_handshake, &key_update_not_requested, &sealed_storage);
     const opened = try receiver.decrypt_record(update, &support.scratch);
     try testing.expectEqual(update.len, opened.consumed);
     try testing.expectEqual(0, opened.plaintext_len);
     try testing.expectEqual(0, try receiver.handshake_write(&output_storage, 0));
-    // No answer is due, so the next seal keeps no room for one (chapulin's decision 253).
-    try testing.expectEqual(room, receiver.writable_len(room_len));
+    // No answer is due, so the next seal keeps no space for one (chapulin's decision 253).
+    try testing.expectEqual(space, receiver.writable_len(space_len));
 }
 
 test "a record that carries no data is taken whole, and the partial one after it is left" {

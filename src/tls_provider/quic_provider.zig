@@ -188,7 +188,7 @@ pub const QuicProvider = struct {
     /// True when the handshake selected the protocol `wanted` (RFC 7301 §3.1). RFC 9001 §8.1
     /// makes ALPN mandatory in QUIC, so a session that selected nothing is refused rather than
     /// assumed.
-    pub fn speaks(held: QuicProvider, wanted: []const u8) bool {
+    pub fn negotiated(held: QuicProvider, wanted: []const u8) bool {
         const selected = held.negotiated_alpn() orelse return false;
         return std.mem.eql(u8, selected, wanted);
     }

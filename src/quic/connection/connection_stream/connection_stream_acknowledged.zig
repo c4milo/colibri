@@ -11,7 +11,7 @@
 //! packet in flight or a lost range holds is acknowledged, and so is every framed byte when
 //! neither holds any. Finding it scans the application space's sent records and the lost table,
 //! at most `sent_packets_max` and `stream_lost_ranges_max` entries: a few hundred reads of memory
-//! already in cache, which a caller pays only when it needs room.
+//! already in cache, which a caller pays only when it needs capacity.
 const std = @import("std");
 const assert = std.debug.assert;
 const stream_module = @import("../../stream/stream.zig");
@@ -77,7 +77,7 @@ const recovery_sent = @import("../../recovery/recovery_sent.zig");
 const Record = recovery_sent.Record;
 const Body = send_test.Body;
 
-/// Room for every stream a test completes at once. Test-only.
+/// Capacity for every stream a test completes at once. Test-only.
 const completed_max: usize = 4;
 
 /// Sends one packet and returns the record loss recovery kept for it. Test-only.

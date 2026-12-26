@@ -383,7 +383,7 @@ test "decision 35: the scratch is the caller's and its size is a comptime parame
 
 test "RFC 9000 §17.2: a long flight fills the datagram exactly and never past it" {
     open_connection();
-    // More than one packet can hold, so the provider fills whatever room the header leaves. The
+    // More than one packet can hold, so the provider fills whatever capacity the header leaves. The
     // packet must come out exactly the size of the buffer: a header counted one byte short
     // would ask for a byte more than fits and `seal` would refuse it.
     fake = .{ .unsent_handshake = &long_flight, .unsent_handshake_level = .initial };
@@ -432,7 +432,7 @@ test "RFC 9000 §17.3: a 1-RTT packet is built with a short header and read back
 
 test "decision 35: a smaller scratch bounds the packet, not the datagram" {
     open_connection();
-    // The datagram has room for 1,200 bytes and the scratch holds sixteen, so the scratch is
+    // The datagram has capacity for 1,200 bytes and the scratch holds sixteen, so the scratch is
     // what decides how much of a long flight one packet carries.
     fake = .{ .unsent_handshake = &long_flight, .unsent_handshake_level = .initial };
     const built = (try packet_build.build(
@@ -466,7 +466,7 @@ test "RFC 9000 §17.3: a 1-RTT packet fills the datagram exactly, with no Length
     // §17.3.1: a short header carries no Version, no Source Connection ID and no Length, so its
     // packet runs to the end of the datagram. A builder that counted a Length field, or missed
     // the Packet Number field, would leave the packet short of the buffer or ask for one byte
-    // past it, and only a payload that fills the room can tell.
+    // past it, and only a payload that fills the capacity can tell.
     fake = .{ .unsent_handshake = &long_flight, .unsent_handshake_level = .application };
     const built = (try build_at(.application)).?;
     try testing.expectEqual(datagram.len, built.len);

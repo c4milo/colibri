@@ -1,5 +1,5 @@
 //! The tests of `writable` over h11 and h2 (`engine_state_tcp.zig`, decision 119): content a
-//! response's connection had no room for is writable once a `send_stream` empties its output, or
+//! response's connection had no space for is writable once a `send_stream` empties its output, or
 //! once the peer's WINDOW_UPDATE opens its stream's window.
 const std = @import("std");
 const h2 = @import("h2");

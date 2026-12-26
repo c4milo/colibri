@@ -64,7 +64,7 @@ pub const Sink = struct {
 
 /// The two calls of the sink that place content, for `Engine` (decision 195). `Engine` has no
 /// call for them: its state answers. A test's engine may answer itself, and one that does not
-/// gives no room, so each byte goes through `write_body`.
+/// gives no space, so each byte goes through `write_body`.
 fn Placing(comptime Engine: type) type {
     return struct {
         fn place_body(context: *anyopaque, id: event.RequestId, len: usize) ?[]u8 {
@@ -77,7 +77,7 @@ fn Placing(comptime Engine: type) type {
             const held_by = engine_of(Engine, context);
             if (comptime @hasField(Engine, "state")) return held_by.state.placed_body(id, len);
             if (comptime @hasDecl(Engine, "placed_body")) return held_by.placed_body(id, len);
-            // RFC 9110 §3.4: an engine that gave no room holds no request to count bytes for.
+            // RFC 9110 §3.4: an engine that gave no space holds no request to count bytes for.
             return error.RequestUnknown;
         }
     };

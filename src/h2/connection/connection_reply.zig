@@ -10,7 +10,7 @@
 //! more. A full queue does not drop a reply and does not end the connection: the connection stops
 //! reading frames until the caller writes what is pending, which `is_full` reports. Only a frame
 //! the connection reads pushes a reply here, and one frame queues at most one reply about one
-//! stream, so a queue with a free slot has room for what the next frame queues.
+//! stream, so a queue with a free slot has space for what the next frame queues.
 //!
 //! A frame is written whole or not at all, because every writer in `frame` commits nothing when
 //! the buffer is short. The GOAWAY goes last: RFC 9113 §6.8 makes it the last frame of the
@@ -301,9 +301,9 @@ test "a short buffer writes what fits and keeps the rest, frame by frame" {
     test_replies.push_settings_ack();
     test_replies.push_settings_ack();
     test_replies.push_ping_ack("01234567".*);
-    // Two SETTINGS acknowledgments fit in the room given; the PING acknowledgment needs seventeen bytes and one is left, so it stays queued.
-    const room = 2 * constants.protocol.frame_header_len + 1;
-    try testing.expectEqual(2 * constants.protocol.frame_header_len, write_queues(test_output[0..room]));
+    // Two SETTINGS acknowledgments fit in the space given; the PING acknowledgment needs seventeen bytes and one is left, so it stays queued.
+    const space = 2 * constants.protocol.frame_header_len + 1;
+    try testing.expectEqual(2 * constants.protocol.frame_header_len, write_queues(test_output[0..space]));
     try testing.expectEqual(0, test_replies.settings_acks);
     try testing.expectEqual(1, test_replies.ping_ack_count);
     // A buffer one byte short of the whole frame writes nothing at all.

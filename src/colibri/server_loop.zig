@@ -168,7 +168,7 @@ pub fn complete(run: anytype, completion: *const host.Completion, now_ns: u64) v
 /// Takes the end of the send of the socket at `index`, and hands the engine what the send took.
 /// The engine returns no more bytes for a connection it closed (decision 176 as amended). So a
 /// socket whose connection closed holds the rest of the bytes in flight, where the engine holds
-/// them, and sends them next. The engine hears of the bytes once they are all out. A socket that
+/// them, and sends them next. The engine learns of the bytes once they are all out. A socket that
 /// failed hands them back when `arm` finds it stopped.
 fn end_send(run: anytype, index: usize, result: host.Completion.Result, now_ns: u64) void {
     const socket = &run.sockets[index];
@@ -184,7 +184,7 @@ fn end_send(run: anytype, index: usize, result: host.Completion.Result, now_ns: 
 fn write_accept(state: anytype, out: *operation_table.Outbox) void {
     const slot = accept_slot(state.sockets.len);
     if (state.accepting) {
-        if (!state.shut_down or state.accept_canceled or !out.room()) return;
+        if (!state.shut_down or state.accept_canceled or !out.space()) return;
         const target = state.operations.id(slot);
         out.put(.{ .id = target, .kind = .{ .cancel = .{ .target = target } } });
         state.accept_canceled = true;
@@ -194,7 +194,7 @@ fn write_accept(state: anytype, out: *operation_table.Outbox) void {
     if (!state.listening) return;
     if (state.shut_down) return close_listener(state);
     const into = free_socket(state) orelse return;
-    if (!out.room()) return;
+    if (!out.space()) return;
     out.put(.{ .id = state.operations.issue(slot), .kind = .{ .accept = .{
         .listener = listener_id(state.sockets.len),
         .into = @enumFromInt(into),
@@ -279,7 +279,7 @@ fn serve_entry(run: anytype, index: usize, now_ns: u64) void {
 /// no receive (decision 176 as amended). A TLS socket takes its connection's records here, once
 /// every entry was stepped. A stopped socket hands back the bytes in flight that no send took
 /// (decision 176): the completion of its close, which `peer_closed` then reads, lets
-/// the engine end the connection. A socket whose operation found no room stays changed for the
+/// the engine end the connection. A socket whose operation found no space stays changed for the
 /// next turn.
 fn arm(run: anytype, out: *operation_table.Outbox, now_ns: u64) void {
     const state = run;

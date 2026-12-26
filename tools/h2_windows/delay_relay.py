@@ -24,15 +24,15 @@ async def pump(reader, writer, delay):
     """Moves the bytes of one direction, each one `delay` seconds after it arrived."""
     queue = collections.deque()
     held = 0
-    room = asyncio.Event()
-    room.set()
+    writable = asyncio.Event()
+    writable.set()
     arrived = asyncio.Event()
     ended = False
 
     async def take():
         nonlocal held, ended
         while True:
-            await room.wait()
+            await writable.wait()
             data = await reader.read(CHUNK_LEN)
             if not data:
                 ended = True
@@ -41,7 +41,7 @@ async def pump(reader, writer, delay):
             queue.append((time.monotonic() + delay, data))
             held += len(data)
             if held >= PIPE_LEN:
-                room.clear()
+                writable.clear()
             arrived.set()
 
     async def give():
@@ -62,7 +62,7 @@ async def pump(reader, writer, delay):
             await writer.drain()
             held -= len(data)
             if held < PIPE_LEN:
-                room.set()
+                writable.set()
 
     await asyncio.gather(take(), give(), return_exceptions=True)
 

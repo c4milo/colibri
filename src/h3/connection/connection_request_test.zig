@@ -23,7 +23,7 @@ const next = harness.next;
 
 const Line = harness.Line;
 
-/// Room for the frames a test writes on one stream. Test-only.
+/// Space for the frames a test writes on one stream. Test-only.
 const frames_len_max: usize = 512;
 
 /// A static-table-only encoder that writes whatever section a test gives it. Test-only.
@@ -126,7 +126,7 @@ test "§4.1.2: a malformed request refuses its stream with H3_MESSAGE_ERROR, and
     try testing.expectEqual(constants.protocol.error_message_error, refused.reset_error_code);
     try testing.expect(refused.stop_sending.queued);
     try testing.expectEqual(constants.protocol.error_message_error, refused.stop_error_code);
-    // Bytes the client sends before it hears of the refusal are taken and dropped, so the
+    // Bytes the client sends before it learns of the refusal are taken and dropped, so the
     // server's stream finishes, and the connection goes on with the next request.
     try client.send_raw(id, "more", true);
     try exchange();

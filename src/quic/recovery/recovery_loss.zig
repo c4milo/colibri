@@ -288,15 +288,15 @@ test "§7.2: a lost packet not in flight is counted but weighs nothing" {
 test "A.10: a caller's slice shorter than the loss is told what did not fit" {
     try fill(5);
     _ = test_table.remove_range(4, 4);
-    var room: [2]Record = undefined;
-    const found = detect(&test_table, 4, test_long_after_ns, test_loss_delay_ns, null, &room);
+    var capacity: [2]Record = undefined;
+    const found = detect(&test_table, 4, test_long_after_ns, test_loss_delay_ns, null, &capacity);
     // Every lost packet still leaves the table and still counts; the slice bounds only what the
     // caller is handed back.
     try testing.expectEqual(4, found.count);
     try testing.expectEqual(2, found.written);
     try testing.expectEqual(2, found.unwritten);
-    try testing.expectEqual(0, room[0].number);
-    try testing.expectEqual(1, room[1].number);
+    try testing.expectEqual(0, capacity[0].number);
+    try testing.expectEqual(1, capacity[1].number);
     try testing.expectEqual(0, test_table.count());
 }
 

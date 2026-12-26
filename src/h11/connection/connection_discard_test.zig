@@ -81,7 +81,7 @@ fn read_to_end(target: *Connection, input: []const u8) !usize {
 }
 
 /// Whether the head says the connection closes after it (RFC 9112 §9.6).
-fn says_close(head: []const u8) bool {
+fn has_connection_close(head: []const u8) bool {
     return std.mem.indexOf(u8, head, "Connection: close\r\n") != null;
 }
 
@@ -109,7 +109,7 @@ test "decision 160: a body a response did not wait for is read, reported to no o
     const input = test_input[0 .. head.len + 40 + next_request.len];
     const at = try read_head(target, input[0 .. head.len + 3]);
     // RFC 9112 §9.6: the connection stays open, so the head carries no close option.
-    try testing.expect(!says_close(try answer_early(target)));
+    try testing.expect(!has_connection_close(try answer_early(target)));
     try testing.expectEqual(connection.Phase.discard, target.phase);
     try testing.expect(!target.should_close());
     // RFC 9112 §9.3: the rest of the body is read, in parts, and none of it is reported.
@@ -132,7 +132,7 @@ test "decision 160: a Content-Length at the bound is read, and one octet past it
         // RFC 9112 §9.3: a server that does not read the whole body closes after its response.
         try testing.expectEqual(!fits, target.should_close());
         // RFC 9110 §10.1.1: the head says whether the connection closes.
-        try testing.expectEqual(!fits, says_close(head));
+        try testing.expectEqual(!fits, has_connection_close(head));
     }
 }
 
@@ -146,11 +146,11 @@ test "decision 160 ruling 5 as amended: a chunked body closes after the response
         // whether the response ends at its head or its content is open.
         if (content_open) {
             const written = try target.write_response(&test_output, @intFromEnum(http.Status.ok), "OK", &.{.{ .name = "Content-Length", .value = "2" }});
-            try testing.expect(says_close(test_output[0..written]));
+            try testing.expect(has_connection_close(test_output[0..written]));
             _ = try target.write_body(&test_output, "ok");
             _ = try target.write_end(&test_output, &.{});
         } else {
-            try testing.expect(says_close(try answer_early(target)));
+            try testing.expect(has_connection_close(try answer_early(target)));
         }
         // RFC 9112 §9.3: the connection closes with the body unread, and reads no next request.
         try testing.expectEqual(connection.Phase.closed, target.phase);
@@ -166,7 +166,7 @@ test "decision 160: a request that carries the close option is not read past its
     const input = "POST /a HTTP/1.1\r\nHost: h\r\nConnection: close\r\nContent-Length: 4\r\n\r\n";
     _ = try read_head(target, input);
     // RFC 9112 §9.6: a server that received the close option sends it in its response.
-    try testing.expect(says_close(try answer_early(target)));
+    try testing.expect(has_connection_close(try answer_early(target)));
     try testing.expect(target.should_close());
 }
 
@@ -176,7 +176,7 @@ test "decision 160: with no bound, a body a response did not wait for closes the
         const target = server(0);
         _ = try read_head(target, head);
         // RFC 9110 §10.1.1: no byte of the body is read, so the head says that the server closes.
-        try testing.expect(says_close(try answer_early(target)));
+        try testing.expect(has_connection_close(try answer_early(target)));
         try testing.expect(target.should_close());
     }
 }
@@ -189,7 +189,7 @@ test "decision 160 ruling 5 as amended: a response whose content is open says th
         _ = try read_head(target, post_head(&head_buffer, test_bound + past_len));
         const written = try target.write_response(&test_output, @intFromEnum(http.Status.ok), "OK", &.{.{ .name = "Content-Length", .value = "2" }});
         // RFC 9110 §10.1.1: the rest is past the bound at the head, so the head says the close.
-        try testing.expect(says_close(test_output[0..written]));
+        try testing.expect(has_connection_close(test_output[0..written]));
         if (reads_past) {
             @memset(test_input[0..past_len], 'x');
             const received = try target.receive(test_input[0..past_len], &.{});
@@ -215,7 +215,7 @@ test "decision 160: a response whose content is open says nothing at its head wh
     const at = try read_head(target, input[0..head.len]);
     const written = try target.write_response(&test_output, @intFromEnum(http.Status.ok), "OK", &.{.{ .name = "Content-Length", .value = "2" }});
     // RFC 9112 §9.6: the rest fits the bound, so the connection stays open and the head says so.
-    try testing.expect(!says_close(test_output[0..written]));
+    try testing.expect(!has_connection_close(test_output[0..written]));
     _ = try target.write_body(&test_output, "ok");
     _ = try target.write_end(&test_output, &.{});
     try testing.expectEqual(connection.Phase.discard, target.phase);
@@ -240,7 +240,7 @@ test "decision 160 ruling 5 as amended: a program that reads on says nothing at 
     const target = server(test_bound);
     var at = try read_head(target, input);
     // RFC 9110 §10.1.1: a server says that it closes, or it continues to read the content.
-    try testing.expect(!says_close(try answer_reading(target)));
+    try testing.expect(!has_connection_close(try answer_reading(target)));
     at += try read_to_end(target, input[at..]);
     try testing.expectEqual(connection.Phase.waiting, target.phase);
     try end_response(target);
@@ -256,7 +256,7 @@ test "decision 160: a chunked rest that a program left, and that ends within the
     const input = chunked_head ++ "5\r\nhello\r\n0\r\nx-t: 1\r\n\r\n" ++ next_request;
     const target = server(test_bound);
     const at = try read_head(target, input);
-    try testing.expect(!says_close(try answer_reading(target)));
+    try testing.expect(!has_connection_close(try answer_reading(target)));
     // The response ends before the body does, so the `discard` phase reads the rest.
     try end_response(target);
     try testing.expectEqual(connection.Phase.discard, target.phase);
@@ -281,7 +281,7 @@ test "decision 160: a chunked rest that a program left, and that does not end wi
     @memcpy(test_input[length..][0.."\r\n0\r\n\r\n".len], "\r\n0\r\n\r\n");
     length += "\r\n0\r\n\r\n".len;
     const at = try read_head(target, test_input[0..length]);
-    try testing.expect(!says_close(try answer_reading(target)));
+    try testing.expect(!has_connection_close(try answer_reading(target)));
     try end_response(target);
     const rest = try receive_until_event(target, test_input[at..length]);
     try testing.expectEqual(null, rest.event);
@@ -296,7 +296,7 @@ test "decision 160: a known rest that a program left closes the connection when 
     for ([_]bool{ false, true }) |reads_past| {
         const target = server(test_bound);
         _ = try read_head(target, post_head(&head_buffer, test_bound + past_len));
-        try testing.expect(!says_close(try answer_reading(target)));
+        try testing.expect(!has_connection_close(try answer_reading(target)));
         if (reads_past) {
             @memset(test_input[0..past_len], 'x');
             const received = try target.receive(test_input[0..past_len], &.{});
@@ -343,7 +343,7 @@ test "decision 160: a bound under the bytes searched of a chunk-size line closes
 test "RFC 9112 §9.3: request_body set to discard after a head that said nothing closes after the response" {
     const target = server(test_bound);
     _ = try read_head(target, chunked_head);
-    try testing.expect(!says_close(try answer_reading(target)));
+    try testing.expect(!has_connection_close(try answer_reading(target)));
     // No head judged the chunked rest, which is not known to fit the bound.
     target.request_body = .discard;
     try end_response(target);

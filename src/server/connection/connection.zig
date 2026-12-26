@@ -11,7 +11,7 @@
 //! bytes h11 (RFC 9113 §3.3, `connection_cleartext.zig`).
 //!
 //! What the connection writes waits in `output` until `send` takes it, sealed into records over
-//! TLS. A call that finds no room fails with `error.NoSpaceLeft`, or `write_body` with
+//! TLS. A call that finds no space fails with `error.NoSpaceLeft`, or `write_body` with
 //! `error.Blocked`, and the caller sends before it calls again. Field names a response carries are
 //! lowercase, as h2 sends them (RFC 9113 §8.2), and h11 sends them as given.
 //!
@@ -123,10 +123,10 @@ pub const Connection = struct {
     output: [constants.limits.output_len]u8,
     output_len: usize,
     records_len: usize,
-    /// Over TLS, where the protocol's room ends (`connection_internal.room`), for the records of
-    /// `room_end_records_len` bytes. The provider answers it once for each length of the records.
-    room_end: usize,
-    room_end_records_len: usize,
+    /// Over TLS, where the protocol's space ends (`connection_internal.space`), for the records of
+    /// `space_end_records_len` bytes. The provider answers it once for each length of the records.
+    space_end: usize,
+    space_end_records_len: usize,
     /// The bytes in flight: those the last `output_stream` returned for the socket to send,
     /// which stay in place until its `sent_stream` (decision 176). They are the first ones of
     /// `output`, records over TLS. 0 while the socket holds none.
@@ -200,9 +200,9 @@ pub const Connection = struct {
         connection.unread_len = 0;
         connection.output_len = 0;
         connection.records_len = 0;
-        // No records are ever this long, so the first room over TLS asks the provider.
-        connection.room_end = 0;
-        connection.room_end_records_len = std.math.maxInt(usize);
+        // No records are ever this long, so the first space over TLS asks the provider.
+        connection.space_end = 0;
+        connection.space_end_records_len = std.math.maxInt(usize);
         connection.in_flight_len = 0;
         connection.update_held_len = 0;
         connection.peer_closed = false;
@@ -289,7 +289,7 @@ pub const Connection = struct {
         return connection_coding.respond(connection, id, response);
     }
 
-    /// Writes content of the response to request `id`, as much of `content.octets` as the room
+    /// Writes content of the response to request `id`, as much of `content.octets` as the space
     /// and h2's windows allow, or for a coded response as much as its encoder's ring takes, and
     /// returns the bytes taken. With `end`, the content ends once every byte is taken; a call
     /// that takes fewer leaves the rest, and the end, to the next call. A coded response's last
@@ -300,15 +300,15 @@ pub const Connection = struct {
         return connection_coding.write_body(connection, id, content);
     }
 
-    /// Room of `len_min` bytes or more for content of the response to request `id`, where the
-    /// connection's next bytes go, or null (decision 195). `connection_h11.body_room` names the
-    /// content that gets room: h2 frames its own, and a coded response is chunked.
+    /// Space of `len_min` bytes or more for content of the response to request `id`, where the
+    /// connection's next bytes go, or null (decision 195). `connection_h11.body_space` names the
+    /// content that gets space: h2 frames its own, and a coded response is chunked.
     pub fn place_body(connection: *Connection, id: Number, len_min: usize) ?[]u8 {
         connection.check_writable() catch return null;
-        return connection_h11.body_room(connection, id, len_min);
+        return connection_h11.body_space(connection, id, len_min);
     }
 
-    /// Counts the `len` bytes written at the start of the room that `place_body` gave, as
+    /// Counts the `len` bytes written at the start of the space that `place_body` gave, as
     /// content of the response to request `id`.
     pub fn placed_body(connection: *Connection, id: Number, len: usize) SendError!void {
         try connection.check_writable();
@@ -385,7 +385,7 @@ pub const Connection = struct {
         // Decision 176: a socket sends from the output in place or from a copy, never from both.
         assert(connection.in_flight_len == 0);
         // Over TLS the protocol's bytes are sealed where they lie, and the records go out as
-        // cleartext bytes do (decision 182). A call with no room takes nothing, so it seals nothing.
+        // cleartext bytes do (decision 182). A call with no space takes nothing, so it seals nothing.
         if (connection.config.tls != null and output.len > 0) connection_tls.seal_output(connection, now_ns);
         const written = @min(output.len, connection.output_len);
         @memcpy(output[0..written], connection.output[0..written]);

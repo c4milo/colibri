@@ -207,7 +207,7 @@ pub fn check_information(
 pub const supported_versions = [_]u32{ constants.protocol.version_1, constants.protocol.version_2 };
 
 /// Why no Version Negotiation packet was written.
-pub const Silence = enum {
+pub const NoReplyReason = enum {
     /// RFC 9000 §17.2.1: "It is only sent by servers."
     not_a_server,
     /// RFC 8999 §6: "Packets with a short header do not trigger version negotiation."
@@ -226,7 +226,7 @@ pub const Silence = enum {
 /// What `answer` did with a datagram.
 pub const Answer = union(enum) {
     /// No packet is due, for this reason.
-    none: Silence,
+    none: NoReplyReason,
     /// The bytes of `output` the Version Negotiation packet occupies. RFC 9000 §17.2.1 makes it
     /// a whole datagram of its own: it carries no Length field, so nothing may follow it.
     written: usize,
@@ -249,7 +249,7 @@ pub fn answer(role: Role, datagram: []const u8, output: []u8) Answer {
     // RFC 9000 §6.1: "An endpoint MUST NOT send a Version Negotiation packet in response to
     // receiving a Version Negotiation packet."
     if (received.is_version_negotiation()) return .{ .none = .is_version_negotiation };
-    if (speaks(received.version)) return .{ .none = .version_supported };
+    if (is_supported(received.version)) return .{ .none = .version_supported };
     // RFC 9000 §5.2.2: "If a server receives a packet that indicates an unsupported version and
     // if the packet is large enough to initiate a new connection for any supported version, the
     // server SHOULD send a Version Negotiation packet". §14.1 puts version 1's size at 1200
@@ -276,7 +276,7 @@ fn write(received: invariant.Long, output: []u8) usize {
 }
 
 /// Whether colibri speaks `version` (RFC 9000 §6.1's "versions that the server will accept").
-pub fn speaks(version: u32) bool {
+pub fn is_supported(version: u32) bool {
     for (supported_versions) |supported| {
         if (version == supported) return true;
     }

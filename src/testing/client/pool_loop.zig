@@ -9,7 +9,7 @@
 //! in Rotor's `tick` until an event arrives or the pool's next deadline passes, then reads the
 //! instant that tick read (decision 63), passes what arrived to the pool, and sends what it has
 //! queued. A sent datagram's bytes belong to Rotor until its send's event (Rotor's rule 3), so each
-//! is built in a slot of its own, and a datagram Rotor has no room for is one lost on the way,
+//! is built in a slot of its own, and a datagram Rotor has no space for is one lost on the way,
 //! which RFC 9002 recovers.
 //!
 //! Every exchange is requested at once and the pool is shut down at once, so the run ends when
@@ -242,9 +242,9 @@ fn send_stream(now_ns: u64) void {
     // Bounded: each pass writes a byte, or stops.
     for (0..constants.steps_per_read_max) |_| {
         if (!tcp.carrying()) return;
-        const room = tcp.room();
-        if (room.len == 0) return;
-        const written = pool.send_stream(tcp_connection, room, now_ns);
+        const space = tcp.space();
+        if (space.len == 0) return;
+        const written = pool.send_stream(tcp_connection, space, now_ns);
         if (written == 0) return;
         tcp.wrote(written);
         _ = drain(.none, now_ns);

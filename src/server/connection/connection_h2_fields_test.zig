@@ -60,8 +60,8 @@ fn call_by_copy(call: Call, fields: []const support.Field) !void {
     const converted = try copy_fields(fields, &copied);
     const session = &connection.session.h2;
     connection.output_len += switch (call) {
-        .respond => try session.write_response(internal.room(connection), 1, @intFromEnum(ok), converted, true),
-        .write_trailers => try session.write_trailers(internal.room(connection), 1, converted),
+        .respond => try session.write_response(internal.space(connection), 1, @intFromEnum(ok), converted, true),
+        .write_trailers => try session.write_trailers(internal.space(connection), 1, converted),
     };
 }
 

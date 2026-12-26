@@ -153,7 +153,7 @@ fn is_printable(octets: []const u8) bool {
 
 const testing = std.testing;
 
-/// Room for the longest event a test writes. Test-only.
+/// Space for the longest event a test writes. Test-only.
 const test_buffer_len = 512;
 
 test "a HEADERS frame's lines are text when printable, and octets otherwise" {

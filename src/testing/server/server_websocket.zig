@@ -23,8 +23,8 @@
 //! memory (design §8 step 130).
 //!
 //! `GET /echo` writes the echo of a message that a piece holds whole where the connection's next
-//! bytes go, while the response gives that room (decision 195, design §8 step 135): the engine
-//! then copies no byte of it. `server_websocket_tunnel.zig` holds that room, and what a route
+//! bytes go, while the response gives that space (decision 195, design §8 step 135): the engine
+//! then copies no byte of it. `server_websocket_tunnel.zig` holds that space, and what a route
 //! keeps for a tunnel.
 //!
 //! When a tunnel ends, the server's log gets one line for the script: the route, whether the
@@ -41,7 +41,7 @@ const upgrade = @import("server_websocket_upgrade.zig");
 
 const protocol = websocket.constants.protocol;
 const Tunnel = tunnels.Tunnel;
-const echo_room = tunnels.echo_room;
+const echo_space = tunnels.echo_space;
 const count_direct = tunnels.count_direct;
 const write_unsent_frames = tunnels.write_unsent_frames;
 
@@ -78,7 +78,7 @@ const pieces_per_event_max = 4;
 
 comptime {
     assert(constants.websocket.response_buffer_bytes > echo_frames_max * frame_len);
-    // RFC 6455 §5.2: room for `frame_len` bytes takes a header of the same length, so a frame
+    // RFC 6455 §5.2: space for `frame_len` bytes takes a header of the same length, so a frame
     // that fills it holds `frame_payload_len` bytes of payload.
     assert(websocket.frame.header_len(frame_len, false) == frame_header_len);
 }
@@ -91,7 +91,7 @@ threadlocal var encoder: websocket.deflate.Encoder align(@alignOf(websocket.defl
 // thread's, and not a callback's own: ReleaseSafe fills each `undefined` array of a function at
 // each call, 4,096 bytes for each run of a tunnel's bytes (design §8 step 130).
 /// A frame of an echo, when the response's memory at the writer holds less than the frame. A
-/// connection also gets it as room once a tunnel's `message` is full: a decoder ends a message
+/// connection also gets it as space once a tunnel's `message` is full: a decoder ends a message
 /// there, and the connection finds the byte past the limit there (RFC 6455 §10.4).
 threadlocal var spare_frame: [frame_len]u8 = undefined;
 
@@ -234,7 +234,7 @@ fn read_frames(comptime mode: Mode, state: *Tunnel, input: []const u8, response:
 }
 
 /// Echoes the message at the start of `input`, when a frame holds it whole there and one frame
-/// echoes it as it came: the connection unmasks its bytes into the room `echo_room` gives,
+/// echoes it as it came: the connection unmasks its bytes into the space `echo_space` gives,
 /// after the place of the echo's header. Returns the bytes of the frame read, or null when
 /// `receive_into` reads the input.
 fn echo_whole(state: *Tunnel, input: []const u8, response: *server.Response) !?usize {
@@ -244,12 +244,12 @@ fn echo_whole(state: *Tunnel, input: []const u8, response: *server.Response) !?u
     if (state.connection.has_unsent_frames()) try write_unsent_frames(state, response);
     const header_len = websocket.frame.header_len(message.len, false);
     const echo_len: usize = @intCast(header_len + message.len);
-    const room = try echo_room(state, response, echo_len);
-    if (room.len < echo_len) return null;
+    const space = try echo_space(state, response, echo_len);
+    if (space.len < echo_len) return null;
     // RFC 6455 §8.1: text that is not UTF-8 fails the connection, and the next read says so.
-    // The room's bytes then count for nothing, and the connection holds its Close frame unsent.
-    state.connection.take_message(input, message, room[header_len..][0..message.len]) catch return message.frame_len;
-    const written = try state.connection.write_data_header(room[0..header_len], message.len, .{ .kind = message.kind });
+    // The space's bytes then count for nothing, and the connection holds its Close frame unsent.
+    state.connection.take_message(input, message, space[header_len..][0..message.len]) catch return message.frame_len;
+    const written = try state.connection.write_data_header(space[0..header_len], message.len, .{ .kind = message.kind });
     assert(written == header_len);
     if (state.direct.len > 0) state.direct_len += echo_len else response.body().advance(echo_len);
     return message.frame_len;
@@ -278,9 +278,9 @@ fn fail(state: *Tunnel) void {
 /// `message` holds. A full `message` gives the spare frame.
 fn output_of(state: *Tunnel, response: *server.Response) []u8 {
     if (state.placing) {
-        const room = response.body().unusedCapacitySlice();
+        const space = response.body().unusedCapacitySlice();
         const header_len = websocket.frame.header_len(state.placing_len, false);
-        return room[header_len..][state.placed_len..state.placing_len];
+        return space[header_len..][state.placed_len..state.placing_len];
     }
     if (state.message_len == state.message.len) return &spare_frame;
     return state.message[state.message_len..];
@@ -403,9 +403,9 @@ fn echo(state: *Tunnel, kind: websocket.Kind, message: []const u8, response: *se
 fn write_echo_frame(state: *Tunnel, writer: *std.Io.Writer, rest: []const u8, data: websocket.Connection.Data) !websocket.Connection.Sent {
     // The most bytes of the frame. An encoder says how many it wrote after the call.
     const need = if (data.encoder != null) frame_len else @min(frame_len, rest.len + frame_header_len);
-    const room = writer.unusedCapacitySlice();
-    const in_place = room.len >= need;
-    const output = if (in_place) room[0..need] else spare_frame[0..need];
+    const space = writer.unusedCapacitySlice();
+    const in_place = space.len >= need;
+    const output = if (in_place) space[0..need] else spare_frame[0..need];
     const sent = try state.connection.write_data(output, rest, data);
     if (in_place) writer.advance(sent.written) else try writer.writeAll(output[0..sent.written]);
     return sent;

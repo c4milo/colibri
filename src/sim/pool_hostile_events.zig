@@ -1,7 +1,7 @@
 //! What the pool hostile check requires of each event `ConnectionPool.receive` reports
 //! (`pool_hostile_world.zig`). The driver holds a ledger of the connections it was asked to open
 //! and of the exchanges it started, as a program does. An event must name one the ledger holds,
-//! in the order the pool's documentation gives, and must leave each room and each guard as the
+//! in the order the pool's documentation gives, and must leave each space and each guard as the
 //! documentation says. In an honest seed a `finished` event must also report what the
 //! exchange's server wrote. The checks of an exchange's events take their driver as `anytype`, so
 //! the pool secure hostile check (`pool_secure_hostile_events.zig`) makes them too.
@@ -123,7 +123,7 @@ pub fn on_headers(world: anytype, id: client.RequestId) Violation!void {
     const exchange = world.exchange_of(id) orelse return error.EventUnknownExchange;
     if (!exchange.request.streamed.response or exchange.headers_seen) return error.HeadersUnexpected;
     if (!head_ended(exchange)) return error.HeadersUnexpected;
-    try rooms_kept(exchange);
+    try spaces_kept(exchange);
     if (exchange.expected) |expected| {
         if (@intFromEnum(exchange.response.status) != expected.status) return error.HonestResponseWrong;
     }
@@ -137,8 +137,8 @@ pub fn on_body(world: anytype, piece: client.Event.Piece) Violation!void {
     const exchange = world.exchange_of(piece.id) orelse return error.EventUnknownExchange;
     if (!exchange.request.streamed.response or !exchange.headers_seen) return error.BodyUnexpected;
     if (exchange.body_held or piece.len == 0) return error.BodyUnexpected;
-    if (piece.len > exchange.body_room or exchange.response.body_len != piece.len) return error.WrittenPastRoom;
-    try rooms_kept(exchange);
+    if (piece.len > exchange.body_space or exchange.response.body_len != piece.len) return error.WrittenPastBuffer;
+    try spaces_kept(exchange);
     if (exchange.expected != null and !content_matches(exchange.body[0..piece.len], exchange.received)) return error.HonestResponseWrong;
     exchange.body_held = true;
     exchange.received += piece.len;
@@ -155,12 +155,12 @@ fn content_matches(bytes: []const u8, offset: u64) bool {
     return true;
 }
 
-/// No length passes its room, and the bytes after each room are the program's.
-fn rooms_kept(exchange: *const Exchange) Violation!void {
+/// No length passes its space, and the bytes after each space are the program's.
+fn spaces_kept(exchange: *const Exchange) Violation!void {
     const response = &exchange.response;
-    if (response.body_len > exchange.body_room) return error.WrittenPastRoom;
-    if (response.headers.len > exchange.headers_room or response.trailers.len > exchange.trailers_room) return error.WrittenPastRoom;
-    if (!exchange.guards_whole()) return error.WrittenPastRoom;
+    if (response.body_len > exchange.body_space) return error.WrittenPastBuffer;
+    if (response.headers.len > exchange.headers_space or response.trailers.len > exchange.trailers_space) return error.WrittenPastBuffer;
+    if (!exchange.guards_whole()) return error.WrittenPastBuffer;
 }
 
 /// `Event.finished`: once for an exchange, with the memory the program placed and a result.
@@ -169,7 +169,7 @@ pub fn on_finished(world: anytype, finished: *const client.Finished) Violation!v
     if (finished.request != &exchange.request or finished.response != &exchange.response) return error.FinishedWrong;
     const response = &exchange.response;
     if (response.result == .pending or response.body_sent > exchange.handed) return error.FinishedWrong;
-    try rooms_kept(exchange);
+    try spaces_kept(exchange);
     if (response.result == .response) try finished_response(exchange);
     if (world.honest()) try finished_honest(world, exchange);
     world.counts.finished += 1;
