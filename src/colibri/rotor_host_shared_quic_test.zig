@@ -102,6 +102,20 @@ fn tick_until_answered() !void {
     for (0..settle_ticks) |_| try testing.expectEqual(0, try reactor.tick(&events, 0));
 }
 
+/// Ticks until datagrams wait at the server and no more of them come: the client may send its requests
+/// in several datagrams, and each host decides how many of them one tick brings.
+fn tick_until_all_wait() !void {
+    const start_ns = reactor.now_ns();
+    var waiting: usize = 0;
+    var ticks_same: usize = 0;
+    while (waiting == 0 or ticks_same < settle_ticks) {
+        if (reactor.now_ns() - start_ns > test_ns_max) return error.Stuck;
+        try testing.expectEqual(0, try reactor.tick(&events, 0));
+        ticks_same = if (test_server.host.waiting.len == waiting) ticks_same + 1 else 0;
+        waiting = test_server.host.waiting.len;
+    }
+}
+
 fn stop(object: anytype) !void {
     object.shutdown();
     const start_ns = reactor.now_ns();
@@ -208,15 +222,13 @@ test "decision 205: datagrams wait for a turn, which handles a part of their req
     var busy: [rotor.constants.tasks_per_tick_max]Busy = undefined;
     try Busy.start_all(&busy, other);
     // The server's group is in debt, so it waits while the other work runs.
+    reactor.set_scheduling_group_shares(server_group, starved_shares);
     var costly: [4]Costly = @splat(.{});
     for (&costly) |*work| try reactor.schedule_in(server_group, &work.task);
     while (reactor.is_scheduled(&costly[costly.len - 1].task)) try testing.expectEqual(0, try reactor.tick(&events, 0));
     const answers_before = answers;
     try handler.send(requests);
-    for (0..settle_ticks) |_| {
-        if (test_server.host.waiting.len > 0) break;
-        try testing.expectEqual(0, try reactor.tick(&events, 0));
-    } else return error.Stuck;
+    try tick_until_all_wait();
     try testing.expectEqual(answers_before, answers);
     // The requests bring more events than a turn handles, and the engine keeps the rest.
     _ = test_server.host.take_datagrams(constants.limits.events_per_half_turn_max);
@@ -224,6 +236,7 @@ test "decision 205: datagrams wait for a turn, which handles a part of their req
     try testing.expect(test_server.undrained);
     try testing.expect(answers - answers_before <= constants.limits.events_per_half_turn_max);
     try testing.expect(answers > answers_before);
+    reactor.set_scheduling_group_shares(server_group, server_shares);
     try tick_until_answered();
     Busy.ended = true;
     try stop(&test_client);
