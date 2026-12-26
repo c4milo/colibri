@@ -319,8 +319,8 @@ printed. Open work is in the [issues](https://github.com/c4milo/colibri/issues).
 
 CI runs [`tools/ci.sh`](tools/ci.sh) on every push to main and every pull request to main: the
 lints, every module's tests, the examples, the simulator, the Lean proofs, the sapo proofs, line
-coverage, h2spec, h3spec and the interop scripts. The TLA+ models run every night, and the HTTP
-Garden and the QUIC Interop Runner every Monday.
+coverage, h2spec, h3spec and the interop scripts. A person starts the
+TLA+ models, the HTTP Garden and the QUIC Interop Runner by hand, before a release.
 
 ## Performance
 

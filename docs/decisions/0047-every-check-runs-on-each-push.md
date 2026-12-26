@@ -153,3 +153,7 @@ the job waited for hours, or GitHub cancelled it, and pull requests waited with 
   development host, before a step is called done.
 - Only a run on a Mac tests Rotor's kqueue backend under the test endpoints. A change that breaks
   colibri on macOS alone stays unseen until that run.
+
+Amended on 2026-12-26: the owner paused the scheduled runs, the weekly ones and the nightly one, because
+they took hours of runners while pull requests waited. A person starts each job from the workflow's page.
+Run them before a release. The schedule comes back when the owner says so.
