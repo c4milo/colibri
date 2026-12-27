@@ -689,6 +689,7 @@ library.
 | <a id="step-159"></a>[159](design/steps/step-159.md) | Step 159 — the usual words for names, and the lint rule standard-terms, 2026-12-26 |
 | <a id="step-160"></a>[160](design/steps/step-160.md) | Step 160 — a `colibri.Client` sends and reads a body in pieces (decision 208), 2026-12-26 |
 | <a id="step-161"></a>[161](design/steps/step-161.md) | Step 161 — the chapulin with the usual names, which takes a longer certificate list, 2026-12-27 |
+| <a id="step-162"></a>[162](design/steps/step-162.md) | Step 162 — the stdx that signs a certificate for a client, 2026-12-27 |
 
 ## 9. Test-only entry points
 
