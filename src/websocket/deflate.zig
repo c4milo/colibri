@@ -214,7 +214,7 @@ fn run(inflating: *Inflating, storage: Storage, input: []const u8, output: []u8,
         const progress = decoder_of(inflating, storage).decode(input[consumed..], output[written..]) catch return error.DeflateCorrupt;
         consumed += progress.consumed;
         written += progress.written;
-        pending = progress.status == .needs_room;
+        pending = progress.status == .needs_space;
         if (progress.status != .done) break;
         // RFC 7692 §7.2.1: a sender MAY use a block with BFINAL set to 1, pads it to a byte
         // boundary, and the next block follows the padded data. RFC 1951 ends a stream at such
