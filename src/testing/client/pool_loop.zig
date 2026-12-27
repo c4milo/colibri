@@ -140,7 +140,7 @@ fn on_tcp_event(event: udp.Event) void {
         // A start chapulin refuses ends the attempt, and the pool reports no `close` event for a
         // connection that never started, so the socket closes here.
         .connected => pool.start_tcp(tcp_connection, now_seconds, null) catch tcp.close(&socket.loop),
-        .failed, .open_failed => pool.transport_closed(tcp_connection),
+        .failed, .open_failed => if (tcp.ending.cause == .peer_closed) pool.transport_closed(tcp_connection) else pool.transport_failed(tcp_connection),
     }
 }
 

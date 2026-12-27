@@ -290,7 +290,7 @@ fn arm(run: anytype, out: *operation_table.Outbox, now_ns: u64) void {
         if (!socket.live) continue;
         pump.begin_send_sealed(run, index);
         if (socket.stopped() and socket.drop_unsent() > 0) pump.sent(run, index, 0, now_ns);
-        if (!socket.arm(out, &state.operations, index)) left.set(index);
+        if (!socket.arm(out, &state.operations, index, true)) left.set(index);
     }
     state.touched.setUnion(left);
 }

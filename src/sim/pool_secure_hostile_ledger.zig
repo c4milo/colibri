@@ -73,6 +73,8 @@ pub const Counts = struct {
     tunnel_writes: u64 = 0,
     tunnel_bodies: u64 = 0,
     tunnels_ended: u64 = 0,
+    /// The times that `ConnectionPool.holds_body` said that the program holds a piece.
+    pieces_held: u64 = 0,
     init_refused: u64 = 0,
     starts_refused: u64 = 0,
     handshakes: u64 = 0,

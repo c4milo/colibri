@@ -10,6 +10,7 @@ const constants = @import("../constants.zig");
 const event_internal = @import("../event_internal.zig");
 const protocols_module = @import("../protocols.zig");
 const connection_module = @import("../connection/connection.zig");
+const connection_h11 = @import("../connection/connection_h11.zig");
 const quic_connection = @import("../quic/quic_connection.zig");
 const quic_streamed = @import("../quic/quic_connection_streamed.zig");
 const slots_module = @import("../slots.zig");
@@ -222,12 +223,22 @@ pub fn has_unreported_end(pool: anytype) bool {
     // A send that ends an exchange drops the record first, so a quiet pool has none.
     if (pool.quiet != null) return false;
     if (pool.capacity.quic and pool.quic_link.state == .running) {
-        if (pool.quic.slots.oldest_reportable() != null) return true;
+        if (has_unreported(&pool.quic.slots)) return true;
     }
     for (pool.tcp, pool.tcp_links) |*connection, link| {
-        if (link.state == .running and connection.slots.oldest_reportable() != null) return true;
+        if (link.state == .running and has_unreported(&connection.slots)) return true;
     }
     return false;
+}
+
+fn has_unreported(slots: *slots_module.Slots) bool {
+    return slots.oldest_reportable() != null or slots.first_unreported(.body_taken_unreported) != null;
+}
+
+pub fn holds_body(pool: anytype, connection: ConnectionHandle) bool {
+    const slot = pool_handle.resolve(pool, connection) orelse return false;
+    if (pool_handle.transport_of(pool, slot) != .tcp or pool.tcp_links[slot].state != .running) return false;
+    return pool.tcp[slot].slots.holding_body();
 }
 
 pub fn deadline_ns(pool: anytype) ?u64 {
@@ -320,6 +331,14 @@ pub fn transport_closed(pool: anytype, connection: ConnectionHandle) void {
             pool_connection.transport_closed(pool, slot);
         },
     }
+}
+
+pub fn transport_failed(pool: anytype, connection: ConnectionHandle) void {
+    if (pool_handle.resolve(pool, connection)) |slot| {
+        const running = pool_handle.link(pool, slot).state == .running;
+        if (running and pool_handle.transport_of(pool, slot) == .tcp) connection_h11.end_cut_body(&pool.tcp[slot]);
+    }
+    transport_closed(pool, connection);
 }
 
 pub fn take_ticket(pool: anytype, connection: ConnectionHandle) ?tls.Ticket {

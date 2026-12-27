@@ -218,10 +218,11 @@ pub const Socket = struct {
 
     /// Writes what the socket needs next: its close once it is failed or closing and drained, and
     /// no shutdown is in flight, otherwise a send of the unsent bytes, the shutdown of its write
-    /// side once a staged close has sent everything, and a receive while there is space for more.
+    /// side once a staged close has sent everything, and a receive while there is space for more and
+    /// `may_receive` is set.
     /// `index` is where its driver holds it, which is its `SocketId`. False when `out` had no space
     /// for an operation the socket needs, so the next turn writes it.
-    pub fn arm(socket: *Socket, out: *operation_table.Outbox, table: anytype, index: usize) bool {
+    pub fn arm(socket: *Socket, out: *operation_table.Outbox, table: anytype, index: usize, may_receive: bool) bool {
         if (socket.close_submitted) return true;
         const drained = socket.outgoing.len == 0;
         if (socket.failed or (socket.closing and drained)) {
@@ -238,7 +239,7 @@ pub const Socket = struct {
         // RFC 9112 §9.6: the write side closes once the response is out, and the receives go on.
         if (socket.half_close_due()) written = socket.write(out, table, index, .shutdown) and written;
         const free = input_capacity - socket.input_len;
-        if (!socket.receiving and !socket.closing and free > 0) written = socket.write(out, table, index, .receive) and written;
+        if (may_receive and !socket.receiving and !socket.closing and free > 0) written = socket.write(out, table, index, .receive) and written;
         return written;
     }
 

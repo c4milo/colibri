@@ -223,6 +223,8 @@ fn expect_exchanges(counts: *const Counts) !void {
     try testing.expect(counts.upgrades > 0 and counts.tunnels > 0 and counts.tunnel_waits > 0);
     try testing.expect(counts.tunnel_pieces > 0 and counts.tunnel_writes > 0 and counts.tunnel_bodies > 0);
     try testing.expect(counts.tunnels_ended > 0);
+    // Decision 208: the pool names the connections whose piece the program holds.
+    try testing.expect(counts.pieces_held > 0);
 }
 
 /// Handshakes complete, stall and fail over TCP and over QUIC, each version is selected, both

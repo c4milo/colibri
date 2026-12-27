@@ -65,6 +65,7 @@ const colibri_io_paths = [_][]const u8{
     "src/colibri/rotor_host_attached_loop_check_test.zig",
     "src/colibri/rotor_host_attached_test.zig",
     "src/colibri/rotor_host_attached_quic_test.zig",
+    "src/colibri/rotor_host_attached_streams_test.zig",
     "src/colibri/rotor_host_client_test.zig",
     "src/colibri/rotor_host_server_test.zig",
     "src/colibri/client_tcp_test.zig",

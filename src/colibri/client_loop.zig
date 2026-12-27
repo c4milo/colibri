@@ -8,7 +8,9 @@
 //!    datagrams the pool has to send.
 //!
 //! The pool's events go to the program's handler: `on_finished` for each exchange that ends, and
-//! `on_connected`, when the handler declares it, for the connection that takes the exchanges.
+//! `on_connected`, when the handler declares it, for the connection that takes the exchanges. An
+//! exchange whose bodies go in pieces has `on_headers`, `on_body` and `on_body_taken` too (decision
+//! 208).
 //!
 //! A client's `SocketId`s are its TCP sockets from 0, then its UDP socket of each family. Its
 //! operation table holds each TCP socket's slots, then the UDP socket's.
@@ -271,8 +273,18 @@ pub fn handle(run: anytype, reported: client.Event, now_ns: u64) void {
             var taken = ticket;
             state.tickets.keep(&taken, now_ns);
         },
-        // `Client.request` takes no streamed exchange, so no exchange has pieces.
-        .headers, .body, .body_taken => unreachable,
+        .headers => |id| if (state.handler.on_headers(state, id)) {
+            state.handler_ran = true;
+        },
+        // `Client.request` takes a streamed body only with a handler that declares its function.
+        .body => |piece| {
+            state.handler.on_body(state, piece);
+            state.handler_ran = true;
+        },
+        .body_taken => |id| {
+            state.handler.on_body_taken(state, id);
+            state.handler_ran = true;
+        },
         .finished => |ended| finish(state, ended),
         // The next turn cancels the UDP socket's receive.
         .closed => state.closed = true,

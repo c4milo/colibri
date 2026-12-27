@@ -215,3 +215,18 @@ pub fn body(world: anytype) Violation!bool {
     world.fold(tag_piece, len);
     return true;
 }
+
+/// Requires that the pool names `handle` as holding a piece only while the program does
+/// (`ConnectionPool.holds_body`, decision 208), once `receive` reported each piece. It draws nothing.
+pub fn expect_piece_known(world: anytype, handle: client.ConnectionHandle) Violation!void {
+    if (!world.pool.holds_body(handle)) return;
+    world.counts.pieces_held += 1;
+    for (&world.exchanges) |*exchange| if (exchange.live and exchange.body_held) return;
+    return error.ResultWrong;
+}
+
+/// Tells the pool that the transport of `handle` ended: closed and failed in turn. It draws nothing.
+pub fn end_transport(world: anytype, handle: client.ConnectionHandle) void {
+    if (world.counts.cut & 1 == 0) world.pool.transport_closed(handle) else world.pool.transport_failed(handle);
+    world.counts.cut += 1;
+}

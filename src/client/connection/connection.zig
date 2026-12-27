@@ -491,6 +491,7 @@ test {
     _ = @import("connection_records_test.zig");
     _ = @import("connection_streamed_test.zig");
     _ = @import("connection_body_test.zig");
+    _ = @import("connection_body_close_test.zig");
     _ = @import("connection_trailers_test.zig");
     _ = @import("connection_tunnel_test.zig");
 }

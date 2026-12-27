@@ -22,21 +22,21 @@ test "decision 159: a socket writes the operations it needs, and none while they
     var out: operation_table.Outbox = .{ .operations = &operations };
     test_socket.open();
     test_socket.give("abc");
-    try testing.expect(test_socket.arm(&out, &table, 0));
+    try testing.expect(test_socket.arm(&out, &table, 0, true));
     try testing.expectEqual(2, out.len);
     try testing.expectEqualStrings("abc", operations[0].kind.send.bytes);
     try testing.expectEqual(constants.limits.socket_input_len, operations[1].kind.receive.buffer.len);
     try testing.expectEqual(2, table.count);
     // Both are in flight, so a second turn writes nothing.
-    try testing.expect(test_socket.arm(&out, &table, 0));
+    try testing.expect(test_socket.arm(&out, &table, 0, true));
     try testing.expectEqual(2, out.len);
     // A failed socket writes its close alone, and an outbox with no space leaves it unwritten.
     test_socket.failed = true;
     out = .{ .operations = operations[0..0] };
-    try testing.expect(!test_socket.arm(&out, &table, 0));
+    try testing.expect(!test_socket.arm(&out, &table, 0, true));
     try testing.expect(out.full and !test_socket.close_submitted);
     out = .{ .operations = &operations };
-    try testing.expect(test_socket.arm(&out, &table, 0));
+    try testing.expect(test_socket.arm(&out, &table, 0, true));
     try testing.expect(operations[0].kind == .close);
     try testing.expect(test_socket.close_submitted);
 }
@@ -72,13 +72,13 @@ test "decision 160: the write side closes once the octets are out, and the socke
     test_socket.give("abc");
     // RFC 9112 §9.6: the response goes out first.
     try testing.expect(!test_socket.half_close_due());
-    try testing.expect(test_socket.arm(&out, &table, 0));
+    try testing.expect(test_socket.arm(&out, &table, 0, true));
     try testing.expectEqual(2, out.len);
     try testing.expect(operations[0].kind == .send and operations[1].kind == .receive);
     try testing.expectEqual(3, test_socket.on_sent(.{ .sent = 3 }));
     try testing.expect(test_socket.half_close_due());
     out = .{ .operations = &operations };
-    try testing.expect(test_socket.arm(&out, &table, 0));
+    try testing.expect(test_socket.arm(&out, &table, 0, true));
     // The shutdown is written once, and the receive stays in flight.
     try testing.expectEqual(1, out.len);
     try testing.expectEqual(0, @intFromEnum(operations[0].kind.shutdown_send.socket));
@@ -102,7 +102,7 @@ test "design §8 step 79: a send hands back its count, and a stopped socket drop
     var out: operation_table.Outbox = .{ .operations = &operations };
     test_socket.open();
     test_socket.give("abcde");
-    try testing.expect(test_socket.arm(&out, &table, 0));
+    try testing.expect(test_socket.arm(&out, &table, 0, true));
     // A send in flight still owns what it writes.
     try testing.expectEqual(0, test_socket.drop_unsent());
     try testing.expectEqual(2, test_socket.on_sent(.{ .sent = 2 }));

@@ -89,7 +89,10 @@ fn drain(world: *World) Violation!bool {
     const events_max = Pool.receive_events_without_input_max(.{ .tcp_connections = config.tcp_connections, .requests = config.requests, .connection_requests = config.connection_requests });
     for (0..events_max) |_| {
         _ = try world.receive(.none);
-        if (!world.event_seen) return true;
+        if (world.event_seen) continue;
+        // Decision 208: `receive` reported each piece, so a connection holds one only while the program does.
+        for (world.servers[0..config.tcp_connections]) |*server| try pool_hostile_program_request.expect_piece_known(world, server.handle);
+        return true;
     }
     _ = try world.receive(.none);
     if (world.event_seen) return error.EventsUnbounded;
@@ -249,9 +252,15 @@ fn stale_handle(world: *World, handle: client.ConnectionHandle) Violation!bool {
             if (world.counts.bytes_out != sends) return error.ResultWrong;
         },
         .start => world.pool.start_tcp(handle, limits.start_unix_seconds, null) catch return error.ResultWrong,
-        // `transport_closed`: a handle whose `close` went out names nothing.
-        .closed => world.pool.transport_closed(handle),
-        .ticket => if (world.pool.take_ticket(handle) != null) return error.ResultWrong,
+        // `transport_closed` and `transport_failed`: a handle whose `close` went out names nothing.
+        .closed => {
+            world.pool.transport_closed(handle);
+            world.pool.transport_failed(handle);
+        },
+        .ticket => {
+            if (world.pool.take_ticket(handle) != null) return error.ResultWrong;
+            try pool_hostile_program_request.expect_piece_known(world, handle);
+        },
         // `Event.close`: the bytes of a connection that ended are never the next one's. The
         // call consumes no more than it was given, which `World.receive` checks.
         .bytes => {

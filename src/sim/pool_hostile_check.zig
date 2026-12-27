@@ -44,7 +44,7 @@ pub const Violation = pool_hostile_world.Violation || error{
 /// The CRC-32 of the runs of seeds `[0, check_seeds_default)`, in order. It changes when the
 /// pool, a connection, a writer or a draw changes, and is committed with the new value after
 /// both build modes agree.
-pub const census_crc32_expected: u32 = 0x91faffca;
+pub const census_crc32_expected: u32 = 0x0aef437e;
 
 /// The storage one seed runs in, outside any stack frame (decision 35).
 pub const Storage = struct {
@@ -214,4 +214,6 @@ fn expect_tunnels(counts: *const Counts) !void {
     try testing.expect(counts.upgrades > 0 and counts.tunnels > 0 and counts.tunnel_waits > 0);
     try testing.expect(counts.tunnel_pieces > 0 and counts.tunnel_writes > 0 and counts.tunnel_bodies > 0);
     try testing.expect(counts.tunnels_ended > 0);
+    // Decision 208: the pool names the connections whose piece the program holds.
+    try testing.expect(counts.pieces_held > 0);
 }

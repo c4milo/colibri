@@ -21,6 +21,7 @@ const identity = @import("client_trace_identity.zig");
 const pool_hostile_ledger = @import("pool_hostile_ledger.zig");
 const pool_hostile_peer = @import("pool_hostile_peer.zig");
 const pool_secure_hostile_world = @import("pool_secure_hostile_world.zig");
+const pool_hostile_program_request = @import("pool_hostile_program_request.zig");
 const pool_secure_hostile_tcp = @import("pool_secure_hostile_tcp.zig");
 const pool_secure_hostile_quic_reply = @import("pool_secure_hostile_quic_reply.zig");
 
@@ -314,7 +315,7 @@ fn connect(world: *World) Violation!Kind {
     const refuses = world.one_in(limits.refuse_one_in);
     const waits = world.one_in(limits.wait_one_in);
     if (!world.honest() and refuses) {
-        world.pool.transport_closed(server.handle);
+        world.pool.transport_failed(server.handle);
         world.drop_quic();
         world.counts.connects_refused += 1;
         return .refuse;
@@ -345,10 +346,9 @@ fn act(world: *World) Violation!Kind {
         .deliver => return deliver(world),
         .close => {
             if (world.honest() or !world.one_in(limits.close_one_in)) return .idle;
-            // The program closed its UDP flow, and says so (`ConnectionPool.transport_closed`).
-            world.pool.transport_closed(server.handle);
+            // The program closed its UDP flow, or it failed, and says so.
+            pool_hostile_program_request.end_transport(world, server.handle);
             world.drop_quic();
-            world.counts.cut += 1;
             return .close;
         },
         .harm => return harm(world),

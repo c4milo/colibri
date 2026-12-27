@@ -81,7 +81,7 @@ fn run(world: *World, drawn: Kind) Violation!Kind {
         .cancel => cancel(world),
         .send => try send(world),
         .timer => try timer(world),
-        .query => query(world),
+        .query => try query(world),
         .destination => destination(world),
         .shutdown => shutdown(world),
         .stale => try stale(world),
@@ -99,7 +99,10 @@ fn drain(world: *World) Violation!bool {
     const events_max = Pool.receive_events_without_input_max(.{ .tcp_connections = config.tcp_connections, .requests = config.requests, .connection_requests = config.connection_requests });
     for (0..events_max) |_| {
         _ = try world.receive(.none);
-        if (!world.event_seen) return true;
+        if (world.event_seen) continue;
+        // Decision 208: `receive` reported each piece, so a connection holds one only while the program does.
+        for (world.servers[0..config.tcp_connections]) |*server| try pool_hostile_program_request.expect_piece_known(world, server.handle);
+        return true;
     }
     _ = try world.receive(.none);
     if (world.event_seen) return error.EventsUnbounded;
@@ -228,13 +231,15 @@ pub fn on_time(world: *World) void {
 
 /// `alternative`, `phase` of each slot, the QUIC slot too, and `take_ticket` for a connection
 /// the program holds, which keeps what it gives.
-fn query(world: *World) bool {
+fn query(world: *World) Violation!bool {
     const slot: u32 = @intCast(world.random.below(world.config.tcp_connections + 1));
     _ = world.pool.alternative();
     _ = world.pool.has_unreported_end();
     _ = world.pool.phase(slot);
     const handle = if (slot == world.config.tcp_connections) world.quic.handle else world.servers[slot].handle;
     const transport: client.Transport = if (slot == world.config.tcp_connections) .quic else .tcp;
+    // Decision 208: no socket of its own waits for a piece over QUIC.
+    if (transport == .quic and world.pool.holds_body(handle)) return error.ResultWrong;
     const ticket = world.pool.take_ticket(handle) orelse return true;
     world.kept[@intFromEnum(transport)] = .{ .held = true, .ticket = ticket, .taken_ns = world.now_ns };
     world.counts.tickets += 1;
@@ -305,9 +310,15 @@ fn stale_handle(world: *World, handle: client.ConnectionHandle) Violation!bool {
             @memset(world.output[0..limits.space_frame], guard_byte);
         },
         .start => world.pool.start_tcp(handle, world.now_seconds(), null) catch return error.ResultWrong,
-        // `transport_closed`: a handle whose `close` went out names nothing.
-        .closed => world.pool.transport_closed(handle),
-        .ticket => if (world.pool.take_ticket(handle) != null) return error.ResultWrong,
+        // `transport_closed` and `transport_failed`: a handle whose `close` went out names nothing.
+        .closed => {
+            world.pool.transport_closed(handle);
+            world.pool.transport_failed(handle);
+        },
+        .ticket => {
+            if (world.pool.take_ticket(handle) != null) return error.ResultWrong;
+            try pool_hostile_program_request.expect_piece_known(world, handle);
+        },
         // `Event.close`: the bytes of a connection that ended are never the next one's. The
         // call consumes no more than it was given, which `World.receive` checks.
         .bytes => {

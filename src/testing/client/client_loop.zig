@@ -138,7 +138,7 @@ fn run_connections(run: *const Run) !u32 {
         for (connection.sockets, 0..) |*socket, slot| {
             socket.close_now(&loop);
             // The pool wipes its TLS session's secrets, whether its connection finished or not.
-            connection.session.peer_closed(@intCast(slot));
+            connection.session.transport_ended(@intCast(slot), false);
         }
     }
     loop.cancel_all();
@@ -212,7 +212,7 @@ fn on_happened(connection: *Connection, slot: u32, happened: pool_tcp.Happened) 
 fn socket_ended(connection: *Connection, slot: u32, failure: Failure) void {
     connection.failure = failure;
     connection.ending = connection.sockets[slot].ending;
-    connection.session.peer_closed(slot);
+    connection.session.transport_ended(slot, connection.ending.cause == .peer_closed);
 }
 
 /// Steps the pool until it stops moving, then hands each socket its receive and its send.

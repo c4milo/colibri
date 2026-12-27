@@ -149,8 +149,8 @@ test "decision 115: the root exports the names design §8 steps 37, 42, 44 and 7
     // Step 151 adds the kind `.attached` (decision 205).
     if (files.rotor_present) try public_names.expect(Server(.{ .reactor = .attached }), server_names);
     // Step 44f adds the second UDP socket, 44g `set_destination`, and 44h `fetch`, `cancel` and
-    // their types.
-    const client_names = &.{ "InitError", "RunError", "FetchOptions", "FetchResult", "FetchError", "operations_max", "sockets_max", "datagram_ipv4", "datagram_ipv6", "init", "deinit", "request", "fetch", "cancel", "set_destination", "run", "turn", "complete", "shutdown", "stopped" };
+    // their types. Step 160 adds `write_body` and `release_body` (decision 208).
+    const client_names = &.{ "InitError", "RunError", "FetchOptions", "FetchResult", "FetchError", "operations_max", "sockets_max", "datagram_ipv4", "datagram_ipv6", "init", "deinit", "request", "write_body", "release_body", "fetch", "cancel", "set_destination", "run", "turn", "complete", "shutdown", "stopped" };
     try public_names.expect(Client(.{ .reactor = .private }), client_names);
     try public_names.expect(Client(.{ .reactor = .hosted }), client_names);
     if (files.rotor_present) try public_names.expect(Client(.{ .reactor = .attached }), client_names);

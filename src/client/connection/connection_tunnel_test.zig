@@ -8,6 +8,7 @@ const support = @import("connection_test_support.zig");
 const tls_support = @import("connection_tls_test_support.zig");
 
 const testing = std.testing;
+const connection_h11 = @import("connection_h11.zig");
 const connection = &support.connection;
 const Exchange = support.Exchange;
 
@@ -300,7 +301,7 @@ test "RFC 9112 §9.6: after the program's last piece, the rest of a run that it 
     try testing.expect(support.find(.closed) != null);
 }
 
-test "RFC 9112 §9.6: the close of the transport ends a tunnel whole in cleartext" {
+test "RFC 9112 §9.6: the close of the transport ends a tunnel whole in cleartext, and its failure does not" {
     try start();
     var exchange = upgrade(&bodies[0]);
     _ = try open(&exchange);
@@ -309,6 +310,14 @@ test "RFC 9112 §9.6: the close of the transport ends a tunnel whole in cleartex
     try support.client_receive();
     try testing.expectEqual(.response, exchange.response.result);
     try testing.expectEqual(&exchange.response, support.find(.finished).?.finished.response);
+    // A transport that failed cut the tunnel short (RFC 9112 §8).
+    try start();
+    var cut = upgrade(&bodies[0]);
+    _ = try open(&cut);
+    connection_h11.end_cut_body(connection);
+    connection.transport_closed();
+    try support.client_receive();
+    try testing.expectEqual(.closed, cut.response.result);
     // A request that got no answer ends `closed` at the close, as before.
     try start();
     var unanswered = upgrade(&bodies[0]);
@@ -360,7 +369,7 @@ test "RFC 9846 §6.1: over TLS a tunnel is whole at the close only after the ser
     const id = try open_tls(&whole, "frame");
     try testing.expectEqualStrings("frame", held(&whole));
     connection.release_body(id);
-    support.to_client_len += try tls_support.server.provider().send_close_notify(support.to_client[support.to_client_len..]);
+    try tls_support.server_close_notify();
     try support.client_receive();
     try testing.expectEqual(.response, whole.response.result);
     // With no close_notify, somebody may have cut the connection.
@@ -371,6 +380,18 @@ test "RFC 9846 §6.1: over TLS a tunnel is whole at the close only after the ser
     connection.transport_closed();
     try support.client_receive();
     try testing.expectEqual(.closed, cut.response.result);
+}
+
+test "RFC 9846 §6.1: over TLS a tunnel is whole when close_notify comes while the program holds a piece" {
+    var exchange = upgrade(&bodies[0]);
+    const id = try open_tls(&exchange, "frame");
+    try testing.expectEqualStrings("frame", held(&exchange));
+    try tls_support.server_close_notify();
+    try support.client_receive();
+    try testing.expectEqual(null, support.find(.finished));
+    connection.release_body(id);
+    try support.client_receive();
+    try testing.expectEqual(.response, exchange.response.result);
 }
 
 test "RFC 9112 §9.6: over TLS no record is opened after the program's last piece" {
