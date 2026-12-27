@@ -155,11 +155,11 @@ fn hand_over(state: *State, output: []u8) provider_module.HandshakeWriteError!us
 
 /// The most plaintext `seal_in_place` seals into `output_len` bytes, with the KeyUpdate record that
 /// chapulin's `seal` writes beside the records: the answer to a peer's request (RFC 9846 §4.7.3),
-/// or the change of an AES-GCM write key at its limit (RFC 9846 §5.5). chapulin's `seal_room`
+/// or the change of an AES-GCM write key at its limit (RFC 9846 §5.5). chapulin's `seal_len_max`
 /// counts that record only for a seal that writes one, from the rule its seal reads (chapulin's
 /// decision 253). A seal asks once, after the reads, and `seal_in_place` takes the answer.
 fn writable(role: anytype, output_len: usize) usize {
-    const space = role.session.seal_room(output_len);
+    const space = role.session.seal_len_max(output_len);
     // chapulin's `sealRoomInPlace_le_cap`: the answer is at most the space it was given.
     assert(space <= output_len);
     return space;
@@ -204,7 +204,7 @@ fn seal_in_place(role: anytype, output: []u8, pt_len: usize, writable_len: usize
     assert(sealed.records.ptr == output.ptr and sealed.records.len > pt_len);
     if (sealed.side.len == 0) return sealed.records.len;
     // The KeyUpdate changed the write key, and the records went out under the next one.
-    // `writable` kept space for it, since `seal_room` counted it.
+    // `writable` kept space for it, since `seal_len_max` counted it.
     assert(sealed.side.len + sealed.records.len <= output.len);
     @memmove(output[sealed.side.len..][0..sealed.records.len], sealed.records);
     @memcpy(output[0..sealed.side.len], sealed.side);
@@ -252,7 +252,7 @@ fn open(role: anytype, input: []u8, plaintext: []u8) provider_module.OpenError!p
     }
     // RFC 9846 §4.7.1 and §4.7.3: a NewSessionTicket or a KeyUpdate, or an empty record of
     // application data (§5.1). A KeyUpdate may ask for an answer, which the next seal writes and
-    // `seal_room` then counts.
+    // `seal_len_max` then counts.
     return .{ .consumed = read.consumed, .plaintext_len = 0, .content = .without_data };
 }
 

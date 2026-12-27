@@ -687,6 +687,7 @@ library.
 | <a id="step-157"></a>[157](design/steps/step-157.md) | Step 157 — the stdx that signs a certificate, 2026-12-26 |
 | <a id="step-158"></a>[158](design/steps/step-158.md) | Step 158 — a refused request ends in the next turn, 2026-12-26 |
 | <a id="step-159"></a>[159](design/steps/step-159.md) | Step 159 — the usual words for names, and the lint rule standard-terms, 2026-12-26 |
+| <a id="step-161"></a>[161](design/steps/step-161.md) | Step 161 — the chapulin with the usual names, which takes a longer certificate list, 2026-12-27 |
 
 ## 9. Test-only entry points
 

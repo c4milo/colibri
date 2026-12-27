@@ -1,7 +1,7 @@
 //! The tests of the space a seal keeps for a KeyUpdate (`record_provider.zig`). chapulin's `seal`
 //! writes one beside its records when the peer asked for an answer (RFC 9846 §4.7.3) or when an
 //! AES-GCM write key reaches its limit (RFC 9846 §5.5), and the provider puts it in front of them.
-//! chapulin's `seal_room` keeps the space only then, so an output that holds one record takes it
+//! chapulin's `seal_len_max` keeps the space only then, so an output that holds one record takes it
 //! whole (chapulin's decision 253). A
 //! client and a server of the library's TCP object run against each other in memory
 //! (`record_test_support.zig`). `record_keylog_test.zig` holds the tests of a peer's request.
