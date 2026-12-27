@@ -396,10 +396,14 @@ pub fn ConnectionPool(comptime capacity: Capacity) type {
             return pool_calls.send_stream(pool, connection, output, now_ns);
         }
 
-        /// Whether an exchange ended and `receive` has not reported it. A send that wrote nothing can
-        /// end one, such as a request with a header that HTTP does not allow.
-        pub fn has_unreported_end(pool: *Self) bool {
-            return pool_calls.has_unreported_end(pool);
+        /// Whether an exchange ended, or a piece of a request went out, and `receive` has not reported
+        /// it. A send that wrote nothing can do both, as for an empty last piece.
+        pub const has_unreported_end = pool_calls.has_unreported_end;
+
+        /// Whether the TCP connection `connection` has a piece of a response that the program did not give
+        /// back, reported or not. The connection then reads nothing (decision 208).
+        pub fn holds_body(pool: *Self, connection: ConnectionHandle) bool {
+            return pool_calls.holds_body(pool, connection);
         }
 
         /// The instant the pool next wants `on_instant` at: QUIC's next deadline, the end of a TLS
@@ -430,14 +434,14 @@ pub fn ConnectionPool(comptime capacity: Capacity) type {
             return pool_calls.start_tcp(pool, connection, now_seconds, resumption);
         }
 
-        /// The transport of `connection` closed on its own: the peer closed it, or it failed.
-        /// Every exchange the connection held ends, as the connection's own `transport_closed`
-        /// rules. A program may also close a transport itself at any time, and then calls this. A
-        /// handle whose `close` went out names nothing, and the call changes nothing.
-        /// For a handle whose `close` is still unreported, the pool reports no `close`.
-        pub fn transport_closed(pool: *Self, connection: ConnectionHandle) void {
-            pool_calls.transport_closed(pool, connection);
-        }
+        /// The transport of `connection` closed, or its connect failed. Each exchange that the
+        /// connection held ends, and a response that runs until the close is whole. A handle whose `close`
+        /// went out names nothing, and one whose `close` is still unreported then gets none.
+        pub const transport_closed = pool_calls.transport_closed;
+
+        /// The transport of `connection` failed, or the program closed it itself. As
+        /// `transport_closed`, but a response that runs until the close is not whole (RFC 9112 §8).
+        pub const transport_failed = pool_calls.transport_failed;
 
         /// The resumption ticket the `ticket` event announced for `connection`, which the call
         /// hands over and clears.
@@ -485,9 +489,10 @@ test "design §8 step 17f: the pool's public names are the calls a program makes
             "request",                          "write_body",       "release_body",
             "cancel",                           "shutdown",         "receive",
             "send_datagram",                    "send_stream",      "has_unreported_end",
-            "deadline_ns",                      "on_instant",       "start_quic",
-            "start_tcp",                        "transport_closed", "take_ticket",
-            "alternative",                      "phase",
+            "holds_body",                       "deadline_ns",      "on_instant",
+            "start_quic",                       "start_tcp",        "transport_closed",
+            "transport_failed",                 "take_ticket",      "alternative",
+            "phase",
         });
     }
     try public_names.expect(Event, &.{"Piece"});

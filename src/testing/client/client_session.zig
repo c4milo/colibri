@@ -227,12 +227,13 @@ pub const Session = struct {
         return session.exchanges[0..session.requests_count];
     }
 
-    /// `slot`'s socket ended before the pool was done with it: the peer closed it, it failed, or
-    /// its connect failed. In h11 the close ends a body that runs until it (RFC 9112 §6.3 rule
-    /// 8), and every exchange left ends or moves. The next step reads what the pool asks for then.
-    pub fn peer_closed(session: *Session, slot: u32) void {
+    /// `slot`'s socket ended before the pool was done with it. In h11 the peer's close, `peer_closed`,
+    /// ends a body that runs until it (RFC 9112 §6.3 rule 8), and an error does not (RFC 9112 §8). Every
+    /// exchange left ends or moves. The next step reads what the pool asks for then.
+    pub fn transport_ended(session: *Session, slot: u32, peer_closed: bool) void {
         assert(slot < session.slots);
-        session.pool.transport_closed(session.connections[slot]);
+        const handle = session.connections[slot];
+        if (peer_closed) session.pool.transport_closed(handle) else session.pool.transport_failed(handle);
     }
 };
 

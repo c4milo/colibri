@@ -462,6 +462,7 @@ test {
     _ = @import("rotor_host_server_test.zig");
     _ = @import("rotor_host_attached_test.zig");
     _ = @import("rotor_host_attached_quic_test.zig");
+    _ = @import("rotor_host_attached_streams_test.zig");
     _ = @import("server_udp_test.zig");
     _ = @import("server_stream_test.zig");
     _ = @import("fake_host_test.zig");

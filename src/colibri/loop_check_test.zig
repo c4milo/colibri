@@ -18,6 +18,8 @@
 //!     from inside a turn (rule 4, design §8 step 44e).
 //!   - `halt_client_fetch_in_handler`: a handler that calls `fetch` from inside a turn (rule 4,
 //!     design §8 step 44h).
+//!   - `halt_client_streamed_request` and `halt_client_streamed_response`: a request with a body in
+//!     pieces, and a handler that does not declare the function for it (decision 208).
 //!   - `halt_server_turn_before_init`, `halt_server_complete_back`,
 //!     `halt_client_turn_before_init`, `halt_client_complete_back` and `halt_client_cancel_back`:
 //!     a call whose instant goes back, from the `now` of `init` or from the call before it
@@ -435,6 +437,21 @@ const halts = struct {
     /// A handler that calls `fetch` from `on_finished`, which runs inside a turn of `run`.
     pub fn halt_client_fetch_in_handler() !void {
         try private_inside_handler(&fetch_in_handler);
+    }
+
+    pub fn halt_client_streamed_request() !void {
+        try request_streamed(.{ .request = true });
+    }
+
+    pub fn halt_client_streamed_response() !void {
+        try request_streamed(.{ .response = true });
+    }
+
+    /// Makes a request with bodies in pieces of a client whose handler declares `on_finished` alone.
+    fn request_streamed(streamed: client.Streamed) !void {
+        const pool: client.Config = .{ .authority = "localhost", .protocols = .{ .h3 = false }, .cpu_features = .none() };
+        try private_client.init(&.{ .destination = loopback(unserved_port), .pool = pool, .unix_seconds = 0 }, &fetch_in_handler);
+        _ = try private_client.request(&.{ .method = "POST", .path = "/", .streamed = streamed }, &answer_of_get);
     }
 
     /// Runs one exchange to a port that refuses it, so `handler`'s `on_finished` runs inside a

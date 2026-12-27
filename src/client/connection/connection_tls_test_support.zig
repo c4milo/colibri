@@ -131,3 +131,8 @@ pub fn server_seal(plaintext: []const u8) !void {
         support.to_client_len += sealed.written;
     }
 }
+
+/// The server's close_notify follows what it sent (RFC 9846 §6.1).
+pub fn server_close_notify() !void {
+    support.to_client_len += try server.provider().send_close_notify(support.to_client[support.to_client_len..]);
+}

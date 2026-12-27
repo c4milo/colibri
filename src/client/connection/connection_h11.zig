@@ -307,7 +307,27 @@ pub fn transport_closed(connection: *Connection) void {
     const tunnel_ended = connection_h11_tunnel.ended_by_close(connection);
     const closed = session.transport_closed();
     const slot = connection.slots.oldest_awaiting() orelse return;
+    if (has_unread(connection)) return;
     if (closed.ended_body or tunnel_ended) _ = finish(connection, slot);
+}
+
+/// The transport failed, so a body or a tunnel that runs until the close is not whole: "unless an error
+/// was indicated by the underlying connection" (RFC 9112 §8). Its exchange ends `closed` (decision 208).
+/// `Connection.transport_closed` follows and ends the rest.
+pub fn end_cut_body(connection: *Connection) void {
+    if (connection.phase != .open or connection.session != .h11) return;
+    const session = &connection.session.h11;
+    const until_close = session.phase == .tunnel or (session.phase == .body and session.reader.kind == .close_delimited);
+    // No response follows such a body, so no other exchange gets one.
+    if (until_close) connection.slots.end_all(.refused, .closed);
+}
+
+/// Whether bytes of the server may wait unread, so a body that ends with the connection is not whole
+/// (RFC 9112 §8, decision 208). While the program holds a piece, the caller's socket reads nothing, and
+/// only TLS then says that no byte follows: its `close_notify` came (RFC 9112 §9.8).
+fn has_unread(connection: *const Connection) bool {
+    if (connection.unread_len > 0) return true;
+    return connection.slots.holding_body() and !connection.peer_closed;
 }
 
 /// Cancels a written exchange. Its response is read and dropped, or, while its content is going

@@ -45,6 +45,12 @@ pub fn next(state: anytype) ?usize {
     return state.round.toggleFirstSet();
 }
 
+/// Whether the socket at `index` still waits for a step.
+pub fn waits(state: anytype, index: usize) bool {
+    if (state.pending.isSet(index)) return true;
+    return if (comptime is_bounded(@TypeOf(state.*))) state.round.isSet(index) else false;
+}
+
 /// Whether a socket still waits for a step.
 pub fn left(state: anytype) bool {
     if (state.pending.count() > 0) return true;

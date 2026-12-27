@@ -129,6 +129,24 @@ pub fn note_pending_send(state: anytype, handle: client.ConnectionHandle) void {
     if (handle.slot < state.sockets.len) state.pending.set(handle.slot);
 }
 
+/// Marks each socket with no receive in flight, so the turn steps it and writes its receive. A
+/// connection reads nothing while the program holds a piece of a response, and no completion follows
+/// the release of the piece or the end of its exchange (decision 208).
+pub fn resume_reading(state: anytype) void {
+    for (&state.sockets, 0..) |*socket, slot| {
+        if (socket.live and !socket.receiving) state.pending.set(slot);
+    }
+}
+
+/// Whether the socket of `slot` may receive. It may not while bytes wait in the client: the program
+/// holds a piece of a response, or the turn ended before the socket's last step. A receive could then
+/// read the peer's close, which ends the connection and drops those bytes (decision 208).
+fn may_receive(state: anytype, slot: usize) bool {
+    // `Socket.arm` writes no second receive.
+    if (state.sockets[slot].receiving) return true;
+    return !pending_sockets.waits(state, slot) and !state.pool.holds_body(state.connections[slot].handle);
+}
+
 /// Hands a completion to the socket of `slot`.
 pub fn complete(run: anytype, slot: usize, kind: socket_module.Kind, result: host.Completion.Result, now_ns: u64) void {
     const state = run;
@@ -145,9 +163,14 @@ pub fn complete(run: anytype, slot: usize, kind: socket_module.Kind, result: hos
         // A client never closes its write side alone (`socket_module.client_operations_per_socket`).
         .shutdown => unreachable,
     }
-    // The peer closed first, or a call failed: the pool ends the connection. The pool changes
-    // nothing for a handle it already ended, so each later completion of the socket may call again.
-    if (socket.failed) state.pool.transport_closed(state.connections[slot].handle);
+    // The peer closed first, or a call failed: the pool ends the connection. Only a receive that read the
+    // peer's close completes a response that runs until it (decision 208). The pool changes nothing for
+    // a handle it already ended, so each later completion of the socket may call again.
+    if (socket.failed) {
+        const handle = state.connections[slot].handle;
+        const peer_closed = kind == .receive and result == .received;
+        if (peer_closed) state.pool.transport_closed(handle) else state.pool.transport_failed(handle);
+    }
     state.pending.set(slot);
 }
 
@@ -164,8 +187,8 @@ fn on_connected(state: anytype, slot: usize, result: host.Completion.Result, now
     // ended canceled, or it succeeded first: either way the connection never starts.
     if (socket.closing) return;
     if (result != .connected) {
+        // `complete` then tells the pool.
         socket.failed = true;
-        state.pool.transport_closed(connection.handle);
         return;
     }
     // Decision 161: the newest TCP ticket, offered by this connection alone (RFC 9846 Appendix
@@ -261,7 +284,7 @@ pub fn arm(state: anytype, out: *operation_table.Outbox, now_ns: u64) void {
         assert(!connection.connecting or state.outputs[slot].len == 0);
         if (connection.connecting and !socket.closing) continue;
         give_unsent(state, slot);
-        if (!socket.arm(out, &state.operations, slot)) left.set(slot);
+        if (!socket.arm(out, &state.operations, slot, may_receive(state, slot))) left.set(slot);
         note_send(state, slot, now_ns);
     }
     state.touched.setUnion(left);

@@ -331,7 +331,8 @@ try http_client.init(&.{
 defer http_client.deinit();
 ```
 
-The handler declares `on_finished`, and may declare `on_connected`:
+The handler declares `on_finished`, and may declare `on_connected`. A body that goes in pieces needs [more
+functions](#bodies-in-pieces-on-colibriclient):
 
 ```zig
 pub fn on_finished(self: *Fetch, _: *Client, _: client.Finished) void {
@@ -1955,7 +1956,8 @@ fn report(event: client.Event, now_ns: u64) !void {
 | `finished` | Read the response; its memory and the request's are yours again. |
 | `closed` | Nothing: after `shutdown`, every exchange ended and every transport closed. |
 
-A send can end a request with no byte written, such as one with a header that HTTP does not allow.
+A send can end a request with no byte written, such as one with a header that HTTP does not allow. It
+can also finish an empty last piece.
 After its last send, a program asks `has_unreported_end`, and calls `receive` again before it waits
 when the answer is true. `colibri.Client` does this itself.
 | `headers`, `body`, `body_taken` | Only a [streamed exchange](#streamed-bodies) reports them. |
@@ -2042,8 +2044,9 @@ The response's `result`, a `client.Result`, says how the exchange ended:
 - A Content-Length larger than `body` ends the exchange at its head, and over h11 the connection
   too.
 
-Call `transport_closed` for a socket that fails to connect, that the peer closed, or that failed
-later:
+Call `transport_closed` for a socket that fails to connect, or once you read the peer's close. Call
+`transport_failed` when a send or a receive ends with an error, or when you close the socket yourself. A response with no
+stated length is then not complete (RFC 9112 §8).
 
 ```zig
 fn connect_refused() !void {
@@ -2282,9 +2285,31 @@ fn on_finished(ended: client.Finished) !void {
 - The pool moves a streamed exchange only before its first `body_taken` and its `headers`; after
   that a refused exchange ends `closed`.
 - `cancel` gives back the request piece and the response piece at once.
-- Release each piece and pass the rest of the input before `transport_closed`.
+- Release each piece and pass the rest of the input before `transport_closed`. Read the transport of a connection
+  only while `holds_body(connection)` is false, and its close then comes after the last piece.
 - The client offers no content coding for a streamed response.
 - Each `release_body` starts a new run of `receive_events_without_input_max`.
+
+#### Bodies in pieces on `colibri.Client`
+
+`colibri.Client` reads the pool's events itself, and calls your handler for each one ([decision
+208](decisions/0208-a-client-sends-and-reads-a-body-in-pieces.md)):
+
+| Function of the handler | When it runs | Needed for |
+| --- | --- | --- |
+| `on_headers(handler, *Client, client.RequestId)` | The status and headers arrived | Optional |
+| `on_body(handler, *Client, client.Event.Piece)` | `Response.body` holds the next piece | `streamed.response` |
+| `on_body_taken(handler, *Client, client.RequestId)` | The memory of your last piece is yours again | `streamed.request` |
+
+Call `write_body(id, piece, end)` and `release_body(id)` on the client, from a handler or between two turns.
+The rules above for each piece are the same.
+
+- `request` halts when the handler lacks the function that the request needs.
+- Release each piece soon. While you hold one over h11 or h2, its connection reads nothing, so the client does not see
+  the server's close. A `fetch` that shares the connection then waits until you release the piece.
+- `shutdown` waits for an open exchange. Send its last piece, or call `cancel(id)`.
+- A server sends nothing while an open exchange is idle. If you set `timeouts.read_ns`, send a message more often
+  than that, or the client closes the connection.
 
 ## WebSocket
 

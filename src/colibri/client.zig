@@ -8,7 +8,6 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const client = @import("client");
-const tls = @import("tls");
 const socket_module = @import("socket.zig");
 const socket_output = @import("socket_output.zig");
 const operation_table = @import("operation_table.zig");
@@ -177,9 +176,12 @@ pub fn Client(comptime options: ClientOptions) type {
         /// each family when the pool offers QUIC: h3 allowed, a TLS value, and a client that holds
         /// QUIC (RFC 9114 §3.1). `handler` points at the program's struct, or is null for a client
         /// that only fetches. The struct declares `on_finished(handler, *Client,
-        /// client.Finished)` and may declare `on_connected(handler, *Client, client.Connected)`.
-        /// Each runs inside a turn, on the object's thread, and may call `request`, `cancel`,
-        /// `set_destination` and `shutdown`.
+        /// client.Finished)` and may declare `on_connected(handler, *Client, client.Connected)`. For
+        /// bodies that go in pieces it declares `on_headers(handler, *Client, client.RequestId)`,
+        /// `on_body(handler, *Client, client.Event.Piece)` and `on_body_taken(handler, *Client,
+        /// client.RequestId)` (decision 208). Each runs inside a turn, on the object's thread, and
+        /// may call `request`, `write_body`, `release_body`, `cancel`, `set_destination` and
+        /// `shutdown`.
         /// - `.private` opens the UDP socket.
         /// - `.attached` works in the ticks of the reactor that the configuration names, which the
         ///   program ticked once before (decision 205).
@@ -223,12 +225,11 @@ pub fn Client(comptime options: ClientOptions) type {
         /// program keeps both in place, and each slice they name, until the exchange's `finished`
         /// event (decision 124). It calls `request` on the object's thread: before `run` or from a
         /// handler on `.private`, and between turns or from a handler on the other kinds. After
-        /// `shutdown` it returns `ShutDown`. The request and its response have whole bodies:
-        /// `message.streamed` asks for nothing.
+        /// `shutdown` it returns `ShutDown`. A request whose body goes in pieces needs a handler
+        /// that declares `on_body_taken`, and a response whose body comes in pieces needs one that
+        /// declares `on_body` (decision 208).
         pub fn request(self: *Self, message: *const client.Request, response: *client.Response) (client.RequestError || error{ShutDown})!client.RequestId {
-            // The client has no call that hands a piece or gives one back, so a streamed exchange
-            // could never finish (design §8 step 42).
-            assert(!message.streamed.request and !message.streamed.response);
+            self.handler.require_streamed(message.streamed);
             // The pool takes no request after its own shutdown, which the driver passes it at its
             // next turn (`ConnectionPool.request`).
             if (self.stopping.load(.acquire)) return error.ShutDown;
@@ -237,6 +238,27 @@ pub fn Client(comptime options: ClientOptions) type {
             self.undrained = true;
             client_loop.ask_turn(self);
             return id;
+        }
+
+        /// Hands exchange `id`'s streamed request its next `piece`, the last one when `end` is
+        /// `.last` (decision 208). The client copies no byte of it: the program keeps it in place
+        /// until the handler's `on_body_taken` or `on_finished` for `id`, or until `cancel`
+        /// returns. The client holds one piece of each exchange at a time. The program calls it on
+        /// the object's thread, as it calls `request`, and may call it before `on_headers`.
+        pub fn write_body(self: *Self, id: client.RequestId, piece: []const u8, end: client.PieceEnd) client.WriteBodyError!void {
+            try self.pool.write_body(id, piece, end);
+            // Each turn reads the pool's events first, so `undrained` stays as it is.
+            client_loop.ask_turn(self);
+        }
+
+        /// Gives back the piece of exchange `id`'s response that `on_body` reported, so the client
+        /// reads the response on (decision 208). The program calls it from `on_body`, or later on
+        /// the object's thread. Over h11 and h2, a piece that the program holds stops every
+        /// exchange of its connection. An id with no piece reported changes nothing.
+        pub fn release_body(self: *Self, id: client.RequestId) void {
+            self.pool.release_body(id);
+            client_tcp.resume_reading(self);
+            client_loop.ask_turn(self);
         }
 
         /// Runs one exchange on the thread that calls it, and returns how it ended (decision 156
@@ -289,6 +311,7 @@ pub fn Client(comptime options: ClientOptions) type {
             assert(self.fetching == null);
             // Each turn reads the pool's events first, so `undrained` stays as it is.
             self.pool.cancel(id, now_ns);
+            client_tcp.resume_reading(self);
         }
 
         fn cancel_at_latest(self: *Self, id: client.RequestId) void {
@@ -296,6 +319,7 @@ pub fn Client(comptime options: ClientOptions) type {
             assert(self.fetching == null or self.fetching.? != id);
             // Each turn reads the pool's events first, so `undrained` stays as it is.
             self.pool.cancel(id, self.latest_ns);
+            client_tcp.resume_reading(self);
         }
 
         /// Gives the pool new addresses, for example from a later DNS answer, while exchanges run
@@ -341,7 +365,9 @@ pub fn Client(comptime options: ClientOptions) type {
         }
 
         /// Asks the client to stop: `request` returns `ShutDown` from now on, and `stopped()` holds
-        /// and `run` returns once each exchange has finished and each connection has closed. On
+        /// and `run` returns once each exchange has finished and each connection has closed. An
+        /// exchange whose bodies go in pieces finishes when the program and the server end them, so
+        /// the program ends an open one, or cancels it (decision 208). On
         /// `.private` any thread may call it, and on `.attached` the reactor's thread alone. A hosted
         /// client's host calls `turn` after it.
         pub fn shutdown(self: *Self) void {
@@ -365,132 +391,12 @@ fn receive_pool_type(quic: bool) type {
 
 /// Whether each count of `options` is inside the pool's limits. The host checks that its loop
 /// holds every operation the client has in flight.
-fn counts_valid(options: ClientOptions) bool {
+pub fn counts_valid(options: ClientOptions) bool {
     if (options.tcp_connections == 0 or options.tcp_connections > client.constants.limits.pool_tcp_connections_max) return false;
     if (options.connection_requests == 0 or options.connection_requests > client.constants.limits.connection_requests_max) return false;
     return options.requests > 0 and options.requests <= client.constants.limits.pool_requests_max;
 }
 
-const testing = std.testing;
-const testdata = @import("testdata");
-const support = @import("test_support.zig");
-
-const fixture = @import("client_test_support.zig");
-
-/// A client of the default capacity, and one with no QUIC, which the tests place outside any stack
-/// frame (`client_test_support.zig`). Test-only.
-const test_client = &fixture.default_client;
-const tcp_client = &fixture.tcp_client;
-/// The instant the tests pass as `unix_seconds`, inside the test identity's dates. Test-only.
-const now_seconds = testdata.now_seconds;
-
-/// A pool configuration over TLS that trusts the test identity's root for `localhost`. Test-only.
-const anchors = [_]tls.Anchor{.{ .subject = testdata.root_name, .spki = testdata.root_spki }};
-fn tls_pool(protocols: client.Protocols) client.Config {
-    return .{
-        .cpu_features = .none(),
-        .authority = "localhost",
-        .protocols = protocols,
-        .tls = .{ .trust = .{ .web_pki = .{ .anchors = &anchors, .server_name = "localhost" } }, .crypto = support.crypto() },
-    };
-}
-
-test "design §8 step 42: a cleartext client opens no UDP socket" {
-    try test_client.init(&.{ .destination = fixture.loopback(8080), .pool = .{ .cpu_features = .none(), .authority = "localhost" }, .unix_seconds = now_seconds }, null);
-    defer test_client.deinit();
-    // RFC 9001 §4: QUIC needs TLS, so a cleartext pool offers TCP alone.
-    try testing.expect(!test_client.udp.served);
-    try testing.expectEqual(4, test_client.pool.values.addresses[0].len);
-    try testing.expectEqual(127, test_client.pool.values.addresses[0].octets[0]);
-    try testing.expectEqual(8080, test_client.pool.values.port);
-}
-
-test "design §8 step 42: init takes the counts of the client's options" {
-    var config: client.Config = .{ .cpu_features = .none(), .authority = "localhost", .tcp_connections = 3, .requests = 2 };
-    config.protocols.h3 = false;
-    try test_client.init(&.{ .destination = fixture.loopback(fixture.https_port), .pool = config, .unix_seconds = now_seconds }, null);
-    defer test_client.deinit();
-    try testing.expectEqual(1, test_client.pool.counts.tcp_connections);
-    try testing.expectEqual(client.constants.limits.requests_max, test_client.pool.counts.requests);
-    // Decision 68: the client's loop reads and sets each codepoint, whatever the program set.
-    try testing.expect(!config.ecn and test_client.pool_config.ecn);
-}
-
-test "decision 186: init takes the requests of a connection from the client's options" {
-    var config: client.Config = .{ .cpu_features = .none(), .authority = "localhost", .connection_requests = 2 };
-    config.protocols.h3 = false;
-    const wide_client = &fixture.wide_client;
-    try wide_client.init(&.{ .destination = fixture.loopback(fixture.https_port), .pool = config, .unix_seconds = now_seconds }, null);
-    defer wide_client.deinit();
-    try testing.expectEqual(fixture.wide_requests, wide_client.pool.counts.connection_requests);
-    for (wide_client.pool.tcp) |*connection| try testing.expectEqual(fixture.wide_requests, connection.slots.slots.len);
-    // The count is from 1 to the most one connection holds.
-    const most = client.constants.limits.connection_requests_max;
-    try testing.expect(counts_valid(.{ .connection_requests = 1 }) and counts_valid(.{ .connection_requests = most }));
-    try testing.expect(!counts_valid(.{ .connection_requests = 0 }) and !counts_valid(.{ .connection_requests = most + 1 }));
-}
-
-test "decision 175: a client's sessions draw from the context in its pool's TLS values" {
-    var counter: support.Counter = .{};
-    var pool = tls_pool(.{ .h3 = false });
-    pool.tls.?.crypto = counter.crypto();
-    try tcp_client.init(&.{ .destination = fixture.loopback(fixture.https_port), .pool = pool, .unix_seconds = now_seconds }, null);
-    defer tcp_client.deinit();
-    // The pool keeps the program's context, which its TCP configuration keeps for its sessions.
-    try testing.expectEqual(@as(*anyopaque, &counter), tcp_client.pool_config.tls.?.crypto.random.ptr);
-    try testing.expectEqual(@as(*anyopaque, &counter), tcp_client.pool.tcp_tls.crypto.random.ptr);
-}
-
-test "decision 124: a client with no QUIC holds no UDP socket and no batch" {
-    // Its pool offers no QUIC, so the batches of a UDP socket are space that it never writes.
-    try testing.expectEqual(0, @sizeOf(@FieldType(Client(.{ .quic = false, .reactor = .hosted }), "udp")));
-    try testing.expect(@sizeOf(Client(.{ .quic = false, .reactor = .hosted })) < @sizeOf(client_loop.Datagrams));
-}
-
-test "decision 124: a client with no QUIC refuses h3" {
-    // RFC 9114 §3.1: h3 runs over QUIC alone.
-    try testing.expectError(error.VersionUnavailable, tcp_client.init(&.{ .destination = fixture.loopback(fixture.https_port), .pool = tls_pool(.{}), .unix_seconds = now_seconds }, null));
-    try tcp_client.init(&.{ .destination = fixture.loopback(fixture.https_port), .pool = tls_pool(.{ .h3 = false }), .unix_seconds = now_seconds }, null);
-    defer tcp_client.deinit();
-    try testing.expect(!tcp_client.udp.served);
-}
-
 test {
-    _ = @import("client_tickets.zig");
-    _ = @import("rotor_host_client_test.zig");
-    _ = @import("client_tcp_test.zig");
-    _ = @import("client_fetch_test.zig");
-    _ = @import("client_udp_test.zig");
-    _ = @import("fake_host_client_test.zig");
-    _ = @import("s3_client_test.zig");
-}
-
-test "design §8 step 42: a request leaves the pool's events for the next turn to read at once" {
-    try test_client.init(&.{ .destination = fixture.loopback(fixture.https_port), .pool = .{ .cpu_features = .none(), .authority = "localhost" }, .unix_seconds = now_seconds }, null);
-    defer test_client.deinit();
-    try testing.expect(!test_client.undrained);
-    const request: client.Request = .{ .method = "GET", .path = "/" };
-    var response: client.Response = .{};
-    _ = try test_client.request(&request, &response);
-    // A request from a handler would otherwise wait for the tick's longest wait.
-    try testing.expect(test_client.undrained);
-}
-
-test "design §8 step 42: a turn passes a shutdown to the pool once, and steps each running socket" {
-    try test_client.init(&.{ .destination = fixture.loopback(fixture.https_port), .pool = .{ .cpu_features = .none(), .authority = "localhost" }, .unix_seconds = now_seconds }, null);
-    defer test_client.deinit();
-    test_client.connections = @splat(.empty);
-    test_client.connections[0].started = true;
-    test_client.pending = .initEmpty();
-    test_client.shut_down = false;
-    client_loop.pass_shutdown(test_client);
-    // No shutdown was asked.
-    try testing.expectEqual(0, test_client.pending.count());
-    test_client.shutdown();
-    client_loop.pass_shutdown(test_client);
-    try testing.expect(test_client.pool.shut and test_client.pending.isSet(0));
-    // A step of each running socket on each turn would leave the loop no wait until the run ends.
-    test_client.pending = .initEmpty();
-    client_loop.pass_shutdown(test_client);
-    try testing.expectEqual(0, test_client.pending.count());
+    _ = @import("client_test.zig");
 }

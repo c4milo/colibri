@@ -104,7 +104,7 @@ fn on_socket(happened: pool_tcp.Happened, now_ns: u64) void {
         .failed, .open_failed => {
             if (tcp.input_len > 0) tcp.consume(drain(.{ .stream = .{ .connection = tcp_connection, .bytes = tcp.unread() } }, now_ns));
             websocket_tunnel.on_transport_closed();
-            pool.transport_closed(tcp_connection);
+            if (tcp.ending.cause == .peer_closed) pool.transport_closed(tcp_connection) else pool.transport_failed(tcp_connection);
         },
     }
 }

@@ -48,6 +48,9 @@ const complete_inside = "colibri: complete() called inside turn() or complete() 
 const run_inside = "colibri: run() called inside turn() or complete() (decision 159, rule 4)";
 const fetch_inside = "colibri: fetch() called inside turn() or complete() (decision 159, rule 4)";
 const instant_back = "colibri: now_ns went back (decision 159, rule 6)";
+// Decision 208: a handler with no function for a body that goes in pieces.
+const no_body_taken = "colibri: a request with streamed.request needs a handler that declares on_body_taken (decision 208)";
+const no_body = "colibri: a request with streamed.response needs a handler that declares on_body (decision 208)";
 
 // Decision 163 ruling 3: a call of a route's context with a type the router did not lend.
 const values_type = "server.RequestContext.values: loop_check_test.Other asked, loop_check_test.Values held (decision 163)";
@@ -79,6 +82,8 @@ const cases = [_]Case{
     .{ .name = "halt_client_complete_in_handler", .ending = .halt, .message = complete_inside },
     .{ .name = "halt_client_run_in_handler", .ending = .halt, .message = run_inside },
     .{ .name = "halt_client_fetch_in_handler", .ending = .halt, .message = fetch_inside },
+    .{ .name = "halt_client_streamed_request", .ending = .halt, .message = no_body_taken },
+    .{ .name = "halt_client_streamed_response", .ending = .halt, .message = no_body },
     .{ .name = "halt_server_turn_in_route", .ending = .halt, .message = turn_inside },
     .{ .name = "halt_server_complete_in_route", .ending = .halt, .message = complete_inside },
     .{ .name = "halt_server_run_in_route", .ending = .halt, .message = run_inside },

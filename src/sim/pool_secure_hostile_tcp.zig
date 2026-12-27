@@ -22,6 +22,7 @@ const pool_hostile_peer = @import("pool_hostile_peer.zig");
 const pool_hostile_peer_h11 = @import("pool_hostile_peer_h11.zig");
 const pool_hostile_peer_h2 = @import("pool_hostile_peer_h2.zig");
 const pool_secure_hostile_world = @import("pool_secure_hostile_world.zig");
+const pool_hostile_program_request = @import("pool_hostile_program_request.zig");
 
 const limits = sim.constants.pool_hostile;
 const secure = sim.constants.pool_secure_hostile;
@@ -244,10 +245,9 @@ fn act(world: *World, server: *Server, connection: *Connection) Violation!Kind {
         .deliver => return deliver(world, server, session),
         .close => {
             if (world.honest() or !world.one_in(limits.close_one_in)) return .idle;
-            // The server closed its socket: the program read the end, and says so.
-            world.pool.transport_closed(server.handle);
+            // The server closed its socket: the program read the end or an error, and says so.
+            pool_hostile_program_request.end_transport(world, server.handle);
             world.drop_server(server);
-            world.counts.cut += 1;
             return .close;
         },
         .harm => return harm(world, server, session),
