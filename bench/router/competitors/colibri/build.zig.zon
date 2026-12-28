@@ -9,8 +9,8 @@
         // stdx at the commit colibri pins, so Zig gives both requests one package. The program
         // exports its vector `memset` (stdx's decision 41 as amended).
         .stdx = .{
-            .url = "git+https://github.com/c4milo/stdx#937b0c08aae906e23faf1b1b74473e686730ab12",
-            .hash = "stdx-0.14.0-BD60tkoIdAB6kNR6_pV4Gs5Ayq_Vyhj6sjDgEIryhWYr",
+            .url = "git+https://github.com/c4milo/stdx#67c0a255f1c8e0db6229997f31d69c56dcb13b4b",
+            .hash = "stdx-0.14.0-BD60tp1OdABHn-vyt_eZcY43fOyZPouNy_6_jUfqTbio",
         },
     },
     .paths = .{ "build.zig", "build.zig.zon", "main.zig", "routes.txt" },
