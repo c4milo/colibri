@@ -122,7 +122,7 @@ test "decision 115: the root exports the names design §8 steps 37, 42, 44 and 7
     // 1), and adds the seven types of the host's contract (decision 159). Step 44i re-exports
     // the modules `client` and `server` (decision 156 ruling 14). Step 73 re-exports the
     // fourteen other library modules, since the package exports `colibri` alone (decision 170).
-    // Step 122 re-exports `websocket` (decision 191), and step 146 `s3` (decision 201). Step 164
+    // Step 122 re-exports `websocket` (decision 191), and step 146 `s3` (decision 201). Step 165
     // re-exports `sigv4` (decision 210).
     // Step 156 adds `ServerOptions`, and renames the capacities of a client and an exporter (decision 207).
     // Step 148 adds the five names of the trace exporter (decision 203).

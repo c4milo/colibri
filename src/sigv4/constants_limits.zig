@@ -1,5 +1,5 @@
 //! The bounds colibri chose for `sigv4`, which size memory or bound a loop. Design §8 step 146 chose
-//! the first four values for `s3`, step 164 the others, and decision 210 records them. Ask the owner
+//! the first four values for `s3`, step 165 the others, and decision 210 records them. Ask the owner
 //! before changing one (CLAUDE.md): the test at the end pins each value.
 //! Decision 137 groups them, and `constants.zig` exports this file as `limits`.
 const std = @import("std");

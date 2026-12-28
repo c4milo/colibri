@@ -693,7 +693,8 @@ library.
 | <a id="step-161"></a>[161](design/steps/step-161.md) | Step 161 — the chapulin with the usual names, which takes a longer certificate list, 2026-12-27 |
 | <a id="step-162"></a>[162](design/steps/step-162.md) | Step 162 — the stdx that signs a certificate for a client, 2026-12-27 |
 | <a id="step-163"></a>[163](design/steps/step-163.md) | Step 163 — Unix sockets, and connections that the program accepted (decision 209), 2026-12-28 |
-| <a id="step-164"></a>[164](design/steps/step-164.md) | Step 164 — the `sigv4` module signs the requests of the services of AWS, and `s3` takes a session token (decision 210), 2026-12-28 |
+| <a id="step-164"></a>[164](design/steps/step-164.md) | Step 164 — the stdx that makes root certificates, 2026-12-28 |
+| <a id="step-165"></a>[165](design/steps/step-165.md) | Step 165 — the `sigv4` module signs the requests of the services of AWS, and `s3` takes a session token (decision 210), 2026-12-28 |
 
 ## 9. Test-only entry points
 

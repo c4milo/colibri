@@ -4,7 +4,7 @@
 
 The owner asked on 2026-12-28 for a program that manages resources of Amazon Web Services (AWS).
 On the same day the owner approved choice 1 and the change of `s3`'s `signed_fields_max` from 5 to 6.
-**The owner has not ruled the other choices.** Design §8 step 164 adopted them. This decision extends
+**The owner has not ruled the other choices.** Design §8 step 165 adopted them. This decision extends
 [decision 201](0201-colibri-signs-s3-requests.md), which signs the requests of S3 alone.
 
 AWS signs the requests of its services with one method, AWS Signature Version 4. S3 differs from the
