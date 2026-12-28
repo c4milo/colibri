@@ -695,6 +695,7 @@ library.
 | <a id="step-163"></a>[163](design/steps/step-163.md) | Step 163 — Unix sockets, and connections that the program accepted (decision 209), 2026-12-28 |
 | <a id="step-164"></a>[164](design/steps/step-164.md) | Step 164 — the stdx that makes root certificates, 2026-12-28 |
 | <a id="step-165"></a>[165](design/steps/step-165.md) | Step 165 — the `sigv4` module signs the requests of the services of AWS, and `s3` takes a session token (decision 210), 2026-12-28 |
+| <a id="step-166"></a>[166](design/steps/step-166.md) | Step 166 — a `fetch` reads the clock before its first turn, so a read timeout does not count the pause before it, 2026-12-28 |
 
 ## 9. Test-only entry points
 

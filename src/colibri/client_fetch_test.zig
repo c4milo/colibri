@@ -7,6 +7,7 @@ const client = @import("client");
 const testdata = @import("testdata");
 const support = @import("test_support.zig");
 const fixture = @import("client_test_support.zig");
+const client_loop = @import("client_loop.zig");
 
 const testing = std.testing;
 const test_client = &fixture.test_client;
@@ -24,11 +25,17 @@ const headers_len = 256;
 /// Starts the server over TLS, with a UDP socket when `udp` is set, and the client of `protocols`
 /// with `handler`.
 fn start(protocols: client.Protocols, udp: bool, counter: *support.Counter, handler: anytype) !void {
+    return start_within(.{}, protocols, udp, counter, handler);
+}
+
+/// Starts the server and the client as `start` does, with `timeouts`.
+fn start_within(timeouts: client.Timeouts, protocols: client.Protocols, udp: bool, counter: *support.Counter, handler: anytype) !void {
     try fixture.start_server(true, udp);
     errdefer fixture.stop_server();
     // Decision 175: the client draws from the context in its pool's TLS values.
     var pool = fixture.pool_config(protocols, true);
     pool.tls.?.crypto = counter.crypto();
+    pool.timeouts = timeouts;
     try test_client.init(&.{
         .destination = fixture.loopback(fixture.port()),
         .pool = pool,
@@ -161,4 +168,73 @@ test "decision 156 ruling 12: a cancelled exchange gives the handler no finished
     try testing.expectEqual(1, handler.finished);
     try testing.expect(handler.greeted());
     try testing.expectEqual(client.Result.pending, second.response.result);
+}
+
+test "decision 206: the read timeout of a fetch does not count the pause before the fetch" {
+    var counter: support.Counter = .{};
+    var handler: fixture.Handler = .{};
+    try start_within(.{ .read_ns = fixture.shorter_than_pause_ns }, .{ .h2 = false, .h3 = false }, false, &counter, &handler);
+    defer fixture.stop_server();
+    var watchdog: fixture.Watchdog = .{};
+    try watchdog.start();
+    defer watchdog.stop();
+    defer test_client.deinit();
+    try fetch_greeting();
+    try fixture.pause();
+    // The pool never sends a POST twice (RFC 9110 §9.2.2), so a retry cannot hide a timeout.
+    var body: [body_len]u8 = undefined;
+    const posted = try test_client.fetch(&.{ .path = "/echo", .request_body = note, .response_body = &body });
+    try testing.expectEqual(client.Result.response, posted.result);
+    try testing.expectEqualStrings(note, body[0..posted.body_len]);
+    try testing.expectEqual(1, handler.connections);
+}
+
+test "decision 206: the read timeout of a request in a run does not count the pause before the run" {
+    try post_after_fetch(.{ .read_ns = fixture.shorter_than_pause_ns }, .before_request, .run);
+}
+
+test "decision 206: the read timeout of a request does not count the pause before deinit runs it" {
+    try post_after_fetch(.{ .read_ns = fixture.shorter_than_pause_ns }, .before_request, .deinit);
+}
+
+test "decision 159: a run gives a request the answer that arrived before the run" {
+    try post_after_fetch(.{}, .after_request, .run);
+}
+
+/// Fetches the greeting, and then makes a POST with `request`, which `run` or `deinit` brings to its end.
+/// The client pauses before the POST, or once one pass of the loop sent it, so that the answer arrives in
+/// the pause.
+fn post_after_fetch(timeouts: client.Timeouts, pauses: enum { before_request, after_request }, ends: enum { run, deinit }) !void {
+    var counter: support.Counter = .{};
+    var handler: fixture.Handler = .{};
+    try start_within(timeouts, .{ .h2 = false, .h3 = false }, false, &counter, &handler);
+    defer fixture.stop_server();
+    var watchdog: fixture.Watchdog = .{};
+    try watchdog.start();
+    defer watchdog.stop();
+    const exchange = &handler.exchanges[0];
+    exchange.request = .{ .method = "POST", .path = "/echo", .body = note };
+    exchange.response = .{ .body = &exchange.body };
+    {
+        defer test_client.deinit();
+        try fetch_greeting();
+        if (pauses == .before_request) try fixture.pause();
+        _ = try test_client.request(&exchange.request, &exchange.response);
+        if (pauses == .after_request) {
+            try test_client.host.pass(test_client, client_loop);
+            try fixture.pause();
+        }
+        if (ends == .run) {
+            test_client.shutdown();
+            try test_client.run();
+        }
+    }
+    try testing.expectEqual(client.Result.response, exchange.response.result);
+    try testing.expectEqualStrings(note, exchange.response.body_received());
+}
+
+fn fetch_greeting() !void {
+    var body: [body_len]u8 = undefined;
+    const got = try test_client.fetch(&.{ .path = "/greeting", .response_body = &body });
+    try testing.expectEqual(client.Result.response, got.result);
 }

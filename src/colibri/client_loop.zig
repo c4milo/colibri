@@ -80,15 +80,17 @@ pub fn run_loop(state: anytype) !void {
     state.ran = true;
     defer state.host.close_open();
     // A `fetch` may have made the loop and started the run already.
+    defer if (state.begun) end(state);
     try begin(state);
-    defer end(state);
     try state.host.run(state, @This(), state);
 }
 
 /// Makes the loop of a `.private` client on the calling thread, and starts the run at the loop's
-/// first instant, unless a `fetch` did already (`client_fetch.zig`).
+/// first instant. When a `fetch` made it already (`client_fetch.zig`), one tick with no wait reads the
+/// clock and takes what arrived. The instant of the tick before is old when the program did other work
+/// since, and a timeout that starts at an old instant can end at once (decision 206).
 pub fn begin(state: anytype) !void {
-    if (state.begun) return;
+    if (state.begun) return state.host.poll(state, @This(), 0);
     const now_ns = try state.host.begin();
     state.begun = true;
     start(state, now_ns);
@@ -107,6 +109,7 @@ pub fn end(state: anytype) void {
 pub fn stop(state: anytype) void {
     if (!state.begun) return;
     state.shutdown();
+    begin(state) catch return end(state);
     state.host.run(state, @This(), state) catch {};
     end(state);
 }
