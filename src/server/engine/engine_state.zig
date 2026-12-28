@@ -5,8 +5,7 @@
 //! request ends with one `done` or `cancelled` before its connection's `ended` (INV-30). What a
 //! TCP slot does is in `engine_state_tcp.zig`, what a QUIC slot does in `engine_state_quic.zig`,
 //! what every slot does with its connection's events in `engine_state_events.zig`, and which address
-//! a connection's client has in `engine_client_address.zig`. `server.zig` does not export these files.
-//! Split out of `engine.zig` for length.
+//! a connection's client has in `engine_client_address.zig`. `server.zig` exports none of these files.
 const std = @import("std");
 const assert = std.debug.assert;
 const http = @import("http");
@@ -67,6 +66,7 @@ pub const Storage = struct {
     empty_read_ns: []?u64,
     empty_poll_ns: []?u64,
     client_addresses: []quic.PeerAddress,
+    accepted_user_data: []?u64,
     /// One entry for each TCP slot: the numbers of the TLS sessions no connection holds.
     tls_free: []u32,
     quic: []QuicConnection,
@@ -115,6 +115,8 @@ pub const State = struct {
     empty_poll_ns: []?u64,
     /// The address that `accept` got for each TCP slot's client, with no bytes for none (decision 200).
     client_addresses: []quic.PeerAddress,
+    /// The number that `accept` got for each TCP slot's connection, or null (decision 209).
+    accepted_user_data: []?u64,
     /// The TLS sessions of the TCP connections over TLS, from the program's buffer (decision 167).
     tls_sessions: engine_tls_sessions.TlsSessions,
     /// The configurations a TCP connection borrows, and the transports the engine serves.
@@ -147,7 +149,8 @@ pub const State = struct {
         assert(storage.quic.len == storage.quic_tables.len and storage.tcp.len == storage.send_outstanding.len);
         assert(storage.generations.len == storage.failed.len and storage.failed.len == storage.space.len);
         assert(storage.tcp.len == storage.empty_read_ns.len and storage.tcp.len == storage.tls_free.len);
-        assert(storage.tcp.len == storage.empty_poll_ns.len and storage.tcp.len == storage.client_addresses.len);
+        assert(storage.tcp.len == storage.empty_poll_ns.len);
+        assert(storage.tcp.len == storage.client_addresses.len and storage.tcp.len == storage.accepted_user_data.len);
         // Decision 167: a buffer of TLS sessions with no identity to serve them is a programmer
         // error.
         assert(config.tls != null or config.tls_buffer.len == 0);
@@ -161,6 +164,7 @@ pub const State = struct {
         state.empty_poll_ns = storage.empty_poll_ns;
         @memset(storage.empty_poll_ns, null);
         state.client_addresses = storage.client_addresses;
+        state.accepted_user_data = storage.accepted_user_data;
         state.tls_sessions.init(config.tls_buffer, storage.tls_free);
         state.tcp_configs = built.tcp;
         state.served = built.served;
@@ -392,6 +396,7 @@ pub const State = struct {
 
     /// The address of the connection's client (decision 200), or null.
     pub const client_address = engine_client_address.client_address;
+    pub const user_data_of_connection = engine_client_address.user_data_of_connection;
 
     /// Ends every connection once the requests it holds are answered, and starts no new one.
     /// `closed` follows once every connection has ended.

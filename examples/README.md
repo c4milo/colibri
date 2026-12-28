@@ -34,6 +34,7 @@ from the commit it pins.
 | [`colibri_server`](colibri_server) | `colibri.Server` and `colibri.Client` on colibri's own Rotor loop (`.private`): a route table on 127.0.0.1, GETs over h11, h2 and h3, `fetch`, `cancel`, `shutdown` and `deinit`. |
 | [`colibri_hosted`](colibri_hosted) | The `.hosted` kind: the program hosts a server and a client in memory, with `turn` and `complete`, rotates the ticket key with `set_ticket_key`, wakes a route that waits with `wake`, and gives a route the client's address. |
 | [`colibri_attached_rotor`](colibri_attached_rotor) | `colibri.Server` and `colibri.Client` on the program's own Rotor reactor (`.attached`), beside a timer and a long job of the program. |
+| [`colibri_unix_socket`](colibri_unix_socket) | HTTP/2 over Unix sockets: a server with `.host = null` takes the connections of two listeners with `add_connection`, a route reads `connection_user_data`, and clients connect with `unix_path`. |
 | [`server_exchange`](server_exchange) | One `server.Engine` over TCP and QUIC, with a `server.Router`: routes, path and query structs, middleware, `output_stream` and `sent_stream`, deadlines, `set_timeouts`, `h3_alternative` and `shutdown`. |
 | [`server_stream`](server_stream) | A stream route that answers a gRPC-shaped POST as its body arrives: `on_request`, `on_data`, `on_finished`, and `next`, `keep` and `ended` on the request body. |
 | [`server_form`](server_form) | Forms, in two programs: `server_form.zig` reads a body of `name=value` pairs and an upload by hand, with `http.MultipartReader` and `keep`, and `server_form_fields.zig` reads them by field name with a route's `.form`, whose `on_file` gets the file as it arrives (decision 180). |
@@ -64,8 +65,8 @@ Each example that runs over a link depends on it by path.
 ## The link
 
 colibri does no I/O, so a program brings its own sockets and its own event loop. Every example
-except `colibri_server` and `colibri_attached_rotor` opens no socket. Those two bind
-loopback ([decision 96](../docs/decisions/0096-examples-holds-programs-a-dependent-writes.md) as amended, and [decision 205](../docs/decisions/0205-a-server-and-a-client-join-the-programs-reactor.md)). The others run over the
+except `colibri_server`, `colibri_attached_rotor` and `colibri_unix_socket` opens no socket. The first two bind
+loopback, and the third one listens on Unix sockets ([decision 96](../docs/decisions/0096-examples-holds-programs-a-dependent-writes.md) as amended, and [decision 205](../docs/decisions/0205-a-server-and-a-client-join-the-programs-reactor.md) and [decision 209](../docs/decisions/0209-a-server-and-a-client-use-unix-sockets.md)). The others run over the
 links:
 
 - the client and the server each run on a Rotor loop of their own, in one process;

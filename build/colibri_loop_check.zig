@@ -40,6 +40,9 @@ const attached_no_fetch = "colibri: an .attached object has no fetch(); call req
 const attached_deinit = "colibri: deinit of an .attached object before stopped() (decision 159, rule 2)";
 const attached_full = "colibri: the program's reactor is full; give its Options.operations";
 const attached_h3_identity = "colibri: an .attached server for h3 alone needs Config.identity (decision 205)";
+const no_add_private = "colibri: a .private object has no add_connection(); use .attached (decision 209)";
+const no_add_hosted = "colibri: a .hosted object has no add_connection(); use .attached (decision 209)";
+const attached_h3_host = "colibri: an .attached server for h3 alone needs Config.host (decision 209)";
 const exporter_private = "colibri: a TraceExporter has no loop of its own; its reactor is .hosted or .attached (decision 205)";
 const attached_after_deinit = "colibri: a call on an .attached object after deinit() (decision 205)";
 
@@ -104,6 +107,9 @@ const cases = [_]Case{
     .{ .name = "attached_client_turn", .ending = .compile_error, .message = attached_no_turn, .file = attached_file },
     .{ .name = "attached_client_complete", .ending = .compile_error, .message = attached_no_complete, .file = attached_file },
     .{ .name = "private_exporter", .ending = .compile_error, .message = exporter_private, .file = attached_file },
+    .{ .name = "private_server_add_connection", .ending = .compile_error, .message = no_add_private, .file = attached_file },
+    .{ .name = "hosted_server_add_connection", .ending = .compile_error, .message = no_add_hosted, .file = attached_file },
+    .{ .name = "halt_attached_h3_without_host", .ending = .halt, .message = attached_h3_host, .file = attached_file },
     .{ .name = "halt_attached_deinit_early", .ending = .halt, .message = attached_deinit, .file = attached_file },
     .{ .name = "halt_attached_reactor_full", .ending = .halt, .message = attached_full, .file = attached_file },
     .{ .name = "halt_attached_after_deinit", .ending = .halt, .message = attached_after_deinit, .file = attached_file },
