@@ -35,7 +35,7 @@ pub fn websocket(
     return add(b, "websocket", core, http, stdx, target, optimize);
 }
 
-/// Decision 209: `sigv4` checks its fields with `http`, and signs with stdx's HMAC.
+/// Decision 210: `sigv4` checks its fields with `http`, and signs with stdx's HMAC.
 pub fn sigv4(
     b: *std.Build,
     core: *std.Build.Module,
@@ -47,7 +47,7 @@ pub fn sigv4(
     return add(b, "sigv4", core, http, stdx, target, optimize);
 }
 
-/// Decision 201: `s3` checks and encodes its fields with `http`, and signs with `sigv4` (decision 209).
+/// Decision 201: `s3` checks and encodes its fields with `http`, and signs with `sigv4` (decision 210).
 /// The caller sends the request with the protocol module that it chooses.
 pub fn s3(
     b: *std.Build,

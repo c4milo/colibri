@@ -63,6 +63,14 @@ pub const RequestContext = struct {
         return state.client_address(ctx.request_id.connection);
     }
 
+    /// The number that the program gave colibri with the request's connection (decision 209), such
+    /// as the index of the listener that took it. Null when the program gave none, over QUIC, once
+    /// the connection ended, and in a context that `init` made.
+    pub fn connection_user_data(ctx: *const RequestContext) ?u64 {
+        const state = ctx.engine_state orelse return null;
+        return state.user_data_of_connection(ctx.request_id.connection);
+    }
+
     /// The span of the request, as the parent of what the program does for it, such as a database
     /// query or a request to another service (decision 203). It stays with the program after the
     /// callback. Null when the route table has no `trace`, or its function gave null.
@@ -156,7 +164,7 @@ test "decision 115: a RequestContext's calls" {
     // `client_address` (decision 200). Step 148 adds `trace_context` and `join_trace` (decision
     // 203).
     try public_names.expect(RequestContext, &.{
-        "init", "id", "handle", "now_ns", "client_address", "trace_context", "join_trace", "values", "path", "query", "form",
+        "init", "id", "handle", "now_ns", "client_address", "connection_user_data", "trace_context", "join_trace", "values", "path", "query", "form",
     });
 }
 
@@ -204,6 +212,7 @@ test "decision 163: init gives a test a context that lends its values, and no pa
     // No engine holds the request, so the context knows no instant and no address.
     try testing.expectEqual(0, ctx.now_ns());
     try testing.expectEqual(null, ctx.client_address());
+    try testing.expectEqual(null, ctx.connection_user_data());
     // No router traces the request.
     ctx.join_trace("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
     try testing.expectEqual(null, ctx.trace_context());

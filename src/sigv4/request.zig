@@ -1,4 +1,4 @@
-//! One signed request to a service, in storage that the caller places (decision 209).
+//! One signed request to a service, in storage that the caller places (decision 210).
 //!
 //! The signature holds the method, the target, the program's headers, the host, the time, the session
 //! token and the hash of the body. A service refuses a request in which someone changed one of them.

@@ -1,5 +1,5 @@
 //! The values that AWS Signature Version 4 fixes for `sigv4`, which no one may change. The source is
-//! "Create a signed AWS API request" in the AWS IAM User Guide (decision 209).
+//! "Create a signed AWS API request" in the AWS IAM User Guide (decision 210).
 //! Decision 137 groups them, and `constants.zig` exports this file as `protocol`.
 const std = @import("std");
 const assert = std.debug.assert;

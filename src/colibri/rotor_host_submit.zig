@@ -67,6 +67,7 @@ fn submit_one(self: anytype, operation: rotor.Operation, cancelable: ?Cancelable
 fn submit_connect(self: anytype, id: host.OperationId, socket: host.SocketId, address: anytype) void {
     const index = @intFromEnum(socket);
     assert(self.states[index] == .closed);
+    if (self.unix_address) |*unix_address| return submit_connect_unix(self, id, socket, unix_address);
     self.addresses[index] = udp.rotor_address(address);
     const taken = rotor.sync.open_socket(self.addresses[index].family) catch |failure| {
         return self.refuse(id, .{ .failed = if (failure == error.AddressFamilyUnsupported) .family_unsupported else .other });
@@ -76,6 +77,14 @@ fn submit_connect(self: anytype, id: host.OperationId, socket: host.SocketId, ad
     self.opened(socket, taken);
     const data = user_data(id, .connect, socket, 0);
     submit_one(self, rotor.Operation.connect(data, taken, &self.addresses[index]), .{ .socket = socket, .id = id });
+}
+
+/// Connects `socket` to the Unix socket at `address` (decision 209). The host keeps the address in
+/// place until the event (Rotor's rule 3).
+fn submit_connect_unix(self: anytype, id: host.OperationId, socket: host.SocketId, address: *const rotor.UnixAddress) void {
+    const taken = rotor.sync.open_unix_socket() catch return self.refuse(id, .{ .failed = .other });
+    self.opened(socket, taken);
+    submit_one(self, rotor.Operation.connect_unix(user_data(id, .connect, socket, 0), taken, address), .{ .socket = socket, .id = id });
 }
 
 /// Closes `socket`. Rotor's close ends the socket's receive and send first. A connect whose socket

@@ -95,6 +95,7 @@ pub fn Engine(comptime capacity: Capacity) type {
         empty_read_ns: [capacity.tcp_connections]?u64,
         empty_poll_ns: [capacity.tcp_connections]?u64,
         client_addresses: [capacity.tcp_connections]quic.PeerAddress,
+        accepted_user_data: [capacity.tcp_connections]?u64,
         tls_free: [capacity.tcp_connections]u32,
         quic: [capacity.quic_connections]QuicConnection,
         pools: [capacity.quic_connections]Pool,
@@ -153,6 +154,7 @@ pub fn Engine(comptime capacity: Capacity) type {
                 .empty_read_ns = &engine.empty_read_ns,
                 .empty_poll_ns = &engine.empty_poll_ns,
                 .client_addresses = &engine.client_addresses,
+                .accepted_user_data = &engine.accepted_user_data,
                 .tls_free = &engine.tls_free,
                 .quic = &engine.quic,
                 .pools = &engine.storages,
@@ -373,6 +375,12 @@ pub fn Engine(comptime capacity: Capacity) type {
         pub fn client_address(engine: *Self, connection: ConnectionHandle) ?quic.PeerAddress {
             return engine.state.client_address(connection);
         }
+
+        /// The `user_data` that `accept` got for the connection (decision 209), or null when the
+        /// program gave none, over QUIC, and for the handle of an ended connection.
+        pub fn connection_user_data(engine: *Self, connection: ConnectionHandle) ?u64 {
+            return engine.state.user_data_of_connection(connection);
+        }
     };
 }
 
@@ -383,12 +391,13 @@ test "design §8 step 17f: the engine's public functions are the calls a program
     // Decision 158 ruling 6 adds `Accepted`, the type `accept` takes.
     // Design §8 step 79 adds `output_stream` and `sent_stream` (decision 176), and step 84
     // `expect_body` (decision 179 as amended). Step 125 adds `set_timer` (decision 192),
-    // and step 144 `wake` (decision 199). Step 145 adds `client_address` (decision 200).
+    // and step 144 `wake` (decision 199). Step 145 adds `client_address` (decision 200),
+    // and step 163 `connection_user_data` (decision 209).
     try public_names.expect(Engine(.{}), &.{
-        "Accepted",     "init",             "accept",         "receive",     "set_user_data",
-        "respond",      "write_body",       "write_trailers", "cancel",      "set_timer",
-        "wake",         "expect_body",      "shutdown",       "send_stream", "output_stream",
-        "sent_stream",  "transport_closed", "send_datagram",  "deadline_ns", "on_instant",
-        "set_timeouts", "server_name",      "client_address",
+        "Accepted",     "init",             "accept",         "receive",              "set_user_data",
+        "respond",      "write_body",       "write_trailers", "cancel",               "set_timer",
+        "wake",         "expect_body",      "shutdown",       "send_stream",          "output_stream",
+        "sent_stream",  "transport_closed", "send_datagram",  "deadline_ns",          "on_instant",
+        "set_timeouts", "server_name",      "client_address", "connection_user_data",
     });
 }

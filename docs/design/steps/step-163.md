@@ -1,69 +1,75 @@
-# Design §8 step 163: signed requests to the services of AWS, 2026-12-28
+# Design §8 step 163: Unix sockets, and connections that the program accepted, 2026-12-28
 
 [Design §8, the build plan](../../design.md#8-build-plan)
 
-A program that manages resources of Amazon Web Services (AWS) calls services such as the Cloud Control
-API. Each request needs AWS Signature Version 4, which `s3` computed for S3 alone. A program with
-short-lived credentials could not use `s3` either, because each request must carry their session token.
-This step adopts [decision 209](../../decisions/0209-colibri-signs-requests-to-aws-services.md), whose
-choices the owner has not ruled.
+This step adopts [decision 209](../../decisions/0209-a-server-and-a-client-use-unix-sockets.md). A program that serves
+its own Unix sockets, or connects to one, no longer needs an adapter of its own.
+
+![Before, a server bound one IP address. Now the program accepts on its Unix sockets and gives each connection to the server with a number, which a route reads.](step-163-unix-sockets.png)
 
 ## The change
 
-The names that a program reaches:
-
 | Name | What it does |
 | --- | --- |
-| `sigv4.Endpoint` | names a service, its region, the credentials and the crypto context |
-| `sigv4.Message` | holds the request that a program wants to sign |
-| `sigv4.Request` | holds one signed request: `sign`, `target`, `fields` and `client_headers` |
-| `sigv4.signature` | signs the requests of `s3`, which calls `sign` and names `Error` |
-| `s3.Endpoint.session_token` | holds the session token, null by default |
+| `Server.add_connection(socket, user_data)` | Serves a socket that the program accepted, on `.attached`. |
+| `Server.has_connection(added)` | Whether the server still holds that socket. |
+| `colibri.AddedConnection`, `colibri.AddConnectionError` | What `add_connection` returns: `ConnectionsFull` or `ShutDown` on an error. |
+| `Config.host = null` of an `.attached` server | Binds nothing. |
+| `ClientConfig.unix_path`, `error.UnixPathInvalid` | The Unix socket that a `.private` or an `.attached` client connects to. |
+| `server.Engine.Accepted.user_data`, `Engine.connection_user_data(connection)` | The number, for a program on the engine. |
+| `RequestContext.connection_user_data()` | The number, for a route. |
 
-- The signature, its time and their constants move from `s3` to `sigv4`. `s3.constants` loses
-  `calendar` and the constants of the signature. `s3.constants.limits` keeps the limits of the host, the
-  region and the key, with the same values.
-- `s3.constants.limits.signed_fields_max` goes from 5 to 6, for the token.
-- The graph gets the module `sigv4`, with edges to `core`, `http` and stdx, and the edge from `s3` to
-  `sigv4`.
-- The `rfc-citation` lint rule takes `AWS IAM User Guide, "<page>"`.
-- `build/modules_over_http.zig` adds `h11` too, because `build/modules.zig` had 500 lines.
+A program that uses none of them behaves as before.
+
+- `src/colibri/rotor_host_attached_added.zig` holds the two calls of the server.
+- `src/colibri/server_loop.zig` starts the connection. It does not take the slot that the accept in flight names.
+- `src/colibri/rotor_host_submit.zig` writes the connect to a path.
+- `examples/colibri_unix_socket/` serves two Unix sockets with one server.
 
 ## Tests
 
-- `src/sigv4/signature_test.zig` keeps the three signatures that AWS publishes.
-- `src/sigv4/request_test.zig` compares requests with the signatures that botocore 1.45.8 computed for
-  them: with a session token and without one, with a body, with an encoded path and with a query. Two of
-  them are `get-vanilla` and `post-sts-header-before` of AWS's test suite.
-- `src/s3/request_test.zig` compares a write and a read with a session token the same way.
-- `src/colibri/signed_request_client_test.zig` sends the requests of both modules through a
-  `client.ConnectionPool` over h11. Each signed field must go out once, with the value that was signed.
-- `examples/sigv4_request` signs a request of the Cloud Control API and sends it over h11 to a stand-in,
-  which checks no signature.
+`src/colibri/rotor_host_attached_unix_test.zig` runs a server and clients over Unix sockets on one reactor:
 
-No request went to AWS.
+- Two listeners, whose routes read two numbers. A full server refuses a third socket. A connection that ended frees
+  its slot, and the next connection there has its own number.
+- TLS over a Unix socket.
+- A server that also listens on 127.0.0.1, whose own connections have no number.
+- A path with no server, and a path that the system cannot hold.
+
+The tests of the engine hold the number to its connection, over TCP and QUIC. The hostile checks of the
+engine compare it for each connection, running or ended. `zig build colibri-loop-check` compiles each call that
+`.private` and `.hosted` refuse, and runs the halt of a server for HTTP/3 alone with no `host`.
 
 ## Mutations
 
-61 mutations, against `zig build test-sigv4` or `zig build test-s3`: all CAUGHT. No test can see that a
-call wipes the signing key, so no mutation covers it.
+Each row is one deliberate break. The unit tests of `server` or `colibri` ran after it.
 
-## The reviews
-
-- The code review found that docs/usage.md did not tell a program to keep the session token out of the
-  compression tables of h2 and h3. It names `never_indexed.headers` now.
-- The review of the design found that `s3` called three functions of `sigv4` in an order that it had to
-  know, and that two of them halted on a wrong value. One function, `sign`, replaces them, and it returns
-  an error.
-- The security review found nothing that a person could exploit.
+| Mutation | Result |
+| --- | --- |
+| The engine drops the number that `accept` got | CAUGHT |
+| A route's `connection_user_data` returns no number | CAUGHT |
+| A connection that ended keeps its number | CAUGHT |
+| `add_connection` takes the slot of the accept in flight | CAUGHT |
+| `add_connection` changes the number | CAUGHT |
+| A connection of the server's own listener gets a number | CAUGHT |
+| `add_connection` runs cleartext on a server with an identity | CAUGHT |
+| `add_connection` takes a socket after `shutdown` | CAUGHT |
+| `add_connection` asks for no turn | CAUGHT |
+| `has_connection` ignores which connection the value names | CAUGHT |
+| `has_connection` ignores that the socket closed | CAUGHT |
+| A server with `host = null` listens | CAUGHT |
+| A client ignores `unix_path` | CAUGHT |
+| A client with a `unix_path` offers HTTP/3 | CAUGHT |
+| A path that the system cannot hold gives another error | CAUGHT by the compiler, whose error set has no other name for it |
 
 ## Checks met
 
-Run in an x86-64 Linux container, on main's 4a9a19f with the change:
+On x86-64 Linux with 4 cores, 2026-12-28:
 
-- `zig build test`: passes, with the lint and the magic numbers.
-- `bash tools/doc_snippets.sh`: every Zig block is an excerpt of code that runs.
-- `zig build example-sigv4_request` and `zig build example-s3_object`: both pass.
-- A last commit moves each example's pin to the commit that holds `sigv4` (decision 181).
+- `zig build test` passed. It runs the lint, the unit tests, `colibri-loop-check`, `colibri-hosted-check` and the
+  simulator's checks.
+- `zig build examples` ran every example. `colibri_unix_socket` printed "2 services answered over h2, each on a Unix
+  socket of its own".
+- `tools/doc_snippets.sh` found every Zig block of the documents in code that runs.
 
-The tests did not run on macOS there, and `zig build verify` and the benchmarks did not run.
+No Mac ran the tests before the pull request opened.

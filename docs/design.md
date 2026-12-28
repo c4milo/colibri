@@ -96,7 +96,7 @@ testdata <- tls_keylog, sim_run, and the roots the tests of tls, server and clie
 | `h3` | HTTP/3 | `core`, `wire`, `http`, `qpack`, `quic`, `qlog` | 9114 |
 | `h11` | HTTP/1.1 ([decision 88](decisions/0088-colibri-builds-http11-as-h11-client.md)) | `core`, `http`, `tls_provider`, and stdx's decoders of the `gzip` and `deflate` codings ([decision 90](decisions/0090-the-compression-codecs-live-in-stdx.md)) | 9112 |
 | `websocket` | WebSocket after h11's upgrade: the frames, the fields of the opening handshake, the closing handshake, and `permessage-deflate` with no context takeover ([decision 191](decisions/0191-websocket-over-an-http11-upgrade.md)) | `core`, `http`, and stdx, of which it reads the DEFLATE coder, the UTF-8 check and `platform` | 6455, 7692 |
-| `sigv4` | The signature of a request to a service of Amazon Web Services, AWS Signature Version 4, with the session token of short-lived credentials ([decision 209](decisions/0209-colibri-signs-requests-to-aws-services.md)) | `core`, `http`, and stdx, whose `crypto` computes the signature | 3986, 9110, and the AWS IAM User Guide |
+| `sigv4` | The signature of a request to a service of Amazon Web Services, AWS Signature Version 4, with the session token of short-lived credentials ([decision 210](decisions/0210-colibri-signs-requests-to-aws-services.md)) | `core`, `http`, and stdx, whose `crypto` computes the signature | 3986, 9110, and the AWS IAM User Guide |
 | `s3` | The signed requests of S3, and what a program reads in their responses: the entity tag, the range, the keys of a listing and the code of an error ([decision 201](decisions/0201-colibri-signs-s3-requests.md)) | `core`, `http`, `sigv4`, which computes the signature, and stdx, whose `crypto.Context` the endpoint holds | 3986, 9110, and the Amazon S3 API Reference |
 | `tls` | TLS 1.3 over `stdx.crypto`, which is chapulin: colibri's values, converted once per chapulin object; record-mode sessions behind `tls_provider.Provider`; and QUIC sessions behind `tls_provider.QuicProvider` and `crypto.Suite` ([decisions 94, 97 and 174](decisions/0094-colibri-links-chapulin-as-its-tls.md)) | `tls_provider`, `crypto`, and stdx, whose `crypto` carries chapulin's TCP and QUIC objects, built `KEYLOG=off` | 9846, 7301, 9001 |
 | `dnssec` | DNSSEC's signature checks and DS digests over `stdx.crypto`'s TCP object, the one `tls` links ([decisions 142 and 174](decisions/0142-dnssecs-signature-checks-are-a-module.md)) | `core` for its tests' lists, and stdx, whose TCP object is built `DNSSEC=on` on arm64 and x86-64 | 4034, 3110, 4509, 5155, 5702, 6605, 8080 |
@@ -692,7 +692,8 @@ library.
 | <a id="step-160"></a>[160](design/steps/step-160.md) | Step 160 — a `colibri.Client` sends and reads a body in pieces (decision 208), 2026-12-26 |
 | <a id="step-161"></a>[161](design/steps/step-161.md) | Step 161 — the chapulin with the usual names, which takes a longer certificate list, 2026-12-27 |
 | <a id="step-162"></a>[162](design/steps/step-162.md) | Step 162 — the stdx that signs a certificate for a client, 2026-12-27 |
-| <a id="step-163"></a>[163](design/steps/step-163.md) | Step 163 — the `sigv4` module signs the requests of the services of AWS, and `s3` takes a session token (decision 209), 2026-12-28 |
+| <a id="step-163"></a>[163](design/steps/step-163.md) | Step 163 — Unix sockets, and connections that the program accepted (decision 209), 2026-12-28 |
+| <a id="step-164"></a>[164](design/steps/step-164.md) | Step 164 — the `sigv4` module signs the requests of the services of AWS, and `s3` takes a session token (decision 210), 2026-12-28 |
 
 ## 9. Test-only entry points
 

@@ -79,7 +79,7 @@ The key's 1,024 bytes and the page's 1,000 keys are S3's own.
 
 ## What stays unbuilt
 
-[Decision 209](0209-colibri-signs-requests-to-aws-services.md) adds the session token
+[Decision 210](0210-colibri-signs-requests-to-aws-services.md) adds the session token
 (`x-amz-security-token`), and moves the signature to the module `sigv4`.
 
 Each of these waits for a program that needs it: an upload in parts, a presigned URL, a bucket in the path, and `HeadObject`.

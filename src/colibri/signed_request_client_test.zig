@@ -1,6 +1,6 @@
 //! The test of `s3` and of `sigv4` with `client`: a `ConnectionPool` sends a signed request, and each
 //! field that the signature names goes out with the value that was signed. A service refuses the request
-//! otherwise. Neither module imports `client` (decisions 201 and 209), so the test is here.
+//! otherwise. Neither module imports `client` (decisions 201 and 210), so the test is here.
 const std = @import("std");
 const client = @import("client");
 const s3 = @import("s3");
@@ -96,7 +96,7 @@ test "decision 201: a pool sends each field of a read, a delete and a listing as
     try expect_signed_head(&request, "");
 }
 
-test "decision 209: a pool sends each field of a request to a service as the signature has it" {
+test "decision 210: a pool sends each field of a request to a service as the signature has it" {
     const store = endpoint();
     const service: sigv4.Endpoint = .{
         .host = store.host,

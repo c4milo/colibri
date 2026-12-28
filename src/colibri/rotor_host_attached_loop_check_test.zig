@@ -7,6 +7,7 @@
 //! - `halt_attached_deinit_early`: `deinit` before `stopped()` (decision 159, rule 2).
 //! - `halt_attached_reactor_full`: a reactor whose one operation the program itself took.
 //! - `halt_attached_after_deinit`: a call on an object that left the reactor.
+//! - `halt_attached_h3_without_host`: a server for h3 alone that binds no address (decision 209).
 //! - `halt_attached_h3_without_identity`: a server for h3 alone whose configuration names no identity.
 const std = @import("std");
 const colibri = @import("colibri");
@@ -105,6 +106,23 @@ const cases = struct {
 
     pub fn private_exporter() !void {
         _ = colibri.TraceExporter(.{ .reactor = .private });
+    }
+
+    pub fn private_server_add_connection() !void {
+        const private_server: *colibri.Server(.{ .reactor = .private }) = undefined;
+        _ = try private_server.add_connection(0, 0);
+    }
+
+    pub fn hosted_server_add_connection() !void {
+        const hosted_server: *colibri.Server(.{ .reactor = .hosted }) = undefined;
+        _ = try hosted_server.add_connection(0, 0);
+    }
+
+    pub fn halt_attached_h3_without_host() !void {
+        try reactor.init(&memory, &small);
+        const group = try reactor.reserve_scheduling_group(shares);
+        _ = try reactor.tick(&events, 0);
+        try h3_server.init(&.{ .loop = reactor.shared(), .group = group, .host = null, .identity = .{ .chain = "", .key = "" }, .unix_seconds = 0, .engine = .{ .cpu_features = .none() } }, &router, &context);
     }
 
     pub fn halt_attached_deinit_early() !void {

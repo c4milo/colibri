@@ -1,5 +1,5 @@
 //! The bounds colibri chose for `s3`, which size memory or bound a loop. Design §8 step 146 chose
-//! each value, and decision 201 records it. Decision 209 raises `signed_fields_max`. Ask the owner before
+//! each value, and decision 201 records it. Decision 210 raises `signed_fields_max`. Ask the owner before
 //! changing one (CLAUDE.md): the test at the end pins each value.
 //! Decision 137 groups them, and `constants.zig` exports this file as `limits`.
 const std = @import("std");
@@ -9,7 +9,7 @@ const signature = @import("sigv4").constants;
 const protocol = @import("constants_protocol.zig");
 
 /// The most bytes of the host with its bucket and its port, of a region's name, and of an access key's
-/// identifier and its secret. `sigv4` signs with them, so they are its limits (decision 209).
+/// identifier and its secret. `sigv4` signs with them, so they are its limits (decision 210).
 pub const host_len_max: usize = signature.limits.host_len_max;
 pub const region_len_max: usize = signature.limits.region_len_max;
 pub const access_key_id_len_max: usize = signature.limits.access_key_id_len_max;
@@ -58,7 +58,7 @@ comptime {
     assert(entity_tag_len_max <= limits.field_value_len_max);
 }
 
-test "decision 137: each limit holds the value that decisions 201 and 209 record" {
+test "decision 137: each limit holds the value that decisions 201 and 210 record" {
     const expectEqual = std.testing.expectEqual;
     try expectEqual(259, host_len_max);
     try expectEqual(64, region_len_max);

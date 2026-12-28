@@ -20,6 +20,7 @@ const errors = @import("errors.zig");
 const host = @import("host.zig");
 const erased = @import("erased.zig");
 const kinds = @import("server_kinds.zig");
+const added_connection = @import("rotor_host_attached_added.zig");
 
 const Identity = identity_module.Identity;
 
@@ -193,7 +194,7 @@ pub fn Server(comptime options: server_options.ServerOptions) type {
             wipe_keys(self);
         }
 
-        /// The port the server bound: the configured one, or the one the system chose for 0.
+        /// The port bound: the configured one, or the system's choice for 0. It halts when `host` is null.
         pub fn port(self: *const Self) u16 {
             comptime host.refuse(kind, .hosted, "colibri: a .hosted Server has no port(); its host bound the sockets (decision 159)");
             assert(self.host.bound_port != 0);
@@ -254,6 +255,25 @@ pub fn Server(comptime options: server_options.ServerOptions) type {
         pub fn set_ticket_key(self: *Self, key: *const [tls.constants.protocol.server_key_len]u8) void {
             if (self.engine_config.tls == null) return;
             identity_module.change_ticket_key(&self.identity, key);
+        }
+
+        /// Serves the connection of `socket`, which the program accepted with Rotor on a listener of its
+        /// own, such as one on a Unix socket (decision 209). The connection runs TLS when the server has an identity.
+        /// A route reads `user_data` with `RequestContext.connection_user_data`. The server owns the
+        /// socket from here and closes it. After an error the socket is still the program's. The program
+        /// calls it on the reactor's thread.
+        pub fn add_connection(self: *Self, socket: added_connection.Descriptor, user_data: u64) added_connection.AddConnectionError!added_connection.AddedConnection {
+            comptime host.require_attached(kind, "add_connection()");
+            const added = try added_connection.add(self, socket, user_data);
+            self.ask_turn();
+            return added;
+        }
+
+        /// Whether the server still holds the socket of `added`. It is false once the server closed the
+        /// socket, so a program that allows each of its listeners one connection may accept the next.
+        pub fn has_connection(self: *const Self, added: added_connection.AddedConnection) bool {
+            comptime host.require_attached(kind, "has_connection()");
+            return added_connection.has(self, added);
         }
 
         /// Asks the server to stop: it takes no new connection, ends each one it holds, and
@@ -462,6 +482,7 @@ test {
     _ = @import("rotor_host_server_test.zig");
     _ = @import("rotor_host_attached_test.zig");
     _ = @import("rotor_host_attached_quic_test.zig");
+    _ = @import("rotor_host_attached_unix_test.zig");
     _ = @import("rotor_host_attached_streams_test.zig");
     _ = @import("server_udp_test.zig");
     _ = @import("server_stream_test.zig");

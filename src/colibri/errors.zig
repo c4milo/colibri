@@ -58,4 +58,7 @@ pub const RunError = server.StartError || LoopError;
 
 /// A client's `init` failed: the pool refused its configuration, or the UDP socket did not open.
 /// The destination is a list of addresses, so no text is parsed (design §8 step 44g).
-pub const ClientInitError = client.StartError || DatagramBindError;
+pub const ClientInitError = client.StartError || DatagramBindError || error{
+    /// `unix_path` is empty, holds a zero byte, or is longer than the system's limit (decision 209).
+    UnixPathInvalid,
+};

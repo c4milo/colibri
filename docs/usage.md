@@ -164,7 +164,7 @@ const platform = stdx.platform;
 | `client` | Requests over h11, h2 and h3 behind one set of calls: `client.ConnectionPool` |
 | `h11`, `h2`, `h3` | HTTP/1.1 (RFC 9112), HTTP/2 (RFC 9113) and HTTP/3 (RFC 9114) |
 | `websocket` | WebSocket after h11's upgrade (RFC 6455): frames, the fields of the handshake, and `permessage-deflate` (RFC 7692) ([decision 191](decisions/0191-websocket-over-an-http11-upgrade.md)) |
-| `sigv4` | The signature of a request to a service of Amazon Web Services ([decision 209](decisions/0209-colibri-signs-requests-to-aws-services.md)) |
+| `sigv4` | The signature of a request to a service of Amazon Web Services ([decision 210](decisions/0210-colibri-signs-requests-to-aws-services.md)) |
 | `s3` | The signed requests of S3, the object storage protocol, and what their responses say ([decision 201](decisions/0201-colibri-signs-s3-requests.md)) |
 | `quic` | QUIC versions 1 and 2 (RFC 9000, 9001, 9002, 9369). It imports no HTTP module. |
 | `hpack`, `qpack` | Field compression for h2 (RFC 7541) and h3 (RFC 9204) |
@@ -553,6 +553,59 @@ const count = try reactor.tick(&events, tick_wait_ns_max);
 - A server that shuts down closes its listener as soon as no accept holds it. So the system refuses a new
   peer at once, while the server still answers the requests that it has.
 
+### Unix sockets
+
+A *Unix socket* is a socket with a path in the file system in place of an address. Only programs of the same
+computer can connect to it, and the permissions of the path say which ones. gRPC writes such an address as
+`unix:<path>`. The code here is from [`examples/colibri_unix_socket/main.zig`](../examples/colibri_unix_socket/main.zig)
+([decision 209](decisions/0209-a-server-and-a-client-use-unix-sockets.md)).
+
+A client connects to the path that you give it in place of `destination`:
+
+```zig
+.unix_path = listeners.path(index),
+```
+
+- Every connection of the client goes to that path, also after `set_destination`. A client with a `unix_path`
+  offers no HTTP/3.
+- `init` copies the path. It returns `error.UnixPathInvalid` when the path is empty or longer than the system
+  allows, which is about 100 bytes.
+- A `.private` client takes `unix_path` too.
+
+On the server's side, your program listens and accepts with Rotor. An `.attached` server then serves each socket
+that you give it:
+
+```zig
+connections[event.user_data] = try socket_server.add_connection(socket, event.user_data);
+```
+
+- The second argument is a number of yours. A route reads it with `ctx.connection_user_data()`:
+
+```zig
+const index = ctx.connection_user_data() orelse return error.NoService;
+const service = services[@intCast(index)];
+```
+
+- So with a listener for each client, a route knows which client calls it. The client cannot change the number.
+- The number is null for a connection of the server's own listener, for HTTP/3, and once the connection ended.
+- The socket comes from an accept of Rotor, which sets it up for the reactor.
+- After the call the server owns the socket, and closes it. After an error the socket is still yours.
+  `error.ConnectionsFull` says that each of the server's `tcp_connections` is in use, and `error.ShutDown` that you
+  called `shutdown`.
+- `add_connection` returns a value that names the connection. `has_connection` says whether the server still holds
+  its socket, so you can limit how many connections each listener has:
+
+```zig
+for (connections) |added| if (socket_server.has_connection(added.?)) return false;
+```
+
+- With `.host = null` in its configuration, the server binds no address, and has no `port()`. With a `host` it
+  serves both.
+- A connection runs TLS when the server has an identity, and cleartext otherwise.
+- `ctx.client_address()` is null for a Unix socket. The socket may also be a TCP one that your program accepted.
+- `add_connection` and `has_connection` do not compile on `.private` and `.hosted`. A `.hosted` server
+  gets each socket from its host.
+
 ## Host colibri on your own loop
 
 ```zig
@@ -715,6 +768,8 @@ program may change or free it after `init` returns ([decision
   h11 nor h2, or when the TLS stack refuses a session.
 - After a null `accept`, the program closes the socket.
 - `accept(.{})` runs TLS, and `accept(.{ .tls = false })` runs cleartext.
+- `accept(.{ .user_data = number })` gives the connection a number of yours, which
+  `connection_user_data` gives back to your program and to a route.
 - `accept(.{ .client_address = address })` also names the client's address, which `client_address`
   and the routes give back ("The client's address", below).
 - A cleartext connection speaks h2 when its first bytes are h2's preface, and h11 otherwise (RFC
@@ -1511,6 +1566,7 @@ The route table names the values' type as `.Values = Values`.
 | `trace_context()` | The `stdx.trace.Context` of the request's span, or null with none ([Traces](#traces)) | Always |
 | `join_trace(text)` | Nothing: it puts the request into the trace that `text` names ([Traces](#traces)) | Before the first `trace_context()` |
 | `client_address()` | The client's `server.Address`, or null when the program or its host gave none | While the connection lives |
+| `connection_user_data()` | The number that your program gave the connection ([Unix sockets](#unix-sockets)), or null | While the connection lives |
 | `values(T)` | A `*T` to the request's values, which start as `.{}` | The whole request |
 | `path(P)` | A `*const P` to the route's `.path` | The route's first call alone |
 | `query(Q)` | A `*const Q` to the route's `.query` | The route's first call alone |

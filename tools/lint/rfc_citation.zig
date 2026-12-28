@@ -20,7 +20,7 @@
 //!
 //! S3 and AWS Signature Version 4 have no RFC. A check that their documentation demands cites the page
 //! instead, as `S3 API Reference, "<page>"` (decision 201) or `AWS IAM User Guide, "<page>"` (decision
-//! 209), in the same places.
+//! 210), in the same places.
 //!
 //! Two kinds of error are not RFC rules, and the rule does not read them:
 //!
@@ -70,7 +70,7 @@ const section_mark = " §";
 const appendix_word = " Appendix ";
 
 /// What starts a citation of a page of AWS's documentation: the page's name follows (decisions 201 and
-/// 209).
+/// 210).
 const page_starts = [_][]const u8{ "S3 API Reference, \"", "AWS IAM User Guide, \"" };
 
 /// The comment marker a citation must follow on its line.

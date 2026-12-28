@@ -1,5 +1,5 @@
 //! The signature of a request, AWS Signature Version 4: `authorization` with four HMAC-SHA256 calls
-//! for its key, and one over a text that holds the hash of the request (decisions 201 and 209).
+//! for its key, and one over a text that holds the hash of the request (decisions 201 and 210).
 //!
 //! A service builds the same text from the request that it got. So each byte of the request that this
 //! file hashes must be a byte that goes on the wire, or follow from one.

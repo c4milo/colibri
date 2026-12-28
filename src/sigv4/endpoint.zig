@@ -1,4 +1,4 @@
-//! A service of Amazon Web Services in a region, and who signs the requests to it (decision 209).
+//! A service of Amazon Web Services in a region, and who signs the requests to it (decision 210).
 const stdx_crypto = @import("stdx").crypto;
 const http = @import("http");
 const constants = @import("constants.zig");

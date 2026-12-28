@@ -1,5 +1,5 @@
 //! AWS Signature Version 4, which signs the requests of the services of Amazon Web Services
-//! (decision 209, design §8 step 163). It signs one request in the caller's storage. It does no I/O,
+//! (decision 210, design §8 step 164). It signs one request in the caller's storage. It does no I/O,
 //! reads no clock and holds no key: the caller lends its credentials to each call, and sends the
 //! request with h11, h2, h3 or `client`. S3 signs its requests in its own way, and `s3` builds them.
 //!

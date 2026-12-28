@@ -83,6 +83,9 @@ pub const Violation = error{
     /// `client_address` gave another address than the client's, or one for a connection that ended
     /// (decision 200).
     ClientAddressWrong,
+    /// `connection_user_data` gave another number than the one of `accept`, or one for a connection
+    /// that ended (decision 209).
+    ConnectionUserDataWrong,
     /// In an honest seed a connection failed, was cut for a deadline or a limit, or lost a
     /// request for another reason than the program's `cancel`.
     HonestFailed,
@@ -131,6 +134,8 @@ pub const Peer = struct {
     handle: ConnectionHandle,
     /// The address that the program gave `accept` for the peer, or null for none.
     address: ?server.Address,
+    /// The number that the program gave `accept` for the peer's connection (decision 209).
+    user_data: ?u64,
     protocol: Protocol,
     /// Whether the program takes the connection's output.
     reads: bool,
@@ -158,6 +163,7 @@ pub const Peer = struct {
         peer.socket = .none;
         peer.handle = .{ .slot = 0, .generation = 0 };
         peer.address = null;
+        peer.user_data = null;
         peer.protocol = .h11;
         peer.reads = true;
         peer.in_place = false;

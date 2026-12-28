@@ -68,6 +68,11 @@ pub fn address_of(text: []const u8, port: u16) error{HostInvalid}!rotor.Address 
     };
 }
 
+/// The Rotor address of the Unix socket at `path`.
+pub fn unix_address_of(path: []const u8) rotor.UnixAddress.InitError!rotor.UnixAddress {
+    return .init(path);
+}
+
 /// The host of an object with `sockets_max` sockets and `operations_max` operations in flight, and
 /// a UDP socket when `datagrams` is set. Its calls are the free functions of this file and of
 /// `rotor_host_submit.zig`.
@@ -90,6 +95,8 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime da
         states: [sockets_max]SocketState,
         /// The peer that each connect reads until its event (Rotor's rule 3).
         addresses: [sockets_max]rotor.Address,
+        /// The Unix socket that each connect goes to in place of its address, or null (decision 209).
+        unix_address: ?rotor.UnixAddress,
         /// The operation on each socket that a cancel can name, a connect, an accept or a receive
         /// of datagrams, and its handle.
         cancelable: [sockets_max]host.OperationId,
@@ -108,6 +115,7 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime da
         pub const descriptor_of = host_descriptor_of;
         pub const open = host_open;
         pub const opened = host_opened;
+        pub const take = host_take;
         pub const close_open = host_close_open;
         pub const close_socket = host_close_socket;
         pub const close_ended = host_close_ended;
@@ -132,6 +140,7 @@ pub fn host_prepare(self: anytype) void {
     self.cancelable = @splat(@enumFromInt(0));
     self.handles = @splat(rotor.Handle.none);
     self.bound_port = 0;
+    self.unix_address = null;
 }
 
 /// Binds the listener `socket` on `text` and `port`, and keeps the port the system chose for port
@@ -339,12 +348,18 @@ fn result_of(self: anytype, tagged: Tagged, event: rotor.Event) host.Completion.
     };
 }
 
-/// Takes the socket an accept delivered into `socket`. TCP_NODELAY: a small response leaves at
-/// once (design §8 step 13f). A socket that refuses the option is served as it is, and so is one
-/// whose client's address the system does not give (decision 200).
-fn accepted(self: anytype, socket: host.SocketId, taken: rotor.Descriptor) host.Completion.Result {
+/// Records `taken`, a socket of a connection, as `socket`. TCP_NODELAY: a small response leaves at
+/// once (design §8 step 13f). A socket that refuses the option, as a Unix socket does, is served as
+/// it is.
+pub fn host_take(self: anytype, socket: host.SocketId, taken: rotor.Descriptor) void {
     rotor.sync.set_no_delay(taken, true) catch {};
     self.opened(socket, taken);
+}
+
+/// Takes the socket an accept delivered into `socket`. A socket whose client's address the system
+/// does not give is served too (decision 200).
+fn accepted(self: anytype, socket: host.SocketId, taken: rotor.Descriptor) host.Completion.Result {
+    self.take(socket, taken);
     const client_address = rotor_host_address.client_address(taken) orelse return .accepted;
     return .{ .accepted_from = client_address };
 }

@@ -42,19 +42,21 @@ pub const private = struct {
         // engine names, so the engine reads ECN whatever the program set.
         state.engine_config.ecn = true;
         // An `.attached` server with no TCP connection serves h3 alone (decision 205).
-        state.listening = state.sockets.len > 0;
+        const address: ?[]const u8 = config.host;
+        state.listening = state.sockets.len > 0 and address != null;
         state.datagram_segments = true;
         // Decision 161: `run` starts the engine at these Unix seconds, which its tickets carry.
         state.unix_seconds = config.unix_seconds;
         // A server that `init` does not return keeps no private key, cookie key or ticket key.
         errdefer server_module.wipe_keys(state);
         try load(state, config.identity, .{ .current = config.ticket_key, .previous = config.ticket_key_previous });
+        const text = address orelse return;
         const h3 = server_udp.served(quic_slots, config.identity != null);
         const datagram = @TypeOf(state.*).datagram;
         if (state.listening) {
-            try server_bind.bind(&state.host, listener, datagram, config.host, config.port, h3);
+            try server_bind.bind(&state.host, listener, datagram, text, config.port, h3);
         } else {
-            try state.host.bind_datagram(datagram, config.host, config.port);
+            try state.host.bind_datagram(datagram, text, config.port);
         }
         errdefer state.host.close_open();
         if (h3) server_udp.opened(state, state.host.bound_port);
@@ -79,7 +81,9 @@ pub const attached = struct {
         /// The scheduling group that the server's turns run in. Its shares decide how often they run
         /// while other groups of the reactor have work.
         group: rotor_host_attached.SchedulingGroup,
-        host: []const u8 = "127.0.0.1",
+        /// The address bound, as `ServerConfig.host`. Null binds nothing, and the server serves only
+        /// what `add_connection` gives it (decision 209).
+        host: ?[]const u8 = "127.0.0.1",
         port: u16 = 0,
         identity: ?Identity = null,
         /// The seconds since 1970 at `init`, when the server starts (decision 161).
@@ -103,6 +107,7 @@ pub const attached = struct {
         if (now_ns == 0) return error.LoopNotTicked;
         // RFC 9114 §3.1: h3 runs over QUIC, which needs TLS, so a server for h3 alone needs an identity.
         if (state.sockets.len == 0 and config.identity == null) @panic("colibri: an .attached server for h3 alone needs Config.identity (decision 205)");
+        if (state.sockets.len == 0 and config.host == null) @panic("colibri: an .attached server for h3 alone needs Config.host (decision 209)");
         try private.init(state, config, quic_slots);
         errdefer {
             state.host.close_open();

@@ -1,5 +1,5 @@
 //! The target of a request in the one form that a service and `sigv4` read the same way (decision
-//! 209).
+//! 210).
 //!
 //! A service normalizes the path and the query of the request that it got before it computes the
 //! signature. So `is_canonical` takes only a target that this leaves as it is, and a program gets an
