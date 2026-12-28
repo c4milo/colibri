@@ -123,6 +123,7 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime da
         pub const end = @import("rotor_host_end.zig").end;
         pub const run = host_run;
         pub const pass = host_pass;
+        pub const poll = host_poll;
         pub const submit_turn = host_submit_turn;
         pub const deliver_events = host_deliver_events;
         pub const submit = submit_module.submit;
@@ -261,6 +262,12 @@ fn host_run(self: anytype, run_context: anytype, comptime driver: type, state: a
 /// tick that waits as the turn asked, and a completion for each event.
 fn host_pass(self: anytype, run_context: anytype, comptime driver: type) errors.LoopError!void {
     const wait_ns = self.submit_turn(run_context, driver, self.loop.now_ns());
+    try self.poll(run_context, driver, wait_ns);
+}
+
+/// Ticks the loop for `wait_ns` at most, and gives the driver a completion for each event. The tick
+/// reads the clock, and the next turn is at that instant.
+fn host_poll(self: anytype, run_context: anytype, comptime driver: type, wait_ns: u64) errors.LoopError!void {
     const count = try self.loop.tick(&self.events, wait_ns);
     self.deliver_events(run_context, driver, self.events[0..count], self.loop.now_ns());
 }

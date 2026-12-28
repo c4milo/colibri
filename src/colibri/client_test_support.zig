@@ -57,6 +57,10 @@ pub const watchdog_ms = 8_000;
 /// Initial packets have doubled (RFC 9002 §6.2.1).
 pub const unanswered_quic_watchdog_ms = 30_000;
 const watchdog_step_ms = 50;
+/// How long `pause` waits.
+const pause_ms = 1_200;
+/// A read timeout shorter than `pause`. A server on 127.0.0.1 answers in much less time.
+pub const shorter_than_pause_ns: u64 = 1_000_000_000;
 
 const routes = .{
     .error_handler = on_error,
@@ -334,6 +338,12 @@ pub const Watchdog = struct {
         @panic("the client's run did not return");
     }
 };
+
+/// Waits as a program that does other work between two calls of the client.
+pub fn pause() !void {
+    var threaded: std.Io.Threaded = .init_single_threaded;
+    try threaded.io().sleep(.fromMilliseconds(pause_ms), .awake);
+}
 
 /// Runs the client with the handler of its `init` on this thread, under a watchdog.
 pub fn run() !void {
