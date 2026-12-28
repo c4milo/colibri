@@ -57,6 +57,7 @@ const files = struct {
     pub const rotor_host_end = if (rotor_present) @import("rotor_host_end.zig") else void;
     pub const rotor_host_entropy = if (rotor_present) @import("rotor_host_entropy.zig") else void;
     pub const rotor_host_attached = if (rotor_present) @import("rotor_host_attached.zig") else void;
+    pub const rotor_host_attached_added = @import("rotor_host_attached_added.zig");
     pub const rotor_host_attached_datagrams = if (rotor_present) @import("rotor_host_attached_datagrams.zig") else void;
     pub const rotor_host_submit = if (rotor_present) @import("rotor_host_submit.zig") else void;
     pub const rotor_host_udp = if (rotor_present) @import("rotor_host_udp.zig") else void;
@@ -82,6 +83,9 @@ pub const ServerConfig = files.server.ServerConfig;
 pub const Identity = files.identity.Identity;
 pub const InitError = files.server.InitError;
 pub const RunError = files.server.RunError;
+/// What an `.attached` server returns for a socket that the program accepted (decision 209).
+pub const AddedConnection = files.rotor_host_attached_added.AddedConnection;
+pub const AddConnectionError = files.rotor_host_attached_added.AddConnectionError;
 pub const Client = files.client.Client;
 pub const ClientOptions = files.client.ClientOptions;
 pub const ClientConfig = files.client.ClientConfig;
@@ -122,13 +126,13 @@ test "decision 115: the root exports the names design §8 steps 37, 42, 44 and 7
     // Step 148 adds the five names of the trace exporter (decision 203).
     const public_names = core.public_names;
     try public_names.expect(@This(), &.{
-        "core",                 "wire",                "http",               "tls_provider",   "tls",      "dnssec",
-        "crypto",               "qlog",                "hpack",              "qpack",          "quic",     "h2",
-        "h3",                   "h11",                 "websocket",          "s3",             "server",   "client",
-        "constants",            "Server",              "ServerOptions",      "ServerConfig",   "Identity", "InitError",
-        "RunError",             "Client",              "ClientOptions",      "ClientConfig",   "SocketId", "OperationId",
-        "Operation",            "Completion",          "Failure",            "Wait",           "Turn",     "TraceExporter",
-        "TraceExporterOptions", "TraceExporterConfig", "TraceExporterEvent", "TraceCollector",
+        "core",      "wire",            "http",                 "tls_provider",        "tls",                "dnssec",
+        "crypto",    "qlog",            "hpack",                "qpack",               "quic",               "h2",
+        "h3",        "h11",             "websocket",            "s3",                  "server",             "client",
+        "constants", "Server",          "ServerOptions",        "ServerConfig",        "Identity",           "InitError",
+        "RunError",  "AddedConnection", "AddConnectionError",   "Client",              "ClientOptions",      "ClientConfig",
+        "SocketId",  "OperationId",     "Operation",            "Completion",          "Failure",            "Wait",
+        "Turn",      "TraceExporter",   "TraceExporterOptions", "TraceExporterConfig", "TraceExporterEvent", "TraceCollector",
     });
     // Each re-export is the module itself, so a type has one identity by either path.
     const testing = @import("std").testing;
@@ -142,8 +146,8 @@ test "decision 115: the root exports the names design §8 steps 37, 42, 44 and 7
     };
     inline for (modules) |pair| try testing.expect(pair[0] == pair[1]);
     // The owner's ruling 7 of 2026-11-10 adds `InitError` (decision 159 as amended). Step 144 adds
-    // `wake` (decision 199).
-    const server_names = &.{ "InitError", "operations_max", "sockets_max", "listener", "datagram", "init", "deinit", "port", "run", "turn", "complete", "wake", "set_ticket_key", "shutdown", "stopped" };
+    // `wake` (decision 199), and step 163 `add_connection` and `has_connection` (decision 209).
+    const server_names = &.{ "InitError", "operations_max", "sockets_max", "listener", "datagram", "init", "deinit", "port", "run", "turn", "complete", "wake", "set_ticket_key", "add_connection", "has_connection", "shutdown", "stopped" };
     try public_names.expect(Server(.{ .reactor = .private }), server_names);
     try public_names.expect(Server(.{ .reactor = .hosted }), server_names);
     // Step 151 adds the kind `.attached` (decision 205).

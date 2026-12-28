@@ -28,7 +28,11 @@ pub const ClientConfig = struct {
     /// the origin's port: 443 for "https" unless the URI names another (RFC 9110 §4.2.2). The
     /// client looks up no name (decision 100). The program keeps `addresses` alive until the next
     /// `set_destination` or `deinit` (decision 156 ruling 11).
-    destination: client.Destination,
+    destination: client.Destination = kinds.no_destination,
+    /// The path of the server's Unix socket, or null to connect to `destination` over TCP (decision
+    /// 209). `init` copies it, and every connection of the client goes there. The program leaves
+    /// `destination` out. The client offers no h3, which runs over UDP.
+    unix_path: ?[]const u8 = null,
     /// What the pool starts from: the authority, the protocols, the TLS value, the codings and the
     /// timeouts. The TLS value holds the program's `stdx.crypto.Context`, whose source each TLS
     /// session and each QUIC connection draws from (decision 175). A client in cleartext draws

@@ -192,6 +192,8 @@ fn name(secure: *Secure) Violation!void {
     const handle = secure.live_datagram() orelse return;
     const address = world.engine.client_address(handle) orelse return error.ClientAddressWrong;
     if (engine_secure_hostile_datagram.peer_of(&address) == null) return error.ClientAddressWrong;
+    // No `accept` started the connection, so it has no number of the program's (decision 209).
+    if (world.engine.connection_user_data(handle) != null) return error.ConnectionUserDataWrong;
     const named = world.engine.server_name(handle) orelse return;
     if (!std.mem.eql(u8, named, identity.authority)) return error.ServerNameWrong;
     world.fold(tag_call, named.len);

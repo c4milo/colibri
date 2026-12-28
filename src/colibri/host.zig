@@ -44,6 +44,12 @@ pub fn require_hosted(comptime kind: ReactorKind, comptime call: []const u8) voi
     refuse(kind, .attached, "colibri: an .attached object has no " ++ call ++ "; the ticks of the program's reactor run it (decision 205)");
 }
 
+/// Stops the compile of `call`, which only `.attached` has.
+pub fn require_attached(comptime kind: ReactorKind, comptime call: []const u8) void {
+    refuse(kind, .private, "colibri: a .private object has no " ++ call ++ "; use .attached (decision 209)");
+    refuse(kind, .hosted, "colibri: a .hosted object has no " ++ call ++ "; use .attached (decision 209)");
+}
+
 /// Stops the compile for an object on Rotor in a build with no Rotor (decision 159). The build
 /// fetches Rotor, a lazy package, only for a build that asks for it.
 pub fn require_rotor(comptime kind: ReactorKind) void {

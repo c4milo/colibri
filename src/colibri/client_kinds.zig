@@ -17,6 +17,15 @@ const rotor_host_attached = @import("rotor_host_attached.zig");
 
 const Family = client_loop.Family;
 
+/// The destination of a configuration that names none, which only one with a `unix_path` may be.
+pub const no_destination: client.Destination = .{ .addresses = &.{}, .port = 0 };
+
+/// What the pool of a client on a Unix socket gets for an address: 0.0.0.0, which names no peer (RFC
+/// 1122 §3.2.1.3).
+const unix_destination: client.Destination = .{ .addresses = &.{.init(&@as([ipv4_len]u8, @splat(0)), 0)}, .port = unix_port };
+const ipv4_len = 4;
+const unix_port: u16 = 80;
+
 /// A client on colibri's own Rotor loop.
 pub const private = struct {
     pub const Config = client_module.ClientConfig;
@@ -40,8 +49,17 @@ pub const private = struct {
         // it halts on a datagram marked ECT(0), as a `colibri.Server` marks them.
         state.pool_config.ecn = true;
         state.datagram_segments = true;
+        if (config.unix_path) |path| return start_unix(state, path);
         try start_pool(state, config.destination);
         if (state.pool.offered.quic) try bind_families(state, &config.destination.addresses[0]);
+    }
+
+    /// Starts the pool of a client whose connections go to the Unix socket at `path` (decision 209).
+    /// The pool chooses among addresses, so it gets one that the host never dials.
+    fn start_unix(state: anytype, path: []const u8) InitError!void {
+        state.host.unix_address = rotor_host.unix_address_of(path) catch return error.UnixPathInvalid;
+        state.pool_config.protocols.h3 = false;
+        try start_pool(state, unix_destination);
     }
 
     /// Opens a UDP socket of the family of `first`, and one of the other family where the system
@@ -81,7 +99,9 @@ pub const attached = struct {
         /// The scheduling group that the client's turns run in. Its shares decide how often they run
         /// while other groups of the reactor have work.
         group: rotor_host_attached.SchedulingGroup,
-        destination: client.Destination,
+        destination: client.Destination = no_destination,
+        /// `ClientConfig.unix_path`.
+        unix_path: ?[]const u8 = null,
         pool: client.Config,
         /// The seconds since 1970 at `init`, when the client starts.
         unix_seconds: u64,
@@ -104,7 +124,7 @@ pub const attached = struct {
         if (now_ns == 0) return error.LoopNotTicked;
         state.latest_ns = now_ns;
         errdefer state.host.close_open();
-        try private.init(state, &.{ .destination = config.destination, .pool = config.pool, .unix_seconds = config.unix_seconds });
+        try private.init(state, &.{ .destination = config.destination, .unix_path = config.unix_path, .pool = config.pool, .unix_seconds = config.unix_seconds });
         client_loop.start(state, now_ns);
         try state.host.join(config.loop, config.group, state, client_loop, state.udp.served);
     }

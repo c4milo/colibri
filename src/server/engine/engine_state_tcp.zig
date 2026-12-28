@@ -32,6 +32,9 @@ pub const Accepted = struct {
     /// when the program does not know them (decision 200). colibri owns no socket, so it cannot
     /// ask. It gives the address to the program's routes, and reads no byte of it.
     client_address: ?PeerAddress = null,
+    /// A number of the program's, such as the index of the listener that took the socket, or null for
+    /// none (decision 209). colibri gives it to the program's routes, and does not interpret it.
+    user_data: ?u64 = null,
 };
 
 /// Bytes a TCP connection's socket read, which chapulin may open in place.
@@ -82,6 +85,7 @@ pub fn accept(state: *State, socket: Accepted, now_ns: u64) ?ConnectionHandle {
     state.space[slot] = 0;
     // A slot keeps no address of the connection before it.
     state.client_addresses[slot] = socket.client_address orelse .{};
+    state.accepted_user_data[slot] = socket.user_data;
     engine_state.touch(state, slot);
     return handle;
 }

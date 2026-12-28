@@ -30,6 +30,8 @@ const Waiting = @import("rotor_host_attached_datagrams.zig").Waiting;
 
 pub const SharedLoop = rotor.SharedLoop;
 pub const SchedulingGroup = rotor.SchedulingGroup;
+pub const Descriptor = rotor.Descriptor;
+pub const client_address = @import("rotor_host_address.zig").client_address;
 
 /// The units that a turn adds to the cost of its task at most: the most of one run, less the one
 /// that the task itself costs (Rotor's decision 30).
@@ -108,6 +110,7 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime sl
         descriptors: [sockets_max]rotor.Descriptor,
         states: [sockets_max]rotor_host.SocketState,
         addresses: [sockets_max]rotor.Address,
+        unix_address: ?rotor.UnixAddress,
         cancelable: [sockets_max]host.OperationId,
         handles: [sockets_max]rotor.Handle,
         refused: [written_max]host.Completion,
@@ -122,6 +125,7 @@ pub fn Host(comptime sockets_max: u16, comptime operations_max: u32, comptime sl
         pub const descriptor_of = rotor_host.host_descriptor_of;
         pub const open = rotor_host.host_open;
         pub const opened = rotor_host.host_opened;
+        pub const take = rotor_host.host_take;
         pub const close_open = rotor_host.host_close_open;
         pub const close_socket = rotor_host.host_close_socket;
         pub const close_ended = rotor_host.host_close_ended;

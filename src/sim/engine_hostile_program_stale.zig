@@ -55,13 +55,17 @@ fn by_handle(world: *World, drawn: Call) Violation!void {
             };
             return error.StaleCallTaken;
         },
-        .name => {
-            if (world.engine.server_name(handle) != null) return error.ServerNameWrong;
-            if (world.engine.client_address(handle) != null) return error.ClientAddressWrong;
-        },
+        .name => try name(world, handle),
         .receive => try receive(world, handle),
         else => unreachable,
     }
+}
+
+/// A connection that ended has no server name, no client address and no number of the program's.
+fn name(world: *World, handle: ConnectionHandle) Violation!void {
+    if (world.engine.server_name(handle) != null) return error.ServerNameWrong;
+    if (world.engine.client_address(handle) != null) return error.ClientAddressWrong;
+    if (world.engine.connection_user_data(handle) != null) return error.ConnectionUserDataWrong;
 }
 
 /// Bytes for a connection that ended are consumed and dropped, with no event of it.

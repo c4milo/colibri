@@ -225,8 +225,22 @@ fn on_accept(run: anytype, result: host.Completion.Result, now_ns: u64) void {
     assert(!socket.live);
     socket.open();
     // A server that is shutting down takes no connection.
-    if (state.shut_down or !pump.accept(run, index, state.engine_config.tls != null, client_address, now_ns)) socket.failed = true;
+    if (state.shut_down or !pump.accept(run, index, state.engine_config.tls != null, client_address, null, now_ns)) socket.failed = true;
     state.pending.set(index);
+}
+
+/// Starts the connection of a socket that the program accepted (decision 209), and returns the index
+/// of its entry. Null when no entry is free, or when the engine starts none.
+pub fn add_connection(run: anytype, client_address: ?server.Address, user_data: u64, now_ns: u64) ?usize {
+    const state = run;
+    const index = for (&state.sockets, 0..) |*socket, index| {
+        // The accept in flight delivers its socket into the entry that it named.
+        if (!socket.live and !(state.accepting and state.accept_into == index)) break index;
+    } else return null;
+    if (!pump.accept(run, index, state.engine_config.tls != null, client_address, user_data, now_ns)) return null;
+    state.sockets[index].open();
+    state.pending.set(index);
+    return index;
 }
 
 /// The index of an entry that can hold a socket. A full server reads each socket once, and then none

@@ -288,8 +288,9 @@ is added to the root and to the list in its test, which prints the name that dif
   be (decision 181). Each `build.zig.zon` fetches colibri by URL and hash, as `zig fetch --save`
   writes it, and each program imports `colibri` alone, as a dependent does (decision 170). They
   run on Rotor's loop over the in-memory links of `examples/harness/`, a package each depends on
-  by path, and every one opens no socket except two. `examples/colibri_server/` and
-  `examples/colibri_attached_rotor/` bind loopback through `colibri` (decisions 159 and 205). Each
+  by path, and every one opens no socket except three. `examples/colibri_server/` and
+  `examples/colibri_attached_rotor/` bind loopback through `colibri` (decisions 159 and 205), and
+  `examples/colibri_unix_socket/` listens on Unix sockets (decision 209). Each
   example over TLS has an identity of its own in its `tls/` folder, which
   `tools/h2_interop/tls_identity.go` minted. A project keeps its files at its folder's root, beside
   its `build.zig`, since the lint reads a `src/` folder as the library's.

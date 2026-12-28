@@ -31,6 +31,8 @@ const second_byte: u8 = 0x0b;
 const first_port: u16 = 50_001;
 const second_port: u16 = 50_002;
 const interface: u32 = 3;
+/// 0 is a number like each other one, such as the index of the first listener.
+const first_user_data: u64 = 0;
 const h11_get = "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n";
 /// The stream id of an h2 client's first request (RFC 9113 §5.1.1).
 const first_stream: u32 = 1;
@@ -39,11 +41,13 @@ const first_stream: u32 = 1;
 const App = struct {
     calls: usize = 0,
     client: ?PeerAddress = null,
+    user_data: ?u64 = null,
 };
 
 fn show(app: *App, ctx: *RequestContext, _: *const event.Request, response: *Response) !void {
     app.calls += 1;
     app.client = ctx.client_address();
+    app.user_data = ctx.connection_user_data();
     try response.end();
 }
 
@@ -127,6 +131,26 @@ test "decision 200: an ended connection has no address, and the slot's next one 
     try testing.expectEqual(null, engine.client_address(ended));
 }
 
+test "decision 209: a connection keeps the number that accept got, until it ends" {
+    try start_routes();
+    const first = engine.accept(.{ .tls = false, .user_data = first_user_data }, support.now_ns).?;
+    const second = engine.accept(.{ .tls = false, .user_data = std.math.maxInt(u64) }, support.now_ns).?;
+    try testing.expectEqual(first_user_data, engine.connection_user_data(first));
+    try testing.expectEqual(std.math.maxInt(u64), engine.connection_user_data(second));
+    _ = support.give(first, h11_get);
+    try testing.expectEqual(1, seen_app.calls);
+    try testing.expectEqual(first_user_data, seen_app.user_data);
+    engine.transport_closed(first);
+    support.collect();
+    try testing.expectEqual(null, engine.connection_user_data(first));
+    // Bounded: each slot but one is free, and the ended one is the last of them.
+    for (0..support.tcp_slots) |_| {
+        const later = engine.accept(.{ .tls = false }, support.now_ns).?;
+        try testing.expectEqual(null, engine.connection_user_data(later));
+        if (later.slot == first.slot) break;
+    } else return error.TestExpectedSlot;
+}
+
 /// The handle of the one QUIC connection of the test, after its request `number`.
 fn quic_handle(number: u64) event.ConnectionHandle {
     return quic_support.engine_support.id_of(number).connection;
@@ -143,6 +167,8 @@ test "decision 200: a route over h3 reads the address that the client's datagram
     try quic_support.pump(quic_support.rounds_default);
     try testing.expectEqual(1, seen_app.calls);
     try expect_address(quic_support.client_address(), seen_app.client);
+    // No `accept` starts a QUIC connection, so it has no number of the program's (decision 209).
+    try testing.expectEqual(null, seen_app.user_data);
 }
 
 test "RFC 9000 §9.3.1: a client that moved keeps its old address until it answers at the new one" {

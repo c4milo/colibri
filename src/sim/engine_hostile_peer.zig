@@ -115,6 +115,8 @@ pub fn connect_as(world: *World, peer: *Peer, drawn: engine_hostile_world.Engine
     assert(peer.socket == .none);
     var socket = drawn;
     socket.client_address = address_of(world);
+    // A number of its own for each connection, from 0 (decision 209).
+    socket.user_data = world.counts.accepted;
     const handle = world.engine.accept(socket, world.now_ns) orelse {
         if (!world.shut_down and world.holding() < limits.slots) return error.AcceptWrong;
         world.counts.accepts_refused += 1;
@@ -132,6 +134,7 @@ pub fn connect_as(world: *World, peer: *Peer, drawn: engine_hostile_world.Engine
     world.fold(tag_accept, @as(u64, @bitCast(handle)));
     start(world, peer, handle);
     peer.address = socket.client_address;
+    peer.user_data = socket.user_data;
 }
 
 /// The address of the next peer that connects: a port of its own for each, and none for one peer
