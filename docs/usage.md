@@ -164,6 +164,7 @@ const platform = stdx.platform;
 | `client` | Requests over h11, h2 and h3 behind one set of calls: `client.ConnectionPool` |
 | `h11`, `h2`, `h3` | HTTP/1.1 (RFC 9112), HTTP/2 (RFC 9113) and HTTP/3 (RFC 9114) |
 | `websocket` | WebSocket after h11's upgrade (RFC 6455): frames, the fields of the handshake, and `permessage-deflate` (RFC 7692) ([decision 191](decisions/0191-websocket-over-an-http11-upgrade.md)) |
+| `sigv4` | The signature of a request to a service of Amazon Web Services ([decision 210](decisions/0210-colibri-signs-requests-to-aws-services.md)) |
 | `s3` | The signed requests of S3, the object storage protocol, and what their responses say ([decision 201](decisions/0201-colibri-signs-s3-requests.md)) |
 | `quic` | QUIC versions 1 and 2 (RFC 9000, 9001, 9002, 9369). It imports no HTTP module. |
 | `hpack`, `qpack` | Field compression for h2 (RFC 7541) and h3 (RFC 9204) |
@@ -3176,8 +3177,9 @@ Then send `request.method`, `request.target()` and the fields. Which fields depe
 
 With a client, `authority` in its configuration must be `Endpoint.host`, and the body must have the
 length that you gave to `put`. The signature holds both, so a store refuses a request with another value.
-The client takes the fields in `never_indexed.headers` too, which keeps the signature out of the
-compression tables of h2 and h3.
+Give the fields in `never_indexed.headers`, and not in `headers`, when the client can use h2 or h3. That
+keeps the signature and the session token out of the compression tables of each hop.
+With `h2` or `h3` by itself, pass `.never_indexed` for `authorization` and `x-amz-security-token`.
 
 With `h11`:
 
@@ -3187,8 +3189,10 @@ var written = try client.write_request(&output, request.method, request.target()
 
 - `now` is the time in seconds since the Unix epoch. A store refuses a signature that is some minutes
   old, so build the request when you send it.
-- The fields are slices of the request, of the endpoint's host and of the condition's tag. Keep the
-  three in place until the head is sent.
+- The fields are slices of the request, of the endpoint's host and session token, and of the
+  condition's tag. Keep them in place until the head is sent.
+- With short-lived credentials, set `session_token` of the `Endpoint`. Each request then signs it and
+  carries it in `x-amz-security-token`. It is a secret, as the key is.
 - A write signs no hash of its content, so send it over TLS alone.
 - After an error, `fields()` and `client_headers()` are empty.
 
@@ -3207,6 +3211,71 @@ a file.
 
 `s3.response.is_truncated(body)` tells whether the store has more keys. It gives null for a body that is
 no whole listing, so do not take such a body for the last page. `s3.response.error_code(body)` gives the code of a refusal, such as `NoSuchKey`.
+
+## AWS requests
+
+`colibri.sigv4` signs requests to the services of Amazon Web Services (AWS Signature Version 4). For S3,
+use [`colibri.s3`](#s3). It does no I/O and sends nothing: you send the request over TLS with `h11`, `h2`,
+`h3`, `client.ConnectionPool` or `colibri.Client`. It takes the whole body at once, and does not support
+each service: [decision 210](decisions/0210-colibri-signs-requests-to-aws-services.md#what-stays-unbuilt)
+lists what is missing.
+[`examples/sigv4_request`](../examples/sigv4_request) is a whole client over `h11`.
+
+An `Endpoint` names the service and lends the credentials:
+
+```zig
+const endpoint: sigv4.Endpoint = .{
+    .host = "cloudcontrolapi.us-east-1.amazonaws.com",
+    .region = "us-east-1",
+    .service = "cloudcontrolapi",
+    .access_key_id = "ASIAIOSFODNN7EXAMPLE",
+    .secret_access_key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    .session_token = session_token,
+    .crypto = stdx.crypto.init(cpu_features, .init(&unused_stream, UnusedStream.fill)),
+};
+```
+
+- `service` is the service's name in the signature. It is not always the start of the host: Amazon SES
+  has the host `email.us-east-1.amazonaws.com` and the name `ses`.
+- `region` is the region in the signature. A service with one host for all regions still needs one, such
+  as `us-east-1` for IAM.
+- `session_token` comes with short-lived credentials, such as those of a role. Leave it out for a key
+  that has none.
+- colibri does not get the credentials and does not renew them. Your program does both.
+
+You place one `sigv4.Request`, and sign one request in it at a time:
+
+```zig
+try request.sign(&endpoint, now, &.{
+    .method = "POST",
+    .headers = &.{
+        .{ .name = "content-type", .value = "application/x-amz-json-1.0" },
+        .{ .name = "x-amz-target", .value = operation },
+    },
+    .body = body,
+});
+```
+
+Then send `request.method`, `request.target()`, the fields and the same body. The table of [S3](#s3)
+says which fields go to what sends them. With a client, `authority` in its configuration must be
+`Endpoint.host`. Give `request.client_headers()` in `never_indexed.headers`, because the session token is
+a secret. With `h2` or `h3` by itself, pass `.never_indexed` for each field that holds a secret.
+
+- `now` is the time in seconds since the Unix epoch. A service refuses a signature that is some minutes
+  old, so sign the request when you send it.
+- Give 8 headers at most, each name once and in lowercase. `sign` adds `content-length`, `host`,
+  `x-amz-date`, `x-amz-security-token` and `authorization`. It gives `error.InvalidHeader` for one of
+  these names, and for a value with a tab or with two spaces in a row.
+- `path` is "/" by default, holds the query too, and has 8,192 bytes at most. `sign` gives
+  `error.InvalidTarget` for a path in another form than this one, because the service would compute
+  another signature:
+  - Write each segment, name and value with `http.uri.write_encoded` and `.unreserved`.
+  - Write no segment that is ".", ".." or empty. The last one alone may be empty.
+  - Give each parameter a "=", also one with no value.
+  - Put the parameters in ascending order of name, and then of value.
+- The request keeps slices of the message, of the host and of the token. Keep them in place until the
+  head is sent.
+- After an error, `fields()` and `client_headers()` are empty.
 
 ## Traces
 

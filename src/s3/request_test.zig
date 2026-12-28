@@ -1,6 +1,6 @@
 //! `Request` against signatures that a second implementation computed: AWS Signature Version 4 in
-//! Python, from the S3 API Reference, which also gives the signatures of `signature_test.zig`. The
-//! read of a range is AWS's own example.
+//! Python, from the S3 API Reference. The read of a range is AWS's own example. botocore 1.45.8, the
+//! signer of AWS's own SDK for Python, computed the two with a session token.
 const std = @import("std");
 const constants = @import("constants.zig");
 const Endpoint = @import("endpoint.zig").Endpoint;
@@ -10,6 +10,7 @@ const support = @import("s3_test_support.zig");
 const testing = std.testing;
 const limits = constants.limits;
 const protocol = constants.protocol;
+const signature_protocol = @import("sigv4").constants.protocol;
 const now = support.unix_seconds;
 
 /// Checks the head, the names of its fields but `authorization`, and the signature.
@@ -68,13 +69,30 @@ test "the S3 API Reference: a read signs its range" {
     try testing.expectEqual(4, request.fields().len);
 }
 
+test "a request with short-lived credentials signs their token" {
+    var request: Request = undefined;
+    var endpoint = support.endpoint();
+    endpoint.session_token = support.session_token;
+    try request.put(&endpoint, now, "a b/\xc3\xa9.txt", 7, .absent);
+    try expect_request(&request, "PUT", "/a%20b/%C3%A9.txt", &.{
+        "content-length", "host", "if-none-match", "x-amz-content-sha256", "x-amz-date", "x-amz-security-token",
+    }, "Signature=1cd75d9524bab6e924aa91bbf843bd54a7de365e9e25430bb1e7b1e5fd61294e");
+    try testing.expectEqualStrings(support.session_token, request.fields()[5].value);
+    try expect_client_headers(&request, 2);
+
+    try request.get(&endpoint, now, "test.txt", .{ .offset = 0, .len = 10 });
+    try expect_request(&request, "GET", "/test.txt", &.{
+        "host", "range", "x-amz-content-sha256", "x-amz-date", "x-amz-security-token",
+    }, "Signature=4e01769661b363bbde2a16af7fd95e732d7a024eef8d4802387958cea3a97daf");
+}
+
 test "a delete signs the hash of no bytes" {
     var request: Request = undefined;
     try request.delete(&support.endpoint(), now, "test.txt");
     try expect_request(&request, "DELETE", "/test.txt", &.{
         "host", "x-amz-content-sha256", "x-amz-date",
     }, "Signature=6c438fd8462d72c52c853c21024341c13138927b9fa4d2863a4f639bc99f25fe");
-    try testing.expectEqualStrings(protocol.empty_payload_hash, request.fields()[1].value);
+    try testing.expectEqualStrings(signature_protocol.empty_payload_hash, request.fields()[1].value);
     try testing.expectEqualStrings(support.timestamp, request.fields()[2].value);
 }
 
@@ -109,8 +127,9 @@ test "the longest endpoint and the longest fields fit" {
     endpoint.region = "r" ** limits.region_len_max;
     endpoint.access_key_id = "k" ** limits.access_key_id_len_max;
     endpoint.secret_access_key = "s" ** limits.secret_access_key_len_max;
+    endpoint.session_token = support.session_token;
     const tag = "\"" ++ ("t" ** (limits.entity_tag_len_max - 2)) ++ "\"";
-    try request.put(&endpoint, protocol.unix_seconds_end - 1, "a", std.math.maxInt(u64), .{ .matches = tag });
+    try request.put(&endpoint, signature_protocol.unix_seconds_end - 1, "a", std.math.maxInt(u64), .{ .matches = tag });
     try request.put(&endpoint, now, "a", std.math.maxInt(u64), .absent);
     try testing.expectEqual(limits.fields_max, request.fields().len);
 }
@@ -130,7 +149,7 @@ test "each value that no request can hold is refused" {
     try expect_refused(error.InvalidKey, &request, request.put(&endpoint, now, "", 1, .none));
     try expect_refused(error.InvalidRange, &request, request.get(&endpoint, now, "a", .{ .offset = 0, .len = 0 }));
     try expect_refused(error.InvalidEntityTag, &request, request.put(&endpoint, now, "a", 1, .{ .matches = "9b2c" }));
-    try expect_refused(error.InvalidTime, &request, request.get(&endpoint, protocol.unix_seconds_end, "a", null));
+    try expect_refused(error.InvalidTime, &request, request.get(&endpoint, signature_protocol.unix_seconds_end, "a", null));
     try expect_refused(error.InvalidListing, &request, request.list(&endpoint, now, .{ .keys_max = 0 }));
     try expect_refused(error.InvalidListing, &request, request.list(&endpoint, now, .{ .keys_max = 1001 }));
     // A refusal clears the fields of the request before it.
@@ -157,6 +176,11 @@ test "an endpoint with an empty part, a part too long or a line's end is refused
     for ([_][]const u8{ "", "k\nx: y", "k" ** (limits.access_key_id_len_max + 1) }) |access_key_id| {
         var endpoint = support.endpoint();
         endpoint.access_key_id = access_key_id;
+        try expect_endpoint_refused(error.InvalidCredentials, endpoint);
+    }
+    for ([_][]const u8{ "", "t\r\nx: y" }) |token| {
+        var endpoint = support.endpoint();
+        endpoint.session_token = token;
         try expect_endpoint_refused(error.InvalidCredentials, endpoint);
     }
     for ([_][]const u8{ "", "s" ** (limits.secret_access_key_len_max + 1) }) |secret| {

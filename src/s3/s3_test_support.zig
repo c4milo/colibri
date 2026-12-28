@@ -10,6 +10,7 @@ pub const host = "examplebucket.s3.amazonaws.com";
 /// 2013-05-24T00:00:00Z, in seconds since the Unix epoch and as a signature writes it.
 pub const unix_seconds: u64 = 1_369_353_600;
 pub const timestamp = "20130524T000000Z";
+pub const session_token = "a/session+token==";
 
 pub fn endpoint() Endpoint {
     return .{

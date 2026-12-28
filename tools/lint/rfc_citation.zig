@@ -18,8 +18,9 @@
 //! `const`. A `return` alone inside braces is its own statement, and a `return` inside an argument
 //! starts at that argument, so the citation goes directly above either.
 //!
-//! S3 has no RFC. A check that its documentation demands cites the page instead, as `S3 API
-//! Reference, "<page>"` (decision 201), in the same places.
+//! S3 and AWS Signature Version 4 have no RFC. A check that their documentation demands cites the page
+//! instead, as `S3 API Reference, "<page>"` (decision 201) or `AWS IAM User Guide, "<page>"` (decision
+//! 210), in the same places.
 //!
 //! Two kinds of error are not RFC rules, and the rule does not read them:
 //!
@@ -68,8 +69,9 @@ const rfc_word = "RFC ";
 const section_mark = " §";
 const appendix_word = " Appendix ";
 
-/// What starts a citation of a page of the S3 API Reference: the page's name follows (decision 201).
-const s3_page_start = "S3 API Reference, \"";
+/// What starts a citation of a page of AWS's documentation: the page's name follows (decisions 201 and
+/// 210).
+const page_starts = [_][]const u8{ "S3 API Reference, \"", "AWS IAM User Guide, \"" };
 
 /// The comment marker a citation must follow on its line.
 const comment_marker = "//";
@@ -174,11 +176,12 @@ fn is_run_above_cited(source: []const u8, first_line: usize) bool {
     return run_cited;
 }
 
-/// True when `text` holds `RFC <digits> §<digit>`, `RFC <digits> Appendix <letter>` or `S3 API
-/// Reference, "<letter>`.
+/// True when `text` holds `RFC <digits> §<digit>`, `RFC <digits> Appendix <letter>`, or one
+/// of `page_starts` with a letter after it.
 fn has_citation(text: []const u8) bool {
-    if (std.mem.indexOf(u8, text, s3_page_start)) |found| {
-        const page = text[found + s3_page_start.len ..];
+    for (page_starts) |page_start| {
+        const found = std.mem.indexOf(u8, text, page_start) orelse continue;
+        const page = text[found + page_start.len ..];
         if (page.len > 0 and std.ascii.isAlphabetic(page[0])) return true;
     }
     var rest = text;

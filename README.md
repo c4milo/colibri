@@ -272,6 +272,7 @@ if (!std.mem.eql(u8, greeting, body[0..got.body_len])) return error.ResponseWron
 | Drive `server.Engine` or `client.ConnectionPool` yourself | [The server](docs/usage.md#the-server), [The client](docs/usage.md#the-client) | [`server_exchange`](examples/server_exchange), [`client_exchange`](examples/client_exchange) |
 | Use one protocol by itself | [h11](docs/usage.md#h11), [h2](docs/usage.md#h2) | [`h11_exchange`](examples/h11_exchange), [`h2_exchange`](examples/h2_exchange) |
 | Read and write the objects of an S3 store | [S3](docs/usage.md#s3) | [`s3_object`](examples/s3_object) |
+| Sign a request to a service of Amazon Web Services | [AWS requests](docs/usage.md#aws-requests) | [`sigv4_request`](examples/sigv4_request) |
 | Ask a client for a TLS certificate, or present one | [Client certificates](docs/usage.md#client-certificates) | [`client_certificate`](examples/client_certificate) |
 | Trace requests with OpenTelemetry | [Traces](docs/usage.md#traces) | [`server_trace`](examples/server_trace) |
 | Check a DNSSEC signature | [DNSSEC](docs/usage.md#dnssec) | [`dnssec_check`](examples/dnssec_check) |

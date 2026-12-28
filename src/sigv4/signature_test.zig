@@ -5,25 +5,31 @@ const std = @import("std");
 const http = @import("http");
 const constants = @import("constants.zig");
 const sign = @import("signature.zig").sign;
-const Signed = @import("signature.zig").Signed;
-const support = @import("s3_test_support.zig");
+const support = @import("sigv4_test_support.zig");
 
 const testing = std.testing;
 
-const date_field: http.Field = .{ .name = "x-amz-date", .value = support.timestamp };
+/// The time, the host and the key of the examples in the S3 API Reference.
+const s3_unix_seconds: u64 = 1_369_353_600;
+const s3_timestamp = "20130524T000000Z";
+const date_field: http.Field = .{ .name = "x-amz-date", .value = s3_timestamp };
 const hash_field: http.Field = .{ .name = "x-amz-content-sha256", .value = constants.protocol.empty_payload_hash };
-const host_field: http.Field = .{ .name = "host", .value = support.host };
+const host_field: http.Field = .{ .name = "host", .value = "examplebucket.s3.amazonaws.com" };
 
 fn expect_signature(expected: []const u8, path: []const u8, query: []const u8, fields: []const http.Field) !void {
+    var endpoint = support.endpoint();
+    endpoint.service = "s3";
+    endpoint.access_key_id = "AKIAIOSFODNN7EXAMPLE";
+    endpoint.secret_access_key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
     var buffer: [constants.limits.authorization_len_max]u8 = undefined;
-    const value = try sign(&buffer, &support.endpoint(), .{
+    var timestamp: [constants.protocol.timestamp_len]u8 = undefined;
+    const value = try sign(&timestamp, &buffer, &endpoint, s3_unix_seconds, .{
         .method = "GET",
         .path = path,
+        .path_encoding = .once,
         .query = query,
         .fields = fields,
         .payload_hash = constants.protocol.empty_payload_hash,
-        .timestamp = support.timestamp,
-        .service = "s3",
     });
     try testing.expectEqualStrings(expected, value[value.len - constants.protocol.sha256_hex_len ..]);
 }
@@ -44,21 +50,18 @@ test "the S3 API Reference: a read of a range, and a listing" {
 }
 
 test "AWS's test suite: the whole authorization of get-vanilla" {
-    var endpoint = support.endpoint();
-    endpoint.access_key_id = "AKIDEXAMPLE";
-    endpoint.secret_access_key = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
     var buffer: [constants.limits.authorization_len_max]u8 = undefined;
-    const value = try sign(&buffer, &endpoint, .{
+    var timestamp: [constants.protocol.timestamp_len]u8 = undefined;
+    const value = try sign(&timestamp, &buffer, &support.endpoint(), support.unix_seconds, .{
         .method = "GET",
         .path = "/",
+        .path_encoding = .twice,
         .query = "",
         .fields = &.{
-            .{ .name = "host", .value = "example.amazonaws.com" },
-            .{ .name = "x-amz-date", .value = "20150830T123600Z" },
+            .{ .name = "host", .value = support.host },
+            .{ .name = "x-amz-date", .value = support.timestamp },
         },
         .payload_hash = constants.protocol.empty_payload_hash,
-        .timestamp = "20150830T123600Z",
-        .service = "service",
     });
     try testing.expectEqualStrings(
         "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, " ++
@@ -66,4 +69,20 @@ test "AWS's test suite: the whole authorization of get-vanilla" {
             "Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31",
         value,
     );
+}
+
+test "a request with no field, or with more than the limit, is refused" {
+    const fields: [constants.limits.signed_fields_max + 1]http.Field = @splat(.{ .name = "a", .value = "b" });
+    for ([_][]const http.Field{ &.{}, &fields }) |refused| {
+        var buffer: [constants.limits.authorization_len_max]u8 = undefined;
+        var timestamp: [constants.protocol.timestamp_len]u8 = undefined;
+        try testing.expectError(error.Invalid, sign(&timestamp, &buffer, &support.endpoint(), support.unix_seconds, .{
+            .method = "GET",
+            .path = "/",
+            .path_encoding = .once,
+            .query = "",
+            .fields = refused,
+            .payload_hash = constants.protocol.empty_payload_hash,
+        }));
+    }
 }
