@@ -2,7 +2,7 @@
 //! Requests (AWS Signature Version 4)" part of the Amazon S3 API Reference, and the page of each
 //! request there (decision 201). `sigv4` has the values of the signature.
 //! Decision 137 groups them, and `constants.zig` exports this file as `protocol`.
-const signature = @import("sigv4").constants.protocol;
+const signature_protocol = @import("sigv4").constants.protocol;
 
 /// The service in the scope of a signature.
 pub const service = "s3";
@@ -17,15 +17,15 @@ pub const listed_keys_max: u32 = 1000;
 
 /// The names of the fields that the module writes and reads, each in lowercase as a signature needs.
 pub const names = struct {
-    pub const authorization = signature.names.authorization;
-    pub const content_length = signature.names.content_length;
+    pub const authorization = signature_protocol.names.authorization;
+    pub const content_length = signature_protocol.names.content_length;
     pub const content_range = "content-range";
     pub const content_sha256 = "x-amz-content-sha256";
-    pub const date = signature.names.date;
+    pub const date = signature_protocol.names.date;
     pub const entity_tag = "etag";
-    pub const host = signature.names.host;
+    pub const host = signature_protocol.names.host;
     pub const if_match = "if-match";
     pub const if_none_match = "if-none-match";
     pub const range = "range";
-    pub const security_token = signature.names.security_token;
+    pub const security_token = signature_protocol.names.security_token;
 };

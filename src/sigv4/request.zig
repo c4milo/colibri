@@ -49,6 +49,7 @@ pub const Request = struct {
     fields_buffer: [limits.fields_max]Field,
     fields_len: usize,
 
+    /// `NoSpaceLeft`, of `signature.Error`, tells that the names of the headers are too long together.
     pub const Error = signature.Error || error{
         /// The method is no token.
         InvalidMethod,
@@ -136,8 +137,7 @@ fn authorize(request: *Request, endpoint: *const Endpoint, unix_seconds: u64, bo
     });
 }
 
-/// RFC 9110 §8.6: a request states the length of its content, and also that it has none when its
-/// method gives a meaning to content.
+/// RFC 9110 §8.6: a request states the length of its content. A POST or a PUT with none states 0.
 fn has_content_length(message: *const Message) bool {
     if (message.body.len > 0) return true;
     const method = http.method.standard(message.method) orelse return false;
@@ -150,7 +150,7 @@ fn check_message(message: *const Message) Request.Error!void {
     const path = message.path;
     // AWS IAM User Guide, "Create a signed AWS API request": CanonicalUri and CanonicalQueryString.
     if (path.len > limits.target_len_max or !request_target.is_canonical(path)) return error.InvalidTarget;
-    // RFC 9110 §5.4: a sender may bound the fields of a request.
+    // RFC 9110 §5.4: no predefined limit, so colibri's limit applies.
     if (message.headers.len > limits.headers_max) return error.InvalidHeader;
     for (message.headers, 0..) |header, index| {
         // AWS IAM User Guide, "Create a signed AWS API request": CanonicalHeaders.

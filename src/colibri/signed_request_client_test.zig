@@ -41,7 +41,8 @@ fn halt(_: *anyopaque, _: []u8) void {
     @panic("a signature drew random bytes");
 }
 
-/// Sends `signed`, a `*const` of `s3.Request` or of `sigv4.Request`, with `body` through a new pool over h11, and gives the bytes that the pool writes.
+/// Sends an `s3.Request` or a `sigv4.Request` through a new pool over h11, and gives the bytes that the
+/// pool writes.
 fn send(signed: anytype, body: []const u8) ![]const u8 {
     config = .{ .authority = authority, .protocols = .{ .h2 = false, .h3 = false }, .cpu_features = .detect() };
     try pool.init(&pool_memory, &config, &.{ .addresses = &addresses, .port = port }, null);

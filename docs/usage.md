@@ -3179,6 +3179,7 @@ With a client, `authority` in its configuration must be `Endpoint.host`, and the
 length that you gave to `put`. The signature holds both, so a store refuses a request with another value.
 Give the fields in `never_indexed.headers`, and not in `headers`, when the client can use h2 or h3. That
 keeps the signature and the session token out of the compression tables of each hop.
+With `h2` or `h3` by itself, pass `.never_indexed` for `authorization` and `x-amz-security-token`.
 
 With `h11`:
 
@@ -3213,9 +3214,11 @@ no whole listing, so do not take such a body for the last page. `s3.response.err
 
 ## AWS requests
 
-`colibri.sigv4` signs a request to any service of Amazon Web Services but S3 (AWS Signature Version 4).
-For S3, use [`colibri.s3`](#s3). It does no I/O and sends nothing: you send the request over TLS with
-`h11`, `h2`, `h3`, `client.ConnectionPool` or `colibri.Client`.
+`colibri.sigv4` signs requests to the services of Amazon Web Services (AWS Signature Version 4). For S3,
+use [`colibri.s3`](#s3). It does no I/O and sends nothing: you send the request over TLS with `h11`, `h2`,
+`h3`, `client.ConnectionPool` or `colibri.Client`. It takes the whole body at once, and does not support
+each service: [decision 210](decisions/0210-colibri-signs-requests-to-aws-services.md#what-stays-unbuilt)
+lists what is missing.
 [`examples/sigv4_request`](../examples/sigv4_request) is a whole client over `h11`.
 
 An `Endpoint` names the service and lends the credentials:
@@ -3232,7 +3235,10 @@ const endpoint: sigv4.Endpoint = .{
 };
 ```
 
-- `service` is the name that the service signs with. It is not always the start of the host.
+- `service` is the service's name in the signature. It is not always the start of the host: Amazon SES
+  has the host `email.us-east-1.amazonaws.com` and the name `ses`.
+- `region` is the region in the signature. A service with one host for all regions still needs one, such
+  as `us-east-1` for IAM.
 - `session_token` comes with short-lived credentials, such as those of a role. Leave it out for a key
   that has none.
 - colibri does not get the credentials and does not renew them. Your program does both.
@@ -3252,16 +3258,21 @@ try request.sign(&endpoint, now, &.{
 
 Then send `request.method`, `request.target()`, the fields and the same body. The table of [S3](#s3)
 says which fields go to what sends them. With a client, `authority` in its configuration must be
-`Endpoint.host`. Give the fields in `never_indexed.headers`, because the session token is a secret.
+`Endpoint.host`. Give `request.client_headers()` in `never_indexed.headers`, because the session token is
+a secret. With `h2` or `h3` by itself, pass `.never_indexed` for each field that holds a secret.
 
 - `now` is the time in seconds since the Unix epoch. A service refuses a signature that is some minutes
   old, so sign the request when you send it.
-- The names of your headers are in lowercase. `sign` adds `content-length`, `host`, `x-amz-date`,
-  `x-amz-security-token` and `authorization`, and refuses a header with one of these names.
-- `path` is "/" by default. Write each segment, name and value with `http.uri.write_encoded` and
-  `.unreserved`. Give each parameter a "=", also one with no value, and put the parameters in ascending
-  order of name. `sign` gives `error.InvalidTarget` for a path in another form, because the service would
-  compute another signature.
+- Give 8 headers at most, each name once and in lowercase. `sign` adds `content-length`, `host`,
+  `x-amz-date`, `x-amz-security-token` and `authorization`. It gives `error.InvalidHeader` for one of
+  these names, and for a value with a tab or with two spaces in a row.
+- `path` is "/" by default, holds the query too, and has 8,192 bytes at most. `sign` gives
+  `error.InvalidTarget` for a path in another form than this one, because the service would compute
+  another signature:
+  - Write each segment, name and value with `http.uri.write_encoded` and `.unreserved`.
+  - Write no segment that is ".", ".." or empty. The last one alone may be empty.
+  - Give each parameter a "=", also one with no value.
+  - Put the parameters in ascending order of name, and then of value.
 - The request keeps slices of the message, of the host and of the token. Keep them in place until the
   head is sent.
 - After an error, `fields()` and `client_headers()` are empty.

@@ -37,8 +37,7 @@ carries it in `x-amz-security-token`.
 "Create a signed AWS API request" in the
 [AWS IAM User Guide](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-create-signed-request.html).
 A check that it demands cites `AWS IAM User Guide, "<page>"`, which the `rfc-citation` lint rule takes.
-Non-negotiable 10 does not list this source or that of decision 201. The owner's ruling decides whether
-it does.
+Non-negotiable 10 does not list this source or that of decision 201, and the owner has not ruled on it.
 
 The page does not say that a service other than S3 encodes the path twice. The output of botocore, the
 signer of AWS's SDK for Python, shows it. The tests compare signatures with that output. Nobody read the

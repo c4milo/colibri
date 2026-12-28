@@ -167,7 +167,7 @@ fn expect_refused(expected: Request.Error, endpoint: *const Endpoint, unix_secon
     try testing.expectEqual(0, request.client_headers().len);
 }
 
-test "a message that no service signs the same way is refused" {
+test "each message and each time that sign refuses leaves no field" {
     const endpoint = support.endpoint();
     for ([_][]const u8{ "", "GET ", "GET\n/" }) |method| {
         try expect_refused(error.InvalidMethod, &endpoint, now, &.{ .method = method });

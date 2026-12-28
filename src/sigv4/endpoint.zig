@@ -11,8 +11,8 @@ pub const Endpoint = struct {
     /// The host of the service, such as `cloudcontrolapi.us-east-1.amazonaws.com`, with a port when it
     /// is not the scheme's (RFC 9110 §7.2).
     host: []const u8,
-    /// The region in the signature, such as `us-east-1`. A service with one host for all regions, such
-    /// as IAM, names the region that it takes.
+    /// The region in the signature, such as `us-east-1`. A service with one host for all regions still
+    /// needs one, such as `us-east-1` for IAM.
     region: []const u8,
     /// The name of the service in the signature, such as `cloudcontrolapi`, `ec2` or `sts`. Some
     /// services sign with a name that their host does not have. `s3` signs the requests of S3, whose
@@ -31,8 +31,8 @@ pub const Endpoint = struct {
 pub const Error = error{
     /// The host is empty, too long, or no `uri-host [ ":" port ]`.
     InvalidHost,
-    /// The region, the service or a part of the key is empty, longer than its limit, or has a byte
-    /// that no field value holds. So does a session token.
+    /// The region, the service or a part of the key is empty or longer than its limit, or the session
+    /// token is empty. Or one of them, but not the secret key, is no field value.
     InvalidCredentials,
 };
 

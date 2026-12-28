@@ -8,11 +8,7 @@ const std = @import("std");
 const core = @import("core");
 const http = @import("http");
 
-/// Whether `target` is a path, and "?" with a query when it has one, where:
-/// - each byte of a segment, a name or a value is as `http.uri.write_encoded` writes it with
-///   `.unreserved`;
-/// - no segment is ".", ".." or empty, but the last one may be empty;
-/// - each parameter has a "=", and the parameters are in ascending order of name and then of value.
+/// Whether `target` is in the form that `request.Message.path` states.
 pub fn is_canonical(target: []const u8) bool {
     const path, const query = split(target);
     if (!is_canonical_path(path)) return false;

@@ -50,20 +50,18 @@ call wipes the signing key, so no mutation covers it.
 
 ## The reviews
 
-- The code review found that docs/usage.md did not tell a program to keep the session token out of the
-  compression tables of h2 and h3. It names `never_indexed.headers` now.
-- The review of the design found that `s3` called three functions of `sigv4` in an order that it had to
-  know, and that two of them halted on a wrong value. One function, `sign`, replaces them, and it returns
-  an error.
-- The security review found nothing that a person could exploit.
+- docs/usage.md did not tell a program to keep the session token out of the compression tables of h2 and
+  h3. It does now.
+- `s3` called three functions of `sigv4` in an order that it had to know. One function, `sign`, replaces
+  them, and it returns an error where two of them halted.
 
 ## Checks met
 
-Run in an x86-64 Linux container, on main's 4a9a19f with the change:
+Run in an x86-64 Linux container, after the merge of main's 6249e10:
 
-- `zig build test`: passes, with the lint and the magic numbers.
+- `zig build test`: passes.
 - `bash tools/doc_snippets.sh`: every Zig block is an excerpt of code that runs.
-- `zig build example-sigv4_request` and `zig build example-s3_object`: both pass.
-- A last commit moves each example's pin to the commit that holds `sigv4` (decision 181).
+- `bash tools/examples_fetch_check.sh sigv4_request s3_object colibri_unix_socket`: each one fetches
+  colibri at its pin and passes.
 
-The tests did not run on macOS there, and `zig build verify` and the benchmarks did not run.
+No Mac ran the tests. `zig build verify` and the benchmarks did not run.

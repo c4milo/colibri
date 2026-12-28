@@ -17,5 +17,6 @@ Inside colibri's tree, run it against the tree instead, from the root:
 zig build example-sigv4_request
 ```
 
-The example checks what arrived byte for byte, and fails with an error otherwise. Each file's `//!`
+The example checks the body and the headers that arrived, but not the signature, and fails with an error
+otherwise. Each file's `//!`
 header says what it does, step by step.
