@@ -125,6 +125,17 @@ test "rfc-citation takes a page of the S3 API Reference, and refuses one with no
     , &.{ message("One"), message("Two") });
 }
 
+test "rfc-citation takes a page of the AWS IAM User Guide, and refuses one with no name" {
+    try expect_findings("src/sigv4/request.zig",
+        \\pub fn check(token: []const u8) !void {
+        \\    // AWS IAM User Guide, "Create a signed AWS API request": the field holds the token.
+        \\    if (token.len == 0) return error.Empty;
+        \\    // AWS IAM User Guide, "": no page.
+        \\    if (token.len == 1) return error.One;
+        \\}
+    , &.{message("One")});
+}
+
 test "rfc-citation reads neither operational errors, test errors nor test blocks" {
     try expect_findings("src/core/reader.zig",
         \\pub fn take(self: *Reader, len: usize) ![]const u8 {

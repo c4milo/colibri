@@ -18,8 +18,6 @@ const files = struct {
     pub const listing = @import("listing.zig");
     pub const object_range = @import("object_range.zig");
     pub const request = @import("request.zig");
-    pub const signature = @import("signature.zig");
-    pub const signing_time = @import("signing_time.zig");
     pub const xml_text = @import("xml_text.zig");
 };
 
@@ -68,6 +66,5 @@ test "decision 115: the root exports the names code outside the module uses" {
 test {
     std.testing.refAllDecls(files);
     _ = @import("request_test.zig");
-    _ = @import("signature_test.zig");
     _ = constants;
 }
