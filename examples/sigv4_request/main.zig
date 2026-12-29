@@ -9,9 +9,9 @@
 //! the query. A database with IAM authentication takes that text as the password.
 //!
 //! The program checks that the service got the operation, the session token, a signature and the whole
-//! body, that the client got a 200, and that the password holds the request
-//! and a signature. Anything else exits with an error, which is how `zig build
-//! examples` and CI know the example still works.
+//! body. It also checks that the client got a 200, and that the password holds the request and a
+//! signature. Anything else exits with an error, which is how `zig build examples` and CI know the
+//! example still works.
 //!
 //! Run it with `zig build example-sigv4_request`, or every example with `zig build examples`.
 const std = @import("std");
@@ -30,7 +30,7 @@ comptime {
 
 /// The bytes one side writes before it sends them.
 const output_len = 16 * 1024;
-/// Enough for this password. A real session token is longer, and needs a larger buffer.
+/// Enough for this password. A real session token is longer, and can need a larger buffer.
 const password_len_max = 4 * 1024;
 /// Calls to `receive` that a side makes for one message before the example gives up.
 const receive_calls_max = 16;

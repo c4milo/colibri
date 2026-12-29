@@ -36,8 +36,8 @@ pub const Error = signature.Error || error{
 /// Signs a GET with no body at `unix_seconds`, and returns its URL, a slice of `buffer`, with the signature
 /// in the query. The signature holds the host and no other header.
 ///
-/// The URL is a secret, because it gives access and holds the session token. `NoSpaceLeft` tells that
-/// `buffer` is too short: encoding can make a session token three times as long.
+/// The URL is a secret, because it gives access. It also holds the session token, when there is one.
+/// `NoSpaceLeft` tells that `buffer` is too short: encoding can make a session token three times as long.
 pub fn presign(buffer: []u8, endpoint: *const Endpoint, unix_seconds: u64, options: PresignOptions) Error![]const u8 {
     for (protocol.s3_services) |service| {
         // AWS IAM User Guide, "Create a signed AWS API request": S3 takes the text UNSIGNED-PAYLOAD.

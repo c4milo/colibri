@@ -3301,8 +3301,11 @@ return url["https://".len..];
   `error.InvalidTarget`.
 - `expires_seconds` is 1 to 604,800, which is 7 days. RDS takes a password for 15 minutes. A request that
   short-lived credentials signed also ends when they do.
-- The URL is a secret: whoever has it can send the request, and it holds the session token.
-- Give a buffer for the host, `path`, the session token at three times its length, and 1 KiB for the rest.
+- The URL is a secret: whoever has it can send the request. It also holds the session token, when there
+  is one.
+- `presign` does not encode `path`. Encode each value that comes from outside the program, such as the name
+  of a user, or it can add a parameter.
+- Give a buffer for the host, `path`, the session token at three times its length, and 2 KiB for the rest.
   `presign` gives `error.NoSpaceLeft` when the URL does not fit.
 - `presign` puts the session token in the signature. A service that wants it outside, such as AWS IoT,
   refuses the request.

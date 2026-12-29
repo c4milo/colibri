@@ -28,8 +28,8 @@ No request went to AWS.
 
 ## Mutations
 
-26 mutations, against `zig build test-sigv4`. One, a longer limit of seven days, was NOT CAUGHT until a
-test named its value. All are CAUGHT now.
+26 mutations, against `zig build test-sigv4`. One of them raised the limit of seven days, and was NOT
+CAUGHT until a test named the limit's value. All are CAUGHT now.
 
 ## Checks met
 

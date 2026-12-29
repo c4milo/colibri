@@ -49,7 +49,7 @@ with the output of botocore. Nobody read the source of botocore.
 
 Each one waits for a program that needs it:
 
-- another method than GET
+- a method other than GET
 - a signed header beside the host
 - a presigned URL of S3
-- a service that wants the token outside the signature, such as AWS IoT.
+- a service that wants the token outside the signature, such as AWS IoT
