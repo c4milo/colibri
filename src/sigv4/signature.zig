@@ -1,5 +1,6 @@
-//! The signature of a request, AWS Signature Version 4: `authorization` with four HMAC-SHA256 calls
-//! for its key, and one over a text that holds the hash of the request (decisions 201 and 210).
+//! The signature of a request, AWS Signature Version 4: four HMAC-SHA256 calls for its key, and one
+//! over a text that holds the hash of the request (decisions 201, 210 and 212). `sign` writes it as
+//! `authorization`, and `presign.zig` writes it in the query.
 //!
 //! A service builds the same text from the request that it got. So each byte of the request that this
 //! file hashes must be a byte that goes on the wire, or follow from one.
@@ -7,6 +8,7 @@
 //! chapulin computes each hash and HMAC (CLAUDE.md non-negotiable 2). The secret key is the caller's.
 //! Each value that a call computes from it is on the stack, and the call wipes it before it returns.
 const std = @import("std");
+const assert = std.debug.assert;
 const stdx_crypto = @import("stdx").crypto;
 const core = @import("core");
 const http = @import("http");
@@ -28,8 +30,9 @@ pub const Signed = struct {
     /// How the service encodes the path that it got before it hashes it.
     path_encoding: PathEncoding,
     query: []const u8,
-    /// In any order, with names in lowercase, and one line for each name. No value starts or ends with a
-    /// space. `x-amz-date` is one of them, and so is `x-amz-security-token` when the endpoint has a token.
+    /// With names in lowercase, and one line for each name. `sign` takes any order, and `compute` the
+    /// ascending one. No value starts or ends with a space. For `sign`, `x-amz-date` is one of them, and so
+    /// is `x-amz-security-token` when the endpoint has a token. `presign` has both in the query.
     fields: []const http.Field,
     /// The SHA-256 of the body in hex, or the text that takes its place in `x-amz-content-sha256`.
     payload_hash: []const u8,
@@ -54,10 +57,8 @@ pub const Error = endpoint_file.Error || Writer.Error || error{
 /// Checks `endpoint`, writes the time to `timestamp`, and then writes the value of `authorization`.
 /// Returns the slice of `buffer` that holds it. The `x-amz-date` of `signed.fields` is `timestamp`.
 pub fn sign(timestamp: *[protocol.timestamp_len]u8, buffer: []u8, endpoint: *const endpoint_file.Endpoint, unix_seconds: u64, signed: Signed) Error![]const u8 {
-    try endpoint_file.check(endpoint);
-    // AWS IAM User Guide, "Create a signed AWS API request": the time has the form YYYYMMDDTHHMMSSZ.
-    if (unix_seconds >= protocol.unix_seconds_end) return error.InvalidTime;
-    signing_time.write(timestamp, unix_seconds);
+    var scope_buffer: [limits.scope_len_max]u8 = undefined;
+    const scope = try write_time_and_scope(timestamp, &scope_buffer, endpoint, unix_seconds);
 
     var ordered_buffer: [limits.signed_fields_max]http.Field = undefined;
     // AWS IAM User Guide, "Create a signed AWS API request": CanonicalHeaders has the host at least.
@@ -65,29 +66,12 @@ pub fn sign(timestamp: *[protocol.timestamp_len]u8, buffer: []u8, endpoint: *con
     const ordered = ordered_buffer[0..signed.fields.len];
     @memcpy(ordered, signed.fields);
     std.sort.insertion(http.Field, ordered, {}, is_before);
-
-    var scope_buffer: [limits.scope_len_max]u8 = undefined;
-    var scope = Writer.init(&scope_buffer);
-    const date = timestamp[0..protocol.date_len];
-    const scope_parts = [_][]const u8{ date, "/", endpoint.region, "/", endpoint.service, "/", protocol.scope_end };
-    for (scope_parts) |part| try scope.write_bytes(part);
-
-    const request_hash = try hash_request(endpoint.crypto, signed, ordered);
-    var text_buffer: [limits.string_to_sign_len_max]u8 = undefined;
-    var text = Writer.init(&text_buffer);
-    const text_parts = [_][]const u8{ protocol.algorithm, "\n", timestamp, "\n", scope.written(), "\n", &request_hash };
-    for (text_parts) |part| try text.write_bytes(part);
-
-    // A function that returned the key would leave a copy on its stack, so it writes the key here.
-    var key: Mac = undefined;
-    defer std.crypto.secureZero(u8, &key);
-    try write_signing_key(&key, endpoint, date);
-    var mac: Mac = undefined;
-    try hmac(&mac, &endpoint.crypto, &key, text.written());
-    const signature = std.fmt.bytesToHex(mac, .lower);
+    var in_order = signed;
+    in_order.fields = ordered;
+    const signature = try compute(endpoint, timestamp, scope, in_order);
 
     var writer = Writer.init(buffer);
-    const start = [_][]const u8{ protocol.algorithm, " Credential=", endpoint.access_key_id, "/", scope.written(), ", SignedHeaders=" };
+    const start = [_][]const u8{ protocol.algorithm, " Credential=", endpoint.access_key_id, "/", scope, ", SignedHeaders=" };
     for (start) |part| try writer.write_bytes(part);
     for (ordered, 0..) |field, index| {
         if (index > 0) try writer.write_byte(';');
@@ -98,22 +82,66 @@ pub fn sign(timestamp: *[protocol.timestamp_len]u8, buffer: []u8, endpoint: *con
     return writer.written();
 }
 
+/// Checks `endpoint`, writes the time to `timestamp`, and returns the scope of the signature, a slice
+/// of `scope_buffer`.
+pub fn write_time_and_scope(
+    timestamp: *[protocol.timestamp_len]u8,
+    scope_buffer: *[limits.scope_len_max]u8,
+    endpoint: *const endpoint_file.Endpoint,
+    unix_seconds: u64,
+) Error![]const u8 {
+    try endpoint_file.check(endpoint);
+    // AWS IAM User Guide, "Create a signed AWS API request": the time has the form YYYYMMDDTHHMMSSZ.
+    if (unix_seconds >= protocol.unix_seconds_end) return error.InvalidTime;
+    signing_time.write(timestamp, unix_seconds);
+    var scope = Writer.init(scope_buffer);
+    const date = timestamp[0..protocol.date_len];
+    const parts = [_][]const u8{ date, "/", endpoint.region, "/", endpoint.service, "/", protocol.scope_end };
+    for (parts) |part| try scope.write_bytes(part);
+    return scope.written();
+}
+
+/// The signature in hex of `signed`, whose fields are in ascending order of name. `timestamp` and
+/// `scope` are those that `write_time_and_scope` wrote for `endpoint`.
+pub fn compute(
+    endpoint: *const endpoint_file.Endpoint,
+    timestamp: *const [protocol.timestamp_len]u8,
+    scope: []const u8,
+    signed: Signed,
+) Error![protocol.sha256_hex_len]u8 {
+    // Both callers order the fields: `sign` sorts them, and `presign` has one.
+    assert(std.sort.isSorted(http.Field, signed.fields, {}, is_before));
+    const request_hash = try hash_request(endpoint.crypto, signed);
+    var text_buffer: [limits.string_to_sign_len_max]u8 = undefined;
+    var text = Writer.init(&text_buffer);
+    const parts = [_][]const u8{ protocol.algorithm, "\n", timestamp, "\n", scope, "\n", &request_hash };
+    for (parts) |part| try text.write_bytes(part);
+
+    // A function that returned the key would leave a copy on its stack, so it writes the key here.
+    var key: Mac = undefined;
+    defer std.crypto.secureZero(u8, &key);
+    try write_signing_key(&key, endpoint, timestamp[0..protocol.date_len]);
+    var mac: Mac = undefined;
+    try hmac(&mac, &endpoint.crypto, &key, text.written());
+    return std.fmt.bytesToHex(mac, .lower);
+}
+
 fn is_before(_: void, first: http.Field, second: http.Field) bool {
     return std.mem.order(u8, first.name, second.name) == .lt;
 }
 
 /// The hash in hex of the canonical request: the method, the path, the query, each field on a line,
 /// an empty line, the names of the fields, and the hash of the body.
-fn hash_request(crypto: stdx_crypto.Context, signed: Signed, ordered: []const http.Field) error{Invalid}![protocol.sha256_hex_len]u8 {
+fn hash_request(crypto: stdx_crypto.Context, signed: Signed) error{Invalid}![protocol.sha256_hex_len]u8 {
     var hash = try Hash.init(crypto);
     for ([_][]const u8{ signed.method, "\n" }) |part| hash.update(part);
     hash_path(&hash, signed.path, signed.path_encoding);
     for ([_][]const u8{ "\n", signed.query, "\n" }) |part| hash.update(part);
-    for (ordered) |field| {
+    for (signed.fields) |field| {
         for ([_][]const u8{ field.name, ":", field.value, "\n" }) |part| hash.update(part);
     }
     hash.update("\n");
-    for (ordered, 0..) |field, index| {
+    for (signed.fields, 0..) |field, index| {
         if (index > 0) hash.update(";");
         hash.update(field.name);
     }

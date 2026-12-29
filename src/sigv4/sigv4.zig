@@ -14,6 +14,7 @@ pub const constants = @import("constants.zig");
 /// Every file of the module. None of these is exported: the names below are.
 const files = struct {
     pub const endpoint = @import("endpoint.zig");
+    pub const presign = @import("presign.zig");
     pub const request = @import("request.zig");
     pub const request_target = @import("request_target.zig");
     pub const signature = @import("signature.zig");
@@ -26,6 +27,11 @@ pub const Endpoint = files.endpoint.Endpoint;
 pub const Message = files.request.Message;
 /// One signed request, whose storage the caller places.
 pub const Request = files.request.Request;
+
+/// Signs a GET, and returns its URL with the signature in the query.
+pub const presign = files.presign.presign;
+/// The request that `presign` signs, and how long it is valid.
+pub const PresignOptions = files.presign.PresignOptions;
 
 /// What `s3` signs its own requests with. A program calls `Request.sign`.
 pub const signature = struct {
@@ -41,15 +47,17 @@ comptime {
 
 test "decision 115: the root exports the names code outside the module uses" {
     const public_names = core.public_names;
-    try public_names.expect(@This(), &.{ "constants", "Endpoint", "Message", "Request", "signature" });
+    try public_names.expect(@This(), &.{ "constants", "Endpoint", "Message", "Request", "presign", "PresignOptions", "signature" });
     try public_names.expect(Endpoint, &.{});
     try public_names.expect(Message, &.{});
     try public_names.expect(Request, &.{ "Error", "sign", "target", "fields", "client_headers" });
+    try public_names.expect(PresignOptions, &.{});
     try public_names.expect(signature, &.{ "Error", "sign" });
 }
 
 test {
     std.testing.refAllDecls(files);
+    _ = @import("presign_test.zig");
     _ = @import("request_test.zig");
     _ = @import("signature_test.zig");
     _ = constants;

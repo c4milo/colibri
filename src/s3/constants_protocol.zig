@@ -5,7 +5,7 @@
 const signature_protocol = @import("sigv4").constants.protocol;
 
 /// The service in the scope of a signature.
-pub const service = "s3";
+pub const service = signature_protocol.s3_service;
 
 /// The value of `x-amz-content-sha256` for a request that signs no hash of its body.
 pub const unsigned_payload = "UNSIGNED-PAYLOAD";
