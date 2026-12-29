@@ -143,16 +143,17 @@ pub const Request = struct {
 
     /// The fields for `client.Request`: `fields()` without `content-length` and `host`, which
     /// the client writes itself. A store checks both, so the client's authority must be
-    /// `Endpoint.host`, and its request body must have the `content_len` of `put`. A program with h2 or h3
-    /// gives them in `never_indexed.headers`, because the token is a secret.
-    pub fn client_headers(request: *const Request) []const http.Field {
+    /// `Endpoint.host`, and its request body must have the `content_len` of `put`. The value goes in
+    /// `client.Request.never_indexed`, and does not fit `headers`, because the token is a secret
+    /// (decision 211).
+    pub fn client_headers(request: *const Request) http.NeverIndexed {
         const all = request.fields();
         for (all, 0..) |field, index| {
             // The signed fields are in order of their names, and no name but `content-length` is before.
-            if (std.mem.eql(u8, field.name, names.host)) return all[index + 1 ..];
+            if (std.mem.eql(u8, field.name, names.host)) return .{ .headers = all[index + 1 ..] };
         }
         assert(all.len == 0);
-        return all;
+        return .{};
     }
 };
 

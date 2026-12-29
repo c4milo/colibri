@@ -14,6 +14,7 @@ pub const constants = @import("constants.zig");
 const files = struct {
     pub const field = @import("field.zig");
     pub const field_section = @import("field_section.zig");
+    pub const never_indexed = @import("never_indexed.zig");
     pub const connection_specific = @import("connection_specific.zig");
     pub const method = @import("method.zig");
     pub const status = @import("status.zig");
@@ -37,6 +38,8 @@ const files = struct {
 
 pub const FieldSection = files.field_section.FieldSection;
 pub const Field = files.field.Field;
+/// What `client_headers` of `s3` and `sigv4` gives to `client` (decision 211).
+pub const NeverIndexed = files.never_indexed.NeverIndexed;
 /// A response's status code: one non-exhaustive enum, whose `_` holds each code it does not name
 /// (decision 158 ruling 5).
 pub const Status = files.status.Status;
@@ -121,11 +124,11 @@ pub const content_coding = struct {
 
 test "decision 115: the root exports the names code outside the module uses" {
     try core.public_names.expect(@This(), &.{
-        "core",           "constants",       "FieldSection",        "Field",
-        "Status",         "QueryParameters", "MultipartReader",     "MultipartWriter",
-        "FormReader",     "field",           "connection_specific", "method",
-        "content_length", "message_lines",   "message_request",     "uri",
-        "multipart",      "content_coding",
+        "core",            "constants",      "FieldSection",    "Field",
+        "NeverIndexed",    "Status",         "QueryParameters", "MultipartReader",
+        "MultipartWriter", "FormReader",     "field",           "connection_specific",
+        "method",          "content_length", "message_lines",   "message_request",
+        "uri",             "multipart",      "content_coding",
     });
 }
 

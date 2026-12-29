@@ -94,7 +94,7 @@ test "client_headers leaves out the host and the length, and no other field" {
     var request: Request = undefined;
     for ([_]Message{ create, .{ .method = "GET", .headers = create.headers }, .{ .method = "PUT" }, .{ .method = "PATCH" } }) |message| {
         try request.sign(&support.endpoint(), now, &message);
-        const headers = request.client_headers();
+        const headers = request.client_headers().headers;
         // The program's headers, the date and the signature.
         try testing.expectEqual(message.headers.len + 2, headers.len);
         for (headers) |header| {
@@ -164,7 +164,7 @@ fn expect_refused(expected: Request.Error, endpoint: *const Endpoint, unix_secon
     try request.sign(&support.endpoint(), now, &create);
     try testing.expectError(expected, request.sign(endpoint, unix_seconds, message));
     try testing.expectEqual(0, request.fields().len);
-    try testing.expectEqual(0, request.client_headers().len);
+    try testing.expectEqual(0, request.client_headers().headers.len);
 }
 
 test "each message and each time that sign refuses leaves no field" {

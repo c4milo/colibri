@@ -50,7 +50,7 @@ fn send(signed: anytype, body: []const u8) ![]const u8 {
     const message: client.Request = .{
         .method = signed.method,
         .path = signed.target(),
-        .never_indexed = .{ .headers = signed.client_headers() },
+        .never_indexed = signed.client_headers(),
         .body = body,
     };
     _ = try pool.request(&message, &response);
