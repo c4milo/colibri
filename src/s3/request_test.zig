@@ -27,7 +27,7 @@ fn expect_request(request: *const Request, method: []const u8, target: []const u
 
 /// Checks that `client_headers` leaves out the first `left_out` fields, and no other.
 fn expect_client_headers(request: *const Request, left_out: usize) !void {
-    const headers = request.client_headers();
+    const headers = request.client_headers().headers;
     try testing.expectEqual(request.fields()[left_out..].ptr, headers.ptr);
     try testing.expectEqual(request.fields().len - left_out, headers.len);
 }
@@ -138,7 +138,7 @@ test "the longest endpoint and the longest fields fit" {
 fn expect_refused(expected: Request.Error, request: *const Request, result: Request.Error!void) !void {
     try testing.expectError(expected, result);
     try testing.expectEqual(0, request.fields().len);
-    try testing.expectEqual(0, request.client_headers().len);
+    try testing.expectEqual(0, request.client_headers().headers.len);
 }
 
 test "each value that no request can hold is refused" {

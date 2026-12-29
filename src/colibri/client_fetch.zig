@@ -5,6 +5,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const client = @import("client");
+const http = @import("http");
 const client_loop = @import("client_loop.zig");
 
 /// One exchange that `fetch` runs, in the shape of `std.http.Client.fetch` with no heap and with
@@ -18,7 +19,7 @@ pub const FetchOptions = struct {
     headers: []const client.Header = &.{},
     /// The path and the headers that go out as never-indexed literals (RFC 7541 §6.2.3, RFC 9204
     /// §4.5.4).
-    never_indexed: @FieldType(client.Request, "never_indexed") = .{},
+    never_indexed: http.NeverIndexed = .{},
     /// The request's body, sent whole. Empty for none.
     request_body: []const u8 = "",
     /// Where the response's body, its header section and its trailer section are copied.

@@ -698,6 +698,7 @@ library.
 | <a id="step-166"></a>[166](design/steps/step-166.md) | Step 166 — a `fetch` reads the clock before its first turn, so a read timeout does not count the pause before it, 2026-12-28 |
 | <a id="step-167"></a>[167](design/steps/step-167.md) | Step 167 — the stdx that reads JSON documents, 2026-12-29 |
 | <a id="step-168"></a>[168](design/steps/step-168.md) | Step 168 — the stdx that reads XML documents, 2026-12-29 |
+| <a id="step-169"></a>[169](design/steps/step-169.md) | Step 169 — signed fields fit `never_indexed` alone (decision 211), 2026-12-29 |
 
 ## 9. Test-only entry points
 

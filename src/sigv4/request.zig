@@ -100,16 +100,16 @@ pub const Request = struct {
 
     /// The fields for `client.Request`: `fields()` without `content-length` and `host`, which the
     /// client writes itself. A service checks the host, so the client's authority must be
-    /// `Endpoint.host`. A program with h2 or h3 gives them in `never_indexed.headers`, because the token
-    /// is a secret.
-    pub fn client_headers(request: *const Request) []const Field {
+    /// `Endpoint.host`. The value goes in `client.Request.never_indexed`, and does not fit `headers`,
+    /// because the token is a secret (decision 211).
+    pub fn client_headers(request: *const Request) http.NeverIndexed {
         const all = request.fields();
         for (all, 0..) |field, index| {
             // `sign` writes the length and the host before each other field.
-            if (std.mem.eql(u8, field.name, names.host)) return all[index + 1 ..];
+            if (std.mem.eql(u8, field.name, names.host)) return .{ .headers = all[index + 1 ..] };
         }
         assert(all.len == 0);
-        return all;
+        return .{};
     }
 };
 

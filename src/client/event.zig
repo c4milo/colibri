@@ -65,7 +65,7 @@ pub const Request = struct {
     /// The path and the headers no intermediary may add to a compression table, such as a
     /// credential: never-indexed literals in h2 (RFC 7541 §6.2.3, §7.1.3) and h3 (RFC 9204
     /// §4.5.4). h11 compresses nothing, and writes them as it writes any other.
-    never_indexed: NeverIndexed = .{},
+    never_indexed: http.NeverIndexed = .{},
     /// The request's body, sent whole. Empty for none, and for a body that goes in pieces.
     body: []const u8 = "",
     /// Which body goes in pieces (decision 153 ruling 7).
@@ -149,16 +149,6 @@ pub const Response = struct {
         assert(response.result == .response);
         return response.body[0..response.body_len];
     }
-};
-
-/// Which parts of a request go out as never-indexed literals.
-pub const NeverIndexed = struct {
-    /// The path, which carries the query, as a DoH GET's does (RFC 8484 §4.1).
-    path: bool = false,
-    /// The headers that go out never-indexed, after `Request.headers`, as std's
-    /// `privileged_headers` do (decision 158 ruling 9). Empty for none. A name in both lists goes
-    /// out in `Request.headers` first, which sets the order of its values (RFC 9110 §5.3).
-    headers: []const Header = &.{},
 };
 
 /// An exchange that ended: its id, the request, and the response, whose `result` says how. The

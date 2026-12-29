@@ -3177,8 +3177,9 @@ Then send `request.method`, `request.target()` and the fields. Which fields depe
 
 With a client, `authority` in its configuration must be `Endpoint.host`, and the body must have the
 length that you gave to `put`. The signature holds both, so a store refuses a request with another value.
-Give the fields in `never_indexed.headers`, and not in `headers`, when the client can use h2 or h3. That
-keeps the signature and the session token out of the compression tables of each hop.
+Write `.never_indexed = request.client_headers()` in the client's request. That keeps the signature and the
+session token out of the compression tables of each hop. The value does not fit `headers`, so the wrong
+place does not compile.
 With `h2` or `h3` by itself, pass `.never_indexed` for `authorization` and `x-amz-security-token`.
 
 With `h11`:
@@ -3194,7 +3195,7 @@ var written = try client.write_request(&output, request.method, request.target()
 - With short-lived credentials, set `session_token` of the `Endpoint`. Each request then signs it and
   carries it in `x-amz-security-token`. It is a secret, as the key is.
 - A write signs no hash of its content, so send it over TLS alone.
-- After an error, `fields()` and `client_headers()` are empty.
+- After an error, `fields()` and `client_headers().headers` are empty.
 
 A store may answer a range with other bytes, so hold each 206 to the range that you asked for with
 `range.is_answered_by(section)`. `s3.response.entity_tag(section)` gives the tag for a later
@@ -3258,8 +3259,8 @@ try request.sign(&endpoint, now, &.{
 
 Then send `request.method`, `request.target()`, the fields and the same body. The table of [S3](#s3)
 says which fields go to what sends them. With a client, `authority` in its configuration must be
-`Endpoint.host`. Give `request.client_headers()` in `never_indexed.headers`, because the session token is
-a secret. With `h2` or `h3` by itself, pass `.never_indexed` for each field that holds a secret.
+`Endpoint.host`. Write `.never_indexed = request.client_headers()`, because the session token is a secret.
+With `h2` or `h3` by itself, pass `.never_indexed` for each field that holds a secret.
 
 - `now` is the time in seconds since the Unix epoch. A service refuses a signature that is some minutes
   old, so sign the request when you send it.
@@ -3275,7 +3276,7 @@ a secret. With `h2` or `h3` by itself, pass `.never_indexed` for each field that
   - Put the parameters in ascending order of name, and then of value.
 - The request keeps slices of the message, of the host and of the token. Keep them in place until the
   head is sent.
-- After an error, `fields()` and `client_headers()` are empty.
+- After an error, `fields()` and `client_headers().headers` are empty.
 
 ## Traces
 
