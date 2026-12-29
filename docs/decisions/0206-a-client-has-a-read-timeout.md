@@ -33,8 +33,9 @@ The choices:
    sockets with an answer the rest can still end.
 8. A `colibri.TraceExporter` sets it to `trace_timeout_ns` for its own client. A collector that reads
    nothing would else hold the one connection, and no later span would leave.
-9. A pause of the program between two calls does not count. A `.private` loop does not tick between them, so
-   `fetch`, `run` and `deinit` read the clock before their first turn
+9. The time of a request that is made after a pause of the program does not include the pause. A `.private`
+   loop does not tick between two calls, so `fetch`, `run` and `deinit` read the clock before their first
+   turn. A request that was sent before the pause keeps its time, unless a byte arrived in the pause
    ([step 166](../design/steps/step-166.md), 2026-12-28).
 
 QUIC has no such limit. Its idle timeout ends a connection whose server sends no packet (RFC 9000 §10.1).

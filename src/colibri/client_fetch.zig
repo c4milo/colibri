@@ -92,7 +92,8 @@ const private_loop = struct {
     }
 };
 
-/// Makes `loop` when no `fetch` did, and passes it until the exchange `id` of a fetch has ended.
+/// Makes `loop`, or ticks it once when an earlier `fetch` made it. Then passes it until the exchange `id` of
+/// a fetch has ended.
 /// When the loop fails, the pool drops the exchange. The memory that `FetchOptions` names is then
 /// the program's again, and no later pass of the loop writes it.
 fn run_until_fetched(state: anytype, id: client.RequestId, comptime loop: type) !void {

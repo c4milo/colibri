@@ -25,6 +25,8 @@ the instant of each turn, and the program passes it to `.hosted`.
 
 - A handler that blocks the loop for longer than `read_ns`, and then makes a request in the same turn, can
   still see that request end at once. The turn keeps the instant at which it started.
+- A request that was sent before the pause, and got no byte in it, keeps its time. The pause counts, because
+  the server sent nothing.
 - Over QUIC, a connection that the server dropped in the pause, after its idle timeout (RFC 9000 §10.1), can
   still take the next request. A POST on it ends `closed` after one more idle timeout. It did so before this
   step too.
@@ -49,4 +51,4 @@ Run in an x86-64 Linux container:
 
 - `zig build test`: passes.
 
-No Mac ran the tests, and no benchmark ran.
+No test makes the tick of `begin` fail. No Mac ran the tests, and no benchmark ran.
