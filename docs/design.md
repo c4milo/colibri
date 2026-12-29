@@ -700,6 +700,7 @@ library.
 | <a id="step-168"></a>[168](design/steps/step-168.md) | Step 168 — the stdx that reads XML documents, 2026-12-29 |
 | <a id="step-169"></a>[169](design/steps/step-169.md) | Step 169 — signed fields fit `never_indexed` alone (decision 211), 2026-12-29 |
 | <a id="step-170"></a>[170](design/steps/step-170.md) | Step 170 — a presigned request to an AWS service (decision 212), 2026-12-29 |
+| <a id="step-171"></a>[171](design/steps/step-171.md) | Step 171 — the stdx that can write ASCII-only JSON, 2026-12-29 |
 
 ## 9. Test-only entry points
 
