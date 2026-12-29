@@ -46,8 +46,8 @@
         // is not lazy: a project that depends on colibri fetches it, and stdx fetches chapulin for
         // it.
         .stdx = .{
-            .url = "git+https://github.com/c4milo/stdx#67c0a255f1c8e0db6229997f31d69c56dcb13b4b",
-            .hash = "stdx-0.14.0-BD60tp1OdABHn-vyt_eZcY43fOyZPouNy_6_jUfqTbio",
+            .url = "git+https://github.com/c4milo/stdx#ce25e05da523cd033ee662668bfea2a2f1b9d956",
+            .hash = "stdx-0.14.0-BD60tpnvdAA3UW4l3DFydQiOANYgV0L1yva2jR6beD_S",
         },
     },
     .paths = .{
