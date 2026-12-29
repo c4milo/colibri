@@ -1,5 +1,6 @@
 //! The values that AWS Signature Version 4 fixes for `sigv4`, which no one may change. The source is
-//! "Create a signed AWS API request" in the AWS IAM User Guide (decision 210).
+//! "Create a signed AWS API request" and "Authentication methods" in the AWS IAM User Guide (decisions
+//! 210 and 212).
 //! Decision 137 groups them, and `constants.zig` exports this file as `protocol`.
 const std = @import("std");
 const assert = std.debug.assert;
@@ -10,6 +11,11 @@ pub const algorithm = "AWS4-HMAC-SHA256";
 pub const secret_prefix = "AWS4";
 /// The end of a signature's scope.
 pub const scope_end = "aws4_request";
+
+/// The name of S3 in a signature.
+pub const s3_service = "s3";
+/// The names in a signature of the services that serve the objects of S3, by the rules of S3.
+pub const s3_services = [_][]const u8{ s3_service, "s3express", "s3-object-lambda", "s3-outposts" };
 
 /// The bytes of a signature's time, `YYYYMMDDTHHMMSSZ`, and of the date at its start.
 pub const timestamp_len: usize = "YYYYMMDDTHHMMSSZ".len;
@@ -32,6 +38,21 @@ pub const names = struct {
     pub const host = "host";
     pub const security_token = "x-amz-security-token";
 };
+
+/// The names of the query's parameters that `presign` writes, in the case that AWS gives them.
+pub const parameter_names = struct {
+    pub const algorithm = "X-Amz-Algorithm";
+    pub const credential = "X-Amz-Credential";
+    pub const date = "X-Amz-Date";
+    pub const expires = "X-Amz-Expires";
+    pub const security_token = "X-Amz-Security-Token";
+    pub const signed_headers = "X-Amz-SignedHeaders";
+    pub const signature = "X-Amz-Signature";
+};
+/// The start of each of those names.
+pub const parameter_name_prefix = "X-Amz-";
+/// The longest time that a presigned request is valid for, in seconds: seven days.
+pub const expires_seconds_max: u32 = 604_800;
 
 comptime {
     assert(date_len < timestamp_len);

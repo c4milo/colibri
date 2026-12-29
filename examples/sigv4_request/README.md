@@ -1,7 +1,8 @@
 # sigv4_request
 
 The `sigv4` module over the `h11` module: a request of the Cloud Control API of Amazon Web Services,
-signed under short-lived credentials, against a stand-in for the service.
+signed under short-lived credentials, against a stand-in for the service. It then writes the
+password of a database of Amazon RDS, which is a presigned request.
 
 It is a Zig project of its own ([decision 181](../../docs/decisions/0181-each-example-is-a-project-that-fetches-colibri.md)).
 Its `build.zig.zon` names colibri by URL and hash, as `zig fetch --save` writes it, so a copy of

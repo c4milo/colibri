@@ -5,8 +5,12 @@
 //! signature: a program sends the same bytes to the real one over TLS. Both run over `link.zig`, which
 //! stands where a program's sockets would be.
 //!
+//! It then signs a request to connect to a database of Amazon RDS, and gets one text, with the signature in
+//! the query. A database with IAM authentication takes that text as the password.
+//!
 //! The program checks that the service got the operation, the session token, a signature and the whole
-//! body, and that the client got a 200. Anything else exits with an error, which is how `zig build
+//! body, that the client got a 200, and that the password holds the request
+//! and a signature. Anything else exits with an error, which is how `zig build
 //! examples` and CI know the example still works.
 //!
 //! Run it with `zig build example-sigv4_request`, or every example with `zig build examples`.
@@ -26,6 +30,8 @@ comptime {
 
 /// The bytes one side writes before it sends them.
 const output_len = 16 * 1024;
+/// Enough for this password. A real session token is longer, and needs a larger buffer.
+const password_len_max = 4 * 1024;
 /// Calls to `receive` that a side makes for one message before the example gives up.
 const receive_calls_max = 16;
 
@@ -80,6 +86,9 @@ pub fn main() !void {
     const status = try read_status();
     if (status != 200) return error.RequestRefused;
     std.debug.print("sigv4_request: {s} gave {d}\n", .{ operation, status });
+
+    var password_buffer: [password_len_max]u8 = undefined;
+    try check_password(try write_password(&password_buffer, &endpoint));
 }
 
 fn read_status() !u16 {
@@ -129,6 +138,26 @@ fn check_head() !void {
     }
     const authorization = server.section.find("authorization") orelse return error.FieldMissing;
     if (!std.mem.startsWith(u8, authorization.value, "AWS4-HMAC-SHA256 ")) return error.FieldWrong;
+}
+
+/// Checks that the password starts with the host and the request, and has a signature.
+/// A real database checks the signature.
+fn check_password(password: []const u8) !void {
+    const start = "orders.example.us-east-1.rds.amazonaws.com:5432/?Action=connect&DBUser=orders&X-Amz-Algorithm=";
+    if (!std.mem.startsWith(u8, password, start)) return error.PasswordWrong;
+    if (std.mem.indexOf(u8, password, "&X-Amz-Signature=") == null) return error.PasswordWrong;
+}
+
+/// Writes the password of the user `orders` for a database of Amazon RDS.
+fn write_password(buffer: []u8, credentials: *const sigv4.Endpoint) ![]const u8 {
+    var database = credentials.*;
+    database.host = "orders.example.us-east-1.rds.amazonaws.com:5432";
+    database.service = "rds-db";
+    const url = try sigv4.presign(buffer, &database, now, .{
+        .path = "/?Action=connect&DBUser=orders",
+        .expires_seconds = 15 * std.time.s_per_min,
+    });
+    return url["https://".len..];
 }
 
 /// The random source of the context. Nothing here draws from it: a program with TLS gives its own.

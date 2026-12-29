@@ -3278,6 +3278,36 @@ With `h2` or `h3` by itself, pass `.never_indexed` for each field that holds a s
   head is sent.
 - After an error, `fields()` and `client_headers().headers` are empty.
 
+### Presign a request
+
+A *presigned request* has its signature in the query, so one URL holds the whole request. `sigv4.presign`
+signs a GET with no body, and returns its URL.
+
+A database of Amazon RDS with IAM authentication takes such a URL, without "https://", as the password. AWS
+calls it an *authentication token*. In this code, `database` is a copy of the `Endpoint` above, and you
+place `buffer`:
+
+```zig
+database.host = "orders.example.us-east-1.rds.amazonaws.com:5432";
+database.service = "rds-db";
+const url = try sigv4.presign(buffer, &database, now, .{
+    .path = "/?Action=connect&DBUser=orders",
+    .expires_seconds = 15 * std.time.s_per_min,
+});
+return url["https://".len..];
+```
+
+- `path` has the form that `sign` asks for. A parameter whose name starts with `X-Amz-`, in any case, gives
+  `error.InvalidTarget`.
+- `expires_seconds` is 1 to 604,800, which is 7 days. RDS takes a password for 15 minutes. A request that
+  short-lived credentials signed also ends when they do.
+- The URL is a secret: whoever has it can send the request, and it holds the session token.
+- Give a buffer for the host, `path`, the session token at three times its length, and 1 KiB for the rest.
+  `presign` gives `error.NoSpaceLeft` when the URL does not fit.
+- `presign` puts the session token in the signature. A service that wants it outside, such as AWS IoT,
+  refuses the request.
+- `presign` gives `error.UnsupportedService` for S3, and `colibri.s3` does not presign requests either.
+
 ## Traces
 
 A *trace* is the tree of the operations that one request caused, also in other programs, and a *span*

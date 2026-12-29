@@ -67,10 +67,12 @@ from `s3` with their values.
 
 ## What stays unbuilt
 
-Each one waits for a program that needs it:
+[Decision 212](0212-colibri-presigns-a-request.md) adds a presigned request, but not for S3.
+
+Each of these waits for a program that needs it:
 
 - a body in pieces
-- a presigned URL
+- a presigned URL of S3
 - a signature for several regions (SigV4a)
 - a service that wants the token outside the signature, such as AWS IoT
 - S3's account-level API, which wants `x-amz-content-sha256`
