@@ -55,7 +55,7 @@ const lint_rule_directories = [_][]const u8{ "bench", "build", "examples", "spec
 /// Every file the tools/lint rules read beside those directories: the Markdown files at the
 /// repository root, which the markdown rule covers. No directory above holds them, so a new one
 /// joins this list.
-const lint_rule_files = [_][]const u8{ "CLAUDE.md", "CONTRIBUTING.md", "README.md", "SECURITY.md" };
+const lint_rule_files = [_][]const u8{ "CLAUDE.md", "CONTRIBUTING.md", "README.md", "REVIEW.md", "SECURITY.md" };
 
 /// Every tool built on pepegrillo whose own tests `zig build test` runs; build/generated.zig and build/vectors.zig hook in the tests of the generator and vectors tools. A build that does not run the checkers' own
 /// tests lets a rule lose its own test without the build reporting it.
