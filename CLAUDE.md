@@ -10,6 +10,8 @@ colibri measures (docs/design.md §11); it does not inform what colibri's API lo
 
 ## Read before changing behaviour
 
+- `REVIEW.md`, before you review a pull request or ask for a review: who reviews what, and what stops
+  a merge.
 - pepegrillo's performance method, which every performance change follows: `zig build guide`
   installs its folder, at the commit `build.zig.zon` pins, to `zig-out/docs/performance/`, starting
   at `performance.md`; then `docs/performance.md`, colibri's appendix to it: its instruments, its
