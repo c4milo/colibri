@@ -6,8 +6,8 @@ The owner ruled on 2026-12-30 that a program can let S3 check an upload by a che
 ruled the choices below.** Design §8 step 172 adopted them. This extends
 [decision 201](0201-colibri-signs-s3-requests.md).
 
-A write signs no hash of its content. A program that must know that the store has its bytes read the object
-back, which costs a download for each upload. S3 can check the bytes itself: it computes the checksum of what
+A write signs no hash of its content. Until now, a program had to read the object back to know that the
+store has the right bytes. That costs a download for each upload. S3 can check the bytes itself: it computes the checksum of what
 it receives, and stores no object when the checksum differs from the one that the request names.
 
 ## The choices
@@ -24,8 +24,9 @@ it receives, and stores no object when the checksum differs from the one that th
 
 S3 API Reference, "PutObject", gives the field and its form: the four bytes of the checksum in base 64. S3
 User Guide, "Checking object integrity for data uploads", says that S3 rejects the request when the
-checksums differ. Neither names the order of the bytes. MinIO takes the most significant byte first, and
-botocore computed the signatures of the tests.
+checksums differ. It gives the order of the bytes for a checksum in a trailer, the most significant
+byte first, and gives none for the field. MinIO takes the same order in the field. botocore computed the
+signatures of the tests.
 
 ## What it beat
 

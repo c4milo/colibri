@@ -5,8 +5,8 @@
 //! holds one object and checks no signature: a program sends the same bytes to a real store over TLS.
 //! Both run over `link.zig`, which stands where a program's sockets would be.
 //!
-//! The first write names the checksum of the object, so the store refuses it when a byte changed on its
-//! way.
+//! The first write sends the CRC-32C of the object. A real store computes it again, and refuses the write
+//! when the two differ. The stand-in only compares the field with the expected text.
 //!
 //! The program checks each answer: 200 and the checksum to the write, 412 to a second write that wants no object
 //! there, 206 with the range asked for, a listing with the key, and 204 to the delete. Anything else
@@ -230,7 +230,7 @@ fn respond(status: u16, field: ?http.Field, body: []const u8) !void {
     var length: [20]u8 = undefined;
     const fields = [_]http.Field{
         .{ .name = "Content-Length", .value = try std.fmt.bufPrint(&length, "{d}", .{body.len}) },
-        field orelse undefined,
+        field orelse .{ .name = "", .value = "" },
     };
     // A 204 has no Content-Length (RFC 9110 §8.6).
     const sent = if (status == 204) fields[0..0] else if (field == null) fields[0..1] else fields[0..2];

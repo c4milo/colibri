@@ -13,8 +13,7 @@ The names that a program reaches:
 | `s3.Request.put_with_crc32c` | builds and signs a write with the CRC-32C of the content |
 | `s3.response.has_crc32c` | tells whether the answer names that checksum |
 
-- A program that must know that the store has its bytes needs them. Until now it read each object back.
-- `signed_fields_max` of `s3` goes from 6 to 7.
+`signed_fields_max` of `s3` goes from 6 to 7.
 
 ## Tests
 

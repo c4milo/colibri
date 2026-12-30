@@ -3163,7 +3163,7 @@ try request.put(endpoint, now, key, content.len, .absent);
 | Call | What it asks |
 | --- | --- |
 | `put` | Write an object. `.absent` asks that no object is there, and `.{ .matches = tag }` that the object still has the tag. The store answers 412 when that does not hold. |
-| `put_with_crc32c` | As `put`, with the CRC-32C of the content, which the store checks |
+| `put_with_crc32c` | Write an object as `put` does, and send the CRC-32C of the content. S3 refuses the write when the bytes do not match. |
 | `get` | Read an object, or an `s3.ObjectRange` of it |
 | `delete` | Delete an object |
 | `list` | Give a page of keys, with a prefix and the key to start after |
@@ -3198,15 +3198,26 @@ var written = try client.write_request(&output, request.method, request.target()
 - A write signs no hash of its content, so send it over TLS alone.
 - After an error, `fields()` and `client_headers().headers` are empty.
 
-With `put_with_crc32c`, S3 computes the checksum of the bytes that it receives, and stores no object when
-the two differ. Another store may ignore the checksum. `s3.response.has_crc32c` tells whether the answer
-names the same one:
+Use `put_with_crc32c` when the program must know that the store received the right bytes. S3 computes the
+CRC-32C of the bytes that it receives. If it differs from yours, S3 refuses the write and stores no object.
+Send the write again.
+
+Another store may ignore the checksum. After a 200, call `s3.response.has_crc32c`. False means that the
+answer does not name your checksum. Then read the object back and compare its bytes.
 
 ```zig
 // The store computes the checksum too, and refuses the write when the two differ.
 const crc32c = stdx.hash.crc32c(path, 0, content);
 try request.put_with_crc32c(endpoint, now, key, content.len, .absent, crc32c);
+try exchange(content, null);
+if (answer.status != 200) return error.WriteRefused;
+// A store that checks no checksum names none in its answer.
+if (!s3.response.has_crc32c(&client.section, crc32c)) return error.ChecksumMissing;
 ```
+
+`path` selects the CPU instructions that compute the checksum. It is a `stdx.hash.Crc32cPath`:
+`.fastest(.from(cpu_features))`, where `cpu_features` is what `CpuFeatures.detect()` gave. The type
+`stdx.hash.Crc32c` computes the checksum of a content that comes in pieces.
 
 A store may answer a range with other bytes, so hold each 206 to the range that you asked for with
 `range.is_answered_by(section)`. `s3.response.entity_tag(section)` gives the tag for a later
