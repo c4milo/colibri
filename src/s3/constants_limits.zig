@@ -1,5 +1,5 @@
 //! The bounds colibri chose for `s3`, which size memory or bound a loop. Design §8 step 146 chose
-//! each value, and decision 201 records it. Decision 210 raises `signed_fields_max`. Ask the owner before
+//! each value, and decision 201 records it. Decisions 210 and 213 raise `signed_fields_max`. Ask the owner before
 //! changing one (CLAUDE.md): the test at the end pins each value.
 //! Decision 137 groups them, and `constants.zig` exports this file as `limits`.
 const std = @import("std");
@@ -24,8 +24,8 @@ pub const query_len_max: usize = 4096;
 pub const reference_len_max: usize = 10;
 
 /// The fields that one request signs: `content-length`, `host`, a condition or a range,
-/// `x-amz-content-sha256`, `x-amz-date` and `x-amz-security-token`.
-pub const signed_fields_max: usize = 6;
+/// `x-amz-checksum-crc32c`, `x-amz-content-sha256`, `x-amz-date` and `x-amz-security-token`.
+pub const signed_fields_max: usize = 7;
 /// The fields of one request: those that it signs, and `authorization`.
 pub const fields_max: usize = signed_fields_max + 1;
 
@@ -42,8 +42,8 @@ pub const target_len_max: usize = @max(
 );
 /// The most bytes of the names of the signed fields, each with a ";" after it.
 pub const signed_names_len_max: usize = protocol.names.content_length.len + protocol.names.host.len +
-    protocol.names.if_none_match.len + protocol.names.content_sha256.len + protocol.names.date.len +
-    protocol.names.security_token.len + signed_fields_max;
+    protocol.names.if_none_match.len + protocol.names.checksum_crc32c.len + protocol.names.content_sha256.len +
+    protocol.names.date.len + protocol.names.security_token.len + signed_fields_max;
 /// The most bytes of `authorization`.
 pub const authorization_len_max: usize = sigv4_constants.limits.authorization_len(signed_names_len_max);
 
@@ -58,7 +58,7 @@ comptime {
     assert(entity_tag_len_max <= limits.field_value_len_max);
 }
 
-test "decision 137: each limit holds the value that decisions 201 and 210 record" {
+test "decision 137: each limit holds the value that decisions 201, 210 and 213 record" {
     const expectEqual = std.testing.expectEqual;
     try expectEqual(259, host_len_max);
     try expectEqual(64, region_len_max);
@@ -67,5 +67,5 @@ test "decision 137: each limit holds the value that decisions 201 and 210 record
     try expectEqual(128, entity_tag_len_max);
     try expectEqual(4096, query_len_max);
     try expectEqual(10, reference_len_max);
-    try expectEqual(6, signed_fields_max);
+    try expectEqual(7, signed_fields_max);
 }

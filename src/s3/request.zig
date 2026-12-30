@@ -9,10 +9,12 @@ const core = @import("core");
 const http = @import("http");
 const sigv4 = @import("sigv4");
 const constants = @import("constants.zig");
+const content_checksum = @import("content_checksum.zig");
 const endpoint_file = @import("endpoint.zig");
 const entity_tag = @import("entity_tag.zig");
 const object_range = @import("object_range.zig");
 
+const Checksum = content_checksum.Checksum;
 const Endpoint = endpoint_file.Endpoint;
 const ObjectRange = object_range.ObjectRange;
 const Writer = core.Writer;
@@ -31,6 +33,18 @@ pub const Condition = union(enum) {
     absent,
     /// That the object still has this strong entity tag: `if-match` (RFC 9110 §13.1.1).
     matches: []const u8,
+};
+
+/// The object that a write stores.
+pub const Write = struct {
+    key: []const u8,
+    /// The bytes that the program sends after the head.
+    content_len: u64,
+    condition: Condition = .none,
+    /// The store computes the checksum of the bytes that it receives, and stores no object when the two
+    /// differ (S3 User Guide, "Checking object integrity for data uploads"). A store that does not know
+    /// the field can ignore it, so hold the answer to `response.has_checksum`.
+    checksum: ?Checksum = null,
 };
 
 /// The keys that a listing asks for: those that start with `prefix` and sort after `start_after`. A
@@ -53,6 +67,7 @@ pub const Request = struct {
     timestamp: [signature_protocol.timestamp_len]u8,
     content_length: [limits.decimal_len_max]u8,
     range: [limits.range_len_max]u8,
+    checksum: [protocol.crc32c_text_len]u8,
     authorization: [limits.authorization_len_max]u8,
     fields_buffer: [limits.fields_max]http.Field,
     fields_len: usize,
@@ -68,15 +83,15 @@ pub const Request = struct {
         InvalidListing,
     };
 
-    /// A write of `content_len` bytes, which the program sends after the head. The signature holds no
-    /// hash of them (`UNSIGNED-PAYLOAD`), so send the request over TLS.
-    pub fn put(request: *Request, endpoint: *const Endpoint, unix_seconds: u64, key: []const u8, content_len: u64, condition: Condition) Error!void {
+    /// A write of an object, whose content the program sends after the head. The signature holds no hash
+    /// of it (`UNSIGNED-PAYLOAD`), so send the request over TLS.
+    pub fn put(request: *Request, endpoint: *const Endpoint, unix_seconds: u64, write: Write) Error!void {
         errdefer request.fields_len = 0;
-        try start(request, "PUT", key);
-        const length = std.fmt.bufPrint(&request.content_length, "{d}", .{content_len}) catch unreachable;
+        try start(request, "PUT", write.key);
+        const length = std.fmt.bufPrint(&request.content_length, "{d}", .{write.content_len}) catch unreachable;
         add(request, names.content_length, length);
         add(request, names.host, endpoint.host);
-        switch (condition) {
+        switch (write.condition) {
             .none => {},
             .absent => add(request, names.if_none_match, "*"),
             .matches => |tag| {
@@ -84,6 +99,10 @@ pub const Request = struct {
                 if (!entity_tag.is_entity_tag(tag)) return error.InvalidEntityTag;
                 add(request, names.if_match, tag);
             },
+        }
+        if (write.checksum) |checksum| {
+            const field = content_checksum.field(checksum, &request.checksum);
+            add(request, field.name, field.value);
         }
         try finish(request, endpoint, unix_seconds, protocol.unsigned_payload);
     }
@@ -143,7 +162,7 @@ pub const Request = struct {
 
     /// The fields for `client.Request`: `fields()` without `content-length` and `host`, which
     /// the client writes itself. A store checks both, so the client's authority must be
-    /// `Endpoint.host`, and its request body must have the `content_len` of `put`. The value goes in
+    /// `Endpoint.host`, and its request body must have the `content_len` of the `Write`. The value goes in
     /// `client.Request.never_indexed`, and does not fit `headers`, because the token is a secret
     /// (decision 211).
     pub fn client_headers(request: *const Request) http.NeverIndexed {

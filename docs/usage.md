@@ -3157,12 +3157,12 @@ You place one `s3.Request`, about 5 KiB, and build one request in it at a time:
 
 ```zig
 // Writes the object only when the bucket has none at the key.
-try request.put(endpoint, now, key, content.len, .absent);
+try request.put(endpoint, now, .{ .key = key, .content_len = content.len, .condition = .absent });
 ```
 
 | Call | What it asks |
 | --- | --- |
-| `put` | Write an object. `.absent` asks that no object is there, and `.{ .matches = tag }` that the object still has the tag. The store answers 412 when that does not hold. |
+| `put` | Write an object. With no `.condition`, the write replaces the object at the key. `.condition = .absent` asks that no object is there, and `.condition = .{ .matches = tag }` that the object still has the tag. The store answers 412 when that does not hold. |
 | `get` | Read an object, or an `s3.ObjectRange` of it |
 | `delete` | Delete an object |
 | `list` | Give a page of keys, with a prefix and the key to start after |
@@ -3196,6 +3196,33 @@ var written = try client.write_request(&output, request.method, request.target()
   carries it in `x-amz-security-token`. It is a secret, as the key is.
 - A write signs no hash of its content, so send it over TLS alone.
 - After an error, `fields()` and `client_headers().headers` are empty.
+
+Give `put` a `.checksum` when the program must know that the store received the right bytes. S3 computes the
+checksum of the bytes that it receives. If it differs from yours, S3 refuses the write and stores no object.
+`s3.response.error_code` then gives `BadDigest`, and another name with another store. Compute the checksum
+again, and send the write again a few times at most. `s3.Checksum` has one kind of checksum today, CRC-32C.
+
+Another store may ignore the checksum. After a 200, call `s3.response.has_checksum`. False means that the
+answer does not name your checksum. Then read the object back and compare its bytes.
+
+```zig
+// The store computes the checksum too, and refuses the write when the two differ.
+const checksum: s3.Checksum = .{ .crc32c = stdx.hash.crc32c(path, 0, content) };
+try request.put(endpoint, now, .{
+    .key = key,
+    .content_len = content.len,
+    .condition = .absent,
+    .checksum = checksum,
+});
+try exchange(content, null);
+if (answer.status != 200) return error.WriteRefused;
+// A store that does not know the field names no checksum in its answer.
+if (!s3.response.has_checksum(&client.section, checksum)) return error.ChecksumMissing;
+```
+
+`path` selects the CPU instructions that compute the checksum. It is a `stdx.hash.Crc32cPath`:
+`.fastest(.from(cpu_features))`, where `cpu_features` is what `CpuFeatures.detect()` gave. The type
+`stdx.hash.Crc32c` computes the checksum of a content that comes in pieces.
 
 A store may answer a range with other bytes, so hold each 206 to the range that you asked for with
 `range.is_answered_by(section)`. `s3.response.entity_tag(section)` gives the tag for a later

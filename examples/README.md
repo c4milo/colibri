@@ -46,7 +46,7 @@ from the commit it pins.
 | [`websocket`](websocket) | A WebSocket echo over h11's upgrade: a stream route that answers 101 and a pool that asks it, `websocket.Connection`, `websocket.handshake`, permessage-deflate, and a Ping from the request's timer. |
 | [`h11_exchange`](h11_exchange) | The `h11` module by itself: a pipelined GET and PUT, and `count_body`. |
 | [`h2_exchange`](h2_exchange) | The `h2` module by itself: the prefaces, SETTINGS, and the `receive` and `write_pending` loop. |
-| [`s3_object`](s3_object) | The `s3` module over h11: a signed write with a condition, a read of a range, a listing and a delete, and `http.uri.https_origin` for the address of the store. |
+| [`s3_object`](s3_object) | The `s3` module over h11: a signed write with a condition and a checksum, a read of a range, a listing and a delete, and `http.uri.https_origin` for the address of the store. |
 | [`sigv4_request`](sigv4_request) | The `sigv4` module over h11: a request of the Cloud Control API of Amazon Web Services, signed under short-lived credentials. It then writes the password of a database of Amazon RDS. |
 | [`client_certificate`](client_certificate) | Mutual TLS with `tls.record` by itself: `present`, `require_client`, `client_pin_index`, and a client that the server refuses. |
 | [`server_trace`](server_trace) | OpenTelemetry traces: a route table's `.trace`, `join_trace` and `trace_context`, `client.RequestSpan` with its `traceparent` header, and a `colibri.TraceExporter` on the program's own loop, which sends the spans to a collector (decision 203). |

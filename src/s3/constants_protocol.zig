@@ -2,6 +2,8 @@
 //! Requests (AWS Signature Version 4)" part of the Amazon S3 API Reference, and the page of each
 //! request there (decision 201). `sigv4` has the values of the signature.
 //! Decision 137 groups them, and `constants.zig` exports this file as `protocol`.
+const std = @import("std");
+const assert = std.debug.assert;
 const signature_protocol = @import("sigv4").constants.protocol;
 
 /// The service in the scope of a signature.
@@ -15,9 +17,13 @@ pub const key_len_max: usize = 1024;
 /// The most keys that one page of a listing gives (`max-keys` of ListObjectsV2).
 pub const listed_keys_max: u32 = 1000;
 
+/// The bytes of a CRC-32C in base 64, with its padding (S3 API Reference, "PutObject").
+pub const crc32c_text_len: usize = 8;
+
 /// The names of the fields that the module writes and reads, each in lowercase as a signature needs.
 pub const names = struct {
     pub const authorization = signature_protocol.names.authorization;
+    pub const checksum_crc32c = "x-amz-checksum-crc32c";
     pub const content_length = signature_protocol.names.content_length;
     pub const content_range = "content-range";
     pub const content_sha256 = "x-amz-content-sha256";
@@ -29,3 +35,7 @@ pub const names = struct {
     pub const range = "range";
     pub const security_token = signature_protocol.names.security_token;
 };
+
+comptime {
+    assert(crc32c_text_len == std.base64.standard.Encoder.calcSize(@sizeOf(u32)));
+}
