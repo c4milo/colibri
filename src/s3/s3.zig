@@ -26,6 +26,10 @@ const files = struct {
 pub const Endpoint = files.endpoint.Endpoint;
 /// One signed request, whose storage the caller places.
 pub const Request = files.request.Request;
+/// The object that a write stores.
+pub const Write = files.request.Write;
+/// The checksum of a content, which a store checks a write against.
+pub const Checksum = files.content_checksum.Checksum;
 /// What a write asks of the object that is at its key.
 pub const Condition = files.request.Condition;
 /// The keys that a listing asks for.
@@ -37,7 +41,7 @@ pub const ListedKeys = files.listing.ListedKeys;
 
 /// What a store answers besides the content.
 pub const response = struct {
-    pub const has_crc32c = files.content_checksum.is_in_section;
+    pub const has_checksum = files.content_checksum.is_in_section;
     pub const entity_tag = files.entity_tag.from_section;
     pub const is_entity_tag = files.entity_tag.is_entity_tag;
     pub const is_truncated = files.listing.is_truncated;
@@ -53,16 +57,18 @@ comptime {
 test "decision 115: the root exports the names code outside the module uses" {
     const public_names = core.public_names;
     try public_names.expect(@This(), &.{
-        "constants", "Endpoint",    "Request",    "Condition",
+        "constants", "Endpoint",    "Request",    "Write",    "Checksum", "Condition",
         "Listing",   "ObjectRange", "ListedKeys", "response",
     });
     try public_names.expect(Endpoint, &.{});
-    try public_names.expect(Request, &.{ "Error", "put", "put_with_crc32c", "get", "delete", "list", "target", "fields", "client_headers" });
+    try public_names.expect(Request, &.{ "Error", "put", "get", "delete", "list", "target", "fields", "client_headers" });
+    try public_names.expect(Write, &.{});
+    try public_names.expect(Checksum, &.{});
     try public_names.expect(Condition, &.{});
     try public_names.expect(Listing, &.{});
     try public_names.expect(ObjectRange, &.{"is_answered_by"});
     try public_names.expect(ListedKeys, &.{ "Error", "init", "next" });
-    try public_names.expect(response, &.{ "has_crc32c", "entity_tag", "is_entity_tag", "is_truncated", "error_code" });
+    try public_names.expect(response, &.{ "has_checksum", "entity_tag", "is_entity_tag", "is_truncated", "error_code" });
 }
 
 test {

@@ -91,15 +91,20 @@ pub fn main() !void {
 
 fn write_object(endpoint: *const s3.Endpoint, path: stdx.hash.Crc32cPath) !void {
     // The store computes the checksum too, and refuses the write when the two differ.
-    const crc32c = stdx.hash.crc32c(path, 0, content);
-    try request.put_with_crc32c(endpoint, now, key, content.len, .absent, crc32c);
+    const checksum: s3.Checksum = .{ .crc32c = stdx.hash.crc32c(path, 0, content) };
+    try request.put(endpoint, now, .{
+        .key = key,
+        .content_len = content.len,
+        .condition = .absent,
+        .checksum = checksum,
+    });
     try exchange(content, null);
     if (answer.status != 200) return error.WriteRefused;
-    // A store that checks no checksum names none in its answer.
-    if (!s3.response.has_crc32c(&client.section, crc32c)) return error.ChecksumMissing;
+    // A store that does not know the field names no checksum in its answer.
+    if (!s3.response.has_checksum(&client.section, checksum)) return error.ChecksumMissing;
 
     // Writes the object only when the bucket has none at the key.
-    try request.put(endpoint, now, key, content.len, .absent);
+    try request.put(endpoint, now, .{ .key = key, .content_len = content.len, .condition = .absent });
     try exchange(content, null);
     if (answer.status != 412) return error.SecondWriteTaken;
 }

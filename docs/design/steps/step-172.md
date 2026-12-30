@@ -10,8 +10,10 @@ The names that a program reaches:
 
 | Name | What it does |
 | --- | --- |
-| `s3.Request.put_with_crc32c` | builds and signs a write with the CRC-32C of the content |
-| `s3.response.has_crc32c` | tells whether the answer names that checksum |
+| `s3.Request.put` | builds and signs a write, and now takes one `s3.Write` |
+| `s3.Write` | the key, the length of the content, the condition and the checksum of a write |
+| `s3.Checksum` | the checksum of a content, a CRC-32C |
+| `s3.response.has_checksum` | tells whether the answer names that checksum |
 
 `signed_fields_max` of `s3` goes from 6 to 7.
 
@@ -28,7 +30,7 @@ No request went to AWS.
 
 ## Mutations
 
-8 mutations, against `zig build test-s3`. One left the new field out of `signed_names_len_max`, and was NOT CAUGHT
+10 mutations, against `zig build test-s3`. One left the new field out of `signed_names_len_max`, and was NOT CAUGHT
 until a test compared that limit with a request. All are CAUGHT now.
 
 ## Checks met

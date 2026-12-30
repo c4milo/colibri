@@ -5,6 +5,7 @@ const std = @import("std");
 const constants = @import("constants.zig");
 const Endpoint = @import("endpoint.zig").Endpoint;
 const Request = @import("request.zig").Request;
+const Write = @import("request.zig").Write;
 const support = @import("s3_test_support.zig");
 
 const testing = std.testing;
@@ -35,7 +36,7 @@ fn expect_client_headers(request: *const Request, left_out: usize) !void {
 test "a write signs its length and its condition, and no hash of its content" {
     var request: Request = undefined;
     const target = "/a%20b/%C3%A9.txt";
-    try request.put(&support.endpoint(), now, "a b/\xc3\xa9.txt", 7, .absent);
+    try request.put(&support.endpoint(), now, .{ .key = "a b/\xc3\xa9.txt", .content_len = 7, .condition = .absent });
     try expect_request(&request, "PUT", target, &.{
         "content-length", "host", "if-none-match", "x-amz-content-sha256", "x-amz-date",
     }, "Signature=1ab260ce682f0339c8385adf9a9f3fa73334af63cd4dd5f42b62cb343a5f6527");
@@ -44,13 +45,13 @@ test "a write signs its length and its condition, and no hash of its content" {
     try testing.expectEqualStrings("*", request.fields()[2].value);
     try testing.expectEqualStrings("UNSIGNED-PAYLOAD", request.fields()[3].value);
 
-    try request.put(&support.endpoint(), now, "a b/\xc3\xa9.txt", 7, .{ .matches = "\"9b2c\"" });
+    try request.put(&support.endpoint(), now, .{ .key = "a b/\xc3\xa9.txt", .content_len = 7, .condition = .{ .matches = "\"9b2c\"" } });
     try expect_request(&request, "PUT", target, &.{
         "content-length", "host", "if-match", "x-amz-content-sha256", "x-amz-date",
     }, "Signature=c83532fd4c2140c19c8c7f426d26e1b5c73c33c3854cc9041db2c4801031aaa6");
     try testing.expectEqualStrings("\"9b2c\"", request.fields()[2].value);
 
-    try request.put(&support.endpoint(), now, "test.txt", 0, .none);
+    try request.put(&support.endpoint(), now, .{ .key = "test.txt", .content_len = 0 });
     try expect_request(&request, "PUT", "/test.txt", &.{
         "content-length", "host", "x-amz-content-sha256", "x-amz-date",
     }, "Signature=5fee3e4606553a3597b0552f1dca35e225406e53a025187aba2818807d4d16b1");
@@ -61,8 +62,13 @@ test "a write with a checksum signs it" {
     var endpoint = support.endpoint();
     const target = "/a%20b/%C3%A9.txt";
     // The CRC-32C of "123456789".
-    const crc32c = 0xe306_9283;
-    try request.put_with_crc32c(&endpoint, now, "a b/\xc3\xa9.txt", 9, .absent, crc32c);
+    const write: Write = .{
+        .key = "a b/\xc3\xa9.txt",
+        .content_len = 9,
+        .condition = .absent,
+        .checksum = .{ .crc32c = 0xe306_9283 },
+    };
+    try request.put(&endpoint, now, write);
     try expect_request(&request, "PUT", target, &.{
         "content-length", "host", "if-none-match", "x-amz-checksum-crc32c", "x-amz-content-sha256", "x-amz-date",
     }, "Signature=70cc20d07de4e99024900d2c6be3dcd8a2f6745a92329bc53b0c1a6e808fc8ef");
@@ -70,7 +76,7 @@ test "a write with a checksum signs it" {
     try expect_client_headers(&request, 2);
 
     endpoint.session_token = support.session_token;
-    try request.put_with_crc32c(&endpoint, now, "a b/\xc3\xa9.txt", 9, .absent, crc32c);
+    try request.put(&endpoint, now, write);
     try expect_request(&request, "PUT", target, &.{
         "content-length",       "host",       "if-none-match",        "x-amz-checksum-crc32c",
         "x-amz-content-sha256", "x-amz-date", "x-amz-security-token",
@@ -94,7 +100,7 @@ test "a request with short-lived credentials signs their token" {
     var request: Request = undefined;
     var endpoint = support.endpoint();
     endpoint.session_token = support.session_token;
-    try request.put(&endpoint, now, "a b/\xc3\xa9.txt", 7, .absent);
+    try request.put(&endpoint, now, .{ .key = "a b/\xc3\xa9.txt", .content_len = 7, .condition = .absent });
     try expect_request(&request, "PUT", "/a%20b/%C3%A9.txt", &.{
         "content-length", "host", "if-none-match", "x-amz-content-sha256", "x-amz-date", "x-amz-security-token",
     }, "Signature=1cd75d9524bab6e924aa91bbf843bd54a7de365e9e25430bb1e7b1e5fd61294e");
@@ -150,8 +156,8 @@ test "the longest endpoint and the longest fields fit" {
     endpoint.secret_access_key = "s" ** limits.secret_access_key_len_max;
     endpoint.session_token = support.session_token;
     const tag = "\"" ++ ("t" ** (limits.entity_tag_len_max - 2)) ++ "\"";
-    try request.put(&endpoint, signature_protocol.unix_seconds_end - 1, "a", std.math.maxInt(u64), .{ .matches = tag });
-    try request.put_with_crc32c(&endpoint, now, "a", std.math.maxInt(u64), .absent, std.math.maxInt(u32));
+    try request.put(&endpoint, signature_protocol.unix_seconds_end - 1, .{ .key = "a", .content_len = std.math.maxInt(u64), .condition = .{ .matches = tag } });
+    try request.put(&endpoint, now, .{ .key = "a", .content_len = std.math.maxInt(u64), .condition = .absent, .checksum = .{ .crc32c = std.math.maxInt(u32) } });
     try testing.expectEqual(limits.fields_max, request.fields().len);
     var names_len: usize = 0;
     for (request.fields()[0..limits.signed_fields_max]) |field| names_len += field.name.len + ";".len;
@@ -170,10 +176,9 @@ test "each value that no request can hold is refused" {
     const endpoint = support.endpoint();
     try expect_refused(error.InvalidKey, &request, request.get(&endpoint, now, "", null));
     try expect_refused(error.InvalidKey, &request, request.delete(&endpoint, now, ""));
-    try expect_refused(error.InvalidKey, &request, request.put(&endpoint, now, "", 1, .none));
-    try expect_refused(error.InvalidKey, &request, request.put_with_crc32c(&endpoint, now, "", 1, .none, 0));
+    try expect_refused(error.InvalidKey, &request, request.put(&endpoint, now, .{ .key = "", .content_len = 1 }));
     try expect_refused(error.InvalidRange, &request, request.get(&endpoint, now, "a", .{ .offset = 0, .len = 0 }));
-    try expect_refused(error.InvalidEntityTag, &request, request.put(&endpoint, now, "a", 1, .{ .matches = "9b2c" }));
+    try expect_refused(error.InvalidEntityTag, &request, request.put(&endpoint, now, .{ .key = "a", .content_len = 1, .condition = .{ .matches = "9b2c" } }));
     try expect_refused(error.InvalidTime, &request, request.get(&endpoint, signature_protocol.unix_seconds_end, "a", null));
     try expect_refused(error.InvalidListing, &request, request.list(&endpoint, now, .{ .keys_max = 0 }));
     try expect_refused(error.InvalidListing, &request, request.list(&endpoint, now, .{ .keys_max = 1001 }));

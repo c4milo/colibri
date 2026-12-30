@@ -2,23 +2,26 @@
 
 [All decisions](../decisions.md) · Section: [The h2 connection](../decisions.md#the-h2-connection)
 
-The owner ruled on 2026-12-30 that a program can let S3 check an upload by a checksum. **The owner has not
-ruled the choices below.** Design §8 step 172 adopted them. This extends
-[decision 201](0201-colibri-signs-s3-requests.md).
+The owner ruled on 2026-12-30 that a program can let S3 check an upload by a checksum, and that one call must
+take other kinds of checksum later. **The owner has not ruled the other choices below.** Design §8 step 172
+adopted them. This extends [decision 201](0201-colibri-signs-s3-requests.md).
 
 A write signs no hash of its content. Until now, a program had to read the object back to know that the
-store has the right bytes. That costs a download for each upload. S3 can check the bytes itself: it computes the checksum of what
-it receives, and stores no object when the checksum differs from the one that the request names.
+store has the right bytes. That costs a download for each upload. S3 can check the bytes
+itself. It computes the checksum of what it receives. When that differs from the checksum in the request, S3
+stores no object.
 
 ## The choices
 
-1. **A second call, `s3.Request.put_with_crc32c`.** `put` stays as it is, so no program changes.
-2. **The checksum is CRC-32C, and the program computes it,** for example with `stdx.hash.crc32c`. colibri does not
-   see the content.
+1. **`put` takes one `s3.Write`:** the key, the length of the content, and, when the program gives them, a condition
+   and a checksum. `list` takes an `s3.Listing` the same way. Each program that calls `put` changes.
+2. **`s3.Checksum` is a union with one member, `crc32c`.** Another kind of checksum is one more member, and no new
+   call. The program computes the checksum, for example with `stdx.hash.crc32c`, because colibri does not see the
+   content.
 3. **The request signs the checksum's field,** as it signs each field.
-4. **`s3.response.has_crc32c` compares the answer with the checksum.** A store that does not know the field
+4. **`s3.response.has_checksum` compares the answer with the checksum.** A store that does not know the field
    can ignore it, and then its answer names no checksum. The program reads such an object back.
-5. **`signed_fields_max` is 7,** and was 6. It is a named limit, so the owner approves it.
+5. **`signed_fields_max` is 7,** and was 6. It is a named limit, so the change needs the owner's word.
 
 ## The source
 
@@ -30,7 +33,8 @@ signatures of the tests.
 
 ## What it beat
 
-- **A parameter of `put`.** Each program that calls `put` would change.
+- **A second call, `put_with_crc32c`.** No program would change, but each kind of checksum would need a call of
+  its own.
 - **A checksum after the content, in a trailer.** The program would need no pass over the content before the
   head goes out. But the content then goes in chunks, in a coding of S3's own.
 - **SHA-256.** It also protects against a person who changes the bytes, but TLS does that already, and it
@@ -39,4 +43,6 @@ signatures of the tests.
 
 ## What stays unbuilt
 
-The other checksums of S3, and a checksum in the answer to a read (`x-amz-checksum-mode`).
+The other checksums of S3, because no program needs one yet. XXH3 and MD5 are among them, each in a field of the
+same form, `x-amz-checksum-xxhash3` and `x-amz-checksum-md5`. Also unbuilt is a checksum in the answer
+to a read (`x-amz-checksum-mode`).

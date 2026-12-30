@@ -83,7 +83,7 @@ fn count_line(sent: []const u8, line: []const u8) usize {
 
 test "decision 201: a pool sends each field of a write as the signature has it" {
     for ([_][]const u8{ content, "" }) |body| {
-        try request.put(&endpoint(), now_seconds, "a b", body.len, .absent);
+        try request.put(&endpoint(), now_seconds, .{ .key = "a b", .content_len = body.len, .condition = .absent });
         try expect_signed_head(&request, body);
     }
 }
