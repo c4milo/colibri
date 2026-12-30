@@ -1,6 +1,6 @@
 //! `Request` against signatures that a second implementation computed: AWS Signature Version 4 in
 //! Python, from the S3 API Reference. The read of a range is AWS's own example. botocore 1.45.8, the
-//! signer of AWS's own SDK for Python, computed the two with a session token.
+//! signer of AWS's own SDK for Python, computed those with a session token or a checksum.
 const std = @import("std");
 const constants = @import("constants.zig");
 const Endpoint = @import("endpoint.zig").Endpoint;
@@ -54,6 +54,27 @@ test "a write signs its length and its condition, and no hash of its content" {
     try expect_request(&request, "PUT", "/test.txt", &.{
         "content-length", "host", "x-amz-content-sha256", "x-amz-date",
     }, "Signature=5fee3e4606553a3597b0552f1dca35e225406e53a025187aba2818807d4d16b1");
+}
+
+test "a write with a checksum signs it" {
+    var request: Request = undefined;
+    var endpoint = support.endpoint();
+    const target = "/a%20b/%C3%A9.txt";
+    // The CRC-32C of "123456789".
+    const crc32c = 0xe306_9283;
+    try request.put_with_crc32c(&endpoint, now, "a b/\xc3\xa9.txt", 9, .absent, crc32c);
+    try expect_request(&request, "PUT", target, &.{
+        "content-length", "host", "if-none-match", "x-amz-checksum-crc32c", "x-amz-content-sha256", "x-amz-date",
+    }, "Signature=70cc20d07de4e99024900d2c6be3dcd8a2f6745a92329bc53b0c1a6e808fc8ef");
+    try testing.expectEqualStrings("4waSgw==", request.fields()[3].value);
+    try expect_client_headers(&request, 2);
+
+    endpoint.session_token = support.session_token;
+    try request.put_with_crc32c(&endpoint, now, "a b/\xc3\xa9.txt", 9, .absent, crc32c);
+    try expect_request(&request, "PUT", target, &.{
+        "content-length",       "host",       "if-none-match",        "x-amz-checksum-crc32c",
+        "x-amz-content-sha256", "x-amz-date", "x-amz-security-token",
+    }, "Signature=5ca62a311282ff0d4473555c9c8eb4365005930657310f55520999e70f963229");
 }
 
 test "the S3 API Reference: a read signs its range" {
@@ -130,8 +151,11 @@ test "the longest endpoint and the longest fields fit" {
     endpoint.session_token = support.session_token;
     const tag = "\"" ++ ("t" ** (limits.entity_tag_len_max - 2)) ++ "\"";
     try request.put(&endpoint, signature_protocol.unix_seconds_end - 1, "a", std.math.maxInt(u64), .{ .matches = tag });
-    try request.put(&endpoint, now, "a", std.math.maxInt(u64), .absent);
+    try request.put_with_crc32c(&endpoint, now, "a", std.math.maxInt(u64), .absent, std.math.maxInt(u32));
     try testing.expectEqual(limits.fields_max, request.fields().len);
+    var names_len: usize = 0;
+    for (request.fields()[0..limits.signed_fields_max]) |field| names_len += field.name.len + ";".len;
+    try testing.expectEqual(limits.signed_names_len_max, names_len);
 }
 
 /// Every refusal leaves a request with no field, so no program sends half of one.
@@ -147,6 +171,7 @@ test "each value that no request can hold is refused" {
     try expect_refused(error.InvalidKey, &request, request.get(&endpoint, now, "", null));
     try expect_refused(error.InvalidKey, &request, request.delete(&endpoint, now, ""));
     try expect_refused(error.InvalidKey, &request, request.put(&endpoint, now, "", 1, .none));
+    try expect_refused(error.InvalidKey, &request, request.put_with_crc32c(&endpoint, now, "", 1, .none, 0));
     try expect_refused(error.InvalidRange, &request, request.get(&endpoint, now, "a", .{ .offset = 0, .len = 0 }));
     try expect_refused(error.InvalidEntityTag, &request, request.put(&endpoint, now, "a", 1, .{ .matches = "9b2c" }));
     try expect_refused(error.InvalidTime, &request, request.get(&endpoint, signature_protocol.unix_seconds_end, "a", null));

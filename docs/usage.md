@@ -3163,6 +3163,7 @@ try request.put(endpoint, now, key, content.len, .absent);
 | Call | What it asks |
 | --- | --- |
 | `put` | Write an object. `.absent` asks that no object is there, and `.{ .matches = tag }` that the object still has the tag. The store answers 412 when that does not hold. |
+| `put_with_crc32c` | As `put`, with the CRC-32C of the content, which the store checks |
 | `get` | Read an object, or an `s3.ObjectRange` of it |
 | `delete` | Delete an object |
 | `list` | Give a page of keys, with a prefix and the key to start after |
@@ -3196,6 +3197,16 @@ var written = try client.write_request(&output, request.method, request.target()
   carries it in `x-amz-security-token`. It is a secret, as the key is.
 - A write signs no hash of its content, so send it over TLS alone.
 - After an error, `fields()` and `client_headers().headers` are empty.
+
+With `put_with_crc32c`, S3 computes the checksum of the bytes that it receives, and stores no object when
+the two differ. Another store may ignore the checksum. `s3.response.has_crc32c` tells whether the answer
+names the same one:
+
+```zig
+// The store computes the checksum too, and refuses the write when the two differ.
+const crc32c = stdx.hash.crc32c(path, 0, content);
+try request.put_with_crc32c(endpoint, now, key, content.len, .absent, crc32c);
+```
 
 A store may answer a range with other bytes, so hold each 206 to the range that you asked for with
 `range.is_answered_by(section)`. `s3.response.entity_tag(section)` gives the tag for a later

@@ -13,6 +13,7 @@ pub const constants = @import("constants.zig");
 
 /// Every file of the module. None of these is exported: the names below are.
 const files = struct {
+    pub const content_checksum = @import("content_checksum.zig");
     pub const endpoint = @import("endpoint.zig");
     pub const entity_tag = @import("entity_tag.zig");
     pub const listing = @import("listing.zig");
@@ -36,6 +37,7 @@ pub const ListedKeys = files.listing.ListedKeys;
 
 /// What a store answers besides the content.
 pub const response = struct {
+    pub const has_crc32c = files.content_checksum.is_in_section;
     pub const entity_tag = files.entity_tag.from_section;
     pub const is_entity_tag = files.entity_tag.is_entity_tag;
     pub const is_truncated = files.listing.is_truncated;
@@ -55,12 +57,12 @@ test "decision 115: the root exports the names code outside the module uses" {
         "Listing",   "ObjectRange", "ListedKeys", "response",
     });
     try public_names.expect(Endpoint, &.{});
-    try public_names.expect(Request, &.{ "Error", "put", "get", "delete", "list", "target", "fields", "client_headers" });
+    try public_names.expect(Request, &.{ "Error", "put", "put_with_crc32c", "get", "delete", "list", "target", "fields", "client_headers" });
     try public_names.expect(Condition, &.{});
     try public_names.expect(Listing, &.{});
     try public_names.expect(ObjectRange, &.{"is_answered_by"});
     try public_names.expect(ListedKeys, &.{ "Error", "init", "next" });
-    try public_names.expect(response, &.{ "entity_tag", "is_entity_tag", "is_truncated", "error_code" });
+    try public_names.expect(response, &.{ "has_crc32c", "entity_tag", "is_entity_tag", "is_truncated", "error_code" });
 }
 
 test {

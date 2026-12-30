@@ -9,6 +9,7 @@ const core = @import("core");
 const http = @import("http");
 const sigv4 = @import("sigv4");
 const constants = @import("constants.zig");
+const content_checksum = @import("content_checksum.zig");
 const endpoint_file = @import("endpoint.zig");
 const entity_tag = @import("entity_tag.zig");
 const object_range = @import("object_range.zig");
@@ -53,6 +54,7 @@ pub const Request = struct {
     timestamp: [signature_protocol.timestamp_len]u8,
     content_length: [limits.decimal_len_max]u8,
     range: [limits.range_len_max]u8,
+    checksum: [protocol.crc32c_text_len]u8,
     authorization: [limits.authorization_len_max]u8,
     fields_buffer: [limits.fields_max]http.Field,
     fields_len: usize,
@@ -71,21 +73,15 @@ pub const Request = struct {
     /// A write of `content_len` bytes, which the program sends after the head. The signature holds no
     /// hash of them (`UNSIGNED-PAYLOAD`), so send the request over TLS.
     pub fn put(request: *Request, endpoint: *const Endpoint, unix_seconds: u64, key: []const u8, content_len: u64, condition: Condition) Error!void {
-        errdefer request.fields_len = 0;
-        try start(request, "PUT", key);
-        const length = std.fmt.bufPrint(&request.content_length, "{d}", .{content_len}) catch unreachable;
-        add(request, names.content_length, length);
-        add(request, names.host, endpoint.host);
-        switch (condition) {
-            .none => {},
-            .absent => add(request, names.if_none_match, "*"),
-            .matches => |tag| {
-                // RFC 9110 §13.1.1: If-Match compares strong tags. §8.8.3 gives their form.
-                if (!entity_tag.is_entity_tag(tag)) return error.InvalidEntityTag;
-                add(request, names.if_match, tag);
-            },
-        }
-        try finish(request, endpoint, unix_seconds, protocol.unsigned_payload);
+        return start_put(request, endpoint, unix_seconds, key, content_len, condition, null);
+    }
+
+    /// As `put`, with the CRC-32C of the content. The store computes the checksum of the bytes that it
+    /// receives, and stores no object when the two differ (S3 User Guide, "Checking object integrity
+    /// for data uploads"). A store that does not know the field can ignore it, so hold the answer to
+    /// `response.has_crc32c`.
+    pub fn put_with_crc32c(request: *Request, endpoint: *const Endpoint, unix_seconds: u64, key: []const u8, content_len: u64, condition: Condition, crc32c: u32) Error!void {
+        return start_put(request, endpoint, unix_seconds, key, content_len, condition, crc32c);
     }
 
     /// A read of an object, or of a range of it. Hold the 206 of a range to `ObjectRange.is_answered_by`.
@@ -156,6 +152,26 @@ pub const Request = struct {
         return .{};
     }
 };
+
+/// A write, and with `crc32c` one that the store checks.
+fn start_put(request: *Request, endpoint: *const Endpoint, unix_seconds: u64, key: []const u8, content_len: u64, condition: Condition, crc32c: ?u32) Request.Error!void {
+    errdefer request.fields_len = 0;
+    try start(request, "PUT", key);
+    const length = std.fmt.bufPrint(&request.content_length, "{d}", .{content_len}) catch unreachable;
+    add(request, names.content_length, length);
+    add(request, names.host, endpoint.host);
+    switch (condition) {
+        .none => {},
+        .absent => add(request, names.if_none_match, "*"),
+        .matches => |tag| {
+            // RFC 9110 §13.1.1: If-Match compares strong tags. §8.8.3 gives their form.
+            if (!entity_tag.is_entity_tag(tag)) return error.InvalidEntityTag;
+            add(request, names.if_match, tag);
+        },
+    }
+    if (crc32c) |checksum| add(request, names.checksum_crc32c, content_checksum.write(checksum, &request.checksum));
+    try finish(request, endpoint, unix_seconds, protocol.unsigned_payload);
+}
 
 /// A request with the path of `key`, and no field.
 fn start(request: *Request, method: []const u8, key: []const u8) Request.Error!void {

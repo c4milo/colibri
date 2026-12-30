@@ -5,7 +5,10 @@
 //! holds one object and checks no signature: a program sends the same bytes to a real store over TLS.
 //! Both run over `link.zig`, which stands where a program's sockets would be.
 //!
-//! The program checks each answer: 200 to the write, 412 to a second write that wants no object
+//! The first write names the checksum of the object, so the store refuses it when a byte changed on its
+//! way.
+//!
+//! The program checks each answer: 200 and the checksum to the write, 412 to a second write that wants no object
 //! there, 206 with the range asked for, a listing with the key, and 204 to the delete. Anything else
 //! exits with an error, which is how `zig build examples` and CI know the example still works.
 //!
@@ -37,6 +40,8 @@ const now: u64 = 1_767_225_600;
 
 const key = "notes/first day.txt";
 const content = "hello from an object\n";
+/// The CRC-32C of `content` in base 64, which the stand-in for a store expects.
+const content_crc32c = "43p/xw==";
 
 /// A response as the client keeps it.
 const Answer = struct {
@@ -77,19 +82,23 @@ pub fn main() !void {
         .secret_access_key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
         .crypto = stdx.crypto.init(cpu_features, .init(&unused_stream, UnusedStream.fill)),
     };
-    try write_object(&endpoint);
+    try write_object(&endpoint, .fastest(.from(cpu_features)));
     try read_range(&endpoint);
     try list_bucket(&endpoint);
     try delete_object(&endpoint);
     std.debug.print("s3_object: every answer is the one expected\n", .{});
 }
 
-fn write_object(endpoint: *const s3.Endpoint) !void {
-    // Writes the object only when the bucket has none at the key.
-    try request.put(endpoint, now, key, content.len, .absent);
+fn write_object(endpoint: *const s3.Endpoint, path: stdx.hash.Crc32cPath) !void {
+    // The store computes the checksum too, and refuses the write when the two differ.
+    const crc32c = stdx.hash.crc32c(path, 0, content);
+    try request.put_with_crc32c(endpoint, now, key, content.len, .absent, crc32c);
     try exchange(content, null);
     if (answer.status != 200) return error.WriteRefused;
+    // A store that checks no checksum names none in its answer.
+    if (!s3.response.has_crc32c(&client.section, crc32c)) return error.ChecksumMissing;
 
+    // Writes the object only when the bucket has none at the key.
     try request.put(endpoint, now, key, content.len, .absent);
     try exchange(content, null);
     if (answer.status != 412) return error.SecondWriteTaken;
@@ -184,9 +193,9 @@ fn serve() !void {
             },
             .data => |data| if (!std.mem.eql(u8, data, content)) return error.ContentWrong,
             .end => {
-                const status: u16 = if (stored == null) 200 else 412;
+                if (stored != null) return respond(412, null, "");
                 stored = content;
-                return respond(status, "", "");
+                return respond(200, .{ .name = "x-amz-checksum-crc32c", .value = content_crc32c }, "");
             },
             else => {},
         }
@@ -194,34 +203,37 @@ fn serve() !void {
     return error.ExchangeUnfinished;
 }
 
-fn starts_write(method: []const u8) error{ConditionMissing}!bool {
+fn starts_write(method: []const u8) error{ ConditionMissing, ChecksumMissing, ChecksumWrong }!bool {
     if (!std.mem.eql(u8, method, "PUT")) return false;
     if (server.section.find("if-none-match") == null) return error.ConditionMissing;
+    if (stored != null) return true;
+    const checksum = server.section.find("x-amz-checksum-crc32c") orelse return error.ChecksumMissing;
+    if (!std.mem.eql(u8, checksum.value, content_crc32c)) return error.ChecksumWrong;
     return true;
 }
 
 fn answer_request(method: []const u8, target: []const u8) !void {
     if (std.mem.eql(u8, method, "DELETE")) {
         stored = null;
-        return respond(204, "", "");
+        return respond(204, null, "");
     }
     if (std.mem.startsWith(u8, target, "/?")) {
-        return respond(200, "", "<ListBucketResult><IsTruncated>false</IsTruncated>" ++
+        return respond(200, null, "<ListBucketResult><IsTruncated>false</IsTruncated>" ++
             "<Contents><Key>" ++ key ++ "</Key></Contents></ListBucketResult>");
     }
     if (!std.mem.eql(u8, target, "/notes/first%20day.txt")) return error.TargetWrong;
     const object = stored orelse return error.ObjectMissing;
-    return respond(206, "bytes 6-9/21", object[6..10]);
+    return respond(206, .{ .name = "Content-Range", .value = "bytes 6-9/21" }, object[6..10]);
 }
 
-fn respond(status: u16, content_range: []const u8, body: []const u8) !void {
+fn respond(status: u16, field: ?http.Field, body: []const u8) !void {
     var length: [20]u8 = undefined;
     const fields = [_]http.Field{
         .{ .name = "Content-Length", .value = try std.fmt.bufPrint(&length, "{d}", .{body.len}) },
-        .{ .name = "Content-Range", .value = content_range },
+        field orelse undefined,
     };
     // A 204 has no Content-Length (RFC 9110 §8.6).
-    const sent = if (status == 204) fields[0..0] else if (content_range.len == 0) fields[0..1] else fields[0..2];
+    const sent = if (status == 204) fields[0..0] else if (field == null) fields[0..1] else fields[0..2];
     var written = try server.write_response(&output, status, "", sent);
     if (body.len > 0) {
         written += try server.write_body(output[written..], body);
