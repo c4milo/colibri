@@ -5,6 +5,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const quic = @import("quic");
+const event = @import("../event.zig");
 const constants = @import("../constants.zig");
 const alt_svc = @import("../alt_svc.zig");
 const quic_internal = @import("../quic/quic_connection_internal.zig");
@@ -42,6 +43,8 @@ pub fn open_link(pool: anytype, slot: u32, now_ns: u64) void {
         .open_unreported = true,
         .close_unreported = link.close_unreported,
     };
+    // A connection that never starts runs no `init`, so the slot's last alert is cleared here.
+    if (transport == .tcp) pool.tcp[slot].handshake_alert = null;
 }
 
 /// The index in `Values.addresses` the next connection of `transport` goes to. The TCP slots share
@@ -69,6 +72,16 @@ pub fn finish_link(pool: anytype, slot: u32) void {
         .tried = link.tried,
         .close_unreported = !link.gone,
     };
+}
+
+/// The alert that ended a TLS handshake over TCP in this attempt, or null. With more than one, it is
+/// the alert of the lowest slot.
+pub fn attempt_alert(pool: anytype) ?event.AlertReport {
+    for (pool.tcp, pool.tcp_links) |*connection, *link| {
+        if (!link.tried) continue;
+        if (connection.handshake_alert) |alert| return alert;
+    }
+    return null;
 }
 
 /// An attempt ended before it began: `start_quic` or `start_tcp` failed, or the caller's

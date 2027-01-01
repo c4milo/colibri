@@ -45,6 +45,9 @@ pub fn handshake(connection: *Connection, input: []u8, now_ns: u64) usize {
         connection.output_len += connection.tls_client.failure_written();
         connection.records_len = connection.output_len;
         connection.phase = .closed;
+        // RFC 9846 §6.2: the alert that the server sent, or else the one this side sent. After the
+        // session's close, `take_alert` reports none, so the connection keeps it here.
+        connection.handshake_alert = connection.tls_client.provider().take_alert();
         internal.fail(connection);
         return 0;
     };

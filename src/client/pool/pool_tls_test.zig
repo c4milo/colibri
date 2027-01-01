@@ -227,6 +227,8 @@ fn Tests(comptime Pool: type) type {
             try testing.expectEqual(pool_support.slot_of(&pool, .tcp), find(.close).?.close.slot);
             // No connection carried the exchange, and the attempt has no other transport to open.
             try testing.expectEqual(.refused, exchange.response.result);
+            try testing.expectEqual(.local, exchange.response.handshake_alert.?.origin);
+            try testing.expectEqual(.bad_certificate, exchange.response.handshake_alert.?.description);
             try testing.expectEqual(1, count(.open));
         }
 

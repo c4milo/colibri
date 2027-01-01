@@ -70,6 +70,7 @@ pub fn clear(response: *Response) void {
     response.body_len = 0;
     response.body_sent = 0;
     response.error_code = 0;
+    response.handshake_alert = null;
     response.coding = null;
     headers.clear(&response.headers);
     headers.clear(&response.trailers);
@@ -85,11 +86,13 @@ test "clearing a response makes it pending again, and keeps where the response g
     response.status = .ok;
     response.body_len = 3;
     response.coding = .gzip;
+    response.handshake_alert = .{ .description = .handshake_failure, .origin = .peer };
     clear(&response);
     try testing.expectEqual(.pending, response.result);
     try testing.expectEqual(no_status, response.status);
     try testing.expectEqual(0, response.body_len);
     try testing.expectEqual(null, response.coding);
+    try testing.expectEqual(null, response.handshake_alert);
     try testing.expectEqual(0, response.headers.len);
     try testing.expectEqual(0, response.trailers.len);
     try testing.expectEqual(buffer.len, response.headers.buffer.len);
