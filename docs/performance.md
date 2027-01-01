@@ -548,19 +548,19 @@ With chapulin's host objects:
 
 | Struct | Bytes | What it holds |
 | --- | ---: | --- |
-| `server.Engine(.{})` | 49789152 | a server's connections at the default capacity: 16 over TCP, and 16 over QUIC with their receive pools |
-| `server.Engine(.{ .tcp_connections = 1, .quic_connections = 0 })` | 174032 | an engine that holds one TCP connection |
-| `server.Engine(.{ .tcp_connections = 0, .quic_connections = 1 })` | 2965392 | an engine that holds one QUIC connection, with its receive pool |
+| `server.Engine(.{})` | 49792496 | a server's connections at the default capacity: 16 over TCP, and 16 over QUIC with their receive pools |
+| `server.Engine(.{ .tcp_connections = 1, .quic_connections = 0 })` | 174560 | an engine that holds one TCP connection |
+| `server.Engine(.{ .tcp_connections = 0, .quic_connections = 1 })` | 2966096 | an engine that holds one QUIC connection, with its receive pool |
 | `std.meta.Elem(@FieldType(server.Engine(.{}), "tcp"))` | 154368 | the connection each TCP slot of an engine holds: h11 or h2, in cleartext or over TLS, with no TLS session |
 | `server.Config.tls_buffer_len(1)` | 72127 | the bytes of `Config.tls_buffer` that hold the TLS session of one TCP connection over TLS (decision 167) |
-| `std.meta.Elem(@FieldType(server.Engine(.{}), "quic"))` | 1438752 | the connection each QUIC slot of an engine holds, without its receive pool |
+| `std.meta.Elem(@FieldType(server.Engine(.{}), "quic"))` | 1438928 | the connection each QUIC slot of an engine holds, without its receive pool |
 | `server.EncoderPool(.{})` | 1461296 | the encoders a program gives a server's connections, at the default options |
 | `std.meta.Elem(@FieldType(client.ConnectionPool(.{}), "tcp"))` | 212128 | each TCP connection of a pool: h11 or h2, in cleartext or over TLS |
 | `std.meta.Elem(@FieldType(client.ConnectionPool(.{}), "tcp_links"))` | 56 | what a pool tracks of each TCP slot's connection |
 | `std.meta.Elem(@FieldType(client.ConnectionPool(.{}), "entries"))` | 72 | each exchange a pool holds at once |
-| `@FieldType(client.ConnectionPool(.{}), "quic")` | 549592 | a pool's QUIC connection, without its receive pool |
-| `client.ConnectionPool(.{})` | 581584 | a pool's fixed part: its QUIC connection and link, and its TLS configurations |
-| `client.ConnectionPool(.{ .quic = false })` | 16544 | the fixed part of a pool with no QUIC state |
+| `@FieldType(client.ConnectionPool(.{}), "quic")` | 549768 | a pool's QUIC connection, without its receive pool |
+| `client.ConnectionPool(.{})` | 582288 | a pool's fixed part: its QUIC connection and link, and its TLS configurations |
+| `client.ConnectionPool(.{ .quic = false })` | 16896 | the fixed part of a pool with no QUIC state |
 | `client.ConnectionPool(.{}).memory_bytes(.{})` | 484312 | the memory a pool takes at the default counts: one TCP connection, its link, 16 requests, each connection's 16 slots and the QUIC connection's 16 request streams |
 | `client.ReceivePool(.{})` | 1507848 | the receive pool a program passes to a pool, at its default capacity |
 | `h11.Connection` | 35096 | the h11 state inside a TCP connection |
@@ -569,8 +569,8 @@ With chapulin's host objects:
 | `quic.Connection` | 223392 | the QUIC state inside an h3 connection |
 | `tls.record.Client` | 28864 | a TLS client session over TCP |
 | `tls.record.Server` | 30880 | a TLS server session over TCP |
-| `tls.quic.Client` | 94424 | a TLS client session inside QUIC |
-| `tls.quic.Server` | 93960 | a TLS server session inside QUIC |
+| `tls.quic.Client` | 94600 | a TLS client session inside QUIC |
+| `tls.quic.Server` | 94136 | a TLS server session inside QUIC |
 
 ## Pitfalls this tree has paid for
 
