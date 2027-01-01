@@ -706,6 +706,7 @@ library.
 | <a id="step-174"></a>[174](design/steps/step-174.md) | Step 174 — the stdx that has X-Wing, 2026-12-31 |
 | <a id="step-175"></a>[175](design/steps/step-175.md) | Step 175 — the client says why a TLS handshake failed, 2026-12-31 |
 | <a id="step-176"></a>[176](design/steps/step-176.md) | Step 176 — the client says whether a server accepted a TCP connection, 2027-01-01 |
+| <a id="step-177"></a>[177](design/steps/step-177.md) | Step 177 — a failed handshake ends its request in the next turn, 2027-01-01 |
 
 ## 9. Test-only entry points
 

@@ -396,8 +396,9 @@ pub fn ConnectionPool(comptime capacity: Capacity) type {
             return pool_calls.send_stream(pool, connection, output, now_ns);
         }
 
-        /// Whether an exchange ended, or a piece of a request went out, and `receive` has not reported
-        /// it. A send that wrote nothing can do both, as for an empty last piece.
+        /// Whether an exchange or a connection ended, or a piece of a request went out, and `receive` has
+        /// not reported it. A send that wrote nothing can do each, as for an empty last piece, and bytes
+        /// that end a TLS handshake end the connection.
         pub const has_unreported_end = pool_calls.has_unreported_end;
 
         /// Whether the TCP connection `connection` has a piece of a response that the program did not give

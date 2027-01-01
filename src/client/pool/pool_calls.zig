@@ -222,6 +222,11 @@ pub fn send_stream(pool: anytype, connection: ConnectionHandle, output: []u8, no
 pub fn has_unreported_end(pool: anytype) bool {
     // A send that ends an exchange drops the record first, so a quiet pool has none.
     if (pool.quiet != null) return false;
+    // A handshake that fails ends no exchange: its requests wait in the pool, which ends them or opens
+    // another connection once it closes this one.
+    for (0..pool_handle.slots_count(pool)) |slot| {
+        if (pool_links.is_over(pool, @intCast(slot))) return true;
+    }
     if (pool.capacity.quic and pool.quic_link.state == .running) {
         if (has_unreported(&pool.quic.slots)) return true;
     }

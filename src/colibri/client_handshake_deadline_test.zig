@@ -82,11 +82,15 @@ const SilentHost = struct {
 
     /// The peer breaks its silence, and answers one request.
     fn answer(silent: *SilentHost) void {
-        const response = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
-        @memcpy(silent.receive_buffer[0..response.len], response);
+        silent.receive_bytes("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+    }
+
+    /// The peer sends `bytes`, and keeps the connection open.
+    fn receive_bytes(silent: *SilentHost, bytes: []const u8) void {
+        @memcpy(silent.receive_buffer[0..bytes.len], bytes);
         const id = silent.receive.?;
         silent.receive = null;
-        test_client.complete(&.{ .id = id, .result = .{ .received = response.len } }, silent.now_ns);
+        test_client.complete(&.{ .id = id, .result = .{ .received = @intCast(bytes.len) } }, silent.now_ns);
     }
 
     /// Stops the client. A shutdown waits for each request and for a handshake with no limit, so the
@@ -251,5 +255,23 @@ test "decision 206: the last bytes of a closed connection have the limit from th
     silent.now_ns = second_ns + limit_ns;
     try silent.settle();
     try testing.expectEqual(1, silent.closes);
+    try silent.end(&handler);
+}
+
+test "design §8 step 177: an alert ends the request at once when the server keeps the connection open" {
+    // RFC 9846 §5.1 and §6: a fatal `handshake_failure`, with no encryption before the ServerHello.
+    const alert = [_]u8{ 0x15, 0x03, 0x03, 0x00, 0x02, 0x02, 0x28 };
+    var handler: Handler = .{};
+    var silent: SilentHost = .{};
+    try start(&handler, true, .{});
+    try silent.settle();
+    silent.receive_bytes(&alert);
+    // `settle` turns the client only as often as the client asks.
+    try silent.settle();
+    try testing.expectEqual(1, handler.finished);
+    try testing.expectEqual(client.Result.refused, handler.response.result);
+    try testing.expectEqual(.handshake_failure, handler.response.handshake_alert.?.description);
+    try testing.expectEqual(1, silent.closes);
+    try testing.expectEqual(host.Wait.none, silent.wait);
     try silent.end(&handler);
 }

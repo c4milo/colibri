@@ -2016,7 +2016,7 @@ fn report(event: client.Event, now_ns: u64) !void {
 | `closed` | Nothing: after `shutdown`, every exchange ended and every transport closed. |
 
 A send can end a request with no byte written, such as one with a header that HTTP does not allow. It
-can also finish an empty last piece.
+can also finish an empty last piece. An alert of the server can end the handshake, with nothing left to send.
 After its last send, a program asks `has_unreported_end`, and calls `receive` again before it waits
 when the answer is true. `colibri.Client` does this itself.
 | `headers`, `body`, `body_taken` | Only a [streamed exchange](#streamed-bodies) reports them. |
