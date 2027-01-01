@@ -70,8 +70,17 @@ pub fn finish_link(pool: anytype, slot: u32) void {
         // Decision 125: the `close` names the connection that is over.
         .close_generation = link.generation,
         .tried = link.tried,
+        .tcp_connected = link.tcp_connected,
         .close_unreported = !link.gone,
     };
+}
+
+/// Whether a server accepted a TCP connection in this attempt.
+pub fn attempt_connected(pool: anytype) bool {
+    for (pool.tcp_links) |*link| {
+        if (link.tried and link.tcp_connected) return true;
+    }
+    return false;
 }
 
 /// The alert that ended a TLS handshake over TCP in this attempt, or null. With more than one, it is

@@ -1,5 +1,6 @@
-//! The tests of `Response.handshake_alert` for an alert that the server sends (RFC 9846 §6). Each
-//! test runs a pool over TCP and TLS. `pool_tls_test.zig` has the test of an alert that the client sends.
+//! The tests of `Response.handshake_alert` for an alert that the server sends (RFC 9846 §6), and of
+//! `Response.tcp_connected`. Each test runs a pool over TCP and TLS. `pool_tls_test.zig` has the test
+//! of an alert that the client sends.
 const std = @import("std");
 const tls_provider = @import("tls_provider");
 const support = @import("../connection/connection_test_support.zig");
@@ -50,23 +51,27 @@ fn prepare(tcp_connections: u16) !void {
 
 /// Runs `exchange` until it ends, against a server that does one of `steps` at each `send` event.
 fn run(exchange: *Exchange, steps: []const Server) !void {
+    return run_refusing(exchange, steps, null);
+}
+
+/// `run`, with the connect of the `open` event at `refused_at` refused, counted from 0. Null refuses none.
+fn run_refusing(exchange: *Exchange, steps: []const Server, refused_at: ?usize) !void {
     try tls_support.start_server();
     _ = try pool.request(&exchange.request, &exchange.response);
     var served: usize = 0;
+    var opened: usize = 0;
     var connection = pool_support.connection_of(&pool, .tcp);
     // Bounded: each pass consumes bytes, reports an event, or ends the test.
     for (0..support.buffer_len + support.events_max) |_| {
-        const input: pool_module.Input = if (support.to_client_len > 0) .{ .stream = .{ .connection = connection, .bytes = support.to_client[0..support.to_client_len] } } else .none;
-        const received = pool.receive(input, support.now_ns);
-        @memmove(support.to_client[0 .. support.to_client_len - received.consumed], support.to_client[received.consumed..support.to_client_len]);
-        support.to_client_len -= received.consumed;
+        const received_event = receive_from_server(connection);
         if (served > 0 and steps[served - 1] == .alerts_and_closes) pool.transport_closed(connection);
         // A connection that is over takes no byte, and the pool reports the rest of its events without one.
-        const reported = received.event orelse pool.receive(.none, support.now_ns).event;
+        const reported = received_event orelse pool.receive(.none, support.now_ns).event;
         switch (reported orelse continue) {
             .open => |open| {
                 connection = open.connection;
-                try start_connection(steps[0], connection);
+                try start_connection(if (opened == refused_at) .refuses_connect else steps[0], connection);
+                opened += 1;
             },
             .send => |sender| {
                 support.to_peer_len += pool.send_stream(sender, support.to_peer[support.to_peer_len..], support.now_ns);
@@ -79,6 +84,16 @@ fn run(exchange: *Exchange, steps: []const Server) !void {
         }
     }
     return error.TestUnexpectedResult;
+}
+
+/// Gives the pool the bytes that the server sent on `connection`, drops the ones it took, and returns
+/// the event it reported.
+fn receive_from_server(connection: pool_module.ConnectionHandle) ?pool_module.Event {
+    const input: pool_module.Input = if (support.to_client_len > 0) .{ .stream = .{ .connection = connection, .bytes = support.to_client[0..support.to_client_len] } } else .none;
+    const received = pool.receive(input, support.now_ns);
+    @memmove(support.to_client[0 .. support.to_client_len - received.consumed], support.to_client[received.consumed..support.to_client_len]);
+    support.to_client_len -= received.consumed;
+    return received.event;
 }
 
 /// Starts the connection that the pool asked for, or reports a connect that `server` refuses.
@@ -111,6 +126,7 @@ test "RFC 9846 §6.2: a request gets the alert that the server sent in the hands
         const alert = exchange.response.handshake_alert.?;
         try testing.expectEqual(tls_provider.AlertReport.Origin.peer, alert.origin);
         try testing.expectEqual(tls_provider.Alert.handshake_failure, alert.description);
+        try testing.expect(exchange.response.tcp_connected);
     }
 }
 
@@ -134,10 +150,33 @@ test "a server that closes with no alert, or refuses the connect, gives the requ
         // The slot still holds the alert, but its attempt is over, so no later request gets it.
         try testing.expect(pool.tcp[0].handshake_alert != null);
         try testing.expectEqual(null, pool_links.attempt_alert(&pool));
+        try testing.expectEqual(false, pool_links.attempt_connected(&pool));
         var later = get();
         try run(&later, &.{server});
         try testing.expectEqual(.refused, later.response.result);
         try testing.expectEqual(null, later.response.handshake_alert);
+        // A server that closes accepted the connection first.
+        try testing.expectEqual(server == .closes, later.response.tcp_connected);
+    }
+}
+
+test "a request sent again reports the connect of its last attempt" {
+    var exchange = get();
+    try prepare(1);
+    // The first connection takes the request and closes. The pool sends the GET again, and the
+    // connect that follows is refused.
+    try run_refusing(&exchange, &.{ .answers, .closes }, 1);
+    try testing.expectEqual(.closed, exchange.response.result);
+    try testing.expectEqual(false, exchange.response.tcp_connected);
+}
+
+test "tcp_connected is true when one of two connects succeeded" {
+    for (0..slots_max) |refused_at| {
+        var exchange = get();
+        try prepare(slots_max);
+        try run_refusing(&exchange, &.{.closes}, refused_at);
+        try testing.expectEqual(.refused, exchange.response.result);
+        try testing.expect(exchange.response.tcp_connected);
     }
 }
 

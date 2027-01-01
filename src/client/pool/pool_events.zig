@@ -254,6 +254,8 @@ pub fn assign_waiting(pool: anytype) void {
         entry.stage = .carried;
         entry.carrier = slot;
         entry.carried_id = carried_id;
+        // The connection's `request` cleared the response.
+        entry.response.tcp_connected = pool_handle.transport_of(pool, slot) == .tcp;
         // Decision 153: the piece the program handed goes to the connection that carries it now. A
         // queued exchange takes it.
         if (entry.piece_held) pool_connection.write_body(pool, slot, carried_id, entry.piece, entry.piece_end) catch unreachable;
@@ -305,10 +307,13 @@ fn drain_if_shut(pool: anytype) void {
 /// sent again ends `closed` once it is reported (`deliver`).
 fn give_up(pool: anytype) void {
     const handshake_alert = pool_links.attempt_alert(pool);
+    const tcp_connected = pool_links.attempt_connected(pool);
+    assert(handshake_alert == null or tcp_connected);
     for (used_entries(pool)) |*entry| {
         if (entry.stage != .waiting) continue;
         entry.response.result = .refused;
         entry.response.handshake_alert = handshake_alert;
+        entry.response.tcp_connected = tcp_connected;
         entry.stage = .ended;
     }
     pool_links.end_attempt(pool);

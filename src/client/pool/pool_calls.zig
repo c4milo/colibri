@@ -306,6 +306,7 @@ pub fn start_tcp(pool: anytype, connection: ConnectionHandle, now_seconds: u64, 
     const link = &pool.tcp_links[slot];
     if (link.state != .opening) return;
     assert(!link.open_unreported);
+    link.tcp_connected = true;
     pool.tcp[slot].init(&pool.tcp_config, connection_slots(pool, slot), now_seconds, resumption, .{ .retrying = retrying(pool) }) catch |failure| {
         // The pool asks for TCP only while `versions` allows h11 or h2, so the TLS stack alone
         // refuses a start.

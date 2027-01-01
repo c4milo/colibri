@@ -705,6 +705,7 @@ library.
 | <a id="step-173"></a>[173](design/steps/step-173.md) | Step 173 — the stdx that limits the work of a regular expression, 2026-12-31 |
 | <a id="step-174"></a>[174](design/steps/step-174.md) | Step 174 — the stdx that has X-Wing, 2026-12-31 |
 | <a id="step-175"></a>[175](design/steps/step-175.md) | Step 175 — the client says why a TLS handshake failed, 2026-12-31 |
+| <a id="step-176"></a>[176](design/steps/step-176.md) | Step 176 — the client says whether a server accepted a TCP connection, 2027-01-01 |
 
 ## 9. Test-only entry points
 

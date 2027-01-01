@@ -89,6 +89,8 @@ pub const Link = struct {
     close_unreported: bool = false,
     /// The connection reported `connected` and took exchanges when it did.
     won: bool = false,
+    /// The program called `start_tcp`, so the connect of the current connection succeeded.
+    tcp_connected: bool = false,
     /// The client abandoned the connection before it was started.
     abandoned: bool = false,
     /// The connection reported `closed`.

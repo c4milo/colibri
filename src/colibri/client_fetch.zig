@@ -41,6 +41,8 @@ pub const FetchResult = struct {
     trailers: client.Trailers,
     /// The alert that ended the TLS handshake, or null, as `client.Response.handshake_alert` holds it.
     handshake_alert: ?tls_provider.AlertReport,
+    /// Whether a server accepted a TCP connection, as `client.Response.tcp_connected` holds it.
+    tcp_connected: bool,
     /// Bytes of `FetchOptions.response_body` the response body filled.
     body_len: usize,
 };
@@ -79,6 +81,7 @@ pub fn fetch(state: anytype, options: *const FetchOptions) !FetchResult {
         .headers = response.headers,
         .trailers = response.trailers,
         .handshake_alert = response.handshake_alert,
+        .tcp_connected = response.tcp_connected,
         .body_len = response.body_len,
     };
 }
