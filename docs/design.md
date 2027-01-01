@@ -703,6 +703,7 @@ library.
 | <a id="step-171"></a>[171](design/steps/step-171.md) | Step 171 — the stdx that can write ASCII-only JSON, 2026-12-29 |
 | <a id="step-172"></a>[172](design/steps/step-172.md) | Step 172 — a checksum that S3 checks a write against (decision 213), 2026-12-30 |
 | <a id="step-173"></a>[173](design/steps/step-173.md) | Step 173 — the stdx that limits the work of a regular expression, 2026-12-31 |
+| <a id="step-174"></a>[174](design/steps/step-174.md) | Step 174 — the stdx that has X-Wing, 2026-12-31 |
 
 ## 9. Test-only entry points
 

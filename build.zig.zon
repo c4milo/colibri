@@ -35,8 +35,8 @@
         // when colibri is the root build, like pepegrillo. Its build takes CBMC and Kissat from
         // the path, or fetches the bundle of the host.
         .sapo = .{
-            .url = "git+https://github.com/c4milo/sapo#55a92f10f38700ab28691d7a10e4b1329f824747",
-            .hash = "sapo-0.2.2-NEIDrf2cGgCdlGQxnC7wUHtOBJdmEMb5wkD4MBSoejt8",
+            .url = "git+https://github.com/c4milo/sapo#f45b4e0021deb8209e6eefb2537a53937a4a1ef1",
+            .hash = "sapo-0.2.2-NEIDrQKxGgCvEWE4T37EzxnC-0Zf_Q7Ml5W-WlTH09__",
             .lazy = true,
         },
         // The codecs h11, the server and the client code content with (decisions 90, 91 and 101),
@@ -46,8 +46,8 @@
         // is not lazy: a project that depends on colibri fetches it, and stdx fetches chapulin for
         // it.
         .stdx = .{
-            .url = "git+https://github.com/c4milo/stdx#d6518fbb630a1eddc1766a34d981bf9be9835d84",
-            .hash = "stdx-0.14.0-BD60tsMkfQCGkiyF1K2rXDwhITo5SFWHLWgnOa7z_fqG",
+            .url = "git+https://github.com/c4milo/stdx#ab30e32d9dc1e3952cb2d9a226e662a385b0d704",
+            .hash = "stdx-0.14.0-BD60trCOfQBDRTiwiwANEL8INuctmzRNZALb-zbSueH3",
         },
     },
     .paths = .{
