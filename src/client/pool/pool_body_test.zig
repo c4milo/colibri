@@ -195,6 +195,24 @@ test "decision 153: cancel gives the held piece back with the exchange" {
     try testing.expectEqual(0, count(.finished));
 }
 
+test "a request that an open h2 connection refuses reports the connect, and so does a whole response" {
+    try start_speaking(.h2);
+    var exchange: Exchange = .{ .request = .{ .method = "GET", .path = "/" }, .response = .{} };
+    _ = try pool.request(&exchange.request, &exchange.response);
+    try collect();
+    for (0..rounds) |_| {
+        try send();
+        try support.peer_h2_read();
+        try collect();
+    }
+    try testing.expect(exchange.response.tcp_connected);
+    try support.peer_h2.reset_stream(1, h2.constants.protocol.error_refused_stream);
+    support.peer_h2_write_pending();
+    try collect();
+    try testing.expectEqual(.refused, exchange.response.result);
+    try testing.expect(exchange.response.tcp_connected);
+}
+
 test "decision 153 ruling 3: a streamed request refused after a take ends closed, and is never sent again" {
     try start_speaking(.h2);
     var put = streamed_put();

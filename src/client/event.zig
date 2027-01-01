@@ -150,6 +150,11 @@ pub const Response = struct {
     /// handshake, for an alert after the handshake, and over QUIC. A server can send a description
     /// that has no name, and `@tagName` and `{t}` halt on it: use `std.enums.tagName`.
     handshake_alert: ?AlertReport = null,
+    /// Whether a server accepted a TCP connection in the attempt that ended the request. Over TLS,
+    /// `refused` with true says that the TLS handshake failed, or that the server refused the request
+    /// after it. `refused` with false says that no connect succeeded. A request that QUIC carried has
+    /// false.
+    tcp_connected: bool = false,
     /// The content coding the client removed from the response's content (decision 101), or null
     /// when the content arrived uncoded or in a coding the client passes on as it came.
     coding: ?http.content_coding.Coding = null,

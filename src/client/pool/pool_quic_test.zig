@@ -198,6 +198,7 @@ test "RFC 9114 §4.1.1: a request an open connection rejects reaches the caller 
     quic_support.server_h3.cancel(&quic_support.server, 0, h3.constants.protocol.error_request_rejected);
     try pump(quic_support.rounds_default);
     try testing.expectEqual(.refused, exchange.response.result);
+    try testing.expectEqual(false, exchange.response.tcp_connected);
     try testing.expectEqual(&exchange.response, nth(.finished, 0).?.finished.response);
     try testing.expectEqual(&exchange.request, nth(.finished, 0).?.finished.request);
     try testing.expectEqual(null, opened(1));
@@ -263,6 +264,7 @@ test "decision 100: once every transport failed, each waiting exchange ends refu
     try pump(rounds_past_probe * 4);
     try testing.expectEqual(id, nth(.finished, 0).?.finished.id);
     try testing.expectEqual(.refused, exchange.response.result);
+    try testing.expectEqual(false, exchange.response.tcp_connected);
 }
 
 /// Two hosts that `set_destination` gives the pool. Test-only.

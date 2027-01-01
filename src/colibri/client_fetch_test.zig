@@ -118,6 +118,25 @@ test "design §8 step 175: a fetch whose client refuses the server's certificate
     try testing.expectEqual(client.Result.refused, got.result);
     try testing.expectEqual(.bad_certificate, got.handshake_alert.?.description);
     try testing.expectEqual(.local, got.handshake_alert.?.origin);
+    try testing.expect(got.tcp_connected);
+}
+
+test "design §8 step 176: a fetch to a port where nothing listens reports no connect" {
+    var counter: support.Counter = .{};
+    try fixture.start_server(true, false);
+    const closed_port = fixture.port();
+    fixture.stop_server();
+    var pool = fixture.pool_config(.{ .h3 = false }, true);
+    pool.tls.?.crypto = counter.crypto();
+    try test_client.init(&.{ .destination = fixture.loopback(closed_port), .pool = pool, .unix_seconds = testdata.now_seconds }, null);
+    var watchdog: fixture.Watchdog = .{};
+    try watchdog.start();
+    defer watchdog.stop();
+    defer test_client.deinit();
+    const got = try test_client.fetch(&.{ .path = "/greeting" });
+    try testing.expectEqual(client.Result.refused, got.result);
+    try testing.expectEqual(null, got.handshake_alert);
+    try testing.expectEqual(false, got.tcp_connected);
 }
 
 /// A handler that keeps the id of each exchange that ended.

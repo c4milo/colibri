@@ -130,6 +130,8 @@ test "decision 204: a peer that takes the connect and stays silent loses the con
     // No byte of the request left, so the pool says that the program may send it again.
     try testing.expectEqual(1, handler.finished);
     try testing.expectEqual(client.Result.refused, handler.response.result);
+    try testing.expect(handler.response.tcp_connected);
+    try testing.expectEqual(null, handler.response.handshake_alert);
     try testing.expectEqual(1, silent.closes);
     try testing.expectEqual(host.Wait.none, silent.wait);
 

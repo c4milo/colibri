@@ -261,6 +261,7 @@ fn Tests(comptime Pool: type) type {
             // The attempt went on with TCP counted in it, so it opened no second connection.
             try testing.expectEqual(null, find(.connected));
             try testing.expectEqual(.refused, exchange.response.result);
+            try testing.expect(exchange.response.tcp_connected);
             try testing.expectEqual(&exchange.response, find(.finished).?.finished.response);
             try testing.expectEqual(&exchange.request, find(.finished).?.finished.request);
             try testing.expectEqual(1, count(.open));

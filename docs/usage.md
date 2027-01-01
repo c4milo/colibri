@@ -376,6 +376,7 @@ body makes the method POST, and no body makes it GET.
 
 - A protocol failure is the `result`, not an error. Read `result` before `status`.
 - When an alert ended the TLS handshake, `handshake_alert` names it, as in a `client.Response`.
+- `tcp_connected` says whether a server accepted a TCP connection, as in a `client.Response`.
 - The handler gets each other exchange that ends while `fetch` runs.
 - Call `fetch`, `run` and `deinit` on one thread. `init` may run on another.
 - A handler never calls `fetch`. Such a call halts with colibri's message.
@@ -2006,7 +2007,7 @@ fn report(event: client.Event, now_ns: u64) !void {
 
 | Event | What the program does |
 | --- | --- |
-| `open` | Open a UDP flow or connect a TCP socket to `open.to`, then call `start_quic` or `start_tcp` with `open.connection`. |
+| `open` | Open a UDP flow or connect a TCP socket to `open.to`, then call `start_quic` or `start_tcp` with `open.connection`. Call `start_tcp` only after the connect succeeded, and `transport_closed` if it failed. |
 | `send` | Call `send_stream` for the connection until a call leaves space in its output. |
 | `connected` | Nothing: it names the connection that takes the exchanges and its version. |
 | `ticket` | Call `take_ticket`, and offer the ticket in the last argument of a later start. |
@@ -2110,6 +2111,14 @@ The response's `result`, a `client.Result`, says how the exchange ended:
 - To print the alert's `description`, call `std.enums.tagName`, which returns null for a description
   that has no name. `@tagName` and `{t}` halt on such a description, and any server can send one.
 - Anyone on the path can send a false alert. Never connect with weaker settings because of one.
+- Read `tcp_connected` to tell a TLS problem from a server that accepts no connection. Over TLS, a
+  request that ends `refused` has one of these causes:
+  - `tcp_connected` is false: no TCP connect succeeded.
+  - `tcp_connected` is true, with a `handshake_alert`: the alert ended the handshake.
+  - `tcp_connected` is true, with no alert: the handshake ended without one, or the server refused the
+    request after it. A `connected` event tells the two apart.
+- `tcp_connected` is about the last attempt for the request. One successful connect is enough. A
+  request that QUIC carried has false.
 
 Call `transport_closed` for a socket that fails to connect, or once you read the peer's close. Call
 `transport_failed` when a send or a receive ends with an error, or when you close the socket yourself. A response with no
