@@ -702,6 +702,7 @@ library.
 | <a id="step-170"></a>[170](design/steps/step-170.md) | Step 170 — a presigned request to an AWS service (decision 212), 2026-12-29 |
 | <a id="step-171"></a>[171](design/steps/step-171.md) | Step 171 — the stdx that can write ASCII-only JSON, 2026-12-29 |
 | <a id="step-172"></a>[172](design/steps/step-172.md) | Step 172 — a checksum that S3 checks a write against (decision 213), 2026-12-30 |
+| <a id="step-173"></a>[173](design/steps/step-173.md) | Step 173 — the stdx that limits the work of a regular expression, 2026-12-31 |
 
 ## 9. Test-only entry points
 
