@@ -263,6 +263,7 @@ test {
     _ = @import("pool/pool_h11_test.zig");
     _ = @import("pool/pool_h11_drop_test.zig");
     _ = @import("pool/pool_tls_test.zig");
+    _ = @import("pool/pool_tls_alert_test.zig");
     _ = @import("pool/pool_limits_test.zig");
     _ = @import("pool/pool_capacity_test.zig");
     _ = @import("pool/pool_memory_test.zig");

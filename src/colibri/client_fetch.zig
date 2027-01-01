@@ -6,6 +6,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const client = @import("client");
 const http = @import("http");
+const tls_provider = @import("tls_provider");
 const client_loop = @import("client_loop.zig");
 
 /// One exchange that `fetch` runs, in the shape of `std.http.Client.fetch` with no heap and with
@@ -38,6 +39,8 @@ pub const FetchResult = struct {
     status: client.Status,
     headers: client.Headers,
     trailers: client.Trailers,
+    /// The alert that ended the TLS handshake, or null, as `client.Response.handshake_alert` holds it.
+    handshake_alert: ?tls_provider.AlertReport,
     /// Bytes of `FetchOptions.response_body` the response body filled.
     body_len: usize,
 };
@@ -75,6 +78,7 @@ pub fn fetch(state: anytype, options: *const FetchOptions) !FetchResult {
         .status = response.status,
         .headers = response.headers,
         .trailers = response.trailers,
+        .handshake_alert = response.handshake_alert,
         .body_len = response.body_len,
     };
 }

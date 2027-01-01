@@ -101,6 +101,25 @@ test "decision 156 ruling 12: a body longer than response_body ends too_large" {
     try testing.expectEqual(ok, got.status);
 }
 
+test "design §8 step 175: a fetch whose client refuses the server's certificate names the alert" {
+    var counter: support.Counter = .{};
+    try fixture.start_server(true, false);
+    defer fixture.stop_server();
+    var pool = fixture.pool_config(.{ .h3 = false }, true);
+    pool.tls.?.crypto = counter.crypto();
+    // The certificate names another host.
+    pool.tls.?.trust.web_pki.server_name = "example.com";
+    try test_client.init(&.{ .destination = fixture.loopback(fixture.port()), .pool = pool, .unix_seconds = testdata.now_seconds }, null);
+    var watchdog: fixture.Watchdog = .{};
+    try watchdog.start();
+    defer watchdog.stop();
+    defer test_client.deinit();
+    const got = try test_client.fetch(&.{ .path = "/greeting" });
+    try testing.expectEqual(client.Result.refused, got.result);
+    try testing.expectEqual(.bad_certificate, got.handshake_alert.?.description);
+    try testing.expectEqual(.local, got.handshake_alert.?.origin);
+}
+
 /// A handler that keeps the id of each exchange that ended.
 const Ended = struct {
     id: ?client.RequestId = null,

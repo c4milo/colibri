@@ -131,6 +131,8 @@ pub const Connection = struct {
     tls_client: tls.record.Client,
     /// When the TLS handshake runs out (decision 204). Null until its first call, and for no limit.
     handshake_until_ns: ?u64,
+    /// The alert that ended the TLS handshake (RFC 9846 §6.2), or null.
+    handshake_alert: ?event.AlertReport,
     /// When the wait for the server's next byte began (decision 206), or null while the server has no next step.
     read_from_ns: ?u64,
     /// The bytes the last `receive` left with the caller, which gives them again.
@@ -188,6 +190,7 @@ pub const Connection = struct {
         connection.config = config;
         connection.session = .none;
         connection.handshake_until_ns = null;
+        connection.handshake_alert = null;
         connection.read_from_ns = null;
         connection.input_left = 0;
         connection.plain_in_len = 0;

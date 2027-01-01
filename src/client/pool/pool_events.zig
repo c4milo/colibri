@@ -304,9 +304,11 @@ fn drain_if_shut(pool: anytype) void {
 /// GiveUp). RFC 9113 §8.7: no server processed it, so the caller may make it again. One the pool
 /// sent again ends `closed` once it is reported (`deliver`).
 fn give_up(pool: anytype) void {
+    const handshake_alert = pool_links.attempt_alert(pool);
     for (used_entries(pool)) |*entry| {
         if (entry.stage != .waiting) continue;
         entry.response.result = .refused;
+        entry.response.handshake_alert = handshake_alert;
         entry.stage = .ended;
     }
     pool_links.end_attempt(pool);

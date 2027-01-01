@@ -375,6 +375,7 @@ try http_client.run();
 body makes the method POST, and no body makes it GET.
 
 - A protocol failure is the `result`, not an error. Read `result` before `status`.
+- When an alert ended the TLS handshake, `handshake_alert` names it, as in a `client.Response`.
 - The handler gets each other exchange that ends while `fetch` runs.
 - Call `fetch`, `run` and `deinit` on one thread. `init` may run on another.
 - A handler never calls `fetch`. Such a call halts with colibri's message.
@@ -2100,6 +2101,15 @@ The response's `result`, a `client.Result`, says how the exchange ended:
   gives the raw code.
 - A Content-Length larger than `body` ends the exchange at its head, and over h11 the connection
   too.
+- Read `handshake_alert` when no connection took the request. `result` is then `refused`, or `closed`
+  if an earlier connection closed after the pool sent the request on it. `handshake_alert` names the
+  alert that ended the TLS handshake over TCP, and its `origin` says which side sent it.
+- `handshake_alert` is null when no alert ended the handshake, when no connection reached the server,
+  and over QUIC. It is also null for an alert after the handshake, such as a server's refusal of the
+  client's certificate.
+- To print the alert's `description`, call `std.enums.tagName`, which returns null for a description
+  that has no name. `@tagName` and `{t}` halt on such a description, and any server can send one.
+- Anyone on the path can send a false alert. Never connect with weaker settings because of one.
 
 Call `transport_closed` for a socket that fails to connect, or once you read the peer's close. Call
 `transport_failed` when a send or a receive ends with an error, or when you close the socket yourself. A response with no

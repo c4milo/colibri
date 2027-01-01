@@ -8,7 +8,11 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const http = @import("http");
+const tls_provider = @import("tls_provider");
 const headers_module = @import("headers.zig");
+
+/// An alert of the TLS handshake, and which side sent it (RFC 9846 §6).
+pub const AlertReport = tls_provider.AlertReport;
 
 /// One header: a field line's name and value (RFC 9110 §5.2).
 pub const Header = http.Field;
@@ -140,6 +144,12 @@ pub const Response = struct {
     body_sent: usize = 0,
     /// The code of the RST_STREAM that reset the stream (RFC 9113 §7), for `reset`.
     error_code: u32 = 0,
+    /// The alert that ended the TLS handshake over TCP, and which side sent it (RFC 9846 §6). It is
+    /// set when no connection took the request. `result` is then `refused`, or `closed` if an earlier
+    /// connection closed after the pool sent the request on it. Null when no alert ended the
+    /// handshake, for an alert after the handshake, and over QUIC. A server can send a description
+    /// that has no name, and `@tagName` and `{t}` halt on it: use `std.enums.tagName`.
+    handshake_alert: ?AlertReport = null,
     /// The content coding the client removed from the response's content (decision 101), or null
     /// when the content arrived uncoded or in a coding the client passes on as it came.
     coding: ?http.content_coding.Coding = null,
