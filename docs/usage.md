@@ -2014,12 +2014,12 @@ fn report(event: client.Event, now_ns: u64) !void {
 | `close` | Close the socket, and drop the bytes it read that you still hold. |
 | `finished` | Read the response; its memory and the request's are yours again. |
 | `closed` | Nothing: after `shutdown`, every exchange ended and every transport closed. |
-
-A send can end a request with no byte written, such as one with a header that HTTP does not allow. It
-can also finish an empty last piece. An alert of the server can end the handshake, with nothing left to send.
-After its last send, a program asks `has_unreported_end`, and calls `receive` again before it waits
-when the answer is true. `colibri.Client` does this itself.
 | `headers`, `body`, `body_taken` | Only a [streamed exchange](#streamed-bodies) reports them. |
+
+Before it waits, a program asks `has_unreported_end`, and calls `receive` again when the answer is true. A
+send can refuse a request, such as one with a header that HTTP does not allow, or finish an empty last
+piece, and write no byte. A TLS alert can end a connection while the server keeps the socket open. No more
+input then comes to report these ends. `colibri.Client` does this itself.
 
 - Each connection event names a `client.ConnectionHandle`, which its `open` named first.
 - Keep `open.to`'s `scope_id` in the socket address's `sin6_scope_id` for a link-local IPv6

@@ -222,22 +222,23 @@ pub fn send_stream(pool: anytype, connection: ConnectionHandle, output: []u8, no
 pub fn has_unreported_end(pool: anytype) bool {
     // A send that ends an exchange drops the record first, so a quiet pool has none.
     if (pool.quiet != null) return false;
-    // A handshake that fails ends no exchange: its requests wait in the pool, which ends them or opens
-    // another connection once it closes this one.
-    for (0..pool_handle.slots_count(pool)) |slot| {
-        if (pool_links.is_over(pool, @intCast(slot))) return true;
-    }
     if (pool.capacity.quic and pool.quic_link.state == .running) {
-        if (has_unreported(&pool.quic.slots)) return true;
+        if (has_unreported(&pool.quic)) return true;
     }
     for (pool.tcp, pool.tcp_links) |*connection, link| {
-        if (link.state == .running and has_unreported(&connection.slots)) return true;
+        if (link.state == .running and has_unreported(connection)) return true;
     }
     return false;
 }
 
-fn has_unreported(slots: *slots_module.Slots) bool {
-    return slots.oldest_reportable() != null or slots.first_unreported(.body_taken_unreported) != null;
+fn has_unreported(connection: anytype) bool {
+    const slots = &connection.slots;
+    if (slots.oldest_reportable() != null or slots.first_unreported(.body_taken_unreported) != null) return true;
+    // The connection reported its end to the pool, which closes it in the next `receive`.
+    if (connection.should_close()) return true;
+    // An exchange whose piece the program holds ends after the release, and the connection after it.
+    if (!slots.idle() or slots.count(.ended) > 0) return false;
+    return connection.stopped and !connection.unreported_events.closed_reported;
 }
 
 pub fn holds_body(pool: anytype, connection: ConnectionHandle) bool {

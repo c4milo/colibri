@@ -137,22 +137,16 @@ fn abandon_quic(pool: anytype) void {
 pub fn close_over(pool: anytype, slot: u32) void {
     const link = pool_handle.link(pool, slot);
     if (link.state == .opening and link.abandoned) return finish_link(pool, slot);
-    if (!is_over(pool, slot)) return;
-    // The connection's `transport_closed` wipes its secrets, and a second call changes nothing.
-    pool_connection.transport_closed(pool, slot);
-    finish_link(pool, slot);
-}
-
-/// Whether the connection of `slot` reported `closed` and its transport may close.
-pub fn is_over(pool: anytype, slot: u32) bool {
-    const link = pool_handle.link(pool, slot);
-    if (link.state != .running or !link.reported_closed) return false;
+    if (link.state != .running or !link.reported_closed) return;
     // The TCP connection says when `send_stream` has written what it has to send: the alert of a
     // handshake it refused (RFC 9846 §6.2), the last flight of a handshake whose session the
     // protocol then refused, and h2's GOAWAY (RFC 9113 §6.8). The transport closes after them. One
     // the caller closed, and an abandoned one, have had `transport_closed`, which leaves nothing
     // to write.
-    return pool_connection.should_close(pool, slot);
+    if (!pool_connection.should_close(pool, slot)) return;
+    // The connection's `transport_closed` wipes its secrets, and a second call changes nothing.
+    pool_connection.transport_closed(pool, slot);
+    finish_link(pool, slot);
 }
 
 /// The attempt ended: the next one tries the preferred transport first again (the model's `tried`
