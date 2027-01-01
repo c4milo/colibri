@@ -52,6 +52,11 @@ pub const connect_timeout_ns: u64 = 10 * constants.nanoseconds_per_second;
 /// nanoseconds: 10 s (decision 204), Go's `TLSHandshakeTimeout`. No RFC in docs/rfcs gives a value.
 pub const handshake_timeout_ns: u64 = 10 * constants.nanoseconds_per_second;
 
+/// How long the server of a TCP connection may send nothing while a request waits for it, unless the
+/// caller names another limit, in nanoseconds: 60 s (decision 214), nginx's `proxy_read_timeout`. No RFC
+/// in docs/rfcs gives a value.
+pub const read_timeout_ns: u64 = 60 * constants.nanoseconds_per_second;
+
 comptime {
     // A margin shorter than the idle timeout the client advertises leaves the connection time to
     // work in.
@@ -65,4 +70,6 @@ comptime {
     // A connect limit of zero would end every connect at once.
     assert(connect_timeout_ns > 0);
     assert(handshake_timeout_ns > 0);
+    // A server needs time to work on a request after the handshake.
+    assert(read_timeout_ns > handshake_timeout_ns);
 }

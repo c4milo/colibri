@@ -162,6 +162,8 @@ pub fn turn() !void {
         if (event == .close) consumed = input.len;
     }
     link.consume(.client, consumed);
+    // A server that sent nothing for the read timeout loses its connection. The next turn reports it.
+    pool.on_instant(now_ns);
 }
 
 /// Acts on one event of the pool.

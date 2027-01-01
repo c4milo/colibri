@@ -165,7 +165,7 @@ test "decision 204: null sets no limit, and a connection without TLS has no hand
     for ([_]struct { bool, ?u64 }{ .{ true, null }, .{ false, 0 } }) |case| {
         var handler: Handler = .{};
         var silent: SilentHost = .{};
-        try start(&handler, case[0], .{ .handshake_ns = case[1] });
+        try start(&handler, case[0], .{ .handshake_ns = case[1], .read_ns = null });
         try silent.settle();
         try testing.expectEqual(host.Wait.none, silent.wait);
         silent.now_ns = std.math.maxInt(u32);
@@ -199,6 +199,20 @@ test "decision 206: a silent server loses the connection at the limit, and a GET
         try silent.end(&handler);
     }
 }
+
+test "decision 214: by default, a silent server loses the connection after 60 seconds" {
+    var handler: Handler = .{ .request = .{ .method = "POST", .path = "/" } };
+    var silent: SilentHost = .{};
+    try start(&handler, false, .{});
+    try silent.settle();
+    try testing.expectEqual(host.Wait{ .at_ns = 60_000_000_000 }, silent.wait);
+    silent.now_ns = 60_000_000_000;
+    try silent.settle();
+    try testing.expectEqual(client.Result.closed, handler.response.result);
+    try testing.expectEqual(1, silent.closes);
+    try silent.end(&handler);
+}
+
 test "decision 206: a server that takes no byte cannot hold the socket past the limit" {
     const limit_ns = 3_000_000_000;
     var handler: Handler = .{ .request = .{ .method = "POST", .path = "/", .body = "content" } };

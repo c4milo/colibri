@@ -28,9 +28,14 @@ fn get(body: []u8) Exchange {
     return .{ .request = .{ .method = "GET", .path = "/" }, .response = .{ .body = body } };
 }
 
+/// The read timeout is off, so each deadline is the one of the drop.
+fn start_without_read_timeout() !void {
+    try support.start_configured(.{ .cpu_features = .none(), .authority = support.authority, .protocols = support.only(.h11), .read_ns = null });
+}
+
 /// Writes two GETs and cancels the first at `support.now_ns`, before any response arrives.
 fn start_cancelled() !void {
-    try support.start_cleartext(.h11);
+    try start_without_read_timeout();
     cancelled = get(&bodies[0]);
     next = get(&bodies[1]);
     const id = try connection.request(&cancelled.request, &cancelled.response);
@@ -146,7 +151,7 @@ test "decision 146: a drop's time runs from its start, and a later read does not
 }
 
 test "decision 146: a drop's time starts once its response is the one being read" {
-    try support.start_cleartext(.h11);
+    try start_without_read_timeout();
     var first = get(&bodies[0]);
     var second = get(&bodies[1]);
     _ = try connection.request(&first.request, &first.response);
@@ -161,7 +166,7 @@ test "decision 146: a drop's time starts once its response is the one being read
 }
 
 test "decision 146: a drop with no time limit has no deadline" {
-    try support.start_configured(.{ .cpu_features = .none(), .authority = support.authority, .protocols = support.only(.h11), .drop_ns = null });
+    try support.start_configured(.{ .cpu_features = .none(), .authority = support.authority, .protocols = support.only(.h11), .drop_ns = null, .read_ns = null });
     cancelled = get(&bodies[0]);
     next = get(&bodies[1]);
     const id = try connection.request(&cancelled.request, &cancelled.response);

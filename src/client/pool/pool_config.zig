@@ -93,10 +93,10 @@ pub const Timeouts = struct {
     /// connection, or null for no limit (decision 204). QUIC's idle timeout bounds its handshake.
     handshake_ns: ?u64 = constants.policy.handshake_timeout_ns,
     /// The read timeout: how long the server of a TCP connection may send no byte, and the connection hand over no
-    /// content, while it waits for the server. Null for no limit (decision 206). The pool then
+    /// content, while it waits for the server. Null for no limit (decisions 206 and 214). The pool then
     /// closes the connection. A server that sends events when it has some, or answers late, needs
     /// null or a limit above its longest pause. QUIC's idle timeout bounds its server's silence.
-    read_ns: ?u64 = null,
+    read_ns: ?u64 = constants.policy.read_timeout_ns,
 };
 
 /// Why `ConnectionPool.init`, `start_tcp` or `start_quic` refused. `init` returns every member but
