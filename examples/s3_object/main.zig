@@ -80,7 +80,6 @@ pub fn main() !void {
         .region = "us-east-1",
         .access_key_id = "AKIAIOSFODNN7EXAMPLE",
         .secret_access_key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-        .expected_bucket_owner = "111122223333",
         .crypto = stdx.crypto.init(cpu_features, .init(&unused_stream, UnusedStream.fill)),
     };
     try write_object(&endpoint, .fastest(.from(cpu_features)));
