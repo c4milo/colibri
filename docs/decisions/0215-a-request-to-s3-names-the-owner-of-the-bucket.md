@@ -12,7 +12,8 @@ S3 can check the owner itself. It answers 403 when the request names an account 
 ## The choices
 
 1. **`s3.Endpoint` has a field `expected_bucket_owner`,** which is null by default. The endpoint names the bucket, so
-   a program sets the owner once and each request then has it. No program must change.
+   a program sets the owner once and each request then has it. Only a program that
+   switches on each error of `s3.Request` changes.
 2. **The value is the 12 digits of an AWS account.** Each call gives `error.InvalidBucketOwner` for another text.
 3. **The request signs the field,** as it signs each field.
 4. **`signed_fields_max` is 8,** and was 7. It is a named limit, so the change needs the owner's word.

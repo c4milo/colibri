@@ -7,12 +7,14 @@ This step adopts [decision 215](../../decisions/0215-a-request-to-s3-names-the-o
 ## The change
 
 `s3.Endpoint` has the field `expected_bucket_owner`, and `s3.Request.Error` has `InvalidBucketOwner`. No public list
-changes. `signed_fields_max` of `s3` goes from 7 to 8.
+changes. A program that names its bucket needs the field, so that it never writes to a bucket of another account.
+
+`signed_fields_max` of `s3` goes from 7 to 8.
 
 ## Tests
 
 - `src/s3/request_test.zig` compares a read and a write with the signatures that botocore 1.45.8 computed. The write
-  has each field that a request can sign.
+  signs 8 fields, the most that a request can.
 - A text that is not 12 digits gives an error, and the request then has no field.
 
 No request went to AWS.

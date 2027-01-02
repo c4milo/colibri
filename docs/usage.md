@@ -3209,7 +3209,7 @@ var written = try client.write_request(&output, request.method, request.target()
 
 - `now` is the time in seconds since the Unix epoch. A store refuses a signature that is some minutes
   old, so build the request when you send it.
-- The fields are slices of the request, of the endpoint's host and session token, and of the
+- The fields are slices of the request, of the endpoint's host, session token and bucket owner, and of the
   condition's tag. Keep them in place until the head is sent.
 - With short-lived credentials, set `session_token` of the `Endpoint`. Each request then signs it and
   carries it in `x-amz-security-token`. It is a secret, as the key is.
