@@ -5,18 +5,18 @@
 The owner approved the field and the new limit on 2027-01-01. Design §8 step 179 adopted them. This extends
 [decision 201](0201-colibri-signs-s3-requests.md).
 
-The name of a bucket belongs to nobody after someone deletes the bucket. Another account can then take the
-name. A program that still has the old name sends its objects to a stranger, or reads what the stranger wrote.
+After someone deletes a bucket, another account can take its name. A program that still has the old name then
+sends its objects to that account, or reads what that account wrote.
 S3 can check the owner itself. It answers 403 when the request names an account that does not own the bucket.
 
 ## The choices
 
 1. **`s3.Endpoint` has a field `expected_bucket_owner`,** which is null by default. The endpoint names the bucket, so
-   a program sets the owner once and each request then has it. Only a program that
-   switches on each error of `s3.Request` changes.
+   a program sets the owner once and each request then has it. Only a program that switches on each error of
+   `s3.Request` changes.
 2. **The value is the 12 digits of an AWS account.** Each call gives `error.InvalidBucketOwner` for another text.
 3. **The request signs the field,** as it signs each field.
-4. **`signed_fields_max` is 8,** and was 7. It is a named limit, and the owner approved the change on 2027-01-01.
+4. **`signed_fields_max` is 8,** and was 7, for the new field.
 
 ## The source
 

@@ -6,8 +6,9 @@ This step adopts [decision 215](../../decisions/0215-a-request-to-s3-names-the-o
 
 ## The change
 
-`s3.Endpoint` has the field `expected_bucket_owner`, and `s3.Request.Error` has `InvalidBucketOwner`. No public list
-changes. A program that names its bucket needs the field, so that it never writes to a bucket of another account.
+`s3.Endpoint` has the field `expected_bucket_owner`, and `s3.Request.Error` has `InvalidBucketOwner`. No type and no
+call is new. A program that knows the account of its bucket sets the field, and S3 then refuses each request when
+another account owns the bucket.
 
 `signed_fields_max` of `s3` goes from 7 to 8.
 
