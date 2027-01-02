@@ -184,6 +184,8 @@ fn client_turn() !void {
         try report(event, now_ns);
     }
     link.consume(.client, consumed);
+    // A server that sent nothing for the read timeout loses its connection. The next turn reports it.
+    pool.on_instant(now_ns);
 }
 
 /// Acts on one event of the pool.
@@ -273,10 +275,11 @@ fn close_socket(connection: client.ConnectionHandle) void {
     socket = null;
 }
 
-/// How long both sides may sleep: until the server's next deadline, and never longer than
-/// `wait_ns_max`. A pool with TCP alone has no deadline of its own.
+/// How long both sides may sleep: until the sooner of their next deadlines, and never
+/// longer than `wait_ns_max`. The pool's deadline is the end of its read timeout.
 fn sleep_ns() u64 {
     var wait_ns: u64 = wait_ns_max;
+    if (pool.deadline_ns()) |deadline_ns| wait_ns = @min(wait_ns, deadline_ns -| link.now_ns(.client));
     if (peer.deadline_ns()) |deadline_ns| wait_ns = @min(wait_ns, deadline_ns -| link.now_ns(.server));
     // A wait of 0 would poll, so the shortest sleep is one nanosecond.
     return @max(wait_ns, 1);

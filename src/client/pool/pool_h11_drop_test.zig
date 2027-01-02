@@ -65,7 +65,7 @@ fn Tests(comptime Pool: type) type {
                 .cpu_features = .none(),
                 .authority = support.authority,
                 .protocols = pool_support.versions_for(&pool, support.only(.h11)),
-                .timeouts = .{ .drop_ns = drop_ns },
+                .timeouts = .{ .drop_ns = drop_ns, .read_ns = null },
             };
             try pool.init(&pool_memory, &config, &.{ .addresses = &addresses, .port = http_port }, null);
             events_len = 0;
