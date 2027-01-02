@@ -1,6 +1,6 @@
 //! `Request` against signatures that a second implementation computed: AWS Signature Version 4 in
 //! Python, from the S3 API Reference. The read of a range is AWS's own example. botocore 1.45.8, the
-//! signer of AWS's own SDK for Python, computed those with a session token or a checksum.
+//! signer of AWS's own SDK for Python, computed those with a session token, a checksum or a bucket owner.
 const std = @import("std");
 const constants = @import("constants.zig");
 const Endpoint = @import("endpoint.zig").Endpoint;
@@ -113,6 +113,35 @@ test "a request with short-lived credentials signs their token" {
     }, "Signature=4e01769661b363bbde2a16af7fd95e732d7a024eef8d4802387958cea3a97daf");
 }
 
+test "each request signs the account that must own the bucket" {
+    var request: Request = undefined;
+    var endpoint = support.endpoint();
+    endpoint.expected_bucket_owner = "111122223333";
+    try request.get(&endpoint, now, "test.txt", null);
+    try expect_request(&request, "GET", "/test.txt", &.{
+        "host", "x-amz-content-sha256", "x-amz-date", "x-amz-expected-bucket-owner",
+    }, "Signature=f23b8243fedf8574868ef0303eb65d58cf3e233015cb7558fb8c37cbf7254325");
+    try testing.expectEqualStrings("111122223333", request.fields()[3].value);
+
+    endpoint.session_token = support.session_token;
+    try request.put(&endpoint, now, .{
+        .key = "a b/\xc3\xa9.txt",
+        .content_len = 9,
+        .condition = .absent,
+        .checksum = .{ .crc32c = 0xe306_9283 },
+    });
+    try expect_request(&request, "PUT", "/a%20b/%C3%A9.txt", &.{
+        "content-length", "host",                        "if-none-match",        "x-amz-checksum-crc32c", "x-amz-content-sha256",
+        "x-amz-date",     "x-amz-expected-bucket-owner", "x-amz-security-token",
+    }, "Signature=4945e407b5601cb24aa5c12de200236406a02e9be913f390caaffc3277e2500a");
+    try expect_client_headers(&request, 2);
+
+    try request.delete(&endpoint, now, "test.txt");
+    try testing.expectEqualStrings("x-amz-expected-bucket-owner", request.fields()[3].name);
+    try request.list(&endpoint, now, .{});
+    try testing.expectEqualStrings("x-amz-expected-bucket-owner", request.fields()[3].name);
+}
+
 test "a delete signs the hash of no bytes" {
     var request: Request = undefined;
     try request.delete(&support.endpoint(), now, "test.txt");
@@ -155,6 +184,7 @@ test "the longest endpoint and the longest fields fit" {
     endpoint.access_key_id = "k" ** limits.access_key_id_len_max;
     endpoint.secret_access_key = "s" ** limits.secret_access_key_len_max;
     endpoint.session_token = support.session_token;
+    endpoint.expected_bucket_owner = "9" ** protocol.account_id_len;
     const tag = "\"" ++ ("t" ** (limits.entity_tag_len_max - 2)) ++ "\"";
     try request.put(&endpoint, signature_protocol.unix_seconds_end - 1, .{ .key = "a", .content_len = std.math.maxInt(u64), .condition = .{ .matches = tag } });
     try request.put(&endpoint, now, .{ .key = "a", .content_len = std.math.maxInt(u64), .condition = .absent, .checksum = .{ .crc32c = std.math.maxInt(u32) } });
@@ -212,6 +242,11 @@ test "an endpoint with an empty part, a part too long or a line's end is refused
         var endpoint = support.endpoint();
         endpoint.session_token = token;
         try expect_endpoint_refused(error.InvalidCredentials, endpoint);
+    }
+    for ([_][]const u8{ "", "11112222333", "1111222233334", "11112222333a", "1111\r\nx: y4" }) |owner| {
+        var endpoint = support.endpoint();
+        endpoint.expected_bucket_owner = owner;
+        try expect_endpoint_refused(error.InvalidBucketOwner, endpoint);
     }
     for ([_][]const u8{ "", "s" ** (limits.secret_access_key_len_max + 1) }) |secret| {
         var endpoint = support.endpoint();

@@ -58,7 +58,7 @@ pub const Listing = struct {
 
 /// The program places one, calls `put`, `get`, `delete` or `list`, and then sends `method`,
 /// `target()` and `fields()`, or `client_headers()` with `client`. The slices are of the request, of the
-/// endpoint's host and token, and of the condition's tag, so none of them changes or moves until the head
+/// endpoint's host, token and bucket owner, and of the condition's tag, so none of them changes or moves until the head
 /// is sent.
 pub const Request = struct {
     method: []const u8,
@@ -79,6 +79,8 @@ pub const Request = struct {
         InvalidEntityTag,
         /// The range has no bytes, or its last byte has no position in 64 bits.
         InvalidRange,
+        /// `Endpoint.expected_bucket_owner` is not 12 digits.
+        InvalidBucketOwner,
         /// `Listing.keys_max` is 0, or above `listed_keys_max`.
         InvalidListing,
     };
@@ -199,10 +201,22 @@ fn add(request: *Request, name: []const u8, value: []const u8) void {
     request.fields_len += 1;
 }
 
+/// AWS Account Management Reference Guide, "View AWS account identifiers": the identifier has 12 digits.
+fn is_account_id(text: []const u8) bool {
+    if (text.len != protocol.account_id_len) return false;
+    for (text) |byte| if (!std.ascii.isDigit(byte)) return false;
+    return true;
+}
+
 /// The last signed fields, and the signature.
 fn finish(request: *Request, endpoint: *const Endpoint, unix_seconds: u64, payload_hash: []const u8) Request.Error!void {
     add(request, names.content_sha256, payload_hash);
     add(request, names.date, &request.timestamp);
+    if (endpoint.expected_bucket_owner) |owner| {
+        // S3 API Reference, "PutObject": the field has the account ID of the expected bucket owner.
+        if (!is_account_id(owner)) return error.InvalidBucketOwner;
+        add(request, names.expected_bucket_owner, owner);
+    }
     // S3 API Reference, "Signature Calculations for the Authorization Header": a request with
     // short-lived credentials signs their token.
     if (endpoint.session_token) |token| add(request, names.security_token, token);

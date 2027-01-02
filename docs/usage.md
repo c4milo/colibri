@@ -3213,6 +3213,10 @@ var written = try client.write_request(&output, request.method, request.target()
   condition's tag. Keep them in place until the head is sent.
 - With short-lived credentials, set `session_token` of the `Endpoint`. Each request then signs it and
   carries it in `x-amz-security-token`. It is a secret, as the key is.
+- Set `expected_bucket_owner` of the `Endpoint` to the AWS account that must own the bucket, in 12 digits. Each
+  request then carries it in `x-amz-expected-bucket-owner`, and S3 answers 403 when another account owns the
+  bucket. Without it, a request can go to the bucket of a stranger who took the name after a deletion. Another
+  store can ignore the field.
 - A write signs no hash of its content, so send it over TLS alone.
 - After an error, `fields()` and `client_headers().headers` are empty.
 

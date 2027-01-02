@@ -17,6 +17,10 @@ pub const key_len_max: usize = 1024;
 /// The most keys that one page of a listing gives (`max-keys` of ListObjectsV2).
 pub const listed_keys_max: u32 = 1000;
 
+/// The digits of the identifier of an AWS account (AWS Account Management Reference Guide, "View AWS
+/// account identifiers").
+pub const account_id_len: usize = 12;
+
 /// The bytes of a CRC-32C in base 64, with its padding (S3 API Reference, "PutObject").
 pub const crc32c_text_len: usize = 8;
 
@@ -29,6 +33,7 @@ pub const names = struct {
     pub const content_sha256 = "x-amz-content-sha256";
     pub const date = signature_protocol.names.date;
     pub const entity_tag = "etag";
+    pub const expected_bucket_owner = "x-amz-expected-bucket-owner";
     pub const host = signature_protocol.names.host;
     pub const if_match = "if-match";
     pub const if_none_match = "if-none-match";
