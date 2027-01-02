@@ -3797,6 +3797,18 @@ const anchors = try tls.pem.anchors(identity.bundle_pem, &anchor_der, &anchor_sp
   ([decision 141](decisions/0141-tlspem-reads-the-pem-files-an.md)).
 - Keep the DER space and the slice space in place while a session uses them.
 - A DER space of three quarters of the file's length holds its DER.
+- `tls.pem.anchors` gives each root its certificate, and a client then checks it
+  ([decision 216](decisions/0216-a-client-checks-the-certificate-of-a-root.md)). It refuses a chain to a root that has
+  expired or is not a CA.
+- The root must have a critical basicConstraints with `CA:TRUE`, and a keyUsage with `keyCertSign`. It must have no
+  nameConstraints. An extendedKeyUsage, when present, must list `serverAuth`.
+- `openssl req -x509` can leave the keyUsage out. For a CA of your own, add `-addext "keyUsage=critical,keyCertSign"`.
+- When your program fills a `tls.Anchor` itself, set `certificate` for the same checks. With null, the client accepts
+  the root at any date.
+- When the file changes, drop the session tickets that you kept. Do the same when you upgrade from a colibri without
+  these checks. A start with an old ticket returns `error.Refused`, and `error.TlsRefused` from a pool.
+- After `error.Refused`, start the session again without the ticket. After `error.TlsRefused`, close the socket: the pool
+  opens another connection, or ends the request with `.refused`.
 - Each call skips text lines around its blocks (RFC 7468 §2 and §5.2).
 - A call returns `error.Invalid` for a block of another label, an encrypted key, or more than the
   spaces hold.

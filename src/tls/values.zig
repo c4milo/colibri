@@ -13,10 +13,16 @@ const std = @import("std");
 const stdx_crypto = @import("stdx").crypto;
 const constants = @import("constants.zig");
 
-/// A root a client trusts: its subject Name and its SubjectPublicKeyInfo, each the whole DER TLV.
+/// A root a client trusts: its subject Name and its SubjectPublicKeyInfo, each the whole DER TLV,
+/// and its certificate when the program has it.
 pub const Anchor = struct {
     subject: []const u8,
     spki: []const u8,
+    /// The root's own certificate, the whole DER, which `pem.anchors` fills. chapulin then refuses a
+    /// chain to a root that has expired, is not a CA, or fails another rule of decision 216. Its
+    /// subject and key must equal `subject` and `spki`. With null, the client trusts the name and the
+    /// key alone, at any date.
+    certificate: ?[]const u8 = null,
 };
 
 /// The SHA-256 of a DER SubjectPublicKeyInfo.

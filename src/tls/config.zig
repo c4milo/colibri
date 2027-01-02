@@ -103,7 +103,7 @@ pub fn ClientConfig(comptime chapulin: type) type {
                     // `constants.limits.anchors_max`.
                     if (judged.anchors.len > config.anchor_entries.len) return error.TooManyAnchors;
                     for (judged.anchors, config.anchor_entries[0..judged.anchors.len]) |anchor, *entry| {
-                        _ = chapulin.Anchors.init(&.{.{ .name = anchor.subject, .spki = anchor.spki }}, entry[0..1]) catch unreachable;
+                        _ = chapulin.Anchors.init(&.{.{ .name = anchor.subject, .spki = anchor.spki, .certificate = anchor.certificate }}, entry[0..1]) catch unreachable;
                     }
                     config.anchors = .{ .entries = config.anchor_entries[0..judged.anchors.len] };
                     return .{ .web_pki = .{ .anchors = &config.anchors, .server_name = judged.server_name, .clock = no_clock(chapulin), .pins = judged.pins } };

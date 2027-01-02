@@ -109,10 +109,11 @@ comptime {
     }
 }
 
-/// Reads the CERTIFICATE blocks of a CA bundle into the DER space `der` and the anchors of `space`,
-/// each the certificate's subject Name and SubjectPublicKeyInfo (RFC 9846 §4.5.1.3), and returns
-/// the anchors `Trust.web_pki.anchors` takes. The text lines around the blocks are skipped, as a
-/// curl-style bundle carries them. Both spaces stay in place while a session uses the anchors.
+/// Reads the CERTIFICATE blocks of a CA bundle into the DER space `der` and the anchors of
+/// `space`, and returns the anchors `Trust.web_pki.anchors` takes. Each anchor holds the
+/// certificate, its subject Name and its SubjectPublicKeyInfo (RFC 9846 §4.5.1.3). The text lines
+/// around the blocks are skipped, as a curl-style bundle carries them. Both spaces stay in place
+/// while a session uses the anchors.
 pub fn anchors(file: []const u8, der: []u8, space: []values.Anchor) Error![]const values.Anchor {
     // chapulin's anchors are C values of the object, copied into colibri's after the call.
     var read_space: [constants.limits.anchors_max]chapulin.Anchors.Entry = undefined;
@@ -123,7 +124,7 @@ pub fn anchors(file: []const u8, der: []u8, space: []values.Anchor) Error![]cons
     assert(read.entries.len > 0 and read.entries.len <= fits.len);
     for (space[0..read.entries.len], 0..) |*kept, index| {
         const anchor = read.get(index);
-        kept.* = .{ .subject = anchor.name, .spki = anchor.spki };
+        kept.* = .{ .subject = anchor.name, .spki = anchor.spki, .certificate = anchor.certificate };
     }
     return space[0..read.entries.len];
 }

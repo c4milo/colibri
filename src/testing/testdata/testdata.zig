@@ -29,6 +29,14 @@ pub const chain_pem = @embedFile("identity.chain.pem");
 pub const key_pem = @embedFile("identity.key.pem");
 pub const key_sec1_pem = @embedFile("identity.key.sec1.pem");
 pub const bundle_pem = @embedFile("identity.bundle.pem");
+/// Another CA, whose root has four certificates with one name and one key: a valid one, one that
+/// expired on 2026-01-02, one that is not a CA's, and one with no keyUsage. `anchor_leaf_pem` is a leaf for `localhost`
+/// that the CA signed, with the key of `key_pem` (decision 216).
+pub const anchor_pem = @embedFile("anchor.pem");
+pub const anchor_expired_pem = @embedFile("anchor.expired.pem");
+pub const anchor_not_ca_pem = @embedFile("anchor.not_ca.pem");
+pub const anchor_no_key_usage_pem = @embedFile("anchor.no_key_usage.pem");
+pub const anchor_leaf_pem = @embedFile("anchor.leaf.pem");
 /// An ML-DSA-87 identity for `localhost` and 127.0.0.1 under a CA of its own, as PEM: the chain,
 /// the leaf first, and the leaf's key as PKCS #8 in RFC 9881 §6's both form (decision 147).
 pub const mldsa87_chain_pem = @embedFile("identity.mldsa87.chain.pem");
