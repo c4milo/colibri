@@ -396,8 +396,9 @@ pub fn ConnectionPool(comptime capacity: Capacity) type {
             return pool_calls.send_stream(pool, connection, output, now_ns);
         }
 
-        /// Whether an exchange ended, or a piece of a request went out, and `receive` has not reported
-        /// it. A send that wrote nothing can do both, as for an empty last piece.
+        /// Whether `receive` has something to report with no new input: an exchange that ended, a piece
+        /// of a request that went out, or a connection that ended. A send that writes nothing can cause
+        /// the first two, and an alert from the server can cause the third.
         pub const has_unreported_end = pool_calls.has_unreported_end;
 
         /// Whether the TCP connection `connection` has a piece of a response that the program did not give
