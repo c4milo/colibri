@@ -3212,10 +3212,16 @@ var written = try client.write_request(&output, request.method, request.target()
 
 - `now` is the time in seconds since the Unix epoch. A store refuses a signature that is some minutes
   old, so build the request when you send it.
-- The fields are slices of the request, of the endpoint's host and session token, and of the
+- The fields are slices of the request, of the endpoint's host, session token and bucket owner, and of the
   condition's tag. Keep them in place until the head is sent.
 - With short-lived credentials, set `session_token` of the `Endpoint`. Each request then signs it and
   carries it in `x-amz-security-token`. It is a secret, as the key is.
+- Set `expected_bucket_owner` of the `Endpoint` when you know which AWS account owns the bucket. The value is
+  the 12 digits of the account, and another text gives `error.InvalidBucketOwner`. After someone deletes a
+  bucket, another account can take its name. Each request carries the value in `x-amz-expected-bucket-owner`,
+  and S3 answers 403 when another account owns the bucket. S3 also answers 403 when the key has no permission,
+  so check both. The field checks only the owner, and not who else can read or write the bucket. Another store
+  can ignore the field, and then nothing checks the owner.
 - A write signs no hash of its content, so send it over TLS alone.
 - After an error, `fields()` and `client_headers().headers` are empty.
 
