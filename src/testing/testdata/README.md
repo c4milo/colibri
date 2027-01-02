@@ -18,6 +18,11 @@ is for tests alone.
 | `identity.key.pem` | the leaf's key as a PKCS #8 `PRIVATE KEY` block (RFC 5958) |
 | `identity.key.sec1.pem` | the leaf's key as a SEC 1 `EC PRIVATE KEY` block (RFC 5915) |
 | `identity.bundle.pem` | the CA's certificate as a CA bundle, after two title lines as curl writes them |
+| `anchor.pem` | the certificate of another P-256 CA, `colibri test CA 2`, as PEM |
+| `anchor.expired.pem` | the same CA, with the same name and key, in a certificate that expired on 2026-01-02 |
+| `anchor.not_ca.pem` | the same name and key in a certificate with `CA:FALSE` |
+| `anchor.no_key_usage.pem` | the same name and key in a certificate with no keyUsage |
+| `anchor.leaf.pem` | a leaf for `localhost` and 127.0.0.1 that this CA signed, with the key of `identity.key.pem` |
 | `identity.mldsa87.chain.pem` | an ML-DSA-87 leaf for `localhost` and 127.0.0.1, and the ML-DSA-87 CA that signed it, as PEM |
 | `identity.mldsa87.key.pem` | that leaf's key as a PKCS #8 `PRIVATE KEY` block, seed and expanded key (RFC 9881 §6) |
 | `identity.rsa.chain.pem` | an RSA-3072 leaf for `localhost` and 127.0.0.1, and the RSA-3072 CA that signed it, as PEM |
@@ -165,4 +170,39 @@ openssl req -x509 -new -key identity.rsa.key.pem -sha256 -config /dev/null -subj
   -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
   -out leaf.pem
 cat leaf.pem ca.pem > identity.rsa.chain.pem
+```
+
+## The CA of the `anchor.*` files
+
+OpenSSL 3.5.5 made the five files on 2027-01-02, in a directory with `identity.key.pem` alone, with the commands below (decision 216).
+Only the five `anchor.*` files were copied here. The key of the CA is not kept.
+
+```sh
+openssl ecparam -name prime256v1 -genkey -noout -out ca.key
+root() { openssl req -x509 -new -key ca.key -sha256 -config /dev/null -subj "/CN=colibri test CA 2" \
+  -set_serial 1 -not_before 20260101000000Z -not_after "$2" \
+  -addext "keyUsage=critical,digitalSignature,keyCertSign" \
+  -addext "basicConstraints=critical,$3" \
+  -addext "subjectKeyIdentifier=hash" \
+  -addext "authorityKeyIdentifier=none" \
+  -out "$1"; }
+root anchor.pem 21260101000000Z CA:TRUE
+root anchor.expired.pem 20260102000000Z CA:TRUE
+root anchor.not_ca.pem 21260101000000Z CA:FALSE
+openssl req -x509 -new -key ca.key -sha256 -config /dev/null -subj "/CN=colibri test CA 2" \
+  -set_serial 1 -not_before 20260101000000Z -not_after 21260101000000Z \
+  -addext "basicConstraints=critical,CA:TRUE" \
+  -addext "subjectKeyIdentifier=hash" \
+  -addext "authorityKeyIdentifier=none" \
+  -out anchor.no_key_usage.pem
+openssl req -x509 -new -key identity.key.pem -sha256 -config /dev/null -subj "/CN=localhost" \
+  -CA anchor.pem -CAkey ca.key \
+  -set_serial 2 -not_before 20260101000000Z -not_after 21260101000000Z \
+  -addext "keyUsage=critical,digitalSignature" \
+  -addext "extendedKeyUsage=serverAuth" \
+  -addext "basicConstraints=critical,CA:FALSE" \
+  -addext "authorityKeyIdentifier=keyid" \
+  -addext "subjectKeyIdentifier=none" \
+  -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
+  -out anchor.leaf.pem
 ```

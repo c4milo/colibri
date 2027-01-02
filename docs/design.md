@@ -709,6 +709,7 @@ library.
 | <a id="step-177"></a>[177](design/steps/step-177.md) | Step 177 — a TLS alert no longer leaves a request waiting, 2027-01-01 |
 | <a id="step-178"></a>[178](design/steps/step-178.md) | Step 178 — the read timeout of a client is on by default (decision 214), 2027-01-01 |
 | <a id="step-179"></a>[179](design/steps/step-179.md) | Step 179 — the account that must own a bucket of S3 (decision 215), 2027-01-01 |
+| <a id="step-180"></a>[180](design/steps/step-180.md) | Step 180 — a client checks the certificate of a root (decision 216), 2027-01-02 |
 
 ## 9. Test-only entry points
 

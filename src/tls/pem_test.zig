@@ -6,6 +6,7 @@ const pem = @import("pem.zig");
 const values = @import("values.zig");
 const constants = @import("constants.zig");
 const support = @import("record/record_test_support.zig");
+const tls_provider = @import("tls_provider");
 
 const testing = std.testing;
 
@@ -97,6 +98,7 @@ test "RFC 9846 §4.5.1.3: a CA bundle reads into anchors, past the title lines a
     try testing.expectEqual(1, read.len);
     try testing.expectEqualSlices(u8, testdata.root_name, read[0].subject);
     try testing.expectEqualSlices(u8, testdata.root_spki, read[0].spki);
+    try testing.expectEqualSlices(u8, testdata.root, read[0].certificate.?);
     // A chain is a bundle too: each certificate gives its anchor, in order.
     const both = try pem.anchors(testdata.chain_pem, &der, &anchors);
     try testing.expectEqual(chain_len, both.len);
@@ -113,16 +115,31 @@ test "RFC 9846 §4.5.1.3: a CA bundle reads into anchors, past the title lines a
 var anchor_der: [der_len]u8 = undefined;
 
 test "issue 97: a server read from its PEM files and a client read from its bundle complete a handshake" {
-    try handshake_of(testdata.bundle_pem);
+    try handshake_of(testdata.chain_pem, testdata.bundle_pem);
 }
 
 test "RFC 9846 §4.5.1.3: a client that trusts two CAs completes a handshake with a chain to the second" {
-    try handshake_of(testdata.chain_pem);
+    try handshake_of(testdata.chain_pem, testdata.chain_pem);
 }
 
-/// Completes a handshake of the test identity's server with a client that trusts the CAs of `bundle`.
-fn handshake_of(bundle: []const u8) !void {
-    const chain = try pem.chain(testdata.chain_pem, &der, &certificates);
+test "decision 216: a client refuses a root that has expired, that is not a CA, or that has no keyUsage" {
+    try handshake_of(testdata.anchor_leaf_pem, testdata.anchor_pem);
+    // A bundle can hold a root and its renewed copy, which have one name and one key.
+    try handshake_of(testdata.anchor_leaf_pem, testdata.anchor_expired_pem ++ testdata.anchor_pem);
+    for ([_]struct { []const u8, tls_provider.Alert }{
+        .{ testdata.anchor_expired_pem, .certificate_expired },
+        .{ testdata.anchor_not_ca_pem, .unsupported_certificate },
+        .{ testdata.anchor_no_key_usage_pem, .unsupported_certificate },
+    }) |case| {
+        try testing.expectError(error.HandshakeFailed, handshake_of(testdata.anchor_leaf_pem, case[0]));
+        try testing.expectEqual(case[1], support.client.alert().?);
+    }
+}
+
+/// Completes a handshake of a server with `chain_pem` and the test identity's key, and a client that
+/// trusts the CAs of `bundle`.
+fn handshake_of(chain_pem: []const u8, bundle: []const u8) !void {
+    const chain = try pem.chain(chain_pem, &der, &certificates);
     var key: values.Key = .{};
     defer key.wipe();
     try pem.key(support.crypto, testdata.key_pem, chain[0], &key);
