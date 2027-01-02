@@ -2,7 +2,7 @@
 
 [All decisions](../decisions.md) · Section: [The h2 connection](../decisions.md#the-h2-connection)
 
-**The owner has not ruled this.** Design §8 step 179 adopted it. This extends
+The owner approved the field and the new limit on 2027-01-01. Design §8 step 179 adopted them. This extends
 [decision 201](0201-colibri-signs-s3-requests.md).
 
 The name of a bucket belongs to nobody after someone deletes the bucket. Another account can then take the
@@ -16,7 +16,7 @@ S3 can check the owner itself. It answers 403 when the request names an account 
    switches on each error of `s3.Request` changes.
 2. **The value is the 12 digits of an AWS account.** Each call gives `error.InvalidBucketOwner` for another text.
 3. **The request signs the field,** as it signs each field.
-4. **`signed_fields_max` is 8,** and was 7. It is a named limit, so the change needs the owner's word.
+4. **`signed_fields_max` is 8,** and was 7. It is a named limit, and the owner approved the change on 2027-01-01.
 
 ## The source
 
