@@ -270,8 +270,9 @@ fn start_client(crypto: stdx.crypto.Context) !void {
 fn client_turn() !void {
     const now_ns = link.now_ns(.client);
     try read_datagrams(now_ns);
-    // `on_instant` fires QUIC's timers that passed. The reads after it count the end of the
-    // fallback delay, and report what changed.
+    try drain(now_ns);
+    // Both sockets are read, so an answer that arrived is not late. The reads after `on_instant`
+    // count the end of the fallback delay, and report what changed.
     pool.on_instant(now_ns);
     try drain(now_ns);
     for (0..datagrams_per_turn_max) |_| {
@@ -434,8 +435,8 @@ fn connect_refused() !void {
 }
 
 /// How long both sides may sleep: until the sooner of their next deadlines, and never longer
-/// than `wait_ns_max`. The pool's deadline is the end of the fallback delay or QUIC's next
-/// timer.
+/// than `wait_ns_max`. The pool's deadline is the soonest of the fallback delay, QUIC's next
+/// timer and the limits of its TCP connection.
 fn sleep_ns() u64 {
     var wait_ns: u64 = wait_ns_max;
     if (pool.deadline_ns()) |deadline_ns| {

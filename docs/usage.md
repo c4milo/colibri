@@ -420,7 +420,7 @@ These fields of `client.Config` are the ones a program sets most:
 | `idle_timeout_ms` | 30,000 | The QUIC idle timeout the client advertises. |
 | `timeouts.connect_ns` | 10 s | The bound on each TCP connect. Null turns it off. |
 | `timeouts.handshake_ns` | 10 s | The bound on the TLS handshake of each TCP connection. Null turns it off. |
-| `timeouts.read_ns` | none | The read timeout: the longest wait for the next byte of a TCP connection while a request is open. |
+| `timeouts.read_ns` | 60 s | The read timeout: the longest wait for the next byte of a TCP connection while a request is open. Null turns it off, for a server that sends events with long pauses. |
 | `timeouts.drop_ns` | 50 ms | How long an h11 connection drops a cancelled response. |
 
 The client resumes TLS sessions ([decision
@@ -1877,7 +1877,7 @@ fields:
 | `codings` and the decoder pools | none | Content codings offered and their decoders ([decision 101](decisions/0101-the-client-and-server-code-content.md)). |
 | `timeouts.connect_ns` | 10 s | How long a TCP connect may take; your loop applies it, as `colibri.Client` does. |
 | `timeouts.handshake_ns` | 10 s | How long the TLS handshake of a TCP connection may take ([decision 204](decisions/0204-a-client-bounds-the-tls-handshake.md)). |
-| `timeouts.read_ns` | none | The read timeout: the longest wait for the next byte of a TCP connection while a request is open ([decision 206](decisions/0206-a-client-has-a-read-timeout.md)). |
+| `timeouts.read_ns` | 60 s | The read timeout: the longest wait for the next byte of a TCP connection while a request is open ([decisions 206](decisions/0206-a-client-has-a-read-timeout.md) and [214](decisions/0214-the-read-timeout-of-a-client-is-on.md)). |
 | `timeouts.drop_ns` | 50 ms | How long an h11 connection drops a cancelled response ([decision 146](decisions/0146-an-h11-client-bounds-the-drop.md)). |
 | `idle_timeout_ms` | 30 s | QUIC's idle timeout. |
 | `congestion_controller` | `.bbr` | QUIC's controller: `.bbr`, `.cubic` or `.newreno` ([decision 133](decisions/0133-the-congestion-controller-is-cubic-in.md)). |
@@ -1901,8 +1901,9 @@ fields:
 fn client_turn() !void {
     const now_ns = link.now_ns(.client);
     try read_datagrams(now_ns);
-    // `on_instant` fires QUIC's timers that passed. The reads after it count the end of the
-    // fallback delay, and report what changed.
+    try drain(now_ns);
+    // Both sockets are read, so an answer that arrived is not late. The reads after `on_instant`
+    // count the end of the fallback delay, and report what changed.
     pool.on_instant(now_ns);
     try drain(now_ns);
     for (0..datagrams_per_turn_max) |_| {
@@ -2176,8 +2177,9 @@ fn sleep_ns() u64 {
 `timeouts.connect_ns`. No deadline bounds a whole exchange, so set your own limit on each one and
 call `cancel` when it passes.
 
-- `timeouts.read_ns` closes a connection whose server sends nothing for that long. It is off by default,
-  because a server can answer late or send an event once an hour and be healthy. The pool sends a GET
+- `timeouts.read_ns` closes a connection whose server sends nothing for that long, 60 s by default.
+  A server can answer late or send an event once an hour and be healthy. For such a server, set a longer
+  limit, or null for none. The pool sends a GET
   or another idempotent request once more on a new connection when no byte of its answer arrived. Such
   a request can take two limits. A limit shorter than the time that a slow network needs to take the
   bytes in the system's send buffer ends a healthy upload.
@@ -2384,8 +2386,9 @@ The rules above for each piece are the same.
 - Release each piece soon. While you hold one over h11 or h2, its connection reads nothing, so the client does not see
   the server's close. A `fetch` that shares the connection then waits until you release the piece.
 - `shutdown` waits for an open exchange. Send its last piece, or call `cancel(id)`.
-- A server sends nothing while an open exchange is idle. If you set `timeouts.read_ns`, send a message more often
-  than that, or the client closes the connection.
+- `timeouts.read_ns`, 60 s by default, does not run while an open exchange waits for your next piece. It runs after
+  your last piece, and while another request on the same connection waits for the server. If the server can then be
+  silent for longer, set a longer limit, or null for none.
 
 ## WebSocket
 

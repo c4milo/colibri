@@ -1,5 +1,7 @@
 # Decision 206: A client has a read timeout, off by default
 
+**[Decision 214](0214-the-read-timeout-of-a-client-is-on.md) amends this one: the limit is now 60 s by default.**
+
 [All decisions](../decisions.md) · Section: [The h2 connection](../decisions.md#the-h2-connection)
 
 The owner approved a limit that is off by default on 2026-12-26, in the design of `.attached`

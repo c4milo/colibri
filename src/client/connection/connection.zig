@@ -84,7 +84,7 @@ pub const Config = struct {
     /// How long the TLS handshake may take, or null for no limit (decision 204).
     handshake_ns: ?u64 = constants.policy.handshake_timeout_ns,
     /// The read timeout: how long the server may send nothing, or null for no limit (decision 206).
-    read_ns: ?u64 = null,
+    read_ns: ?u64 = constants.policy.read_timeout_ns,
 };
 
 /// What one connection starts with beside the configuration it shares with the others.

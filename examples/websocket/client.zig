@@ -204,6 +204,9 @@ pub fn turn() !void {
         try report(event, now_ns);
     }
     link.consume(.client, consumed);
+    // A server that sent nothing for the read timeout while a request waited for it loses its
+    // connection. An open tunnel that waits has no limit.
+    pool.on_instant(now_ns);
 }
 
 /// The server closed the socket, and the client read each byte it sent before. The program
